@@ -26,7 +26,7 @@ type Proxy struct {
 
 // What a connected proxy serves, and the buses it serves it on.
 type connection struct {
-	frontConn *dbus.Conn // clients connect here (session bus or remote socket)
+	frontConn *dbus.Conn
 	h         *handler
 	signals   *signalForwarder
 	prompter  *prompterBridge
@@ -267,7 +267,6 @@ func (p *Proxy) Run(ctx context.Context) error {
 
 	frontCtx := p.conn.frontConn.Context()
 	if frontCtx == nil {
-		// Fallback if context is not available
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -276,7 +275,6 @@ func (p *Proxy) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-frontCtx.Done():
-		// Front connection closed (e.g., SSH tunnel disconnected)
 		return fmt.Errorf("front connection closed")
 	}
 }

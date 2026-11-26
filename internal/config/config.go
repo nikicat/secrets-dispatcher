@@ -135,22 +135,8 @@ func (cfg *Config) Resolve() (*Settings, error) {
 // Errors when the settings are inconsistent.
 func (cfg *Settings) validate() error {
 	s := &cfg.Serve
-
-	if err := s.Upstream.Bus.validate(); err != nil {
-		return fmt.Errorf("upstream: %w", err)
-	}
-
-	check := newDownstreamCheck(s.Upstream.Bus)
-	for i, d := range s.Downstream {
-		if d.Bus == nil {
-			return fmt.Errorf("downstream[%d]: %w", i, BusTypes.Unknown(""))
-		}
-		if err := d.Bus.validate(); err != nil {
-			return fmt.Errorf("downstream[%d]: %w", i, err)
-		}
-		if err := d.Bus.Visit(check); err != nil {
-			return fmt.Errorf("downstream[%d]: %w", i, err)
-		}
+	if err := s.TopologyConfig.validate(); err != nil {
+		return err
 	}
 
 	seen := map[RemoteName]bool{}
@@ -203,6 +189,22 @@ type TopologyConfig struct {
 
 func (t TopologyConfig) Equal(o TopologyConfig) bool {
 	return t.Upstream == o.Upstream && slices.Equal(t.Downstream, o.Downstream)
+}
+
+// Errors when a downstream has no bus type, a bus has no path, or a socket
+// downstream has no client name of its own, and when two buses would serve the
+// same clients.
+func (t TopologyConfig) validate() error {
+	if err := t.Upstream.Bus.validate(); err != nil {
+		return fmt.Errorf("upstream: %w", err)
+	}
+	check := newDownstreamCheck(t.Upstream.Bus)
+	for i, d := range t.Downstream {
+		if err := check.next(d); err != nil {
+			return fmt.Errorf("downstream[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 func (t TopologyConfig) clone() TopologyConfig {

@@ -107,6 +107,16 @@ func newDownstreamCheck(upstream Upstream) *downstreamCheck {
 	return &downstreamCheck{sessionBus: upstream.sessionBusDownstream(), clients: map[approval.ClientName]bool{}}
 }
 
+func (c *downstreamCheck) next(d BusConfig) error {
+	if d.Bus == nil {
+		return BusTypes.Unknown("")
+	}
+	if err := d.Bus.validate(); err != nil {
+		return err
+	}
+	return d.Bus.Visit(c)
+}
+
 func (c *downstreamCheck) SessionBus() error {
 	if c.sessionBus != nil {
 		return c.sessionBus

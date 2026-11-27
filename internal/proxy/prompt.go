@@ -23,14 +23,14 @@ func NewPromptHandler(backendConn *dbus.Conn, logger *logging.Logger) *PromptHan
 // Prompts, which the backend creates under PromptsPath.
 type promptObjects struct{}
 
-func (promptObjects) serves(path dbus.ObjectPath) bool {
-	return dbustypes.IsPromptPath(path)
+func (promptObjects) parse(path dbus.ObjectPath) (dbus.ObjectPath, bool) {
+	return path, dbustypes.IsPromptPath(path)
 }
 
 // Performs the prompt. Its result arrives in the Completed signal.
 // Signature: Prompt(window_id String)
 func (h *PromptHandler) Prompt(msg dbus.Message, windowID string) *dbus.Error {
-	path, dbusErr := calledPathIn(promptObjects{}, msg)
+	path, dbusErr := calledIn(promptObjects{}, msg)
 	if dbusErr != nil {
 		return dbusErr
 	}
@@ -42,7 +42,7 @@ func (h *PromptHandler) Prompt(msg dbus.Message, windowID string) *dbus.Error {
 
 // Dismisses the prompt.
 func (h *PromptHandler) Dismiss(msg dbus.Message) *dbus.Error {
-	path, dbusErr := calledPathIn(promptObjects{}, msg)
+	path, dbusErr := calledIn(promptObjects{}, msg)
 	if dbusErr != nil {
 		return dbusErr
 	}

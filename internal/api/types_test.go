@@ -24,7 +24,9 @@ func TestPendingRequestClientWireFormat(t *testing.T) {
 
 func TestHistoryEntryRoundTrip(t *testing.T) {
 	sender := approval.RemoteSenderForTest("gh")
-	item := approval.ItemInfo{Path: "/org/freedesktop/secrets/collection/default/i1", Label: "Token", Attributes: dbustypes.Attributes{"service": "gh"}}
+	item := approval.ItemInCollectionForTest("default", "i1")
+	item.Label = "Token"
+	item.Attributes = dbustypes.Attributes{"service": "gh"}
 	for _, info := range []approval.RequestInfo{
 		{Type: approval.RequestTypeGetSecret, Items: []approval.ItemInfo{item}, Session: "/session/1", SenderInfo: sender},
 		{Type: approval.RequestTypeSearch, Items: []approval.ItemInfo{}, Payload: approval.SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}}, SenderInfo: sender},

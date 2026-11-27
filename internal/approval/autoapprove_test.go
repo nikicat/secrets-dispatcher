@@ -95,24 +95,22 @@ func TestAddRuleFromCancelled_OnlyCancelledRequestsEarnARule(t *testing.T) {
 func TestAutoApproveRule_MatchesRetry(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
+	item := ItemInCollectionForTest("default", "i1")
+	item.Label = "gh:github.com"
+	item.Attributes = map[string]string{"service": "gh:github.com"}
 	req := &Request{
-		ID:   "req-1",
-		Type: RequestTypeWrite,
-		Items: []ItemInfo{{
-			Path:       itemPath("default", "i1"),
-			Label:      "gh:github.com",
-			Attributes: map[string]string{"service": "gh:github.com"},
-		}},
+		ID:         "req-1",
+		Type:       RequestTypeWrite,
+		Items:      []ItemInfo{item},
 		SenderInfo: ghSender,
 	}
 	mustAddRule(t, mgr, req)
 
 	// A retry with the same invoker, type, collection and attributes matches.
+	retry := ItemInCollectionForTest("default", "i99")
+	retry.Attributes = map[string]string{"service": "gh:github.com", "extra": "val"}
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-		Items: []ItemInfo{{
-			Path:       itemPath("default", "i99"),
-			Attributes: map[string]string{"service": "gh:github.com", "extra": "val"},
-		}},
+		Items:      []ItemInfo{retry},
 		Type:       RequestTypeWrite,
 		SenderInfo: ghSender,
 	})
@@ -132,7 +130,7 @@ func TestAutoApproveRule_CommSpoofDoesNotMatch(t *testing.T) {
 		{
 			name:  "get_secret",
 			typ:   RequestTypeGetSecret,
-			items: []ItemInfo{itemInCollection("login", "github-token")},
+			items: []ItemInfo{ItemInCollectionForTest("login", "github-token")},
 			comm:  "node",
 			exe:   "/usr/bin/node",
 		},
@@ -163,13 +161,13 @@ func TestAutoApproveRule_DifferentInvokerNoMatch(t *testing.T) {
 	req := &Request{
 		ID:         "req-1",
 		Type:       RequestTypeGetSecret,
-		Items:      []ItemInfo{itemInCollection("default", "i1")},
+		Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
 		SenderInfo: ghSender,
 	}
 	mustAddRule(t, mgr, req)
 
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-		Items:      []ItemInfo{itemInCollection("default", "i1")},
+		Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
 		Type:       RequestTypeGetSecret,
 		SenderInfo: LocalSenderForTest("seahorse", "/usr/bin/seahorse"),
 	})
@@ -183,7 +181,7 @@ func TestAutoApproveRule_Expiry(t *testing.T) {
 		req := &Request{
 			ID:         "req-1",
 			Type:       RequestTypeGetSecret,
-			Items:      []ItemInfo{itemInCollection("default", "i1")},
+			Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
 			SenderInfo: ghSender,
 		}
 		mustAddRule(t, mgr, req)
@@ -191,7 +189,7 @@ func TestAutoApproveRule_Expiry(t *testing.T) {
 		time.Sleep(60 * time.Millisecond)
 
 		_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-			Items:      []ItemInfo{itemInCollection("default", "i1")},
+			Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
 			Type:       RequestTypeGetSecret,
 			SenderInfo: ghSender,
 		})
@@ -204,16 +202,20 @@ func TestAutoApproveRule_Expiry(t *testing.T) {
 func TestAutoApproveRule_IntegrationWithRequireApproval(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
+	item := ItemInCollectionForTest("default", "i1")
+	item.Attributes = map[string]string{"service": "gh:github.com"}
 	req := &Request{
 		ID:         "req-1",
 		Type:       RequestTypeGetSecret,
-		Items:      []ItemInfo{{Path: itemPath("default", "i1"), Attributes: map[string]string{"service": "gh:github.com"}}},
+		Items:      []ItemInfo{item},
 		SenderInfo: ghSender,
 	}
 	mustAddRule(t, mgr, req)
 
+	retry := ItemInCollectionForTest("default", "i99")
+	retry.Attributes = item.Attributes
 	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
-		Items:      []ItemInfo{{Path: itemPath("default", "i99"), Attributes: map[string]string{"service": "gh:github.com"}}},
+		Items:      []ItemInfo{retry},
 		Session:    "session",
 		Type:       RequestTypeGetSecret,
 		SenderInfo: ghSender,
@@ -241,34 +243,31 @@ func TestAutoApproveRule_ListAndRemove(t *testing.T) {
 func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
+	item := ItemInCollectionForTest("default", "i1")
+	item.Attributes = map[string]string{"service": "gh:github.com"}
 	req := &Request{
-		ID:   "req-1",
-		Type: RequestTypeGetSecret,
-		Items: []ItemInfo{{
-			Path:       itemPath("default", "i1"),
-			Attributes: map[string]string{"service": "gh:github.com"},
-		}},
+		ID:         "req-1",
+		Type:       RequestTypeGetSecret,
+		Items:      []ItemInfo{item},
 		SenderInfo: ghSender,
 	}
 	mustAddRule(t, mgr, req)
 
 	// A request with more attributes than the rule names still matches.
+	superset := ItemInCollectionForTest("default", "i2")
+	superset.Attributes = map[string]string{"service": "gh:github.com", "user": "nb"}
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-		Items: []ItemInfo{{
-			Path:       itemPath("default", "i2"),
-			Attributes: map[string]string{"service": "gh:github.com", "user": "nb"},
-		}},
+		Items:      []ItemInfo{superset},
 		Type:       RequestTypeGetSecret,
 		SenderInfo: ghSender,
 	})
 	assert.True(t, ok, "expected subset attribute match")
 
 	// A request with a different attribute value does not match.
+	other := ItemInCollectionForTest("default", "i2")
+	other.Attributes = map[string]string{"service": "other:example.com"}
 	_, ok = mgr.CheckAutoApproveRules(RequestInfo{
-		Items: []ItemInfo{{
-			Path:       itemPath("default", "i2"),
-			Attributes: map[string]string{"service": "other:example.com"},
-		}},
+		Items:      []ItemInfo{other},
 		Type:       RequestTypeGetSecret,
 		SenderInfo: ghSender,
 	})
@@ -276,17 +275,21 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 }
 
 func TestAutoApproveRule_AttributeValuesAreLiteral(t *testing.T) {
-	path := itemPath("default", "i1")
+	serviceItem := func(service string) ItemInfo {
+		item := ItemInCollectionForTest("default", "i1")
+		item.Attributes = map[string]string{"service": service}
+		return item
+	}
 	covers := func(made, asked string) bool {
 		mgr := NewManagerForTest(ManagerConfig{})
 		mustAddRule(t, mgr, &Request{
 			ID:         "req-1",
 			Type:       RequestTypeGetSecret,
-			Items:      []ItemInfo{{Path: path, Attributes: map[string]string{"service": made}}},
+			Items:      []ItemInfo{serviceItem(made)},
 			SenderInfo: ghSender,
 		})
 		_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-			Items:      []ItemInfo{{Path: path, Attributes: map[string]string{"service": asked}}},
+			Items:      []ItemInfo{serviceItem(asked)},
 			Type:       RequestTypeGetSecret,
 			SenderInfo: ghSender,
 		})
@@ -308,7 +311,7 @@ func TestAutoApproveRule_DedupRefreshesExpiry(t *testing.T) {
 		req := &Request{
 			ID:         "req-1",
 			Type:       RequestTypeGetSecret,
-			Items:      []ItemInfo{itemInCollection("default", "i1")},
+			Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
 			SenderInfo: ghSender,
 		}
 
@@ -332,22 +335,20 @@ func TestAutoApproveRule_DedupRefreshesExpiry(t *testing.T) {
 func TestAutoApproveRule_DifferentAttributesNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
+	item1 := ItemInCollectionForTest("default", "i1")
+	item1.Attributes = map[string]string{"service": "gh:github.com", "username": "nikicat"}
 	req1 := &Request{
-		ID:   "req-1",
-		Type: RequestTypeWrite,
-		Items: []ItemInfo{{
-			Path:       itemPath("default", "i1"),
-			Attributes: map[string]string{"service": "gh:github.com", "username": "nikicat"},
-		}},
+		ID:         "req-1",
+		Type:       RequestTypeWrite,
+		Items:      []ItemInfo{item1},
 		SenderInfo: ghSender,
 	}
+	item2 := ItemInCollectionForTest("default", "i2")
+	item2.Attributes = map[string]string{"service": "gh:github.com", "username": ""}
 	req2 := &Request{
-		ID:   "req-2",
-		Type: RequestTypeWrite,
-		Items: []ItemInfo{{
-			Path:       itemPath("default", "i2"),
-			Attributes: map[string]string{"service": "gh:github.com", "username": ""},
-		}},
+		ID:         "req-2",
+		Type:       RequestTypeWrite,
+		Items:      []ItemInfo{item2},
 		SenderInfo: ghSender,
 	}
 
@@ -364,10 +365,12 @@ func TestAutoApproveRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	writeRequest := func(id RequestID, attrs map[string]string) *Request {
+		item := ItemInCollectionForTest("default", string(id))
+		item.Attributes = attrs
 		return &Request{
 			ID:         id,
 			Type:       RequestTypeWrite,
-			Items:      []ItemInfo{{Path: itemPath("default", string(id)), Attributes: attrs}},
+			Items:      []ItemInfo{item},
 			SenderInfo: ghSender,
 		}
 	}

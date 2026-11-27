@@ -16,9 +16,11 @@ var goldenTime = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 
 // Returns a get_secret request from the client laptop, created at goldenTime.
 func goldenRequest() *approval.Request {
+	item := approval.ItemInCollectionForTest("default", "1")
+	item.Label = "Token"
 	return &approval.Request{
 		ID:         "req-1",
-		Items:      []approval.ItemInfo{{Path: "/org/freedesktop/secrets/collection/default/1", Label: "Token"}},
+		Items:      []approval.ItemInfo{item},
 		Session:    "/session/1",
 		CreatedAt:  goldenTime,
 		Type:       approval.RequestTypeGetSecret,

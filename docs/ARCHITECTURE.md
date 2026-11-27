@@ -51,6 +51,18 @@ flowchart LR
 The intent is that after the first-week setup — auto-approve rules for the tools
 you trust — the dispatcher goes quiet, prompting only for the unknown.
 
+Trust rules match the name of the collection that an item is in. A client may
+name a collection by an alias, such as `/org/freedesktop/secrets/aliases/default`.
+The dispatcher then asks the backend's ReadAlias which collection that is, and
+the rules see that collection's name. A call that the rules decide by that name
+then goes to the collection's own path, so a client that moves the alias in the
+meantime does not change where the call lands. An item has one path under its
+collection's name, and a cached approval covers that path. So the dispatcher
+refuses an item under an alias path, such as
+`/org/freedesktop/secrets/aliases/default/42`, with NoSuchObject. It does so
+when a client calls that path, and when it passes the path to a call that the
+trust rules decide, such as GetSecrets or Unlock.
+
 ## Process chain detection
 
 When a request arrives, secrets-dispatcher resolves the **full process

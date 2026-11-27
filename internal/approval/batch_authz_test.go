@@ -17,22 +17,22 @@ func TestBatchGetSecrets_AutoApproveDoesNotCoverForeignItem(t *testing.T) {
 	// The user auto-approved a read scoped to the "public" collection.
 	mustAddRule(t, mgr, &Request{
 		Type:       RequestTypeGetSecret,
-		Items:      []ItemInfo{itemInCollection("public", "x")},
+		Items:      []ItemInfo{ItemInCollectionForTest("public", "x")},
 		SenderInfo: sender,
 	})
 
 	// A batch whose first item is the benign one, second item is sensitive.
 	batch := []ItemInfo{
-		itemInCollection("public", "x"),
-		itemInCollection("login", "github-token"),
+		ItemInCollectionForTest("public", "x"),
+		ItemInCollectionForTest("login", "github-token"),
 	}
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{Items: batch, Type: RequestTypeGetSecret, SenderInfo: sender})
 	assert.False(t, ok, "auto-approve scoped to 'public' must not cover a batch that also reads 'login'")
 
 	// A batch fully inside the approved collection is still covered.
 	inScope := []ItemInfo{
-		itemInCollection("public", "x"),
-		itemInCollection("public", "y"),
+		ItemInCollectionForTest("public", "x"),
+		ItemInCollectionForTest("public", "y"),
 	}
 	_, ok = mgr.CheckAutoApproveRules(RequestInfo{Items: inScope, Type: RequestTypeGetSecret, SenderInfo: sender})
 	assert.True(t, ok, "auto-approve scoped to 'public' should still cover an all-'public' batch")
@@ -48,8 +48,8 @@ func TestBatchGetSecrets_DenyRuleFiresOnAnyItem(t *testing.T) {
 	}}})
 
 	batch := []ItemInfo{
-		itemInCollection("public", "x"),
-		itemInCollection("login", "github-token"),
+		ItemInCollectionForTest("public", "x"),
+		ItemInCollectionForTest("login", "github-token"),
 	}
 	rule, ok := mgr.CheckTrustRules(RequestInfo{Items: batch, Type: RequestTypeGetSecret, SenderInfo: SenderInfo{Client: ClientLocal}})
 	require.True(t, ok, "deny rule scoped to 'login' must fire on a batch containing a 'login' item")
@@ -66,15 +66,15 @@ func TestBatchGetSecrets_ApproveRuleRequiresEveryItem(t *testing.T) {
 	}}})
 
 	mixed := []ItemInfo{
-		itemInCollection("public", "x"),
-		itemInCollection("login", "github-token"),
+		ItemInCollectionForTest("public", "x"),
+		ItemInCollectionForTest("login", "github-token"),
 	}
 	_, ok := mgr.CheckTrustRules(RequestInfo{Items: mixed, Type: RequestTypeGetSecret, SenderInfo: SenderInfo{Client: ClientLocal}})
 	assert.False(t, ok, "approve rule scoped to 'public' must not cover a batch that also reads 'login'")
 
 	allPublic := []ItemInfo{
-		itemInCollection("public", "x"),
-		itemInCollection("public", "y"),
+		ItemInCollectionForTest("public", "x"),
+		ItemInCollectionForTest("public", "y"),
 	}
 	rule, ok := mgr.CheckTrustRules(RequestInfo{Items: allPublic, Type: RequestTypeGetSecret, SenderInfo: SenderInfo{Client: ClientLocal}})
 	require.True(t, ok, "approve rule scoped to 'public' should cover an all-'public' batch")

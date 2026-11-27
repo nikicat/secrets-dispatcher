@@ -60,10 +60,15 @@ func (IgnoreEvents) RequestEnded(HistoryEntry)   {}
 func (IgnoreEvents) RuleAdded(AutoApproveRule)   {}
 func (IgnoreEvents) RuleRemoved(AutoApproveRule) {}
 
+// One object that a request is about. Path is the D-Bus path of a Secret
+// Service item or collection, or the fingerprint of an ssh_sign key. The item
+// of a gpgsign or search request has only a Label.
 type ItemInfo struct {
 	Path       string
 	Label      string
 	Attributes dbustypes.Attributes
+	// Nil for an item that no collection holds, such as an ssh_sign key.
+	Collection *dbustypes.CollectionName
 }
 
 // Returns the item's label, or its path when it has no label.
@@ -72,21 +77,6 @@ func (i ItemInfo) DisplayLabel() string {
 		return i.Label
 	}
 	return i.Path
-}
-
-// Returns the collection that the item's path names, or false when it names
-// none.
-func (i ItemInfo) Collection() (dbustypes.CollectionRef, bool) {
-	return dbustypes.CollectionOf(dbus.ObjectPath(i.Path))
-}
-
-// Returns the name of the collection that the item's path names, if any.
-func (i ItemInfo) CollectionName() *dbustypes.CollectionName {
-	ref, ok := i.Collection()
-	if !ok {
-		return nil
-	}
-	return &ref.Name
 }
 
 // The item attributes of an ssh_sign item: the key's fingerprint and the host
@@ -250,8 +240,8 @@ func (r *Request) AutoApproveScope() (AutoApproveScope, error) {
 	scope := AutoApproveScope{InvokerExe: exe, RequestType: r.Type}
 
 	if len(r.Items) > 0 {
-		if ref, ok := r.Items[0].Collection(); ok {
-			scope.Collection = OnlyCollection(ref.Name)
+		if name := r.Items[0].Collection; name != nil {
+			scope.Collection = OnlyCollection(*name)
 		}
 		scope.Attributes = r.Items[0].Attributes
 	}
@@ -400,8 +390,7 @@ func (c CollectionScope) covers(item ItemInfo) bool {
 	if !c.only {
 		return true
 	}
-	ref, ok := item.Collection()
-	return ok && ref.Name == c.name
+	return item.Collection != nil && *item.Collection == c.name
 }
 
 // Returns the collection name, or for AnyCollection an empty group, which slog

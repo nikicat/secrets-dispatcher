@@ -137,11 +137,6 @@ fixing it.
   fact in their comments; unchanged lines. Fix: One exported
   procutil.AbsentPIDForTest in a non-test file, as approval/fixtures.go does
   for senders, used by both. (b6-11)
-- `internal/dbus/types_test.go:13-16`, `internal/dbus/types_test.go:35-38`
-  (duplication). type parsed struct{ref CollectionRef; ok bool} is declared in
-  both TestCollectionOf and TestParseCollectionAndItemPath; unchanged lines.
-  Fix: One file-level parsed type (or a parsedOf(ref, ok) helper) shared by
-  both tests. (b6-12)
 - `internal/proxy/prompter_test.go:68-75`,
   `internal/proxy/prompter_test.go:142-149` (duplication). Both bridge tests
   connect to the front bus, build the same three-channel mockShellPrompter,

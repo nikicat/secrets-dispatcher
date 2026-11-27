@@ -311,7 +311,8 @@ func (pm *ProcessMatcher) matches(senderInfo SenderInfo) bool {
 // Selects requests by the secret items they name. An omitted field constrains
 // nothing, and the fields that are set must all match (ADR 0005).
 type SecretMatcher struct {
-	// Matches the dbustypes.CollectionName that the item's object path names.
+	// Matches the name of the collection that the item is in, with an alias
+	// resolved (ARCHITECTURE.md, "How a request is decided").
 	Collection Glob `yaml:"collection,omitempty" json:"collection,omitzero"`
 	Label      Glob `yaml:"label,omitempty" json:"label,omitzero"`
 	// A missing attribute reads as the empty string.
@@ -334,7 +335,7 @@ func (sm *SecretMatcher) matches(items []ItemInfo, action RuleAction) bool {
 }
 
 func (sm *SecretMatcher) matchesItem(item ItemInfo) bool {
-	if ref, ok := item.Collection(); !sm.Collection.IsZero() && (!ok || !sm.Collection.Matches(string(ref.Name))) {
+	if !sm.Collection.IsZero() && (item.Collection == nil || !sm.Collection.Matches(string(*item.Collection))) {
 		return false
 	}
 	if !sm.Label.IsZero() && !sm.Label.Matches(item.Label) {

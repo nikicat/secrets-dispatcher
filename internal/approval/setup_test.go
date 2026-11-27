@@ -20,16 +20,6 @@ func newObservedManager(cfg ManagerConfig) (*Manager, *testObserver) {
 	return mgr, obs
 }
 
-// Returns the Secret Service path of the named item in the named collection.
-func itemPath(collection, name string) string {
-	return "/org/freedesktop/secrets/collection/" + collection + "/" + name
-}
-
-// Returns an ItemInfo whose path places it in the named collection.
-func itemInCollection(collection, name string) ItemInfo {
-	return ItemInfo{Path: itemPath(collection, name)}
-}
-
 // Returns a get-secret request for one item.
 func getSecretRequest() RequestInfo {
 	return RequestInfo{Items: []ItemInfo{{Path: "/test/item"}}, Session: "/session/1", Type: RequestTypeGetSecret}

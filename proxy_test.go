@@ -840,3 +840,72 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionAutoApproved)
 	})
 }
+
+// Trust rules see the collection that an alias points to, so a deny rule on
+// that collection cannot be bypassed through an alias path.
+func TestTrustRulesSeeAliasedCollection(t *testing.T) {
+	types := []approval.RequestType{approval.RequestTypeGetSecret, approval.RequestTypeWrite}
+	env := newTestEnv(t)
+	ap := env.startApprovalProxy(approval.ManagerConfig{
+		TrustRules: []approval.TrustRule{
+			{Name: "deny-login", Action: approval.RuleDeny, RequestTypes: types, Secret: &approval.SecretMatcher{Collection: approval.MustGlob("login")}},
+			{Name: "approve-default", Action: approval.RuleApprove, RequestTypes: types, Client: approval.MustGlob(string(testClient)), Secret: &approval.SecretMatcher{Collection: approval.MustGlob("default")}},
+		},
+	})
+	ap.mock.SetAlias("default", dbustypes.CollectionRef{Name: "login"}.Path())
+	service := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath)
+	session := openPlainSession(t, service)
+
+	t.Run("CreateItemOnAlias", func(t *testing.T) {
+		props := dbustypes.ItemProperties{Label: "token"}.Variants()
+		secret := dbustypes.Secret{Session: session, Value: []byte("s"), ContentType: "text/plain"}
+		call := ap.client.Object(dbustypes.BusName, testutil.DefaultAliasPath).Call(dbustypes.CollectionInterface.Member("CreateItem"), 0, props, secret, false)
+		require.Equal(t, []any{"access denied by trust rule: deny-login"}, requireDBusError(t, call.Err, dbustypes.AccessDenied).Body)
+	})
+	t.Run("GetSecretsWithAliasItem", func(t *testing.T) {
+		item := ap.mock.AddItem("token", nil, []byte("s"))
+		aliasItem := testutil.DefaultAliasPath + item[len(testutil.DefaultCollectionPath):]
+		call := service.Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{aliasItem}, session)
+		requireDBusError(t, call.Err, dbustypes.NoSuchObject)
+	})
+	t.Run("UnlockOnAlias", func(t *testing.T) {
+		call := service.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultAliasPath})
+		require.NoError(t, call.Err, "Unlock")
+		var unlocked []dbus.ObjectPath
+		var prompt dbus.ObjectPath
+		require.NoError(t, call.Store(&unlocked, &prompt), "store Unlock result")
+		assert.Equal(t, []dbus.ObjectPath{dbustypes.CollectionRef{Name: "login"}.Path()}, unlocked)
+	})
+	t.Run("DeleteOnAliasToNowhere", func(t *testing.T) {
+		ap.mock.SetAlias("default", dbustypes.NoObject)
+		call := ap.client.Object(dbustypes.BusName, testutil.DefaultAliasPath).Call(dbustypes.CollectionInterface.Member("Delete"), 0)
+		requireDBusError(t, call.Err, dbustypes.NoSuchObject)
+	})
+}
+
+// A write through an alias goes to the collection that the user approved, even
+// when a client moves the alias while the request waits.
+func TestAliasMovedDuringPrompt(t *testing.T) {
+	env := newTestEnv(t)
+	ap := env.startApprovalProxy(approval.ManagerConfig{})
+	service := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath)
+	session := openPlainSession(t, service)
+
+	props := dbustypes.ItemProperties{Label: "token"}.Variants()
+	secret := dbustypes.Secret{Session: session, Value: []byte("s"), ContentType: "text/plain"}
+	done := startCall(func() *dbus.Call {
+		return ap.client.Object(dbustypes.BusName, testutil.DefaultAliasPath).Call(dbustypes.CollectionInterface.Member("CreateItem"), 0, props, secret, false)
+	})
+	req := ap.events.pending(t)
+	require.Len(t, req.Items, 1)
+	require.Equal(t, dbustypes.CollectionName("default"), *req.Items[0].Collection)
+
+	moved := service.Call(dbustypes.ServiceInterface.Member("SetAlias"), 0, "default", dbustypes.CollectionRef{Name: "login"}.Path())
+	require.NoError(t, moved.Err, "SetAlias")
+	require.NoError(t, ap.mgr.Approve(req.ID), "approve")
+
+	item := requireCreatedItem(t, awaitCall(t, done))
+	ref, ok := dbustypes.ParseItemPath(item)
+	require.True(t, ok, "item path %s", item)
+	assert.Equal(t, dbustypes.CollectionRef{Name: "default"}, ref)
+}

@@ -187,10 +187,10 @@ func (p *Proxy) connect(frontConn, backendConn *dbus.Conn) (*connection, error) 
 func (c *connection) export() error {
 	h := c.h
 	service := &Service{properties{h, serviceObject{}}}
-	collection := &CollectionHandler{properties{h, collectionObjects{}}}
-	item := &ItemHandler{properties{h, itemObjects{}}}
+	collection := &CollectionHandler{h}
+	item := &ItemHandler{h}
 	prompt := NewPromptHandler(h.backendConn, h.logger)
-	subtreeProperties := NewSubtreePropertiesHandler(h.backendConn, h.sessions, h.logger)
+	treeProperties := properties{h, collectionTree{}}
 
 	if err := c.frontConn.Export(service, dbustypes.ServicePath, string(dbustypes.ServiceInterface)); err != nil {
 		return fmt.Errorf("export Service interface: %w", err)
@@ -211,7 +211,7 @@ func (c *connection) export() error {
 			return fmt.Errorf("export Collection subtree at %s: %w", prefix, err)
 		}
 
-		if err := c.frontConn.ExportSubtree(subtreeProperties, prefix, string(dbustypes.PropertiesInterface)); err != nil {
+		if err := c.frontConn.ExportSubtree(treeProperties, prefix, string(dbustypes.PropertiesInterface)); err != nil {
 			return fmt.Errorf("export Properties subtree at %s: %w", prefix, err)
 		}
 

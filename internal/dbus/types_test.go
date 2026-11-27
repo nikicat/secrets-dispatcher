@@ -9,28 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestCollectionOf(t *testing.T) {
-	type parsed struct {
-		ref CollectionRef
-		ok  bool
-	}
-	tests := []struct {
-		path dbus.ObjectPath
-		want parsed
-	}{
-		{"/org/freedesktop/secrets/collection/default/i123", parsed{CollectionRef{Name: "default"}, true}},
-		{"/org/freedesktop/secrets/collection/login/abc", parsed{CollectionRef{Name: "login"}, true}},
-		{"/org/freedesktop/secrets/collection/mykeys", parsed{CollectionRef{Name: "mykeys"}, true}},
-		{"/org/freedesktop/secrets/aliases/default", parsed{CollectionRef{Name: "default", Alias: true}, true}},
-		{"/org/freedesktop/secrets/session/s1", parsed{}},
-		{"", parsed{}},
-	}
-	for _, tt := range tests {
-		ref, ok := CollectionOf(tt.path)
-		assert.Equal(t, tt.want, parsed{ref, ok}, tt.path)
-	}
-}
-
 func TestParseCollectionAndItemPath(t *testing.T) {
 	type parsed struct {
 		ref CollectionRef
@@ -59,6 +37,19 @@ func TestParseCollectionAndItemPath(t *testing.T) {
 		ref, ok = ParseItemPath(path)
 		assert.Equal(t, tt.item, parsed{ref, ok}, "ParseItemPath(%q)", tt.path)
 	}
+}
+
+func TestCollectionAndItemPathRoundTrip(t *testing.T) {
+	for _, ref := range []CollectionRef{{Name: "login"}, {Name: "default", Alias: true}} {
+		got, ok := ParseCollectionPath(ref.Path())
+		assert.True(t, ok, "ParseCollectionPath(%q)", ref.Path())
+		assert.Equal(t, ref, got)
+		got, ok = ParseItemPath(ref.ItemPath("42"))
+		assert.True(t, ok, "ParseItemPath(%q)", ref.ItemPath("42"))
+		assert.Equal(t, ref, got)
+	}
+	assert.Equal(t, dbus.ObjectPath("/org/freedesktop/secrets/collection/login/42"), CollectionRef{Name: "login"}.ItemPath("42"))
+	assert.Equal(t, dbus.ObjectPath("/org/freedesktop/secrets/aliases/default"), CollectionRef{Name: "default", Alias: true}.Path())
 }
 
 func TestIsPromptPath(t *testing.T) {

@@ -66,41 +66,42 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 	caller, release := s.startApprovalCaller(msg)
 	defer release()
 
-	itemInfos := make([]approval.ItemInfo, len(items))
-	for i, path := range items {
-		itemInfos[i] = caller.itemInfo(path)
+	infos, dbusErr := caller.objectInfos(items)
+	if dbusErr != nil {
+		return nil, dbusErr
 	}
+	paths := infos.paths()
 
-	info := approval.RequestInfo{Items: itemInfos, Session: session, Type: approval.RequestTypeGetSecret}
+	info := approval.RequestInfo{Items: infos, Session: session, Type: approval.RequestTypeGetSecret}
 	upstreamCall, err := caller.requireApproval(info)
 	if err != nil {
-		s.logger.LogGetSecrets(caller.ctx, items, logging.ResultDenied, err)
+		s.logger.LogGetSecrets(caller.ctx, paths, logging.ResultDenied, err)
 		return nil, dbustypes.ErrAccessDenied(err.Error())
 	}
 
 	upstreamSession, ok := s.sessions.UpstreamSession(session)
 	if !ok {
-		s.logger.LogGetSecrets(context.Background(), items, logging.ResultError, dbustypes.ErrSessionNotFound(string(session)))
+		s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, dbustypes.ErrSessionNotFound(string(session)))
 		return nil, dbustypes.ErrSessionNotFound(string(session))
 	}
 
-	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("GetSecrets"), items, upstreamSession)
+	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("GetSecrets"), paths, upstreamSession)
 	var secrets map[dbus.ObjectPath]dbustypes.Secret
 	if err := call.Store(&secrets); err != nil {
-		s.logger.LogGetSecrets(context.Background(), items, logging.ResultError, err)
+		s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, err)
 		return nil, dbustypes.ErrFailed(err)
 	}
 
 	for path, secret := range secrets {
 		encoded, err := s.sessions.ForClient(session, secret)
 		if err != nil {
-			s.logger.LogGetSecrets(context.Background(), items, logging.ResultError, err)
+			s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, err)
 			return nil, sessionSecretError(session, err)
 		}
 		secrets[path] = encoded
 	}
 
-	s.logger.LogGetSecrets(context.Background(), items, logging.ResultOK, nil)
+	s.logger.LogGetSecrets(context.Background(), paths, logging.ResultOK, nil)
 	return secrets, nil
 }
 
@@ -108,25 +109,26 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 // Signature: Unlock(objects Array<ObjectPath>) -> (unlocked Array<ObjectPath>, prompt ObjectPath)
 func (s *Service) Unlock(msg dbus.Message, objects []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	caller := s.caller(msg)
-	infos := make([]approval.ItemInfo, len(objects))
-	for i, path := range objects {
-		infos[i] = caller.objectInfo(path)
+	infos, dbusErr := caller.objectInfos(objects)
+	if dbusErr != nil {
+		return nil, dbustypes.NoObject, dbusErr
 	}
+	paths := infos.paths()
 
 	upstreamCall, err := caller.passthrough(approval.RequestInfo{Items: infos, Type: approval.RequestTypeUnlock})
 	if err != nil {
 		return nil, dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
 	}
 
-	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("Unlock"), objects)
+	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("Unlock"), paths)
 	var unlocked []dbus.ObjectPath
 	var prompt dbus.ObjectPath
 	if err := call.Store(&unlocked, &prompt); err != nil {
-		s.logger.LogUnlock(context.Background(), objects, 0, logging.ResultError, err)
+		s.logger.LogUnlock(context.Background(), paths, 0, logging.ResultError, err)
 		return nil, dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
 
-	s.logger.LogUnlock(context.Background(), objects, len(unlocked), logging.ResultOK, nil)
+	s.logger.LogUnlock(context.Background(), paths, len(unlocked), logging.ResultOK, nil)
 	return unlocked, prompt, nil
 }
 

@@ -8,8 +8,15 @@ import (
 	"cmp"
 	"time"
 
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
+
+// Returns the named item in the named collection.
+func ItemInCollectionForTest(collection, name string) ItemInfo {
+	ref := dbustypes.CollectionRef{Name: dbustypes.CollectionName(collection)}
+	return ItemInfo{Path: string(ref.ItemPath(name)), Collection: &ref.Name}
+}
 
 // Returns a sender on the session bus whose invoker has the given command name
 // and executable. Request.AutoApprovable accepts it.

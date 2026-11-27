@@ -542,7 +542,7 @@ func TestCacheItemForSender_AutoApprovesRead(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Second})
 
 		caller := busSender(":1.200")
-		item := itemInCollection("default", "i123")
+		item := ItemInCollectionForTest("default", "i123")
 
 		mgr.CacheItemForSender(caller, item.Path)
 
@@ -557,7 +557,7 @@ func TestCacheItemForSender_DifferentSenderNotCached(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Second})
 
-		item := itemInCollection("default", "i123")
+		item := ItemInCollectionForTest("default", "i123")
 		mgr.CacheItemForSender(busSender(":1.200"), item.Path)
 
 		requirePrompts(t, mgr, RequestInfo{Items: []ItemInfo{item}, Session: "/s/1", Type: RequestTypeGetSecret, SenderInfo: busSender(":1.300")})
@@ -570,7 +570,7 @@ func TestCacheItemForSender_DifferentClientNotCached(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Second})
 
-		item := itemInCollection("default", "i123")
+		item := ItemInCollectionForTest("default", "i123")
 		mgr.CacheItemForSender(ClientClaim{Name: "a"}.Sender(":1.200"), item.Path)
 
 		caller := ClientClaim{Name: "b"}.Sender(":1.200")
@@ -584,7 +584,7 @@ func TestCacheItemForSender_NoSenderNotCached(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Second})
 
-		item := itemInCollection("default", "i123")
+		item := ItemInCollectionForTest("default", "i123")
 		mgr.CacheItemForSender(SenderInfo{}, item.Path)
 
 		requirePrompts(t, mgr, RequestInfo{Items: []ItemInfo{item}, Session: "/s/1", Type: RequestTypeGetSecret})
@@ -610,7 +610,7 @@ func TestClaimClient_RefusesAHeldName(t *testing.T) {
 }
 
 func TestReleaseClient_ApprovalsStayWithTheirClaim(t *testing.T) {
-	item := itemInCollection("default", "i123")
+	item := ItemInCollectionForTest("default", "i123")
 	read := func(s SenderInfo) RequestInfo {
 		return RequestInfo{Items: []ItemInfo{item}, Session: "/s/1", Type: RequestTypeGetSecret, SenderInfo: s}
 	}
@@ -688,16 +688,14 @@ func TestManager_EventOrder_CancelledContext(t *testing.T) {
 }
 
 func TestDropsChromeDummyWrite(t *testing.T) {
-	chromeItems := []ItemInfo{{
-		Path:       "/org/freedesktop/secrets/collection/default/123",
-		Label:      "Chrome Safe Storage",
-		Attributes: map[string]string{"xdg:schema": chromeDummySchema},
-	}}
-	normalItems := []ItemInfo{{
-		Path:       "/org/freedesktop/secrets/collection/default/456",
-		Label:      "My Secret",
-		Attributes: map[string]string{"xdg:schema": "org.gnome.keyring.Note"},
-	}}
+	chromeItem := ItemInCollectionForTest("default", "123")
+	chromeItem.Label = "Chrome Safe Storage"
+	chromeItem.Attributes = map[string]string{"xdg:schema": chromeDummySchema}
+	chromeItems := []ItemInfo{chromeItem}
+	normalItem := ItemInCollectionForTest("default", "456")
+	normalItem.Label = "My Secret"
+	normalItem.Attributes = map[string]string{"xdg:schema": "org.gnome.keyring.Note"}
+	normalItems := []ItemInfo{normalItem}
 
 	t.Run("enabled + write + matching schema", func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{IgnoreChromeDummy: true})
@@ -720,11 +718,10 @@ func TestDropsChromeDummyWrite(t *testing.T) {
 func TestRequireApproval_ChromeDummyWriteIgnored(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{IgnoreChromeDummy: true})
 
-	items := []ItemInfo{{
-		Path:       "/org/freedesktop/secrets/collection/default/123",
-		Label:      "Chrome Safe Storage",
-		Attributes: map[string]string{"xdg:schema": chromeDummySchema},
-	}}
+	item := ItemInCollectionForTest("default", "123")
+	item.Label = "Chrome Safe Storage"
+	item.Attributes = map[string]string{"xdg:schema": chromeDummySchema}
+	items := []ItemInfo{item}
 
 	prompted, err := mgr.RequireApproval(t.Context(), RequestInfo{Items: items, Session: "/session/1", Type: RequestTypeWrite, SenderInfo: SenderInfo{Client: "test-client"}})
 	require.ErrorIs(t, err, ErrIgnored)
@@ -814,7 +811,7 @@ func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {
 		Action:  RuleApprove,
 		Process: &ProcessMatcher{Unit: MustGlob("firefox.service")},
 	}}})
-	items := []ItemInfo{{Path: "/org/freedesktop/secrets/collection/default/1"}}
+	items := []ItemInfo{ItemInCollectionForTest("default", "1")}
 
 	// Genuine caller: comm is "firefox", real systemd unit is "firefox.service".
 	genuine := SenderInfo{Client: ClientLocal, InvokerName: "firefox", SystemdUnit: "firefox.service"}
@@ -923,10 +920,9 @@ func TestCheckTrustRules(t *testing.T) {
 	})
 
 	t.Run("match exe + collection for ignore", func(t *testing.T) {
-		items := []ItemInfo{{
-			Path:  "/org/freedesktop/secrets/collection/default/123",
-			Label: "Chrome Safe Storage",
-		}}
+		item := ItemInCollectionForTest("default", "123")
+		item.Label = "Chrome Safe Storage"
+		items := []ItemInfo{item}
 		rule, ok := mgr.CheckTrustRules(RequestInfo{
 			Items:      items,
 			Type:       RequestTypeWrite,
@@ -937,10 +933,9 @@ func TestCheckTrustRules(t *testing.T) {
 	})
 
 	t.Run("no match wrong collection", func(t *testing.T) {
-		items := []ItemInfo{{
-			Path:  "/org/freedesktop/secrets/collection/login/123",
-			Label: "Chrome Safe Storage",
-		}}
+		item := ItemInCollectionForTest("login", "123")
+		item.Label = "Chrome Safe Storage"
+		items := []ItemInfo{item}
 		rule, ok := mgr.CheckTrustRules(RequestInfo{
 			Items:      items,
 			Type:       RequestTypeWrite,
@@ -953,7 +948,7 @@ func TestCheckTrustRules(t *testing.T) {
 
 	t.Run("match unit glob", func(t *testing.T) {
 		rule, ok := mgr.CheckTrustRules(RequestInfo{
-			Items:      []ItemInfo{{Path: "/org/freedesktop/secrets/collection/default/1"}},
+			Items:      []ItemInfo{ItemInCollectionForTest("default", "1")},
 			Type:       RequestTypeGetSecret,
 			SenderInfo: gopassSender,
 		})
@@ -962,10 +957,9 @@ func TestCheckTrustRules(t *testing.T) {
 	})
 
 	t.Run("match label glob", func(t *testing.T) {
-		items := []ItemInfo{{
-			Path:  "/org/freedesktop/secrets/collection/default/1",
-			Label: "GitHub Token",
-		}}
+		item := ItemInCollectionForTest("default", "1")
+		item.Label = "GitHub Token"
+		items := []ItemInfo{item}
 		rule, ok := mgr.CheckTrustRules(RequestInfo{
 			Items:      items,
 			Type:       RequestTypeGetSecret,
@@ -986,11 +980,10 @@ func TestCheckTrustRules(t *testing.T) {
 	})
 
 	t.Run("match item attributes", func(t *testing.T) {
-		items := []ItemInfo{{
-			Path:       "/org/freedesktop/secrets/collection/default/1",
-			Label:      "WiFi Password",
-			Attributes: map[string]string{"xdg:schema": "org.gnome.keyring.NetworkPassword", "ssid": "home"},
-		}}
+		item := ItemInCollectionForTest("default", "1")
+		item.Label = "WiFi Password"
+		item.Attributes = map[string]string{"xdg:schema": "org.gnome.keyring.NetworkPassword", "ssid": "home"}
+		items := []ItemInfo{item}
 		rule, ok := mgr.CheckTrustRules(RequestInfo{
 			Items:      items,
 			Type:       RequestTypeGetSecret,
@@ -1010,11 +1003,10 @@ func TestCheckTrustRules(t *testing.T) {
 				},
 			}},
 		})
-		items := []ItemInfo{{
-			Path:       "/org/freedesktop/secrets/collection/default/1",
-			Label:      "token",
-			Attributes: map[string]string{"username": "kubelogin/tokencache/e91d908"},
-		}}
+		item := ItemInCollectionForTest("default", "1")
+		item.Label = "token"
+		item.Attributes = map[string]string{"username": "kubelogin/tokencache/e91d908"}
+		items := []ItemInfo{item}
 		rule, ok := m.CheckTrustRules(RequestInfo{
 			Items:      items,
 			Type:       RequestTypeGetSecret,
@@ -1145,10 +1137,9 @@ func TestTrustRules_RequireApproval_Ignore(t *testing.T) {
 		},
 	})
 
-	items := []ItemInfo{{
-		Path:       "/org/freedesktop/secrets/collection/default/1",
-		Attributes: map[string]string{"xdg:schema": chromeDummySchema},
-	}}
+	item := ItemInCollectionForTest("default", "1")
+	item.Attributes = map[string]string{"xdg:schema": chromeDummySchema}
+	items := []ItemInfo{item}
 	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Items:      items,
 		Session:    "/s/1",
@@ -1174,7 +1165,7 @@ func TestTrustRules_RequireApproval_Deny(t *testing.T) {
 	})
 
 	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
-		Items:      []ItemInfo{{Path: "/org/freedesktop/secrets/collection/default/1"}},
+		Items:      []ItemInfo{ItemInCollectionForTest("default", "1")},
 		Session:    "/s/1",
 		Type:       RequestTypeGetSecret,
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "epiphany-search", PID: 1}}},
@@ -1246,7 +1237,7 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 
 		// A matching working directory in the process chain approves the request.
 		_, err := mgr.RequireApproval(context.Background(), RequestInfo{
-			Items:   []ItemInfo{itemInCollection("default", "x")},
+			Items:   []ItemInfo{ItemInCollectionForTest("default", "x")},
 			Session: "/s/1",
 			Type:    RequestTypeGetSecret,
 			SenderInfo: SenderInfo{
@@ -1261,7 +1252,7 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 
 		// A working directory that does not match leaves the request to time out.
 		_, err = mgr.RequireApproval(context.Background(), RequestInfo{
-			Items:   []ItemInfo{itemInCollection("default", "x")},
+			Items:   []ItemInfo{ItemInCollectionForTest("default", "x")},
 			Session: "/s/1",
 			Type:    RequestTypeGetSecret,
 			SenderInfo: SenderInfo{
@@ -1318,12 +1309,12 @@ func TestRequireApproval_AutoApproved_AutoApproveRule(t *testing.T) {
 	mustAddRule(t, mgr, &Request{
 		ID:         "r1",
 		Type:       RequestTypeGetSecret,
-		Items:      []ItemInfo{{Path: "/org/freedesktop/secrets/collection/default/i1"}},
+		Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
 		SenderInfo: ghSender,
 	})
 
 	prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{
-		Items:      []ItemInfo{{Path: "/org/freedesktop/secrets/collection/default/i2"}},
+		Items:      []ItemInfo{ItemInCollectionForTest("default", "i2")},
 		Type:       RequestTypeGetSecret,
 		SenderInfo: ghSender,
 	})

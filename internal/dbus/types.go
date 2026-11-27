@@ -238,6 +238,21 @@ type CollectionRef struct {
 	Alias bool
 }
 
+// Returns the collection's path, which ParseCollectionPath reads back.
+func (r CollectionRef) Path() dbus.ObjectPath {
+	root := CollectionsPath
+	if r.Alias {
+		root = AliasesPath
+	}
+	return dbus.ObjectPath(root + "/" + string(r.Name))
+}
+
+// Returns the path of the given item in the collection, which ParseItemPath
+// reads back.
+func (r CollectionRef) ItemPath(item string) dbus.ObjectPath {
+	return r.Path() + dbus.ObjectPath("/"+item)
+}
+
 // Returns the collection that a collection path names. A collection path is
 // CollectionsPath/C or AliasesPath/C.
 func ParseCollectionPath(path dbus.ObjectPath) (CollectionRef, bool) {
@@ -294,13 +309,4 @@ func PromptPath(name string) dbus.ObjectPath {
 func IsPromptPath(path dbus.ObjectPath) bool {
 	name, ok := strings.CutPrefix(string(path), PromptsPath+"/")
 	return ok && name != ""
-}
-
-// Returns the collection that a collection path names or that an item path
-// lies in, or false for any other path.
-func CollectionOf(path dbus.ObjectPath) (CollectionRef, bool) {
-	if ref, ok := ParseCollectionPath(path); ok {
-		return ref, true
-	}
-	return ParseItemPath(path)
 }

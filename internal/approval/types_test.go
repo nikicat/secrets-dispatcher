@@ -130,6 +130,6 @@ func TestTrustRuleSearchAttributesMatchOnlySearch(t *testing.T) {
 // does not reach an ssh_sign key.
 func TestSecretMatcherCollectionNeedsCollection(t *testing.T) {
 	sm := &SecretMatcher{Collection: MustGlob("*")}
-	assert.True(t, sm.matchesItem(ItemInfo{Path: "/org/freedesktop/secrets/collection/login/1"}))
+	assert.True(t, sm.matchesItem(ItemInCollectionForTest("login", "1")))
 	assert.False(t, sm.matchesItem(SSHSignItem("SHA256:abc", "me@host", nil)))
 }

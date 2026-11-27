@@ -290,13 +290,6 @@ the run did not change, so the run planned it instead of fixing it.
   decoding with encoding/hex, and the systemd1 names as constants; proxy's
   realDBusClient.unitByPID calls it; unitpath.go and its hex helpers go
   (b12-13)
-- `internal/proxy/subtree.go:12-14` (speculative generality).
-  SubtreePropertiesHandler.sessions and .logger are never read, and localConn
-  holds the backend connection (proxy.go:193 passes h.backendConn). Unchanged
-  lines.
-  Fix: drop sessions and logger from the struct and constructor, rename
-  localConn to backendConn; moot if task xkve4 merges the type into properties
-  (b12-16)
 - `internal/proxy/tracker.go:76-92` (unparsed input). processSignals reads the
   NameOwnerChanged body by position (Body[0..2] with three type assertions)
   and writes the "a unique name lost its owner" rule inline (name[0] == ':'

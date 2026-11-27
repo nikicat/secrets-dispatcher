@@ -266,7 +266,7 @@ func TestWSHandler_BroadcastClient(t *testing.T) {
 func ghSecretRequest() *approval.Request {
 	return &approval.Request{
 		Type:       approval.RequestTypeGetSecret,
-		Items:      []approval.ItemInfo{{Path: "/org/freedesktop/secrets/collection/default/i1"}},
+		Items:      []approval.ItemInfo{approval.ItemInCollectionForTest("default", "i1")},
 		SenderInfo: approval.LocalSenderForTest("gh", "/usr/bin/gh"),
 	}
 }

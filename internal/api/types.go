@@ -33,13 +33,12 @@ type ItemInfo struct {
 
 // Returns the item as the API sends it.
 func convertItem(item approval.ItemInfo) ItemInfo {
-	return ItemInfo{Path: item.Path, Label: item.Label, Attributes: item.Attributes, Collection: item.CollectionName()}
+	return ItemInfo{Path: item.Path, Label: item.Label, Attributes: item.Attributes, Collection: item.Collection}
 }
 
-// Returns the item that convertItem was given. Collection is derived from Path,
-// so it is dropped.
+// Returns the item that convertItem was given.
 func (i ItemInfo) item() approval.ItemInfo {
-	return approval.ItemInfo{Path: i.Path, Label: i.Label, Attributes: i.Attributes}
+	return approval.ItemInfo{Path: i.Path, Label: i.Label, Attributes: i.Attributes, Collection: i.Collection}
 }
 
 // A request as the API sends it in a History entry. PendingRequest adds what

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -21,6 +22,7 @@ type MockSecretService struct {
 	items        map[dbus.ObjectPath]*MockItem
 	sessions     map[dbus.ObjectPath]bool
 	prompts      map[dbus.ObjectPath][]dbus.ObjectPath // the objects each prompt unlocks
+	aliases      map[string]dbus.ObjectPath            // the collection that ReadAlias gives for each alias
 	locked       bool                                  // the default collection (and all its items) is locked
 	lastWindowID string
 	sessionCtr   atomic.Uint64
@@ -43,15 +45,18 @@ func NewMockSecretService() *MockSecretService {
 		items:    make(map[dbus.ObjectPath]*MockItem),
 		sessions: make(map[dbus.ObjectPath]bool),
 		prompts:  make(map[dbus.ObjectPath][]dbus.ObjectPath),
+		aliases:  map[string]dbus.ObjectPath{"default": DefaultCollectionPath},
 	}
 }
 
+var defaultCollection = dbustypes.CollectionRef{Name: "default"}
+
 // The path of the one collection that the mock serves, which its default alias
 // names too.
-const DefaultCollectionPath dbus.ObjectPath = dbustypes.CollectionsPath + "/default"
+var DefaultCollectionPath = defaultCollection.Path()
 
 // The path of the mock's default alias.
-const DefaultAliasPath dbus.ObjectPath = dbustypes.AliasesPath + "/default"
+var DefaultAliasPath = dbustypes.CollectionRef{Name: "default", Alias: true}.Path()
 
 // Exports the mock's service, collections, items, sessions and prompts on the
 // given connection. Objects that calls create are served by subtrees, because an
@@ -218,16 +223,20 @@ func (m *MockSecretService) Lock(objects []dbus.ObjectPath) ([]dbus.ObjectPath, 
 	return objects, dbustypes.NoObject, nil
 }
 
-// ReadAlias returns the collection for an alias.
+// Returns the collection that the alias names, or NoObject. The alias "default"
+// names DefaultCollectionPath until SetAlias changes it.
 func (m *MockSecretService) ReadAlias(name string) (dbus.ObjectPath, *dbus.Error) {
-	if name == "default" {
-		return DefaultCollectionPath, nil
-	}
-	return dbustypes.NoObject, nil
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return cmp.Or(m.aliases[name], dbustypes.NoObject), nil
 }
 
-// SetAlias sets an alias (mock no-op).
+// Makes ReadAlias give the collection for the alias. It exports no new alias
+// path.
 func (m *MockSecretService) SetAlias(name string, collection dbus.ObjectPath) *dbus.Error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.aliases[name] = collection
 	return nil
 }
 
@@ -312,8 +321,13 @@ func (m *MockSecretService) Introspect() string {
 
 // AddItem adds a secret item to the mock store (for test setup).
 func (m *MockSecretService) AddItem(label string, attributes map[string]string, secret []byte) dbus.ObjectPath {
+	return m.addItem(defaultCollection.Name, label, attributes, secret)
+}
+
+// Adds a secret item to the given collection and returns its path.
+func (m *MockSecretService) addItem(collection dbustypes.CollectionName, label string, attributes map[string]string, secret []byte) dbus.ObjectPath {
 	id := m.itemCtr.Add(1)
-	path := dbus.ObjectPath(fmt.Sprintf("%s/%d", DefaultCollectionPath, id))
+	path := dbustypes.CollectionRef{Name: collection}.ItemPath(strconv.FormatUint(id, 10))
 
 	item := &MockItem{
 		Path:        path,
@@ -452,8 +466,19 @@ func (c *mockCollection) CreateItem(properties map[string]dbus.Variant, secret d
 	}
 
 	// Create new item
-	path := c.service.AddItem(label, props.Attributes, secret.Value)
+	path := c.service.addItem(c.collection(), label, props.Attributes, secret.Value)
 	return path, dbustypes.NoObject, nil
+}
+
+// Returns the collection that the path names now. An alias path names the
+// collection that ReadAlias gives at the time of the call, as in a real backend.
+func (c *mockCollection) collection() dbustypes.CollectionName {
+	ref, _ := dbustypes.ParseCollectionPath(c.path)
+	if ref.Alias {
+		target, _ := c.service.ReadAlias(string(ref.Name))
+		ref, _ = dbustypes.ParseCollectionPath(target)
+	}
+	return ref.Name
 }
 
 func (c *mockCollection) properties() map[string]dbus.Variant {

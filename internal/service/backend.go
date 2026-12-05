@@ -87,24 +87,15 @@ func (b *Backend) UnmarshalText(text []byte) error {
 func gopassExec() (systemd.Command, error) {
 	// gopass-secret ignores DBUS_SESSION_BUS_ADDRESS and crash-loops without
 	// --bus-address.
-	path, err := lookPathFunc("gopass-secret")
+	path, err := findProgram("gopass-secret")
 	if err != nil {
-		return nil, fmt.Errorf("find gopass-secret: %w", err)
+		return nil, err
 	}
 	return systemd.NewCommand(path, "service", "--bus-address", backendBus.Address()), nil
 }
 
-// Returns the path of gnome-keyring-daemon. Errors when it is not installed.
-func gnomeKeyringDaemon() (string, error) {
-	path, err := lookPathFunc("gnome-keyring-daemon")
-	if err != nil {
-		return "", fmt.Errorf("find gnome-keyring-daemon: %w", err)
-	}
-	return path, nil
-}
-
 func gnomeKeyringExec() (systemd.Command, error) {
-	path, err := gnomeKeyringDaemon()
+	path, err := findProgram("gnome-keyring-daemon")
 	if err != nil {
 		return nil, err
 	}

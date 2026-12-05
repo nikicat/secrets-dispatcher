@@ -89,11 +89,7 @@ func writeResolveError(w http.ResponseWriter, err error, notFound string) {
 }
 
 func (h *Handlers) HandleAutoApproveList(w http.ResponseWriter, r *http.Request) {
-	rules := h.resolver.Manager.ListAutoApproveRules()
-	if rules == nil {
-		rules = []approval.AutoApproveRule{}
-	}
-	writeJSON(w, rules)
+	writeJSON(w, h.resolver.Manager.ListAutoApproveRules())
 }
 
 // Adds a rule from the cancelled request that the body names.

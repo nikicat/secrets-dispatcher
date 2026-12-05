@@ -269,28 +269,16 @@ func (wsc *wsConnection) sendSnapshot() error {
 	h := wsc.handler
 
 	requests := pendingRequests(h.manager)
-
 	clients := h.clientProvider.Clients()
-
 	history := historyEntries(h.manager)
-
-	autoApproveRules := h.manager.ListAutoApproveRules()
-	if autoApproveRules == nil {
-		autoApproveRules = []approval.AutoApproveRule{}
-	}
-
-	trustedSigners := h.manager.ListTrustedSigners()
-	if trustedSigners == nil {
-		trustedSigners = []approval.TrustedSigner{}
-	}
 
 	msg := WSMessage{snapshotMsg{
 		Version:                    BuildVersion,
 		Requests:                   requests,
 		Clients:                    clients,
 		History:                    history,
-		AutoApproveRules:           autoApproveRules,
-		TrustedSigners:             trustedSigners,
+		AutoApproveRules:           h.manager.ListAutoApproveRules(),
+		TrustedSigners:             h.manager.ListTrustedSigners(),
 		TrustRules:                 trustRules(h.manager),
 		AutoApproveDurationSeconds: int(h.manager.AutoApproveDuration().Seconds()),
 		NotificationDelayMS:        int(h.notificationDelay.Milliseconds()),
@@ -419,24 +407,14 @@ func isConnClosedErr(err error) bool {
 	return false
 }
 
-// BroadcastClientConnected sends a client_connected message to all connections.
-func (h *WSHandler) BroadcastClientConnected(client proxy.ClientInfo) {
+// Sends a client_connected message to all connections.
+func (h *WSHandler) OnClientConnected(client proxy.ClientInfo) {
 	h.broadcast(WSMessage{clientConnectedMsg{client}})
 }
 
-// BroadcastClientDisconnected sends a client_disconnected message to all connections.
-func (h *WSHandler) BroadcastClientDisconnected(client proxy.ClientInfo) {
-	h.broadcast(WSMessage{clientDisconnectedMsg{client}})
-}
-
-// OnClientConnected implements proxy.ClientObserver.
-func (h *WSHandler) OnClientConnected(client proxy.ClientInfo) {
-	h.BroadcastClientConnected(client)
-}
-
-// OnClientDisconnected implements proxy.ClientObserver.
+// Sends a client_disconnected message to all connections.
 func (h *WSHandler) OnClientDisconnected(client proxy.ClientInfo) {
-	h.BroadcastClientDisconnected(client)
+	h.broadcast(WSMessage{clientDisconnectedMsg{client}})
 }
 
 // Queues the given message on every connection, as wsConnection.queue does.

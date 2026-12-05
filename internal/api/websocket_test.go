@@ -254,7 +254,7 @@ func TestWSHandler_BroadcastClient(t *testing.T) {
 	f.read(conn, wsmsg.Snapshot)
 
 	client := proxy.ClientInfo{Name: "new-client", SocketPath: "/new/socket"}
-	f.handler.BroadcastClientConnected(client)
+	f.handler.OnClientConnected(client)
 
 	msg := readMsg[clientConnectedMsg](f, conn)
 
@@ -355,7 +355,7 @@ func TestWSHandler_MultipleConnections(t *testing.T) {
 		conns = append(conns, conn)
 	}
 
-	f.handler.BroadcastClientConnected(proxy.ClientInfo{Name: "broadcast-client", SocketPath: "/broadcast"})
+	f.handler.OnClientConnected(proxy.ClientInfo{Name: "broadcast-client", SocketPath: "/broadcast"})
 
 	// All connections should receive the message
 	for _, conn := range conns {

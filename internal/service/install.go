@@ -124,7 +124,7 @@ type Options struct {
 	// serve topology and keeps every other setting. Nil reads and writes the
 	// default config file.
 	Config ConfigSource
-	// Start the service immediately after enabling.
+	// True if Install starts the units after enabling them.
 	Start bool
 	// Nil keeps the mode that the config already serves, or DefaultMode when it
 	// serves nothing (ARCHITECTURE.md, "Service setup").
@@ -196,6 +196,16 @@ func (h host) narrateFileChanges(changes []unitFileChange) {
 
 // Replaced in tests.
 var lookPathFunc = exec.LookPath
+
+// Returns the path of the named program on PATH. Errors when it is not
+// installed.
+func findProgram(name string) (string, error) {
+	path, err := lookPathFunc(name)
+	if err != nil {
+		return "", fmt.Errorf("find %s: %w", name, err)
+	}
+	return path, nil
+}
 
 // Installs and enables the service units of the install mode, and starts them
 // when opts.Start is set. A local or full install takes org.freedesktop.secrets over (ADR

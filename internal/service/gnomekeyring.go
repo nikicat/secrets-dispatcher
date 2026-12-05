@@ -57,7 +57,7 @@ func gkAutostart(dir textfile.Dir) managedFile {
 // restart it when it runs as a unit (ADR 0009). Errors when
 // gnome-keyring-daemon is not installed.
 func (f takeoverFiles) demoteSteps() ([]step, error) {
-	gkDaemon, err := gnomeKeyringDaemon()
+	gkDaemon, err := findProgram("gnome-keyring-daemon")
 	if err != nil {
 		return nil, err
 	}

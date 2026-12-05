@@ -787,17 +787,17 @@ func (m *Manager) activeRules() []AutoApproveRule {
 	return m.autoApproveRules
 }
 
-// Returns the auto-approve rules that have not expired.
+// Returns the auto-approve rules that have not expired, never nil.
 func (m *Manager) ListAutoApproveRules() []AutoApproveRule {
 	m.autoApproveMu.Lock()
 	defer m.autoApproveMu.Unlock()
 
-	return slices.Clone(m.activeRules())
+	return append([]AutoApproveRule{}, m.activeRules()...)
 }
 
-// Returns the configured trusted signers.
+// Returns the configured trusted signers, never nil.
 func (m *Manager) ListTrustedSigners() []TrustedSigner {
-	return m.trustedSigners
+	return append([]TrustedSigner{}, m.trustedSigners...)
 }
 
 // Adds an auto-approve rule made from the cancelled request with the given ID.

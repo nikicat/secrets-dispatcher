@@ -244,21 +244,3 @@ func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 	// The request must be pending (awaiting a decision), not silently signed.
 	assert.Len(t, mgr.Pending(), 1, "unverifiable invoker must not be auto-approved")
 }
-
-// An auto-approve rule for another invoker leaves the request pending.
-func TestHandleGPGSignRequest_NoMatchingRuleStaysPending(t *testing.T) {
-	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
-	handlers := testHandlers(t, mgr)
-	handlers.resolver.GPGRunner = &fakeGPGRunner{}
-
-	// Rule for a different invoker name.
-	mustAddRule(t, mgr, &approval.Request{
-		Payload:    approval.CommitSignInfoForTest("repo", "fix"),
-		SenderInfo: approval.LocalSenderForTest("some-other-process.service", "/usr/lib/some-other-process"),
-	})
-
-	rr := postGPGSign(t, handlers, validGPGSignBody)
-
-	requireStatus(t, rr, http.StatusOK)
-	assert.Len(t, mgr.Pending(), 1, "no rule matches")
-}

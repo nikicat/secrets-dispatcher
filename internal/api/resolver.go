@@ -24,8 +24,9 @@ func NewResolver(manager *approval.Manager, slowUpstream proxy.SlowUpstream) *Re
 	}
 }
 
-// Approve resolves a pending request. For GPG signing requests, it runs the
-// real gpg binary to produce the signature before approving.
+// Approves the pending request id. A gpg_sign request is approved with gpg's
+// result, failure included. Errors with approval.ErrNotFound when no request
+// with that id is pending.
 func (r *Resolver) Approve(id approval.RequestID) error {
 	pending, ok := r.Manager.GetPending(id)
 	if !ok {

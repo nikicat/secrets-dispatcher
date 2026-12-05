@@ -81,9 +81,9 @@ func (takeover) serve(rd config.RuntimeDir) config.TopologyConfig {
 }
 
 func (t takeover) units(execStart systemd.Command) (unitFiles, error) {
-	dbusDaemon, err := lookPathFunc("dbus-daemon")
+	dbusDaemon, err := findProgram("dbus-daemon")
 	if err != nil {
-		return nil, fmt.Errorf("find dbus-daemon: %w", err)
+		return nil, err
 	}
 	backendExec, err := t.backend.exec()
 	if err != nil {

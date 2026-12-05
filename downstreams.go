@@ -80,7 +80,7 @@ func (d *downstreams) Socket(s config.Socket) error {
 
 // Returns the clients of every downstream.
 func (d *downstreams) Clients() []proxy.ClientInfo {
-	var all []proxy.ClientInfo
+	all := []proxy.ClientInfo{}
 	for _, p := range d.providers {
 		all = append(all, p.Clients()...)
 	}

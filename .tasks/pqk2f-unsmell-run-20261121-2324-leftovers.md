@@ -1,70 +1,20 @@
 ---
-status: todo
+status: blocked
+deps: [Tb2mvr, Tkg7tz, T9nrgd]
 tags: [unsmell, refactor]
 ---
 # Leftovers of the 2026-11-21 23:24 unsmell run
 
 ## Goal
-Done when each item below is fixed as its "Fix" says. Items that extend an
+Done when every task in deps is closed. Items that extend an
 existing task (6qbjt, 9pz0t, gm1ah, h5fa0, nhmks, vf553) were added to that
 task, not here.
 
 ## State
-The 2026-11-22 batch fixed every other entry. Left: b4-15 and b9-13 wait on
-the user (body bound; reasons for the passthrough and Chrome-dummy rules);
-the rest are redesigns.
+Split into one task per remaining item, listed below and in deps; every
+other entry was fixed by earlier batches. The signed-object and passthrough
+steps wait on the user's answers. Found by the 2026-11-21 23:24 unsmell run.
 
-### approval
-
-- `internal/approval/signedobject.go` SignedObject.Parse and maxSignedLine
-  (inline generic machinery). Parse runs a bufio.Scanner, with a line bound of
-  maxSignedLine (1 MiB), over bytes that are already in memory, only to split
-  the header block from the body at the first empty line. The bound is the
-  only reason Parse can fail with something other than ErrNotSignable.
-  Fix: Split with bytes.Cut(o, []byte("\n\n")) and strings.Split for the
-  headers. maxSignedLine, its error, and the oversized-line cases in
-  `internal/approval/signedobject_test.go`,
-  `internal/approval/gpgsign_json_test.go` and `internal/api/gpgsign_test.go`
-  (TestHandleGPGSignRequest_OversizedLineRejected) go. This changes
-  behaviour: a long line is then accepted. Decide first whether the API should
-  bound the request body instead, since nothing else limits it. (b4-15)
-### sender
-
-- `internal/sender/sender.go` Info, `internal/proxy/senderinfo.go`
-  SenderInfoResolver.Resolve (algebraic blindness). Resolve's doc says it
-  returns "what the bus reports about the sender", but on a local bus with a
-  /proc chain it replaces info.PID with the invoker's PID. sender.Info.PID's
-  doc says "The PID of the invoker (procutil.Invoker)", which is false on a
-  forwarded bus or when /proc has no chain: the field then holds the D-Bus
-  connection's PID. One field holds two kinds of PID. Separately, Resolve
-  leaves a field at its zero value when the bus query for it fails, and only
-  UID (a pointer) can say "not resolved"; a zero PID, an empty InvokerName or
-  an empty SystemdUnit cannot be told apart from a real value.
-  Fix: sender.Info keeps the connection's PID and the invoker separately (for
-  example ConnectionPID plus an optional Invoker{PID, Name}), so that the
-  process matchers and the UI read the one they mean. The fields that a query
-  can fail to fill say so in their types (optional values), and Resolve's doc
-  no longer has to explain partial results. (rc3-d-20, u-longdocs)
-
-### proxy
-
-- `internal/proxy/handler.go` caller.passthrough,
-  `internal/approval/manager.go` Manager.Passthrough and
-  Manager.dropsChromeDummyWrite (restated code). Two decisions in the proxy
-  are recorded in no design doc. SearchItems (on the service and on a
-  collection) and Unlock go upstream without a prompt while deny and ignore
-  rules still apply, but ADR 0004 says every access is a separate request,
-  and ADR 0005, which Manager.Passthrough cites, does not cover this. Chrome
-  dummy-schema writes are dropped without asking, and nothing cites a reason.
-  Fix: Record both decisions in ADR 0004 (or a new ADR), then link the
-  passthrough and Chrome-dummy docs to them. The reasons have to come from the
-  user. (b9-13)
-Found by the 2026-11-21 23:24 unsmell run (b1-12, b1-13, b2-15, b2-16, b2-17,
-b2-18, x-15, rc3-a-14, b4-22, b4-23, b4-25, b7-8, rc2-c-6, x-2, s1-8, s1-1,
-s1-10, b5-15, x-12, rc3-b-7, b4-15, r1-17, rc3-d-20, b6-8, b8-16, b8-17, b8-19,
-b9-13, b9-21, b9-22, rc2-b-8, b9-23, b9-24, b10-14, rc2-d-14, b10-15, rc2-d-15,
-rc3-d-21, plus the user's Manager.List review note and the r3-collection and
-u-longdocs fix notes). Also planned by this run in other tasks: b1-11 (gm1ah),
-b4-16 (6qbjt), b4-20 and x-16 (h5fa0), b4-24 and rc2-c-13 (x9yi5), rc2-c-12
-(vf553), rc3-c-13 (nhmks), s1-6 and s1-7 (9pz0t). s1-16 is covered by hf9n2
-and v6m33.
+- Tb2mvr SignedObject.Parse runs a line scanner over bytes in memory
+- Tkg7tz sender.Info.PID holds two kinds of PID
+- T9nrgd The passthrough and Chrome-dummy decisions are recorded nowhere

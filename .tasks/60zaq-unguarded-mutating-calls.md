@@ -1,5 +1,6 @@
 ---
-status: todo
+status: blocked
+deps: [Tgqm39, Tefkvq, Tx67f8]
 tags: [security, proxy, approval]
 ---
 # Calls that change items, aliases and collections ask no rule
@@ -26,7 +27,10 @@ is asked about otherwise. Tests show that a deny rule stops each one.
   or the rules can be bypassed in two steps. (Found by the 2026-11-26 unsmell
   run, re-check 2, while fixing the alias bypasses.)
 
-## Next
-Decide the payload of each: the item and its new label or attributes; the
-alias with its old and new target; the new collection's label. Then decide
-whether a rule that approves reading an item also covers relabelling it.
+## State
+Split into one task per call, listed below and in deps. Each decides its
+own payload; the decision above applies to all three.
+
+- Tgqm39 Properties.Set on an item asks no rule
+- Tefkvq SetAlias asks no rule
+- Tx67f8 CreateCollection asks no rule

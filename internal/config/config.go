@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
@@ -331,6 +332,14 @@ func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 		IgnoreChromeDummy:   s.IgnoreChromeDummySecret,
 		TrustRules:          s.Rules,
 	}
+}
+
+// Returns where the process chains of requests end.
+func (s ServeSettings) ChainEnd() procutil.ChainEnd {
+	if s.TrimProcessChain {
+		return procutil.ChainToSessionStarter
+	}
+	return procutil.ChainToInit
 }
 
 // Returns the slow-upstream report settings, without the notifier.

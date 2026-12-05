@@ -537,33 +537,15 @@ func (c serveCmd) Run(ctx context.Context) error {
 
 	setDefaultLogger(settings.Serve.LogLevel, settings.Serve.LogFormat)
 
-	approvalMgr := approval.NewManager(settings.Serve.ManagerConfig())
+	// The function run cancels ctx only after Run returns. Stopping this
+	// AfterFunc first means a return without a signal logs nothing.
+	defer context.AfterFunc(ctx, func() {
+		slog.Info("received signal, shutting down", "cause", context.Cause(ctx))
+	})()
 
-	// Set up desktop notifications
-	var desktopNotifier *notification.DBusNotifier
-	var notifHandler *notification.Handler
-	slowUpstream := settings.Serve.SlowUpstream()
-	if settings.Serve.Notifications {
-		notifier, err := notification.NewDBusNotifier()
-		if err != nil {
-			slog.Warn("failed to create desktop notifier, notifications disabled", "error", err)
-		} else {
-			desktopNotifier = notifier
-			slowUpstream.Notifier = notification.NewSlowUpstreamNotifier(notifier)
-			slog.Debug("desktop notifications enabled")
-		}
-	}
-	resolver := api.NewResolver(approvalMgr, slowUpstream)
-	notificationDelay := time.Duration(settings.Serve.NotificationDelay)
-	if desktopNotifier != nil {
-		notifHandler = notification.NewHandler(desktopNotifier, resolver, notification.HandlerConfig{
-			ListenAddr:          settings.Listen,
-			ShowPIDs:            settings.Serve.ShowPIDs,
-			AutoApproveDuration: approvalMgr.AutoApproveDuration(),
-			NotificationDelay:   notificationDelay,
-		})
-		approvalMgr.Subscribe(notifHandler)
-	}
+	approvalMgr := approval.NewManager(settings.Serve.ManagerConfig())
+	resolver, stopNotifications := startResolver(ctx, settings, approvalMgr)
+	defer stopNotifications()
 
 	stateDir, err := settings.StateDir.OrDefault()
 	if err != nil {
@@ -573,86 +555,44 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create auth: %w", err)
 	}
-
-	// The function run cancels ctx only after Run returns. Stopping this
-	// AfterFunc first means a return without a signal logs nothing.
-	defer context.AfterFunc(ctx, func() {
-		slog.Info("received signal, shutting down", "cause", context.Cause(ctx))
-	})()
-
-	// Start notification action listener (needs ctx)
-	if desktopNotifier != nil {
-		go notifHandler.ListenActions(ctx, desktopNotifier.Actions())
-		defer desktopNotifier.Stop()
-	}
-
-	chainEnd := procutil.ChainToInit
-	if settings.Serve.TrimProcessChain {
-		chainEnd = procutil.ChainToSessionStarter
-	}
-	chains, err := sender.NewChainReader(chainEnd)
+	chains, err := sender.NewChainReader(settings.Serve.ChainEnd())
 	if err != nil {
 		return err
 	}
-	factory := proxy.NewFactory(settings.Serve.Upstream.Bus.Connect, approvalMgr, slowUpstream, chains)
+	factory := proxy.NewFactory(settings.Serve.Upstream.Bus.Connect, approvalMgr, resolver.SlowUpstream, chains)
 	down, err := newDownstreams(settings.Serve.Downstream, factory)
 	if err != nil {
 		return err
 	}
 	runners := down.Runners()
-
-	// Set up SSH agent proxy if configured
-	if ssh := settings.SSH; ssh != nil {
-		if ssh.Upstream == "" {
-			slog.Error("SSH agent proxy enabled but no upstream socket (set ssh.upstream in config or SSH_AUTH_SOCK)")
-		} else {
-			sshServer := sshagent.NewServer(*ssh, approvalMgr, chains, slog.Default())
-			runners = append(runners, sshServer.Run)
-			slog.Info("SSH agent proxy configured", "listen", ssh.Listen, "upstream", ssh.Upstream)
-		}
+	if run := sshRunner(settings.SSH, approvalMgr, chains); run != nil {
+		runners = append(runners, run)
 	}
 
-	// Create API server
 	apiServer, err := api.NewServer(api.ServerConfig{
 		Addr:              settings.Listen,
 		Resolver:          resolver,
 		Auth:              auth,
 		Chains:            chains,
-		NotificationDelay: notificationDelay,
+		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),
 		TestMode:          c.APIOnly,
 	}, down)
 	if err != nil {
 		return fmt.Errorf("create API server: %w", err)
 	}
-
-	// Serve the API socket in the runtime directory, except with --api-only.
 	if !c.APIOnly {
-		runtimeDir, err := config.LookupRuntimeDir()
-		if err != nil {
-			slog.Warn("the API socket will not be created", "error", err)
-		} else if err := apiServer.ServeAPISocket(runtimeDir); err != nil {
-			return fmt.Errorf("open API socket: %w", err)
-		} else {
-			slog.Info("API socket ready", "socket", runtimeDir.APISocket())
+		if err := serveAPISocket(apiServer); err != nil {
+			return err
 		}
 	}
-
-	// Start API server
 	if err := apiServer.Start(); err != nil {
 		return fmt.Errorf("start API server: %w", err)
 	}
 	slog.Info("API server started",
 		"url", apiServer.Addr().BaseURL(),
 		"cookie_file", stateDir.Cookie())
+	defer shutdownAPI(apiServer)
 
-	// Graceful shutdown of API server
-	defer func() {
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer shutdownCancel()
-		apiServer.Shutdown(shutdownCtx)
-	}()
-
-	// In API-only mode, just wait for shutdown signal
 	if c.APIOnly {
 		slog.Info("running in API-only mode (no D-Bus proxy)")
 		<-ctx.Done()
@@ -662,13 +602,80 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err := serveRemotes(apiServer, settings.Serve.Remotes); err != nil {
 		return fmt.Errorf("open remote socket: %w", err)
 	}
-
 	down.Subscribe(apiServer.WSHandler())
 
 	slog.Info("starting proxy topology",
 		"upstream", settings.Serve.Upstream.Bus.Type(),
 		"downstreams", len(settings.Serve.Downstream))
+	runAll(ctx, runners)
+	return nil
+}
 
+// Returns the resolver of the manager's requests and starts desktop
+// notifications of them when the settings turn them on. The returned func
+// stops the notifications.
+func startResolver(ctx context.Context, settings *config.Settings, approvalMgr *approval.Manager) (*api.Resolver, func()) {
+	slowUpstream := settings.Serve.SlowUpstream()
+	if !settings.Serve.Notifications {
+		return api.NewResolver(approvalMgr, slowUpstream), func() {}
+	}
+	notifier, err := notification.NewDBusNotifier()
+	if err != nil {
+		slog.Warn("failed to create desktop notifier, notifications disabled", "error", err)
+		return api.NewResolver(approvalMgr, slowUpstream), func() {}
+	}
+	slowUpstream.Notifier = notification.NewSlowUpstreamNotifier(notifier)
+	resolver := api.NewResolver(approvalMgr, slowUpstream)
+	handler := notification.NewHandler(notifier, resolver, notification.HandlerConfig{
+		ListenAddr:          settings.Listen,
+		ShowPIDs:            settings.Serve.ShowPIDs,
+		AutoApproveDuration: approvalMgr.AutoApproveDuration(),
+		NotificationDelay:   time.Duration(settings.Serve.NotificationDelay),
+	})
+	approvalMgr.Subscribe(handler)
+	go handler.ListenActions(ctx, notifier.Actions())
+	slog.Debug("desktop notifications enabled")
+	return resolver, notifier.Stop
+}
+
+// Returns the runner of the SSH agent proxy, or nil when it is not configured
+// or has no upstream agent.
+func sshRunner(ssh *config.SSHConfig, approvalMgr *approval.Manager, chains sender.ChainReader) runner {
+	if ssh == nil {
+		return nil
+	}
+	if ssh.Upstream == "" {
+		slog.Error("SSH agent proxy enabled but no upstream socket (set ssh.upstream in config or SSH_AUTH_SOCK)")
+		return nil
+	}
+	slog.Info("SSH agent proxy configured", "listen", ssh.Listen, "upstream", ssh.Upstream)
+	return sshagent.NewServer(*ssh, approvalMgr, chains, slog.Default()).Run
+}
+
+// Serves the API socket in the runtime directory. Without a runtime directory
+// it logs a warning and serves none.
+func serveAPISocket(apiServer *api.Server) error {
+	runtimeDir, err := config.LookupRuntimeDir()
+	if err != nil {
+		slog.Warn("the API socket will not be created", "error", err)
+		return nil
+	}
+	if err := apiServer.ServeAPISocket(runtimeDir); err != nil {
+		return fmt.Errorf("open API socket: %w", err)
+	}
+	slog.Info("API socket ready", "socket", runtimeDir.APISocket())
+	return nil
+}
+
+// Shuts the API server down, waiting up to 5 seconds for its requests.
+func shutdownAPI(apiServer *api.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	apiServer.Shutdown(ctx)
+}
+
+// Runs every runner until all of them return, logging their errors.
+func runAll(ctx context.Context, runners []runner) {
 	var wg sync.WaitGroup
 	for i, run := range runners {
 		wg.Go(func() {
@@ -678,7 +685,6 @@ func (c serveCmd) Run(ctx context.Context) error {
 		})
 	}
 	wg.Wait()
-	return nil
 }
 
 // Opens the signing socket of every configured remote.

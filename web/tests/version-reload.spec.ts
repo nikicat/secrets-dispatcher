@@ -1,14 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { expectConnected, startTestBackend } from "./fixtures/test-utils.mts";
 
-// These tests verify the version mismatch auto-reload functionality and the
-// session behavior across daemon restarts.
-//
-// Since sessions became server-side and in-memory (single-use login JWT fix),
-// a daemon restart revokes every browser session: the WebSocket reconnect hits
-// 401 and the UI drops to the login prompt instead of silently reloading. The
-// version-mismatch reload logic itself is exercised via WebSocket interception,
-// which can change the snapshot version without restarting the backend.
+// These tests verify the version mismatch auto-reload and the session across
+// daemon restarts. A restart ends every session, so the reload is tested by
+// rewriting the snapshot version instead.
 
 test.describe("Sessions Across Restart", () => {
   test("restart revokes browser session; fresh login recovers", async ({
@@ -35,7 +30,6 @@ test.describe("Sessions Across Restart", () => {
       });
       expect(reloadCount).toBe(0);
 
-      // A fresh login URL (new JWT, same master token) recovers the session.
       await backend.authenticate(page);
       await expect(page.getByText("No pending requests")).toBeVisible();
     } finally {
@@ -51,37 +45,15 @@ test.describe("Version Mismatch Auto-Reload", () => {
     const backend = await startTestBackend({ version: "real_version" });
 
     try {
-      // Rewrite the snapshot version per WS connection:
-      //   1st connect: "" (empty, like a dev build) — stored as the baseline
-      //   2nd connect: ""  — same version, must NOT reload
-      //   3rd connect: "version_new" — mismatch, must reload
+      // The first two connections report the same version, the third a new one.
       const versions = ["", "", "version_new"];
-      let connectCount = 0;
-      let currentRoute: import("@playwright/test").WebSocketRoute | null = null;
-
-      await page.routeWebSocket("**/api/v1/ws", (ws) => {
-        const version = versions[Math.min(connectCount, versions.length - 1)];
-        connectCount++;
-        currentRoute = ws;
-        const server = ws.connectToServer();
-        server.onMessage((message) => {
-          if (typeof message === "string") {
-            try {
-              const parsed = JSON.parse(message);
-              if (parsed.type === "snapshot") {
-                parsed.version = version;
-                ws.send(JSON.stringify(parsed));
-                return;
-              }
-            } catch {
-              /* not JSON */
-            }
-          }
-          ws.send(message);
-        });
+      let snapshots = 0;
+      const toPage = await backend.openWith(page, {
+        rewrite: (snapshot) => ({
+          ...snapshot,
+          version: versions[Math.min(snapshots++, versions.length - 1)],
+        }),
       });
-
-      await backend.authenticate(page);
       await expect(page.getByText("No pending requests")).toBeVisible();
 
       let reloadCount = 0;
@@ -90,14 +62,14 @@ test.describe("Version Mismatch Auto-Reload", () => {
       });
 
       // Force a reconnect with the SAME version — no reload expected.
-      currentRoute!.close({ code: 1006, reason: "test-induced drop" });
+      toPage.drop();
       await expectConnected(page, { timeout: 15000 });
       await page.waitForTimeout(1000);
       expect(reloadCount).toBe(0);
 
       // Force a reconnect with a DIFFERENT version — the page must reload.
       const reloadPromise = page.waitForEvent("load", { timeout: 15000 });
-      currentRoute!.close({ code: 1006, reason: "test-induced drop" });
+      toPage.drop();
       await reloadPromise;
 
       // After reload the session cookie is still valid (no restart happened),
@@ -112,47 +84,14 @@ test.describe("Version Mismatch Auto-Reload", () => {
     const backend = await startTestBackend({ version: "test_version" });
 
     try {
-      // Capture WebSocket messages
-      const wsMessages: unknown[] = [];
-
-      await page.exposeFunction("captureWSMessage", (data: string) => {
-        try {
-          wsMessages.push(JSON.parse(data));
-        } catch {
-          // Ignore non-JSON messages
-        }
+      let version: string | undefined;
+      await backend.openWith(page, {
+        rewrite: (snapshot) => {
+          version = snapshot.version;
+          return snapshot;
+        },
       });
-
-      // Inject WebSocket interceptor before page loads
-      await page.addInitScript(() => {
-        const OriginalWebSocket = window.WebSocket;
-        window.WebSocket = class extends OriginalWebSocket {
-          constructor(url: string | URL, protocols?: string | string[]) {
-            super(url, protocols);
-            this.addEventListener("message", (event) => {
-              // @ts-expect-error injected function
-              window.captureWSMessage(event.data);
-            });
-          }
-        };
-      });
-
-      await backend.authenticate(page);
-
-      // Wait for WebSocket connection and snapshot
-      await expect(page.getByText("No pending requests")).toBeVisible();
-
-      // Find the snapshot message
-      const snapshotMsg = wsMessages.find(
-        (msg: unknown) =>
-          typeof msg === "object" &&
-          msg !== null &&
-          "type" in msg &&
-          (msg as { type: string }).type === "snapshot",
-      ) as { type: string; version?: string } | undefined;
-
-      expect(snapshotMsg).toBeDefined();
-      expect(snapshotMsg?.version).toBe("test_version");
+      expect(version).toBe("test_version");
     } finally {
       await backend.cleanup();
     }

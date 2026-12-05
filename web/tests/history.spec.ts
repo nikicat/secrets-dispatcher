@@ -1,15 +1,15 @@
 import { expect, test } from "@playwright/test";
 import {
+  historyEntry,
   pendingRequest,
   startTestBackend,
-  type SecretRequestType,
   secretKind,
   type TestBackend,
+  testCommit,
 } from "./fixtures/test-utils.mts";
-import type { HistoryEntry, Resolution } from "../src/lib/types.ts";
+import type { HistoryEntry } from "../src/lib/types.ts";
 
 // These tests verify the history feature of the WebUI.
-// The tests in this file share one isolated backend instance.
 
 let backend: TestBackend;
 
@@ -22,21 +22,11 @@ test.afterAll(async () => {
 });
 
 test.describe("Request History API", () => {
-  // API-only tests that don't need UI authentication
+  test("log API endpoint returns empty array initially", async () => {
+    const res = await backend.api(`/api/v1/log`);
 
-  test("log API endpoint returns empty array initially", async ({
-    request,
-  }) => {
-    const token = await backend.getAuthToken();
-
-    const response = await request.get(`${backend.url}/api/v1/log`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    expect(response.status()).toBe(200);
-    const data = await response.json();
+    expect(res.status).toBe(200);
+    const data = await res.json();
     expect(data.entries).toEqual([]);
   });
 
@@ -45,43 +35,21 @@ test.describe("Request History API", () => {
     expect(response.status()).toBe(401);
   });
 
-  test("history entry has correct structure in API response", async ({
-    request,
-  }) => {
-    const token = await backend.getAuthToken();
+  test("a resolved request is in the log", async () => {
+    // Its own backend, so the log of the shared one stays empty.
+    const own = await startTestBackend();
+    try {
+      const id = await own.createGPGSignRequest(testCommit());
+      await own.resolve(id, "deny");
 
-    const response = await request.get(`${backend.url}/api/v1/log`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    expect(response.status()).toBe(200);
-    const data = await response.json();
-
-    // Verify response structure
-    expect(data).toHaveProperty("entries");
-    expect(Array.isArray(data.entries)).toBe(true);
-
-    // If there are entries, verify their structure
-    for (const entry of data.entries) {
-      expect(entry).toHaveProperty("request");
-      expect(entry).toHaveProperty("resolution");
-      expect(entry).toHaveProperty("resolved_at");
-
-      expect(entry.request).toHaveProperty("id");
-      expect(entry.request).toHaveProperty("client");
-      expect(entry.request).toHaveProperty("items");
-      expect(entry.request).toHaveProperty("session");
-
-      expect([
-        "approved",
-        "denied",
-        "expired",
-        "cancelled",
-        "auto_approved",
-        "ignored",
-      ]).toContain(entry.resolution);
+      const res = await own.api("/api/v1/log");
+      expect(res.status).toBe(200);
+      const { entries } = (await res.json()) as { entries: HistoryEntry[] };
+      const entry = entries.find((e) => e.request.id === id);
+      expect(entry?.resolution).toBe("denied");
+      expect(entry?.request.type).toBe("gpg_sign");
+    } finally {
+      await own.cleanup();
     }
   });
 });
@@ -173,51 +141,22 @@ test.describe("Request History UI", () => {
 });
 
 test.describe("Auto-Approved History Collapsing", () => {
-  function makeHistoryEntry(
-    id: string,
-    resolution: Resolution,
-    invokerName: string,
-    itemPath: string,
-    type: SecretRequestType = "get_secret",
-  ): HistoryEntry {
-    return {
-      request: pendingRequest({
-        id,
-        ...secretKind(type, {
-          path: itemPath,
-          label: `item-${id}`,
-          attributes: {},
-        }),
-        summary: `item-${id}`,
-        requester: { invoker_name: invokerName },
-      }),
-      resolution,
-      resolved_at: new Date().toISOString(),
-    };
-  }
-
   test("consecutive auto-approved entries are collapsed with count", async ({
     page,
   }) => {
     await backend.openWithHistory(page, [
-      makeHistoryEntry(
-        "aa-1",
-        "auto_approved",
-        "app.service",
-        "/org/freedesktop/secrets/collection/default/x",
-      ),
-      makeHistoryEntry(
-        "aa-2",
-        "auto_approved",
-        "app.service",
-        "/org/freedesktop/secrets/collection/default/x",
-      ),
-      makeHistoryEntry(
-        "aa-3",
-        "auto_approved",
-        "app.service",
-        "/org/freedesktop/secrets/collection/default/x",
-      ),
+      historyEntry("auto_approved", {
+        id: "aa-1",
+        requester: { invoker_name: "app.service" },
+      }),
+      historyEntry("auto_approved", {
+        id: "aa-2",
+        requester: { invoker_name: "app.service" },
+      }),
+      historyEntry("auto_approved", {
+        id: "aa-3",
+        requester: { invoker_name: "app.service" },
+      }),
     ]);
 
     await expect(page.getByText("Recent Activity (3)")).toBeVisible();
@@ -229,18 +168,14 @@ test.describe("Auto-Approved History Collapsing", () => {
 
   test("different invokers are not collapsed", async ({ page }) => {
     await backend.openWithHistory(page, [
-      makeHistoryEntry(
-        "aa-1",
-        "auto_approved",
-        "app-a.service",
-        "/org/freedesktop/secrets/collection/default/x",
-      ),
-      makeHistoryEntry(
-        "aa-2",
-        "auto_approved",
-        "app-b.service",
-        "/org/freedesktop/secrets/collection/default/x",
-      ),
+      historyEntry("auto_approved", {
+        id: "aa-1",
+        requester: { invoker_name: "app-a.service" },
+      }),
+      historyEntry("auto_approved", {
+        id: "aa-2",
+        requester: { invoker_name: "app-b.service" },
+      }),
     ]);
 
     await expect(page.getByText("Recent Activity (2)")).toBeVisible();
@@ -252,24 +187,18 @@ test.describe("Auto-Approved History Collapsing", () => {
     page,
   }) => {
     await backend.openWithHistory(page, [
-      makeHistoryEntry(
-        "aa-1",
-        "auto_approved",
-        "app.service",
-        "/org/freedesktop/secrets/collection/default/x",
-      ),
-      makeHistoryEntry(
-        "manual-1",
-        "approved",
-        "app.service",
-        "/org/freedesktop/secrets/collection/default/x",
-      ),
-      makeHistoryEntry(
-        "aa-2",
-        "auto_approved",
-        "app.service",
-        "/org/freedesktop/secrets/collection/default/x",
-      ),
+      historyEntry("auto_approved", {
+        id: "aa-1",
+        requester: { invoker_name: "app.service" },
+      }),
+      historyEntry("approved", {
+        id: "manual-1",
+        requester: { invoker_name: "app.service" },
+      }),
+      historyEntry("auto_approved", {
+        id: "aa-2",
+        requester: { invoker_name: "app.service" },
+      }),
     ]);
 
     await expect(page.getByText("Recent Activity (3)")).toBeVisible();
@@ -281,18 +210,18 @@ test.describe("Auto-Approved History Collapsing", () => {
   test("new auto-approved entry via WebSocket increments existing group", async ({
     page,
   }) => {
-    const itemPath = "/org/freedesktop/secrets/collection/default/x";
     const sendToPage = await backend.openWithHistory(page, [
-      makeHistoryEntry("aa-1", "auto_approved", "app.service", itemPath),
+      historyEntry("auto_approved", {
+        id: "aa-1",
+        requester: { invoker_name: "app.service" },
+      }),
     ]);
     sendToPage({
       type: "history_entry",
-      history_entry: makeHistoryEntry(
-        "aa-2",
-        "auto_approved",
-        "app.service",
-        itemPath,
-      ),
+      history_entry: historyEntry("auto_approved", {
+        id: "aa-2",
+        requester: { invoker_name: "app.service" },
+      }),
     });
 
     // Wait for the second entry to arrive and group

@@ -36,31 +36,17 @@ async function createRequest(
   return backend.createGPGSignRequest(testCommit(overrides), "focus-test");
 }
 
-/** Deny a request via API. */
-async function denyRequest(reqId: string): Promise<void> {
-  const token = await backend.getAuthToken();
-  await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-  });
+/** Logs the page in to the given backend and opens the request's focus view. */
+async function openFocused(
+  page: Page,
+  requestId: string,
+  on: TestBackend = backend,
+): Promise<void> {
+  await on.authenticate(page);
+  await page.goto(`${on.url}/?request=${requestId}`);
 }
 
-/** Cancel a request via API. */
-async function cancelRequest(reqId: string): Promise<void> {
-  const token = await backend.getAuthToken();
-  await fetch(`${backend.url}/api/v1/pending/${reqId}/cancel`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-  });
-}
-
-/** Authenticate page, then navigate to focus URL for given request ID. */
-async function openFocused(page: Page, requestId: string): Promise<void> {
-  await backend.authenticate(page);
-  await page.goto(`${backend.url}/?request=${requestId}`);
-}
-
-/** Spy on window.close() to capture calls without actually closing. */
+/** Records window.close() calls and keeps the window open. */
 async function spyWindowClose(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.__closeCalled = false;
@@ -70,7 +56,6 @@ async function spyWindowClose(page: Page): Promise<void> {
   });
 }
 
-/** Check whether window.close() was called. */
 function wasWindowCloseCalled(page: Page): Promise<boolean> {
   return page.evaluate(() => window.__closeCalled);
 }
@@ -88,7 +73,7 @@ test.describe("Focus Mode — Basic Display", () => {
     );
     await expect(page.locator(".card")).toHaveCount(1);
 
-    await denyRequest(reqId);
+    await backend.resolve(reqId, "deny");
   });
 
   test("shows a link back to the dashboard", async ({ page }) => {
@@ -104,7 +89,7 @@ test.describe("Focus Mode — Basic Display", () => {
     await expect(page).toHaveURL(`${backend.url}/`);
     await expect(page.getByText("Pending Requests (1)")).toBeVisible();
 
-    await denyRequest(reqId);
+    await backend.resolve(reqId, "deny");
   });
 
   test("hides sidebar and header actions", async ({ page }) => {
@@ -120,7 +105,7 @@ test.describe("Focus Mode — Basic Display", () => {
     await expect(page.locator(".sidebar")).not.toBeAttached();
     await expect(page.locator(".header-actions")).not.toBeAttached();
 
-    await denyRequest(reqId);
+    await backend.resolve(reqId, "deny");
   });
 
   test("does not show other pending requests", async ({ page }) => {
@@ -137,8 +122,8 @@ test.describe("Focus Mode — Basic Display", () => {
       "feat: request two",
     );
 
-    await denyRequest(reqId1);
-    await denyRequest(reqId2);
+    await backend.resolve(reqId1, "deny");
+    await backend.resolve(reqId2, "deny");
   });
 
   test("does not show history section", async ({ page }) => {
@@ -148,7 +133,7 @@ test.describe("Focus Mode — Basic Display", () => {
     await expect(page.locator(".card")).toBeVisible();
     await expect(page.locator(".history-section")).not.toBeVisible();
 
-    await denyRequest(reqId);
+    await backend.resolve(reqId, "deny");
   });
 });
 
@@ -189,7 +174,7 @@ test.describe("Focus Mode — Auto-close on Resolve", () => {
     await spyWindowClose(page);
 
     // Deny from outside (simulates another tab or notification button)
-    await denyRequest(reqId);
+    await backend.resolve(reqId, "deny");
 
     await expect.poll(() => wasWindowCloseCalled(page)).toBe(true);
   });
@@ -205,7 +190,7 @@ test.describe("Focus Mode — Cancel/Expire Keep Open", () => {
     await expect(page.locator(".card")).toBeVisible();
     await spyWindowClose(page);
 
-    await cancelRequest(reqId);
+    await backend.resolve(reqId, "cancel");
 
     await expect(page.getByText("Request is no longer pending")).toBeVisible();
     expect(await wasWindowCloseCalled(page)).toBe(false);
@@ -222,7 +207,7 @@ test.describe("Focus Mode — Invalid/Missing Request", () => {
 
   test("shows 'not found' for already-resolved request", async ({ page }) => {
     const reqId = await createRequest({ commit_msg: "feat: already resolved" });
-    await denyRequest(reqId);
+    await backend.resolve(reqId, "deny");
 
     await openFocused(page, reqId);
 
@@ -244,7 +229,7 @@ test.describe("Focus Mode — Auth Integration", () => {
       "feat: auth + focus",
     );
 
-    await denyRequest(reqId);
+    await backend.resolve(reqId, "deny");
   });
 });
 
@@ -265,24 +250,14 @@ test.describe("Focus Mode — Request Expiration", () => {
       "expire-test",
     );
 
-    // Authenticate and open focus page
-    await shortBackend.authenticate(page);
-
-    await page.goto(`${shortBackend.url}/?request=${reqId}`);
+    await openFocused(page, reqId, shortBackend);
     await expect(page.locator(".card")).toBeVisible();
-
-    // Install spy after page loads
-    await page.evaluate(() => {
-      window.__closeCalled = false;
-      window.close = () => {
-        window.__closeCalled = true;
-      };
-    });
+    await spyWindowClose(page);
 
     // Wait for expiration (2s timeout + buffer)
     await expect(page.getByText("Request is no longer pending")).toBeVisible();
 
     // Should NOT auto-close on expiration
-    expect(await page.evaluate(() => window.__closeCalled)).toBe(false);
+    expect(await wasWindowCloseCalled(page)).toBe(false);
   });
 });

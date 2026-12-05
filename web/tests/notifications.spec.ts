@@ -29,10 +29,8 @@ interface SpyState {
 const HIDDEN_GRANTED: SpyState = { permission: "granted", hidden: true };
 
 /**
- * Replaces `window.Notification` in every document the page loads with a spy.
- * The spy records each constructed notification in `window.__notificationCalls`
- * and reports `permission` as the permission state. When `hidden` is true,
- * `document.hidden` also reads true.
+ * Makes every document the page loads see a Notification spy with the given
+ * permission and visibility. notificationCalls reads what it recorded.
  */
 async function installNotificationSpy(page: Page, spy: SpyState) {
   await page.addInitScript(({ permission, hidden }) => {

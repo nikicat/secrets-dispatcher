@@ -1,7 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import {
+  autoApproveRule,
   choicesWithAutoApprove,
   choicesWithoutAutoApprove,
+  expiresIn,
+  historyEntry,
+  historyRow,
   pendingRequest,
   startTestBackend,
   type TestBackend,
@@ -15,6 +19,14 @@ import type {
 
 let backend: TestBackend;
 
+// Resolves once the rule timer shows a countdown and then a different one.
+async function expectTicks(timer: Locator): Promise<void> {
+  await expect(timer).toHaveText(/^\d+m \d+s$/);
+  const before = (await timer.textContent()) ?? "";
+  await expect(timer).not.toHaveText(before);
+  await expect(timer).toHaveText(/^\d+m \d+s$/);
+}
+
 test.beforeAll(async () => {
   backend = await startTestBackend();
 });
@@ -24,16 +36,11 @@ test.afterAll(async () => {
 });
 
 test.describe("Auto-Approve Rules API", () => {
-  test("auto-approve list returns empty array initially", async ({
-    request,
-  }) => {
-    const token = await backend.getAuthToken();
-    const response = await request.get(`${backend.url}/api/v1/auto-approve`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+  test("auto-approve list returns empty array initially", async () => {
+    const res = await backend.api(`/api/v1/auto-approve`);
 
-    expect(response.status()).toBe(200);
-    const data = await response.json();
+    expect(res.status).toBe(200);
+    const data = await res.json();
     expect(data).toEqual([]);
   });
 
@@ -61,21 +68,18 @@ test.describe("Auto-Approve Rules WebSocket", () => {
   });
 
   test("rules from snapshot appear in sidebar", async ({ page }) => {
-    const expiresAt = new Date(Date.now() + 90_000).toISOString();
+    const expiresAt = expiresIn(90_000);
 
     // Intercept real server snapshot and inject rules into it
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
         auto_approve_rules: [
-          {
+          autoApproveRule({
             id: "test-rule-1",
             invoker_name: "test-invoker",
-            invoker_exe: "/usr/bin/test-invoker",
-            request_type: "get_secret",
-            data: { collection: "default" },
             expires_at: expiresAt,
-          },
+          }),
         ],
       }),
     });
@@ -87,21 +91,20 @@ test.describe("Auto-Approve Rules WebSocket", () => {
   });
 
   test("rule_added message via WS adds rule to sidebar", async ({ page }) => {
-    const expiresAt = new Date(Date.now() + 90_000).toISOString();
+    const expiresAt = expiresIn(90_000);
 
     // Forward real WS but inject a rule_added message after snapshot
     await backend.openWith(page, {
       after: [
         {
           type: "auto_approve_rule_added",
-          auto_approve_rule: {
+          auto_approve_rule: autoApproveRule({
             id: "ws-rule-1",
             invoker_name: "ws-invoker",
-            invoker_exe: "/usr/bin/ws-invoker",
             request_type: "search",
             data: { attributes: { service: "login" } },
             expires_at: expiresAt,
-          },
+          }),
         },
       ],
     });
@@ -115,20 +118,19 @@ test.describe("Auto-Approve Rules WebSocket", () => {
   test("rule_removed message via WS removes rule from sidebar", async ({
     page,
   }) => {
-    const expiresAt = new Date(Date.now() + 120_000).toISOString();
+    const expiresAt = expiresIn(120_000);
 
     const sendToPage = await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
         auto_approve_rules: [
-          {
+          autoApproveRule({
             id: "rule-to-remove",
             invoker_name: "remove-me",
-            invoker_exe: "/usr/bin/remove-me",
             request_type: "search",
             data: { attributes: { service: "login" } },
             expires_at: expiresAt,
-          },
+          }),
         ],
       }),
     });
@@ -152,21 +154,18 @@ test.describe("Auto-Approve Rule Reset", () => {
   test("rule_added with same ID updates expiry instead of duplicating", async ({
     page,
   }) => {
-    const initialExpiry = new Date(Date.now() + 30_000).toISOString();
-    const resetExpiry = new Date(Date.now() + 120_000).toISOString();
+    const initialExpiry = expiresIn(30_000);
+    const resetExpiry = expiresIn(120_000);
 
     const sendToPage = await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
         auto_approve_rules: [
-          {
+          autoApproveRule({
             id: "reset-rule",
             invoker_name: "reset-invoker",
-            invoker_exe: "/usr/bin/reset-invoker",
-            request_type: "get_secret",
-            data: { collection: "default" },
             expires_at: initialExpiry,
-          },
+          }),
         ],
       }),
     });
@@ -180,14 +179,11 @@ test.describe("Auto-Approve Rule Reset", () => {
     // Simulate timer reset: backend sends rule_added with same ID, new expiry
     sendToPage({
       type: "auto_approve_rule_added",
-      auto_approve_rule: {
+      auto_approve_rule: autoApproveRule({
         id: "reset-rule",
         invoker_name: "reset-invoker",
-        invoker_exe: "/usr/bin/reset-invoker",
-        request_type: "get_secret",
-        data: { collection: "default" },
         expires_at: resetExpiry,
-      },
+      }),
     });
 
     // Should show ~2m remaining now (not ~30s)
@@ -199,21 +195,20 @@ test.describe("Auto-Approve Rule Reset", () => {
   });
 
   test("timer continues ticking after reset", async ({ page }) => {
-    const initialExpiry = new Date(Date.now() + 10_000).toISOString();
-    const resetExpiry = new Date(Date.now() + 65_000).toISOString();
+    const initialExpiry = expiresIn(10_000);
+    const resetExpiry = expiresIn(65_000);
 
     const sendToPage = await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
         auto_approve_rules: [
-          {
+          autoApproveRule({
             id: "tick-rule",
             invoker_name: "tick-invoker",
-            invoker_exe: "/usr/bin/tick-invoker",
             request_type: "search",
             data: {},
             expires_at: initialExpiry,
-          },
+          }),
         ],
       }),
     });
@@ -223,79 +218,58 @@ test.describe("Auto-Approve Rule Reset", () => {
     // Reset the timer with a longer expiry
     sendToPage({
       type: "auto_approve_rule_added",
-      auto_approve_rule: {
+      auto_approve_rule: autoApproveRule({
         id: "tick-rule",
         invoker_name: "tick-invoker",
-        invoker_exe: "/usr/bin/tick-invoker",
         request_type: "search",
         data: {},
         expires_at: resetExpiry,
-      },
+      }),
     });
 
     const timerEl = page.locator(".rule-expiry");
     await expect(timerEl).toHaveText(/^\d+m \d+s$/, { timeout: 3000 });
 
-    const textBefore = await timerEl.textContent();
-
-    // Wait for timer to tick
-    await page.waitForTimeout(3000);
-
-    const textAfter = await timerEl.textContent();
-    expect(textAfter).toMatch(/^\d+m \d+s$/);
-    expect(textAfter).not.toBe(textBefore);
+    await expectTicks(timerEl);
   });
 });
 
 test.describe("Auto-Approve Rule Timer", () => {
   test("rule expiry timer ticks down", async ({ page }) => {
-    const expiresAt = new Date(Date.now() + 65_000).toISOString();
+    const expiresAt = expiresIn(65_000);
 
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
         auto_approve_rules: [
-          {
+          autoApproveRule({
             id: "timer-rule",
             invoker_name: "timer-test",
-            invoker_exe: "/usr/bin/timer-test",
-            request_type: "get_secret",
             data: {},
             expires_at: expiresAt,
-          },
+          }),
         ],
       }),
     });
 
     await expect(page.getByText("timer-test")).toBeVisible();
 
-    const timerEl = page.locator(".rule-expiry");
-    const initialText = await timerEl.textContent();
-    expect(initialText).toMatch(/^\d+m \d+s$/);
-
-    // Wait 3 seconds for the timer to tick
-    await page.waitForTimeout(3000);
-
-    const updatedText = await timerEl.textContent();
-    expect(updatedText).toMatch(/^\d+m \d+s$/);
-    expect(updatedText).not.toBe(initialText);
+    await expectTicks(page.locator(".rule-expiry"));
   });
 
   test("expired rules are cleaned up automatically", async ({ page }) => {
-    const expiresAt = new Date(Date.now() + 2_000).toISOString();
+    const expiresAt = expiresIn(2_000);
 
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
         auto_approve_rules: [
-          {
+          autoApproveRule({
             id: "expiring-rule",
             invoker_name: "expiring-test",
-            invoker_exe: "/usr/bin/expiring-test",
-            request_type: "get_secret",
             data: {},
             expires_at: expiresAt,
-          },
+          }),
         ],
       }),
     });
@@ -346,10 +320,7 @@ test.describe("Approve and auto-approve", () => {
       }),
     });
 
-    const entry = (id: string) =>
-      page
-        .locator(".history-entry")
-        .filter({ has: page.locator(`.history-request-id[title="${id}"]`) });
+    const entry = (id: string) => historyRow(page, id);
     await expect(entry("local-req").locator(".btn-auto-approve")).toBeVisible();
     const remote = entry("remote-req");
     await expect(remote.locator(".history-resolution")).toBeVisible();
@@ -359,20 +330,17 @@ test.describe("Approve and auto-approve", () => {
   test("of similar requests offers a timer reset when a rule has the request's scope", async ({
     page,
   }) => {
-    const expiresAt = new Date(Date.now() + 90_000).toISOString();
+    const expiresAt = expiresIn(90_000);
     const scope = (exe: string): AutoApproveScope => ({
       invoker_exe: exe,
       request_type: "get_secret",
       data: { collection: "default" },
     });
-    const cancelled = (id: string, exe: string): HistoryEntry => ({
-      request: pendingRequest({
+    const cancelled = (id: string, exe: string): HistoryEntry =>
+      historyEntry("cancelled", {
         id,
         choices: choicesWithAutoApprove(scope(exe)),
-      }),
-      resolution: "cancelled",
-      resolved_at: new Date().toISOString(),
-    });
+      });
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
@@ -394,10 +362,7 @@ test.describe("Approve and auto-approve", () => {
     });
 
     const button = (id: string) =>
-      page
-        .locator(".history-entry")
-        .filter({ has: page.locator(`.history-request-id[title="${id}"]`) })
-        .locator(".btn-auto-approve");
+      historyRow(page, id).locator(".btn-auto-approve");
     await expect(button("same-exe")).toHaveText("Reset auto-approve timer");
     await expect(button("other-exe")).toHaveText("Auto-approve similar");
   });

@@ -10,14 +10,21 @@ import { createInterface } from "node:readline";
 import { createHmac, randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { preview, type PreviewServer } from "vite";
-import { expect, type Page, type WebSocketRoute } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type WebSocketRoute,
+} from "@playwright/test";
 import type {
+  AutoApproveRule,
   AutoApproveScope,
   Choice,
   HistoryEntry,
   SecretObject,
   PendingRequest,
   Requester,
+  Resolution,
   WSMessage,
   WSSnapshotMessage,
 } from "../../src/lib/types.ts";
@@ -59,6 +66,13 @@ export interface TestBackend {
     commit: CommitFields,
     client?: string,
   ) => Promise<string>;
+  /** Fetches the given API path as fetch does, with the backend's token. */
+  api: (path: string, init?: RequestInit) => Promise<Response>;
+  /**
+   * Resolves the pending request with the given ID as the action says. Errors
+   * when the API refuses.
+   */
+  resolve: (id: string, action: "approve" | "deny" | "cancel") => Promise<void>;
 }
 
 /** Settings that may change on each start of the backend, restarts included. */
@@ -67,8 +81,23 @@ export interface BackendOptions {
   version?: string;
 }
 
-/** Returns a login JWT signed with the given secret, as the backend expects. */
-export function generateJWT(secret: string): string {
+/** The claims of a login JWT. */
+export interface LoginClaims {
+  iat: number;
+  exp: number;
+  // Login JWTs are single-use, keyed by jti: without a fresh nonce the backend
+  // rejects every login after the first as a replay.
+  jti?: string;
+}
+
+/**
+ * Returns a login JWT signed with the given secret, with fresh claims that the
+ * given ones override.
+ */
+export function generateJWT(
+  secret: string,
+  overrides: Partial<LoginClaims> = {},
+): string {
   const header = Buffer.from(
     JSON.stringify({ alg: "HS256", typ: "JWT" }),
   ).toString("base64url");
@@ -77,10 +106,9 @@ export function generateJWT(secret: string): string {
   const claims = Buffer.from(
     JSON.stringify({
       iat: now,
-      exp: now + 300, // 5 minutes
-      // Login JWTs are single-use, keyed by jti: without a fresh nonce the
-      // backend rejects every login after the first as a replay.
+      exp: now + 300,
       jti: randomBytes(16).toString("hex"),
+      ...overrides,
     }),
   ).toString("base64url");
 
@@ -90,6 +118,13 @@ export function generateJWT(secret: string): string {
     .digest("base64url");
 
   return `${signingInput}.${signature}`;
+}
+
+/** Returns the History row of the request with the given ID. */
+export function historyRow(page: Page, id: string): Locator {
+  return page
+    .locator(".history-entry")
+    .filter({ has: page.locator(`.history-request-id[title="${id}"]`) });
 }
 
 /** Resolves once the page shows its connected client. */
@@ -194,6 +229,44 @@ export type RequestFields = Partial<
     requester?: Partial<Requester>;
   };
 
+/** Returns the time the given number of milliseconds from now, as the API writes it. */
+export function expiresIn(ms: number): string {
+  return new Date(Date.now() + ms).toISOString();
+}
+
+/**
+ * Returns a history entry that ended now as the resolution says, of a request
+ * that has the given fields over pendingRequest's defaults.
+ */
+export function historyEntry(
+  resolution: Resolution,
+  fields: RequestFields = {},
+): HistoryEntry {
+  return {
+    request: pendingRequest(fields),
+    resolution,
+    resolved_at: new Date().toISOString(),
+  };
+}
+
+/**
+ * Returns an auto-approve rule with the given ID and invoker name, which runs
+ * /usr/bin/<invoker_name> and covers get_secret requests on the default
+ * collection for 90s, unless the other given fields say otherwise.
+ */
+export function autoApproveRule(
+  fields: Pick<AutoApproveRule, "id" | "invoker_name"> &
+    Partial<AutoApproveRule>,
+): AutoApproveRule {
+  return {
+    invoker_exe: `/usr/bin/${fields.invoker_name}`,
+    request_type: "get_secret",
+    data: { collection: "default" },
+    expires_at: expiresIn(90_000),
+    ...fields,
+  } as AutoApproveRule;
+}
+
 /** The choices of a request whose auto-approve rule gets the given scope. */
 export function choicesWithAutoApprove(scope: AutoApproveScope): Choice[] {
   return [{ id: "approve" }, { id: "auto_approve", scope }, { id: "deny" }];
@@ -249,8 +322,11 @@ export interface SnapshotEdit {
   after?: WSMessage[];
 }
 
-/** Sends a message to the page on its latest WebSocket connection. */
-export type SendToPage = (message: WSMessage) => void;
+/**
+ * Sends a message to the page on its latest WebSocket connection. drop()
+ * closes that connection as a network failure would, so the page reconnects.
+ */
+export type SendToPage = ((message: WSMessage) => void) & { drop: () => void };
 
 /**
  * Connects the page's WebSocket to the backend, with each snapshot rewritten
@@ -275,10 +351,14 @@ async function routeSnapshot(
       for (const next of after) ws.send(JSON.stringify(next));
     });
   });
-  return (message) => {
+  const opened = (): WebSocketRoute => {
     if (!latest) throw new Error("the page has not opened its WebSocket");
-    latest.send(JSON.stringify(message));
+    return latest;
   };
+  return Object.assign(
+    (message: WSMessage) => opened().send(JSON.stringify(message)),
+    { drop: () => opened().close({ code: 1006, reason: "test-induced drop" }) },
+  );
 }
 
 /** Returns `message` as a snapshot, or null for any other frame. */
@@ -508,6 +588,12 @@ export async function startTestBackend(
   const getAuthToken = async (): Promise<string> =>
     (await readFile(backend.cookieFile, "utf-8")).trim();
 
+  const api = async (path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${await getAuthToken()}`);
+    return fetch(`${url}${path}`, { ...init, headers });
+  };
+
   const generateLoginURL = async (): Promise<string> =>
     `${url}/?token=${generateJWT(await getAuthToken())}`;
 
@@ -538,13 +624,19 @@ export async function startTestBackend(
       await expect(page.getByText("Recent Activity")).toBeVisible();
       return sendToPage;
     },
-    createGPGSignRequest: async (commit, client = "test-repo") => {
-      const res = await fetch(`${url}/api/v1/gpg-sign/request`, {
+    api,
+    resolve: async (id, action) => {
+      const res = await api(`/api/v1/pending/${id}/${action}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${await getAuthToken()}`,
-        },
+      });
+      if (!res.ok) {
+        throw new Error(`POST ${action} of ${id} failed: ${res.status}`);
+      }
+    },
+    createGPGSignRequest: async (commit, client = "test-repo") => {
+      const res = await api("/api/v1/gpg-sign/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           client,
           gpg_sign_info: {

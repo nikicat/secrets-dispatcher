@@ -5,11 +5,8 @@ import {
   type TestBackend,
 } from "./fixtures/test-utils.mts";
 import { expect, test } from "@playwright/test";
-import { Buffer } from "node:buffer";
-import { createHmac } from "node:crypto";
 
 // These tests verify the authentication flow of the WebUI.
-// The tests in this file share one isolated backend instance.
 
 let backend: TestBackend;
 
@@ -109,24 +106,9 @@ test.describe("Authentication", () => {
   test("auth endpoint rejects correctly signed JWT without jti", async ({
     request,
   }) => {
-    // Login JWTs are single-use, keyed by jti. A token without one (the
-    // pre-single-use format) must be rejected as malformed rather than
-    // letting "" act as the shared nonce.
-    const token = await backend.getAuthToken();
-
-    const header = Buffer.from(
-      JSON.stringify({ alg: "HS256", typ: "JWT" }),
-    ).toString("base64url");
-    const now = Math.floor(Date.now() / 1000);
-    const claims = Buffer.from(
-      JSON.stringify({ iat: now, exp: now + 300 }),
-    ).toString("base64url");
-
-    const signingInput = `${header}.${claims}`;
-    const signature = createHmac("sha256", token)
-      .update(signingInput)
-      .digest("base64url");
-    const jwt = `${signingInput}.${signature}`;
+    // Without a jti, "" would act as one shared nonce, so the token is rejected
+    // as malformed.
+    const jwt = generateJWT(await backend.getAuthToken(), { jti: undefined });
 
     const response = await request.post(`${backend.url}/api/v1/auth`, {
       data: { token: jwt },

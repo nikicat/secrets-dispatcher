@@ -6,7 +6,6 @@ import {
 } from "./fixtures/test-utils.mts";
 
 // These tests verify the approval flow of the WebUI.
-// The tests in this file share one isolated backend instance.
 
 let backend: TestBackend;
 
@@ -71,71 +70,36 @@ test.describe("Approval Flow", () => {
     expect(status.pending_count).toBe(0);
   });
 
-  test("pending list returns empty array in API-only mode", async ({
-    request,
-  }) => {
+  test("pending list returns empty array in API-only mode", async () => {
     // Get auth cookie
-    const token = await backend.getAuthToken();
+    const res = await backend.api(`/api/v1/pending`);
 
-    // Make authenticated request using Bearer token
-    const response = await request.get(`${backend.url}/api/v1/pending`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    expect(response.status()).toBe(200);
-    const data = await response.json();
+    expect(res.status).toBe(200);
+    const data = await res.json();
     expect(data.requests).toEqual([]);
   });
 
-  test("approve endpoint returns 404 for nonexistent request", async ({
-    request,
-  }) => {
-    const token = await backend.getAuthToken();
-
-    const response = await request.post(
-      `${backend.url}/api/v1/pending/nonexistent-id/approve`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      },
-    );
-
-    expect(response.status()).toBe(404);
-  });
-
-  test("deny endpoint returns 404 for nonexistent request", async ({
-    request,
-  }) => {
-    const token = await backend.getAuthToken();
-
-    const response = await request.post(
-      `${backend.url}/api/v1/pending/nonexistent-id/deny`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      },
-    );
-
-    expect(response.status()).toBe(404);
-  });
-
-  test("pending list response has the request envelope", async ({
-    request,
-  }) => {
-    const token = await backend.getAuthToken();
-
-    const response = await request.get(`${backend.url}/api/v1/pending`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+  test("approve endpoint returns 404 for nonexistent request", async () => {
+    const res = await backend.api(`/api/v1/pending/nonexistent-id/approve`, {
+      method: "POST",
     });
 
-    expect(response.status()).toBe(200);
-    const data = await response.json();
+    expect(res.status).toBe(404);
+  });
+
+  test("deny endpoint returns 404 for nonexistent request", async () => {
+    const res = await backend.api(`/api/v1/pending/nonexistent-id/deny`, {
+      method: "POST",
+    });
+
+    expect(res.status).toBe(404);
+  });
+
+  test("pending list response has the request envelope", async () => {
+    const res = await backend.api(`/api/v1/pending`);
+
+    expect(res.status).toBe(200);
+    const data = await res.json();
 
     expect(data).toHaveProperty("requests");
     expect(Array.isArray(data.requests)).toBe(true);

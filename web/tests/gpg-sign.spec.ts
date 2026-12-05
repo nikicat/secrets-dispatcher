@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
 import {
+  historyRow,
   pendingRequest,
   secretKind,
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
+import type { PendingListResponse } from "../src/lib/types.ts";
 
 // These tests verify GPG commit signing approval flow in the WebUI.
 // They exercise the /api/v1/gpg-sign/request endpoint and the UI rendering
@@ -22,7 +24,6 @@ test.afterAll(async () => {
 
 test.describe("GPG Sign API", () => {
   test("POST creates a pending gpg_sign request", async () => {
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "myrepo",
       commit_msg: "feat: add login",
@@ -34,46 +35,27 @@ test.describe("GPG Sign API", () => {
     expect(reqId).toBeTruthy();
 
     // Verify it appears in the pending list.
-    const pending = await fetch(`${backend.url}/api/v1/pending`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = (await pending.json()) as {
-      requests: Array<{
-        id: string;
-        type: string;
-        data: { key_id: string };
-      }>;
-    };
+    const pending = await backend.api(`/api/v1/pending`);
+    const data = (await pending.json()) as PendingListResponse;
     const found = data.requests.find((r) => r.id === reqId);
-    expect(found).toBeTruthy();
-    expect(found!.type).toBe("gpg_sign");
-    expect(found!.data.key_id).toBe("ABCD1234");
+    expect(found?.type).toBe("gpg_sign");
+    expect(found?.type === "gpg_sign" && found.data.key_id).toBe("ABCD1234");
 
     // Clean up: deny so it doesn't leak into other tests.
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("POST without gpg_sign_info returns 400", async () => {
-    const token = await backend.getAuthToken();
-    const res = await fetch(`${backend.url}/api/v1/gpg-sign/request`, {
+    const res = await backend.api(`/api/v1/gpg-sign/request`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ client: "test" }),
     });
     expect(res.status).toBe(400);
   });
 
   test("GET returns 405 Method Not Allowed", async () => {
-    const token = await backend.getAuthToken();
-    const res = await fetch(`${backend.url}/api/v1/gpg-sign/request`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await backend.api(`/api/v1/gpg-sign/request`);
     expect(res.status).toBe(405);
   });
 });
@@ -81,7 +63,6 @@ test.describe("GPG Sign API", () => {
 test.describe("GPG Sign Card Rendering", () => {
   test("shows GPG Sign badge and commit subject", async ({ page }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "my-app",
       commit_msg: "fix: resolve null pointer in parser",
@@ -120,15 +101,11 @@ test.describe("GPG Sign Card Rendering", () => {
     await expect(card.getByRole("button", { name: "Deny" })).toBeVisible();
 
     // Cleanup.
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("shows multi-line commit body behind toggle", async ({ page }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "my-app",
       commit_msg:
@@ -165,15 +142,11 @@ test.describe("GPG Sign Card Rendering", () => {
       "refresh token rotation",
     );
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("shows different committer in More details", async ({ page }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "collab-repo",
       commit_msg: "docs: update readme",
@@ -197,10 +170,7 @@ test.describe("GPG Sign Card Rendering", () => {
     await expect(details).toContainText("Committer:");
     await expect(details).toContainText("Bob");
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 });
 
@@ -209,7 +179,6 @@ test.describe("GPG Sign Corner Cases", () => {
     page,
   }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "new-project",
       commit_msg: "Initial commit",
@@ -231,15 +200,11 @@ test.describe("GPG Sign Corner Cases", () => {
     await card.locator(".secondary-meta summary").click();
     await expect(card.locator(".secondary-meta")).not.toContainText("Parent:");
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("empty commit — no file changes but has parent", async ({ page }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "my-repo",
       commit_msg: "chore: empty commit for CI trigger",
@@ -263,15 +228,11 @@ test.describe("GPG Sign Corner Cases", () => {
     await card.locator(".secondary-meta summary").click();
     await expect(card.locator(".secondary-meta")).toContainText("abc123def456");
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("merge commit — message style and parent hash", async ({ page }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "main-repo",
       commit_msg: "Merge branch 'feature/auth' into main",
@@ -297,17 +258,13 @@ test.describe("GPG Sign Corner Cases", () => {
     await card.locator(".secondary-meta summary").click();
     await expect(card.locator(".secondary-meta")).toContainText("aaa111bbb222");
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("amend commit — same author, different committer timestamp", async ({
     page,
   }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "my-repo",
       commit_msg: "fix: correct typo in handler",
@@ -332,17 +289,13 @@ test.describe("GPG Sign Corner Cases", () => {
     await expect(card.locator(".secondary-meta")).toContainText("Committer:");
     await expect(card.locator(".secondary-meta")).toContainText("1700001000");
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("many changed files — shows first 5 then expandable overflow", async ({
     page,
   }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const files = Array.from({ length: 8 }, (_, i) => `src/file${i + 1}.go`);
     const reqId = await backend.createGPGSignRequest({
       repo_name: "big-change",
@@ -380,15 +333,11 @@ test.describe("GPG Sign Corner Cases", () => {
     await expect(moreFiles).toContainText("src/file6.go");
     await expect(moreFiles).toContainText("src/file8.go");
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("single-line commit — no body toggle shown", async ({ page }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "my-repo",
       commit_msg: "chore: bump version to 1.2.3",
@@ -404,15 +353,11 @@ test.describe("GPG Sign Corner Cases", () => {
     // No "Show full message" toggle for single-line messages.
     await expect(card.locator(".commit-body-toggle")).not.toBeVisible();
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("empty commit message", async ({ page }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "my-repo",
       commit_msg: "",
@@ -431,17 +376,13 @@ test.describe("GPG Sign Corner Cases", () => {
     // No body toggle.
     await expect(card.locator(".commit-body-toggle")).not.toBeVisible();
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("same author and committer — committer hidden in details", async ({
     page,
   }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "my-repo",
       commit_msg: "test: same identity",
@@ -460,10 +401,7 @@ test.describe("GPG Sign Corner Cases", () => {
       "Committer:",
     );
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 
   test("process chain rendered when sender has process_chain", async ({
@@ -573,7 +511,7 @@ test.describe("GPG Sign Approval Flow", () => {
     page,
   }) => {
     await backend.authenticate(page);
-    await backend.createGPGSignRequest({
+    const reqId = await backend.createGPGSignRequest({
       repo_name: "my-repo",
       commit_msg: "feat: to be approved",
       author: "Dev <dev@example.com> 1700000000 +0000",
@@ -589,8 +527,8 @@ test.describe("GPG Sign Approval Flow", () => {
     // but the request should still be resolved and removed from pending.
     await card.getByRole("button", { name: "Approve", exact: true }).click();
 
-    // Card should disappear (either approved or gpg-failed, both resolve).
     await expect(card).not.toBeVisible();
+    await expect(historyRow(page, reqId)).toBeVisible();
   });
 
   test("WebSocket delivers request_created for gpg_sign", async ({ page }) => {
@@ -600,7 +538,6 @@ test.describe("GPG Sign Approval Flow", () => {
     await expect(page.getByText("No pending requests")).toBeVisible();
 
     // Create a request via API — UI should get it via WebSocket.
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "ws-test",
       commit_msg: "chore: test websocket delivery",
@@ -616,9 +553,6 @@ test.describe("GPG Sign Approval Flow", () => {
       "chore: test websocket delivery",
     );
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 });

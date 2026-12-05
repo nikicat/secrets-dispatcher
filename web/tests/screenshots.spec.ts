@@ -260,25 +260,16 @@ test.describe("Screenshots", () => {
       after: [secretRequest, gpgSignRequest],
     });
 
-    // Wait for both pending cards to appear.
     await expect(page.locator(".card")).toHaveCount(2);
-
-    // Wait for history to render.
     await expect(page.getByText("Recent Activity")).toBeVisible();
 
-    // Expand the GPG sign commit body for a richer screenshot.
-    const gpgCard = page.locator(".card--gpg_sign");
-    const bodyToggle = gpgCard.locator(".commit-body-toggle summary");
-    if (await bodyToggle.isVisible()) {
-      await bodyToggle.click();
-    }
-
-    // Small pause for animations to settle.
-    await page.waitForTimeout(500);
+    // Expand the commit body for a richer screenshot.
+    await page.locator(".card--gpg_sign .commit-body-toggle summary").click();
 
     await page.screenshot({
       path: join(SCREENSHOT_DIR, "webui-overview.png"),
       fullPage: false,
+      animations: "disabled",
     });
   });
 });

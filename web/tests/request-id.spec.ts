@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import {
-  pendingRequest,
   startTestBackend,
   type TestBackend,
+  historyEntry,
+  historyRow,
 } from "./fixtures/test-utils.mts";
 
 // These tests verify that request IDs are displayed on pending and history cards.
@@ -20,7 +21,6 @@ test.afterAll(async () => {
 test.describe("Request ID on Pending Cards", () => {
   test("pending card shows truncated request ID", async ({ page }) => {
     await backend.authenticate(page);
-    const token = await backend.getAuthToken();
     const reqId = await backend.createGPGSignRequest({
       repo_name: "id-test-repo",
       commit_msg: "feat: test request id display",
@@ -41,24 +41,16 @@ test.describe("Request ID on Pending Cards", () => {
     // Full ID should be in the title attribute
     await expect(idEl).toHaveAttribute("title", reqId);
 
-    await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await backend.resolve(reqId, "deny");
   });
 });
 
 test.describe("Request ID on History Cards", () => {
   test("history entry shows truncated request ID", async ({ page }) => {
-    const resolvedAt = new Date().toISOString();
     const fakeId = "abcd1234-5678-9abc-def0-123456789abc";
 
     await backend.openWithHistory(page, [
-      {
-        request: pendingRequest({ id: fakeId }),
-        resolution: "approved",
-        resolved_at: resolvedAt,
-      },
+      historyEntry("approved", { id: fakeId }),
     ]);
 
     // History entry should show truncated request ID
@@ -88,13 +80,10 @@ test.describe("Request ID on History Cards", () => {
     await card.getByRole("button", { name: "Deny" }).click();
     await expect(card).not.toBeVisible();
 
-    // History should now contain the entry with its request ID
-    const historyEntry = page.locator(".history-entry", {
-      hasText: "feat: history id test",
-    });
-    await expect(historyEntry).toBeVisible();
+    const row = historyRow(page, reqId);
+    await expect(row).toBeVisible();
 
-    const idEl = historyEntry.locator(".history-request-id");
+    const idEl = row.locator(".history-request-id");
     await expect(idEl).toBeVisible();
     await expect(idEl).toHaveText(reqId.slice(0, 8));
     await expect(idEl).toHaveAttribute("title", reqId);

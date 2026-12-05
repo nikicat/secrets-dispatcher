@@ -185,7 +185,7 @@ func (m *MockSecretService) HasSession(path dbus.ObjectPath) bool {
 }
 
 // SearchItems searches for items matching attributes.
-func (m *MockSecretService) SearchItems(attributes map[string]string) ([]dbus.ObjectPath, []dbus.ObjectPath, *dbus.Error) {
+func (m *MockSecretService) SearchItems(attributes dbustypes.Attributes) ([]dbus.ObjectPath, []dbus.ObjectPath, *dbus.Error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -348,12 +348,12 @@ func (m *MockSecretService) Introspect() string {
 }
 
 // AddItem adds a secret item to the mock store (for test setup).
-func (m *MockSecretService) AddItem(label string, attributes map[string]string, secret []byte) dbus.ObjectPath {
+func (m *MockSecretService) AddItem(label string, attributes dbustypes.Attributes, secret []byte) dbus.ObjectPath {
 	return m.addItem(defaultCollection.Name, label, attributes, secret)
 }
 
 // Adds a secret item to the given collection and returns its path.
-func (m *MockSecretService) addItem(collection dbustypes.CollectionName, label string, attributes map[string]string, secret []byte) dbus.ObjectPath {
+func (m *MockSecretService) addItem(collection dbustypes.CollectionName, label string, attributes dbustypes.Attributes, secret []byte) dbus.ObjectPath {
 	id := m.itemCtr.Add(1)
 	path := dbustypes.CollectionRef{Name: collection}.ItemPath(strconv.FormatUint(id, 10))
 
@@ -465,7 +465,7 @@ func (c *mockCollection) Delete() (dbus.ObjectPath, *dbus.Error) {
 	return dbustypes.NoObject, nil
 }
 
-func (c *mockCollection) SearchItems(attributes map[string]string) ([]dbus.ObjectPath, *dbus.Error) {
+func (c *mockCollection) SearchItems(attributes dbustypes.Attributes) ([]dbus.ObjectPath, *dbus.Error) {
 	unlocked, _, err := c.service.SearchItems(attributes)
 	return unlocked, err
 }

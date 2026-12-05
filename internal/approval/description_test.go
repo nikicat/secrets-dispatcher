@@ -9,7 +9,7 @@ import (
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
-func signInfoForDescription(t *testing.T, object string, staged ...string) *GPGSignInfo {
+func signInfoForDescription(t *testing.T, object string, staged ...RepoPath) *GPGSignInfo {
 	t.Helper()
 	info, err := NewGPGSignInfo(SignedObject(object), "myrepo", "ABCD1234", ListedFiles(staged))
 	require.NoError(t, err)

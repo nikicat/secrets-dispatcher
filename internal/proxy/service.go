@@ -39,7 +39,7 @@ func (s *Service) OpenSession(msg dbus.Message, algorithm string, input dbus.Var
 }
 
 // Returns the items whose attributes match the given ones.
-func (s *Service) SearchItems(msg dbus.Message, attributes map[string]string) (_, _ []dbus.ObjectPath, dbusErr *dbus.Error) {
+func (s *Service) SearchItems(msg dbus.Message, attributes dbustypes.Attributes) (_, _ []dbus.ObjectPath, dbusErr *dbus.Error) {
 	rec := s.logger.Call("SearchItems", slog.Any("attributes", attributes))
 	defer func() { rec.End(dbusErr) }()
 

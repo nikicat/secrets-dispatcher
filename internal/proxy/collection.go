@@ -62,7 +62,7 @@ func (c *CollectionHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, db
 }
 
 // Returns the items in the collection whose attributes match the given ones.
-func (c *CollectionHandler) SearchItems(msg dbus.Message, attributes map[string]string) (_ []dbus.ObjectPath, dbusErr *dbus.Error) {
+func (c *CollectionHandler) SearchItems(msg dbus.Message, attributes dbustypes.Attributes) (_ []dbus.ObjectPath, dbusErr *dbus.Error) {
 	rec := c.logger.Call("Collection.SearchItems", slog.Any("collection", dbustypes.PathOf(msg)), slog.Any("attributes", attributes))
 	defer func() { rec.End(dbusErr) }()
 

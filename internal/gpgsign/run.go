@@ -176,15 +176,15 @@ func gitRepoName() (approval.RepoName, error) {
 type gitStagedFiles struct{}
 
 // Errors as runGitCommand does.
-func (gitStagedFiles) List() ([]string, error) {
+func (gitStagedFiles) List() ([]approval.RepoPath, error) {
 	out, err := runGitCommand("diff", "--cached", "--name-only")
 	if err != nil {
 		return nil, err
 	}
-	var files []string
+	var files []approval.RepoPath
 	for f := range strings.SplitSeq(out, "\n") {
 		if f != "" {
-			files = append(files, f)
+			files = append(files, approval.RepoPath(f))
 		}
 	}
 	return files, nil

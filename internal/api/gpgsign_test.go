@@ -163,7 +163,7 @@ func TestHandleGPGSignRequest_DisplayBoundToCommitObject(t *testing.T) {
 		Author:       "Real Attacker <evil@example.com> 1700000000 +0000",
 		Committer:    "Real Attacker <evil@example.com> 1700000000 +0000",
 		ParentHash:   "1111111111111111111111111111111111111111",
-		ChangedFiles: []string{"README.md"},
+		ChangedFiles: []approval.RepoPath{"README.md"},
 	}, info.Signed(), "the display must be bound to the commit object")
 	// The bytes to be signed must be preserved verbatim.
 	assert.Equal(t, commitObject, info.SignedObject(), "commit object must not be mutated")

@@ -53,7 +53,7 @@ func RemoteSenderForTest(comm procutil.ProcessName) SenderInfo {
 
 // Returns the sign info of the given object with the given staged files in the
 // given repo, under key ABCD1234.
-func SignInfoForTest(repo RepoName, object SignedObject, staged ...string) *GPGSignInfo {
+func SignInfoForTest(repo RepoName, object SignedObject, staged ...RepoPath) *GPGSignInfo {
 	info, err := NewGPGSignInfo(object, repo, "ABCD1234", ListedFiles(staged))
 	if err != nil {
 		panic(err)
@@ -63,14 +63,14 @@ func SignInfoForTest(repo RepoName, object SignedObject, staged ...string) *GPGS
 
 // Returns the sign info, as SignInfoForTest makes it, of a commit with the
 // given message.
-func CommitSignInfoForTest(repo RepoName, message string, staged ...string) *GPGSignInfo {
+func CommitSignInfoForTest(repo RepoName, message string, staged ...RepoPath) *GPGSignInfo {
 	object := SignedObject("tree 0\nauthor A <a@x> 1 +0000\ncommitter A <a@x> 1 +0000\n\n" + message + "\n")
 	return SignInfoForTest(repo, object, staged...)
 }
 
 // Returns a gpg_sign request from the given sender to sign a commit in the
 // given repo, with the given files staged.
-func CommitSignRequestForTest(sender SenderInfo, repo RepoName, staged ...string) RequestInfo {
+func CommitSignRequestForTest(sender SenderInfo, repo RepoName, staged ...RepoPath) RequestInfo {
 	return GPGSignRequest{Sign: CommitSignInfoForTest(repo, "fix", staged...), Sender: sender}.Info()
 }
 

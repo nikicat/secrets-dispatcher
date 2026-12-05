@@ -193,7 +193,7 @@ type TrustedSigner struct {
 	// A prefix that every staged file must have, relative to the repository's
 	// top level. A signer with one matches only commits, so a tag or a push
 	// certificate gets a prompt (ADR 0008).
-	FilePrefix string `yaml:"file_prefix,omitempty" json:"file_prefix,omitempty"`
+	FilePrefix RepoPath `yaml:"file_prefix,omitempty" json:"file_prefix,omitempty"`
 }
 
 // Errors when ExePath is empty.

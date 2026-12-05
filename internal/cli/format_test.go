@@ -24,7 +24,7 @@ func render(t *testing.T, format func(*Formatter) error) string {
 // Returns the requester that the given client makes of a process with the
 // given invoker name, PID and UID.
 func requesterForTest(client approval.ClientName, name procutil.ProcessName, pid procutil.PID, uid procutil.UID) approval.Requester {
-	return approval.SenderInfo{Client: client, Info: sender.Info{InvokerName: name, PID: pid, UID: &uid}}.Requester()
+	return approval.SenderInfo{Client: client, Info: sender.Info{Invoker: &procutil.Invoker{Name: name, PID: pid}, UID: &uid}}.Requester()
 }
 
 // Pins the column layout of the pending and history tables.
@@ -77,7 +77,7 @@ func TestFormatEntry_PendingLayout(t *testing.T) {
 			ID: "abc", Type: approval.RequestTypeGetSecret,
 			CreatedAt: time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC),
 			Requester: approval.SenderInfo{Client: approval.ClientLocal, Info: sender.Info{
-				Sender: new(sender.UniqueName(":1.42")), PID: 1234, SystemdUnit: "myapp.service",
+				Sender: new(sender.UniqueName(":1.42")), ConnectionPID: new(procutil.PID(1234)), SystemdUnit: "myapp.service",
 			}}.Requester(),
 			Summary:     "pw",
 			Description: "Collection: login\nItem: pw\nPath: /org/freedesktop/secrets/collection/login/1",
@@ -127,7 +127,7 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 func TestFormatEntry_UnknownKinds(t *testing.T) {
 	var entry PendingEntry
 	require.NoError(t, json.Unmarshal([]byte(`{"id":"abc","type":"http","summary":"GET api.github.com",
-		"requester":{"type":"robot","name":"r2","pid":7,"invoker_name":""},"description":"","data":{"host":"api.github.com"},
+		"requester":{"type":"robot","name":"r2","connection_pid":7},"description":"","data":{"host":"api.github.com"},
 		"choices":[{"id":"approve"},{"id":"auto_approve","scope":{"invoker_exe":"/usr/bin/curl","request_type":"http","data":{}}},{"id":"maybe"}],
 		"expires_at":"2999-01-01T00:00:00Z"}`), &entry))
 	out := render(t, func(f *Formatter) error { return f.FormatEntry(entry) })

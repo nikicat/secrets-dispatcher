@@ -3,7 +3,7 @@
   import { autoApproveScope, secretObjects, typeLabel } from "./payload";
   import { approve, approveAndAutoApprove, deny, ApiError } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
-  import { requesterText } from "./requester";
+  import { displayPID, requesterText } from "./requester";
 
   interface Props {
     request: PendingRequest;
@@ -12,6 +12,7 @@
   }
 
   let { request, onAction, autoApproveDurationSeconds }: Props = $props();
+  const pid = $derived(displayPID(request.requester));
 
   // The choice whose call is running.
   let loading = $state<Choice["id"] | null>(null);
@@ -108,9 +109,9 @@
         >
         <span class="session-id">
           {#if request.type === "gpg_sign"}
-            PID {request.requester.pid} · {request.data.repo_name}
-          {:else if request.requester.pid}
-            PID {request.requester.pid}
+            PID {pid} · {request.data.repo_name}
+          {:else if pid}
+            PID {pid}
           {/if}
         </span>
       </div>

@@ -315,8 +315,8 @@ func stripUser(s string) string {
 // The user-facing process behind a request. It is the nearest process, from
 // the caller up, that is not a shell.
 type Invoker struct {
-	Name ProcessName
-	PID  PID
+	Name ProcessName `json:"name"`
+	PID  PID         `json:"pid"`
 }
 
 // Returns the invoker of p, which is p itself when p and all its ancestors are

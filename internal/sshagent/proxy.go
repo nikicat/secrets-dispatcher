@@ -67,7 +67,7 @@ func (p *proxyAgent) signWithApproval(key ssh.PublicKey, data []byte, flags agen
 	fingerprint := ssh.FingerprintSHA256(key)
 	sign := approval.SSHSignPayload{Fingerprint: fingerprint, Comment: p.findKeyComment(key), Destination: p.destination}
 
-	p.logger.Info("sign request received", "key", sign.Summary(), "fingerprint", fingerprint, "invoker", p.senderInfo.InvokerName)
+	p.logger.Info("sign request received", "key", sign.Summary(), "fingerprint", fingerprint, "invoker", p.senderInfo.InvokerName())
 
 	info := approval.RequestInfo{Payload: sign, SenderInfo: p.senderInfo}
 	if _, err := p.approval.RequireApproval(p.ctx, info); err != nil {

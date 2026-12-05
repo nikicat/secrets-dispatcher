@@ -371,10 +371,11 @@ func (r GPGSignRequest) Info() RequestInfo {
 // Returns the log attributes that name the request's repo, invoker and
 // subject, as a group that log handlers inline.
 func (r GPGSignRequest) LogAttrs() slog.Attr {
+	pid, _ := r.Sender.DisplayPID()
 	return slog.GroupAttrs("",
 		slog.String("repo", string(r.Sign.RepoName)),
-		slog.String("process", string(r.Sender.InvokerName)),
-		slog.Uint64("pid", uint64(r.Sender.PID)),
+		slog.String("process", string(r.Sender.InvokerName())),
+		slog.Uint64("pid", uint64(pid)),
 		slog.String("commit", r.Sign.Signed().Subject()),
 	)
 }

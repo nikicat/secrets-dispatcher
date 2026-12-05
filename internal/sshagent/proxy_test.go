@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
 
 const testKeyComment = "test-key@localhost"
@@ -48,7 +49,7 @@ func startSign(t *testing.T, ctx context.Context, destination *string) pendingSi
 	t.Helper()
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	proxy := newProxyAgent(ctx, newUpstream(t), mgr, approval.SenderInfo{
-		InvokerName: "test-proc",
+		Invoker: &procutil.Invoker{Name: "test-proc"},
 	}, destination, slog.Default())
 
 	keys, err := proxy.List()

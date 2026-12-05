@@ -424,8 +424,7 @@ test.describe("GPG Sign Corner Cases", () => {
         summary: "ChainItem",
         requester: {
           sender: ":1.42",
-          pid: 1234,
-          invoker_name: "claude",
+          invoker: { name: "claude", pid: 1234 },
           process_chain: [
             {
               name: "secrets-dispatcher",

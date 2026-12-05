@@ -290,13 +290,13 @@ export function pendingRequest({
   const sender: Omit<Requester, "name"> & { name?: string } = {
     type: "process",
     sender: ":1.100",
-    pid: 1000,
+    connection_pid: 1000,
     uid: 1000,
-    invoker_name: "test.service",
+    invoker: { name: "test.service", pid: 1000 },
     ...requester,
   };
   const name =
-    sender.type === "remote" ? "" : sender.invoker_name || sender.systemd_unit;
+    sender.type === "remote" ? "" : sender.invoker?.name || sender.systemd_unit;
   return {
     id: "test-request",
     ...secretKind("get_secret", secretItem("default", "Test Secret")),

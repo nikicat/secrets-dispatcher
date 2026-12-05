@@ -15,18 +15,18 @@ import (
 func TestInfoWireFormat(t *testing.T) {
 	exe, cwd := procutil.Path("/usr/bin/gh"), procutil.Path("/home/alice")
 	info := Info{
-		Sender:      new(UniqueName(":1.42")),
-		PID:         4242,
-		UID:         new(procutil.UID(1000)),
-		InvokerName: "gh",
-		SystemdUnit: "app-gh.scope",
+		Sender:        new(UniqueName(":1.42")),
+		ConnectionPID: new(procutil.PID(4242)),
+		UID:           new(procutil.UID(1000)),
+		Invoker:       &procutil.Invoker{Name: "gh", PID: 4242},
+		SystemdUnit:   "app-gh.scope",
 		ProcessChain: []procutil.Process{
 			{Name: "gh", PID: 4242, Exe: &exe, Args: []string{"gh", "auth"}, CWD: &cwd},
 		},
 	}
 	data, err := json.Marshal(info)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"sender":":1.42","pid":4242,"uid":1000,"invoker_name":"gh",
+	assert.JSONEq(t, `{"sender":":1.42","connection_pid":4242,"uid":1000,"invoker":{"name":"gh","pid":4242},
 		"systemd_unit":"app-gh.scope",
 		"process_chain":[{"name":"gh","pid":4242,"exe":"/usr/bin/gh","args":["gh","auth"],"cwd":"/home/alice"}]}`, string(data))
 
@@ -35,16 +35,17 @@ func TestInfoWireFormat(t *testing.T) {
 	assert.Equal(t, info, back)
 }
 
-// An unknown uid is left out rather than reading as root, and a request that
-// did not come over D-Bus has no sender.
-func TestInfoUnknownUIDAndSender(t *testing.T) {
+// An unknown uid is left out rather than reading as root, an unknown PID or
+// invoker rather than reading as zero, and a request that did not come over
+// D-Bus has no sender.
+func TestInfoLeavesUnknownsOut(t *testing.T) {
 	data, err := json.Marshal(Info{})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"pid":0,"invoker_name":""}`, string(data))
+	assert.JSONEq(t, `{}`, string(data))
 }
 
 func TestInfoDisplayName(t *testing.T) {
-	assert.Equal(t, "gh", Info{InvokerName: "gh", SystemdUnit: "app-gh.scope"}.DisplayName())
+	assert.Equal(t, "gh", Info{Invoker: &procutil.Invoker{Name: "gh"}, SystemdUnit: "app-gh.scope"}.DisplayName())
 	assert.Equal(t, "app-gh.scope", Info{SystemdUnit: "app-gh.scope"}.DisplayName())
 	assert.Empty(t, Info{}.DisplayName())
 }

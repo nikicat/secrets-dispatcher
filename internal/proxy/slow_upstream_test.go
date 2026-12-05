@@ -51,7 +51,7 @@ func TestWithSlowNotify_FastCall(t *testing.T) {
 func TestWithSlowNotify_SlowCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		notifier := &mockNotifier{}
-		ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{PID: 1234}}})
+		ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}})
 
 		call := WithSlowNotify(SlowUpstream{Notifier: notifier, Threshold: 50 * time.Millisecond}, ctx, callTaking(150*time.Millisecond))
 
@@ -60,7 +60,7 @@ func TestWithSlowNotify_SlowCall(t *testing.T) {
 		assert.Equal(t, 1, notifier.dismissCalls, "dismiss calls after slow call completes")
 		assert.Equal(t, "my-password", notifier.lastRequest.Payload.Summary())
 		assert.Equal(t, approval.RequestTypeGetSecret, notifier.lastRequest.Type())
-		assert.Equal(t, procutil.PID(1234), notifier.lastRequest.SenderInfo.PID)
+		assert.Equal(t, new(procutil.PID(1234)), notifier.lastRequest.SenderInfo.ConnectionPID)
 	})
 }
 
@@ -83,7 +83,7 @@ func TestWithSlowNotify_LazyResolution(t *testing.T) {
 		ctx := SenderCall(func() approval.SenderInfo {
 			resolved = true
 			return approval.SenderInfo{
-				PID: 5678,
+				ConnectionPID: new(procutil.PID(5678)),
 				ProcessChain: []procutil.Process{
 					{Name: "git", PID: 5678},
 					{Name: "zsh", PID: 1000},
@@ -99,7 +99,7 @@ func TestWithSlowNotify_LazyResolution(t *testing.T) {
 		WithSlowNotify(SlowUpstream{Notifier: notifier, Threshold: 50 * time.Millisecond}, ctx, callTaking(150*time.Millisecond))
 		require.True(t, resolved, "sender should be resolved on slow path")
 
-		assert.Equal(t, procutil.PID(5678), notifier.lastRequest.SenderInfo.PID)
+		assert.Equal(t, new(procutil.PID(5678)), notifier.lastRequest.SenderInfo.ConnectionPID)
 		assert.Len(t, notifier.lastRequest.SenderInfo.ProcessChain, 2)
 	})
 }

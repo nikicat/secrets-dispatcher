@@ -34,7 +34,7 @@ type connection struct {
 
 type Config struct {
 	// Reads the callers' process chains. Nil for a forwarded bus, as
-	// SenderInfoResolver.local explains.
+	// forwardedScope explains.
 	Local        *sender.ChainReader
 	SlowUpstream SlowUpstream
 }
@@ -178,7 +178,7 @@ func (p *Proxy) connect(frontConn, backendConn *dbus.Conn) (*connection, error) 
 			backendConn: backendConn,
 			sessions:    NewSessionManager(backendConn),
 			tracker:     tracker,
-			resolver:    newSenderInfoResolver(frontConn, p.claim, p.local),
+			resolver:    newSenderInfoResolver(frontConn, p.claim, scopeOf(p.local)),
 		},
 		signals:  signals,
 		prompter: prompter,

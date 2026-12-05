@@ -850,12 +850,12 @@ func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {
 	items := SecretObjects{ItemInCollectionForTest("default", "1")}
 
 	// Genuine caller: comm is "firefox", real systemd unit is "firefox.service".
-	genuine := SenderInfo{Client: ClientLocal, InvokerName: "firefox", SystemdUnit: "firefox.service"}
+	genuine := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox"}, SystemdUnit: "firefox.service"}
 	_, ok := mgr.CheckTrustRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: genuine})
 	assert.True(t, ok, "unit rule should match the real systemd unit")
 
 	// Spoofer: sets its comm to "firefox.service" but has no such systemd unit.
-	spoofed := SenderInfo{Client: ClientLocal, InvokerName: "firefox.service", SystemdUnit: ""}
+	spoofed := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox.service"}, SystemdUnit: ""}
 	_, ok = mgr.CheckTrustRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: spoofed})
 	assert.False(t, ok, "unit rule must not match a comm spoofed to look like a unit name")
 }
@@ -934,7 +934,7 @@ func TestCheckTrustRules(t *testing.T) {
 
 	ghChain := []procutil.Process{{Name: "gh", PID: 100, Exe: new(procutil.Path("/usr/bin/gh"))}}
 	chromeChain := []procutil.Process{{Name: "chrome", PID: 200, Exe: new(procutil.Path("/opt/google/chrome/chrome"))}}
-	gopassSender := SenderInfo{Client: ClientLocal, InvokerName: "gopass", SystemdUnit: "gopass-secret-service.service", ProcessChain: []procutil.Process{{Name: "gopass", PID: 300}}}
+	gopassSender := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "gopass", PID: 300}, SystemdUnit: "gopass-secret-service.service", ProcessChain: []procutil.Process{{Name: "gopass", PID: 300}}}
 
 	t.Run("match process name + request type", func(t *testing.T) {
 		rule, ok := mgr.CheckTrustRules(RequestInfo{
@@ -1349,8 +1349,7 @@ func TestPassthrough(t *testing.T) {
 
 	searchAttrs := map[string]string{"xdg:schema": "org.gnome.keyring.Note"}
 	caller := ClientClaim{Name: "test-client"}.Sender(":1.42")
-	caller.InvokerName = "app.service"
-	caller.PID = 123
+	caller.Invoker = &procutil.Invoker{Name: "app.service", PID: 123}
 
 	require.NoError(t, mgr.Passthrough(RequestInfo{Payload: SearchPayload{Attributes: searchAttrs}, SenderInfo: caller}))
 
@@ -1475,7 +1474,7 @@ func TestCheckTrustRules_ProcessFailsClosedWithoutLocalProcess(t *testing.T) {
 	})
 
 	forwarded := ClientClaim{Name: "symbiosis"}.Sender(":1.7")
-	forwarded.PID = 42
+	forwarded.ConnectionPID = new(procutil.PID(42))
 	_, ok := mgr.CheckTrustRules(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: forwarded})
 	assert.False(t, ok, `unit "*"`)
 	_, ok = mgr.CheckTrustRules(RequestInfo{Payload: SearchPayload{}, SenderInfo: forwarded})

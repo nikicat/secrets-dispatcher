@@ -37,10 +37,10 @@ func PayloadForTest(t RequestType) Payload {
 func LocalSenderForTest(comm procutil.ProcessName, exe procutil.Path) SenderInfo {
 	const pid = 4242
 	return SenderInfo{
-		Client:       ClientLocal,
-		PID:          pid,
-		InvokerName:  comm,
-		ProcessChain: []procutil.Process{{Name: comm, PID: pid, Exe: &exe}},
+		Client:        ClientLocal,
+		ConnectionPID: new(procutil.PID(pid)),
+		Invoker:       &procutil.Invoker{Name: comm, PID: pid},
+		ProcessChain:  []procutil.Process{{Name: comm, PID: pid, Exe: &exe}},
 	}
 }
 
@@ -48,7 +48,7 @@ func LocalSenderForTest(comm procutil.ProcessName, exe procutil.Path) SenderInfo
 // command name and which has no process chain (ADR 0003).
 // Request.AutoApprovable rejects it.
 func RemoteSenderForTest(comm procutil.ProcessName) SenderInfo {
-	return SenderInfo{Client: "laptop", InvokerName: comm}
+	return SenderInfo{Client: "laptop", Invoker: &procutil.Invoker{Name: comm}}
 }
 
 // Returns the sign info of the given object with the given staged files in the
@@ -102,5 +102,5 @@ func (m *Manager) AddRuleForTest(req *Request) AutoApproveRuleID {
 	if err != nil {
 		panic(err)
 	}
-	return m.AddAutoApproveRule(scope, req.SenderInfo.InvokerName)
+	return m.AddAutoApproveRule(scope, req.SenderInfo.InvokerName())
 }

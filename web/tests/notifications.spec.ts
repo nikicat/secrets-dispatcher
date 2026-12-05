@@ -124,8 +124,8 @@ test.describe("Browser Notifications", () => {
         }),
         summary: "API Key",
         requester: {
-          pid: 1234,
-          invoker_name: "",
+          connection_pid: 1234,
+          invoker: undefined,
           systemd_unit: "my-app.service",
         },
       }),
@@ -172,7 +172,7 @@ test.describe("Browser Notifications", () => {
           { path: "/secrets/key3", label: "Key 3", attributes: {} },
         ),
         summary: "3 items",
-        requester: { pid: 5678, invoker_name: "" },
+        requester: { connection_pid: 5678, invoker: undefined },
       }),
     ]);
 
@@ -190,7 +190,7 @@ test.describe("Browser Notifications", () => {
         type: "search",
         data: { attributes: { username: "admin" } },
         summary: "username=admin",
-        requester: { pid: 4321, invoker_name: "" },
+        requester: { connection_pid: 4321, invoker: undefined },
       }),
     ]);
 

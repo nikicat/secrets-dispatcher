@@ -25,13 +25,15 @@ func ParseUniqueName(name string) (UniqueName, bool) {
 type Info struct {
 	// Nil when the request did not come over D-Bus.
 	Sender *UniqueName `json:"sender,omitempty"`
-	// The PID of the invoker (procutil.Invoker).
-	PID procutil.PID `json:"pid"`
+	// The PID that the transport reports for the connection: the bus's, or the
+	// socket peer's. On a forwarded bus it belongs to another PID namespace. Nil
+	// when the transport does not report it.
+	ConnectionPID *procutil.PID `json:"connection_pid,omitempty"`
 	// Nil when the transport does not report the caller's user.
 	UID *procutil.UID `json:"uid,omitempty"`
-	// The invoker's process name, which any process can set for itself. Empty
-	// when /proc has no chain for the caller.
-	InvokerName procutil.ProcessName `json:"invoker_name"`
+	// The process that made the request. Its name is one that any process can
+	// set for itself. Nil when /proc has no chain for the caller.
+	Invoker *procutil.Invoker `json:"invoker,omitempty"`
 	// The caller's unit as systemd reports it. Unlike a process name, the
 	// caller cannot choose it.
 	SystemdUnit systemd.Unit `json:"systemd_unit,omitempty"`
@@ -40,13 +42,33 @@ type Info struct {
 	ProcessChain []procutil.Process `json:"process_chain,omitempty"`
 }
 
+// Returns the invoker's process name, or "" when the invoker is unknown.
+func (i Info) InvokerName() procutil.ProcessName {
+	if i.Invoker == nil {
+		return ""
+	}
+	return i.Invoker.Name
+}
+
 // Names the caller for display: the invoker's process name, or else its
 // systemd unit.
 func (i Info) DisplayName() string {
-	if i.InvokerName != "" {
-		return string(i.InvokerName)
+	if name := i.InvokerName(); name != "" {
+		return string(name)
 	}
 	return string(i.SystemdUnit)
+}
+
+// Returns the PID to show for the caller: the invoker's, or else the
+// connection's. Reports false when neither is known.
+func (i Info) DisplayPID() (procutil.PID, bool) {
+	switch {
+	case i.Invoker != nil:
+		return i.Invoker.PID, true
+	case i.ConnectionPID != nil:
+		return *i.ConnectionPID, true
+	}
+	return 0, false
 }
 
 // Reads the process chains of callers on this machine. The zero value leaves

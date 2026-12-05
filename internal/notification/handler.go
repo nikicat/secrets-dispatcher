@@ -263,7 +263,7 @@ func (h *Handler) handleCancelled(req *approval.Request) {
 	}
 
 	// Send a follow-up "Auto-approve?" notification
-	invoker := req.SenderInfo.InvokerName
+	invoker := req.SenderInfo.InvokerName()
 	if invoker == "" {
 		invoker = "client"
 	}

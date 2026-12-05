@@ -35,11 +35,12 @@ func formatProcessChain(chain []procutil.Process, showPIDs bool) string {
 // process chain is shown by the client it came from (ADR 0003).
 func senderHeader(s approval.SenderInfo) string {
 	client := escapeMarkup(string(s.Client))
+	pid, pidKnown := s.DisplayPID()
 	if name := s.DisplayName(); name != "" {
-		return fmt.Sprintf("<b>%s</b>@%s[%d]: ", escapeMarkup(name), client, s.PID)
+		return fmt.Sprintf("<b>%s</b>@%s[%d]: ", escapeMarkup(name), client, pid)
 	}
-	if s.PID != 0 {
-		return fmt.Sprintf("<b>%s</b>[%d]: ", client, s.PID)
+	if pidKnown {
+		return fmt.Sprintf("<b>%s</b>[%d]: ", client, pid)
 	}
 	return fmt.Sprintf("<b>%s</b>: ", client)
 }

@@ -174,8 +174,8 @@ func TestHandler_RequestCreated(t *testing.T) {
 		SenderInfo: approval.SenderInfo{
 			Client: "user@remote",
 			Info: sender.Info{
-				PID:         1234,
-				SystemdUnit: "ssh-agent.service",
+				ConnectionPID: new(procutil.PID(1234)),
+				SystemdUnit:   "ssh-agent.service",
 			},
 		},
 	}
@@ -295,8 +295,8 @@ func TestHandler_FormatBody_PIDOnly(t *testing.T) {
 		SenderInfo: approval.SenderInfo{
 			Client: "user@host",
 			Info: sender.Info{
-				PID: 5678,
-				// No InvokerName
+				ConnectionPID: new(procutil.PID(5678)),
+				// No invoker
 			},
 		},
 	}
@@ -313,12 +313,12 @@ func TestHandler_FormatBody_SenderHeader(t *testing.T) {
 	}{
 		{
 			name:   "name, client and pid",
-			sender: approval.SenderInfo{Client: "a<b", Info: sender.Info{PID: 7, InvokerName: "x&y"}},
+			sender: approval.SenderInfo{Client: "a<b", Info: sender.Info{Invoker: &procutil.Invoker{Name: "x&y", PID: 7}}},
 			want:   "<b>x&amp;y</b>@a&lt;b[7]: ",
 		},
 		{
 			name:   "client and pid",
-			sender: approval.SenderInfo{Client: "a<b", Info: sender.Info{PID: 7}},
+			sender: approval.SenderInfo{Client: "a<b", Info: sender.Info{ConnectionPID: new(procutil.PID(7))}},
 			want:   "<b>a&lt;b</b>[7]: ",
 		},
 		{
@@ -343,8 +343,7 @@ func TestHandler_GPGSignRequest(t *testing.T) {
 		Payload: approval.CommitSignInfoForTest("my-project", "Add feature\n\nSome body text", "a.go", "b.go"),
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
-				PID:         1234,
-				InvokerName: "ssh-agent.service",
+				Invoker: &procutil.Invoker{Name: "ssh-agent.service", PID: 1234},
 			},
 		},
 	}
@@ -362,7 +361,7 @@ func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
 		Payload: approval.CommitSignInfoForTest("my-project", "Fix bug"),
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
-				PID: 5678,
+				ConnectionPID: new(procutil.PID(5678)),
 			},
 		},
 	}
@@ -408,7 +407,7 @@ func TestHandler_FormatBody_QuotesNotEscaped(t *testing.T) {
 	req := &approval.Request{
 		ID:         "quotes-1",
 		Payload:    approval.CommitSignInfoForTest("my-project", `fix: don't say "hello" to <script> & friends`),
-		SenderInfo: approval.SenderInfo{Info: sender.Info{PID: 5678}},
+		SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(5678))}},
 	}
 
 	body := shownNotification(t, req).Body
@@ -425,8 +424,7 @@ func TestHandler_DeleteRequest(t *testing.T) {
 		Payload: approval.DeletePayload{Object: approval.SecretObject{Label: "GitHub Token", Path: "/org/secrets/github"}},
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
-				PID:         1234,
-				InvokerName: "secret-tool.service",
+				Invoker: &procutil.Invoker{Name: "secret-tool.service", PID: 1234},
 			},
 		},
 	}
@@ -486,7 +484,7 @@ func TestHandler_WriteRequest(t *testing.T) {
 	req := &approval.Request{
 		ID:         "write-1",
 		Payload:    approval.WritePayload{Object: approval.SecretObject{Label: "New Secret", Path: "/org/secrets/collection/default"}},
-		SenderInfo: approval.SenderInfo{Info: sender.Info{PID: 1234}},
+		SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}},
 	}
 
 	call := shownNotification(t, req)

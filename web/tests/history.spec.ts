@@ -83,7 +83,7 @@ test.describe("Request History UI", () => {
                 },
               }),
               summary: "Chrome Safe Storage",
-              requester: { pid: 12345, invoker_name: "chrome.service" },
+              requester: { invoker: { name: "chrome.service", pid: 12345 } },
             }),
             resolution: "ignored",
             resolved_at: resolvedAt,
@@ -121,8 +121,7 @@ test.describe("Request History UI", () => {
           summary: "Chrome Dummy",
           requester: {
             sender: ":1.200",
-            pid: 54321,
-            invoker_name: "chrome.service",
+            invoker: { name: "chrome.service", pid: 54321 },
           },
         }),
         resolution: "ignored",
@@ -147,15 +146,15 @@ test.describe("Auto-Approved History Collapsing", () => {
     await backend.openWithHistory(page, [
       historyEntry("auto_approved", {
         id: "aa-1",
-        requester: { invoker_name: "app.service" },
+        requester: { invoker: { name: "app.service", pid: 1000 } },
       }),
       historyEntry("auto_approved", {
         id: "aa-2",
-        requester: { invoker_name: "app.service" },
+        requester: { invoker: { name: "app.service", pid: 1000 } },
       }),
       historyEntry("auto_approved", {
         id: "aa-3",
-        requester: { invoker_name: "app.service" },
+        requester: { invoker: { name: "app.service", pid: 1000 } },
       }),
     ]);
 
@@ -170,11 +169,11 @@ test.describe("Auto-Approved History Collapsing", () => {
     await backend.openWithHistory(page, [
       historyEntry("auto_approved", {
         id: "aa-1",
-        requester: { invoker_name: "app-a.service" },
+        requester: { invoker: { name: "app-a.service", pid: 1000 } },
       }),
       historyEntry("auto_approved", {
         id: "aa-2",
-        requester: { invoker_name: "app-b.service" },
+        requester: { invoker: { name: "app-b.service", pid: 1000 } },
       }),
     ]);
 
@@ -189,15 +188,15 @@ test.describe("Auto-Approved History Collapsing", () => {
     await backend.openWithHistory(page, [
       historyEntry("auto_approved", {
         id: "aa-1",
-        requester: { invoker_name: "app.service" },
+        requester: { invoker: { name: "app.service", pid: 1000 } },
       }),
       historyEntry("approved", {
         id: "manual-1",
-        requester: { invoker_name: "app.service" },
+        requester: { invoker: { name: "app.service", pid: 1000 } },
       }),
       historyEntry("auto_approved", {
         id: "aa-2",
-        requester: { invoker_name: "app.service" },
+        requester: { invoker: { name: "app.service", pid: 1000 } },
       }),
     ]);
 
@@ -213,14 +212,14 @@ test.describe("Auto-Approved History Collapsing", () => {
     const sendToPage = await backend.openWithHistory(page, [
       historyEntry("auto_approved", {
         id: "aa-1",
-        requester: { invoker_name: "app.service" },
+        requester: { invoker: { name: "app.service", pid: 1000 } },
       }),
     ]);
     sendToPage({
       type: "history_entry",
       history_entry: historyEntry("auto_approved", {
         id: "aa-2",
-        requester: { invoker_name: "app.service" },
+        requester: { invoker: { name: "app.service", pid: 1000 } },
       }),
     });
 

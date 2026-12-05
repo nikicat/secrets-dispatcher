@@ -69,15 +69,23 @@ export interface ProcessInfo {
   cwd?: Path;
 }
 
+// The process that made a request. Its name is for display only, since the
+// process can choose it.
+export interface Invoker {
+  name: ProcessName;
+  pid: PID;
+}
+
 export interface SenderInfo {
   // Absent when the request did not come over D-Bus.
   sender?: UniqueName;
-  pid: PID;
+  // The PID the transport reports for the connection. Absent when it reports
+  // none.
+  connection_pid?: PID;
   // Absent when the bus could not report it.
   uid?: UID;
-  // The invoker's process name, empty without a /proc chain. It is for display
-  // only, since the process can choose it.
-  invoker_name: ProcessName;
+  // Absent without a /proc chain for the caller.
+  invoker?: Invoker;
   // The systemd unit of the process, which the process cannot choose.
   systemd_unit?: SystemdUnit;
   process_chain?: ProcessInfo[];

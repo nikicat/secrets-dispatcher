@@ -55,8 +55,7 @@ const secretRequest: WSRequestCreatedMessage = {
     summary: "GitHub Personal Access Token",
     requester: {
       sender: ":1.142",
-      pid: 48210,
-      invoker_name: "app-org.freedesktop.secrets.slice",
+      invoker: { name: "app-org.freedesktop.secrets.slice", pid: 48210 },
       process_chain: [
         {
           name: "secret-tool",
@@ -93,8 +92,8 @@ const gpgSignRequest: WSRequestCreatedMessage = {
     summary: "my-project: feat: add OAuth2 login flow",
     requester: {
       sender: "local",
-      pid: 49300,
-      invoker_name: "",
+      connection_pid: 49300,
+      invoker: undefined,
       process_chain: [
         {
           name: "secrets-dispatcher-gpg",
@@ -206,8 +205,7 @@ function makeHistory(): HistoryEntry[] {
         ...secretKind(r.type, secretItem(r.collection, r.label)),
         summary: r.label,
         requester: {
-          pid: 10000,
-          invoker_name: r.unit,
+          invoker: { name: r.unit, pid: 10000 },
         },
       }),
       resolution: r.resolution,

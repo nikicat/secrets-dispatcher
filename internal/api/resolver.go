@@ -69,7 +69,7 @@ func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID) error {
 		if err != nil || !res.Succeeded() {
 			return err
 		}
-		r.Manager.AddAutoApproveRule(scope, pending.SenderInfo.InvokerName)
+		r.Manager.AddAutoApproveRule(scope, pending.SenderInfo.InvokerName())
 		return nil
 	}
 

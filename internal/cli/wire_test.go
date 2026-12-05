@@ -40,11 +40,11 @@ func TestAPIWire(t *testing.T) {
 	data, err := json.Marshal(sign)
 	require.NoError(t, err)
 	info := sender.Info{
-		Sender:      new(sender.UniqueName(":1.42")),
-		PID:         42,
-		UID:         new(procutil.UID(1000)),
-		InvokerName: "git",
-		SystemdUnit: "app.service",
+		Sender:        new(sender.UniqueName(":1.42")),
+		ConnectionPID: new(procutil.PID(42)),
+		UID:           new(procutil.UID(1000)),
+		Invoker:       &procutil.Invoker{Name: "git", PID: 42},
+		SystemdUnit:   "app.service",
 	}
 	scope := approval.AutoApproveScope{InvokerExe: "/usr/bin/git", RequestType: approval.RequestTypeGPGSign, Payload: approval.GPGSignScope{}}
 	choices := []approval.Choice{approval.ApproveChoice(), approval.AutoApproveChoice(scope), approval.DenyChoice()}

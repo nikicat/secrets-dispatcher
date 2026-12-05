@@ -117,7 +117,7 @@ func requestColumns[R Entry]() []column[R] {
 		{title: "ID", width: 8, value: func(e R) string { return string(e.Record().ID) }},
 		{title: "REQUESTER", width: 20, value: func(e R) string { return e.Record().Requester.Name() }},
 		{title: "PID", width: 7, right: true, value: func(e R) string {
-			if pid := e.Record().Requester.Info().PID; pid != 0 {
+			if pid, ok := e.Record().Requester.Info().DisplayPID(); ok {
 				return pid.String()
 			}
 			return ""
@@ -221,8 +221,8 @@ func (d *details) requester(r approval.Requester) {
 
 // Writes the sender's PID, bus name and process chain.
 func (d *details) sender(info sender.Info) {
-	if info.PID != 0 {
-		d.field("PID", info.PID.String())
+	if pid, ok := info.DisplayPID(); ok {
+		d.field("PID", pid.String())
 	}
 	if s := info.Sender; s != nil {
 		d.field("Sender", string(*s))

@@ -23,65 +23,78 @@ type SenderInfoResolver struct {
 	client dbusClient
 	// The claim of the bus whose senders it resolves.
 	claim approval.ClientClaim
-	// Nil when the bus is forwarded from another machine or container. Its PIDs
-	// belong to another PID namespace, so /proc and systemd here would describe
-	// an unrelated process.
-	local *sender.ChainReader
+	scope senderScope
 }
 
-func newSenderInfoResolver(conn *dbus.Conn, claim approval.ClientClaim, local *sender.ChainReader) *SenderInfoResolver {
-	return &SenderInfoResolver{client: realDBusClient{busDaemon{conn}}, claim: claim, local: local}
+func newSenderInfoResolver(conn *dbus.Conn, claim approval.ClientClaim, scope senderScope) *SenderInfoResolver {
+	return &SenderInfoResolver{client: realDBusClient{busDaemon{conn}}, claim: claim, scope: scope}
 }
 
-// Returns a local resolver that asks the given client about senders.
-func newSenderInfoResolverWithClient(client dbusClient) *SenderInfoResolver {
-	return &SenderInfoResolver{client: client, local: &sender.ChainReader{}}
-}
-
-// Returns what the bus reports about the sender, and on a local bus also its
-// systemd unit and process chain. The bus is asked in a way that works over an
-// SSH tunnel (ADR 0003).
+// Returns the sender as its bus reports it, with what the scope adds. The bus
+// is asked in a way that works over an SSH tunnel (ADR 0003).
 func (r *SenderInfoResolver) Resolve(name sender.UniqueName) approval.SenderInfo {
 	info := r.claim.Sender(name)
 
-	pid, err := r.client.connectionPID(name)
-	if err != nil {
-		slog.Warn("failed to get connection PID", "sender", name, "error", err)
-	} else {
-		info.PID = pid
-	}
-
-	uid, err := r.client.connectionUser(name)
-	if err != nil {
+	if uid, err := r.client.connectionUser(name); err != nil {
 		slog.Warn("failed to get connection UID", "sender", name, "error", err)
 	} else {
 		info.UID = &uid
 	}
 
-	// A forwarded caller keeps only the PID and UID its bus reports.
-	if r.local == nil {
+	pid, err := r.client.connectionPID(name)
+	if err != nil {
+		slog.Warn("failed to get connection PID", "sender", name, "error", err)
 		return info
 	}
-
-	if info.PID != 0 {
-		if unit, err := r.client.unitByPID(pid); err != nil {
-			slog.Debug("failed to get unit by PID", "pid", pid, "error", err)
-		} else {
-			info.SystemdUnit = unit
-		}
-	}
-
-	if info.PID != 0 {
-		if chain := r.local.Chain(info.PID); len(chain) > 0 {
-			info.ProcessChain = chain
-			if invoker, ok := info.PID.Invoker(); ok {
-				info.InvokerName, info.PID = invoker.Name, invoker.PID
-			}
-		}
-	}
-
+	info.ConnectionPID = &pid
+	r.scope.describe(r.client, pid, &info.Info)
 	return info
 }
+
+// Where a bus's senders run, which decides what this machine can add to what
+// the bus reports about them.
+type senderScope interface {
+	// Adds what this machine knows about the process with the given connection
+	// PID.
+	describe(client dbusClient, pid procutil.PID, info *sender.Info)
+}
+
+// Returns the scope of a bus whose senders run here, with chains that the
+// given reader reads, or of a forwarded bus when it is nil.
+func scopeOf(local *sender.ChainReader) senderScope {
+	if local == nil {
+		return forwardedScope{}
+	}
+	return localScope{*local}
+}
+
+// A bus whose senders run on this machine: systemd gives their unit and /proc
+// their chain and invoker.
+type localScope struct {
+	chains sender.ChainReader
+}
+
+func (s localScope) describe(client dbusClient, pid procutil.PID, info *sender.Info) {
+	if unit, err := client.unitByPID(pid); err != nil {
+		slog.Debug("failed to get unit by PID", "pid", pid, "error", err)
+	} else {
+		info.SystemdUnit = unit
+	}
+
+	if chain := s.chains.Chain(pid); len(chain) > 0 {
+		info.ProcessChain = chain
+		if invoker, ok := pid.Invoker(); ok {
+			info.Invoker = &invoker
+		}
+	}
+}
+
+// A bus forwarded from another machine or container. Its PIDs belong to
+// another PID namespace, so /proc and systemd here would describe an unrelated
+// process, and nothing is added.
+type forwardedScope struct{}
+
+func (forwardedScope) describe(dbusClient, procutil.PID, *sender.Info) {}
 
 type realDBusClient struct {
 	busDaemon

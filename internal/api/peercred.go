@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
@@ -41,20 +42,20 @@ func resolvePeerInfo(ctx context.Context, chains sender.ChainReader) approval.Se
 		slog.Debug("process chain", "chain", strings.Join(labels, " → "))
 	}
 
-	invokerName, invokerPID := peer.PID.Comm(), peer.PID
+	invoker := procutil.Invoker{Name: peer.PID.Comm(), PID: peer.PID}
 	if aboveGit := peer.PID.Parent().Parent(); aboveGit > 1 {
-		if invoker, ok := aboveGit.Invoker(); ok {
-			invokerName, invokerPID = invoker.Name, invoker.PID
+		if above, ok := aboveGit.Invoker(); ok {
+			invoker = above
 		}
 	}
 
 	peerExe, peerExeKnown := peer.PID.Exe()
 	return approval.SenderInfo{
-		Client:       approval.ClientLocal,
-		PID:          invokerPID,
-		UID:          new(peer.UID),
-		InvokerName:  invokerName,
-		ProcessChain: chain,
+		Client:        approval.ClientLocal,
+		ConnectionPID: new(peer.PID),
+		UID:           new(peer.UID),
+		Invoker:       &invoker,
+		ProcessChain:  chain,
 		// A peer that runs our own binary is the gpg-sign thin client (ADR 0008).
 		PeerTrusted: peerExeKnown && chains.IsSelf(peerExe),
 	}

@@ -187,7 +187,7 @@ func TestClient_Unauthorized(t *testing.T) {
 // The CLI reads the requester under the JSON keys that the API writes.
 func TestPendingEntryDecodesRequester(t *testing.T) {
 	var req PendingEntry
-	require.NoError(t, json.Unmarshal([]byte(`{"type":"get_secret","data":{},"requester":{"type":"process","name":"gh","pid":42,"invoker_name":"gh"}}`), &req))
+	require.NoError(t, json.Unmarshal([]byte(`{"type":"get_secret","data":{},"requester":{"type":"process","name":"gh","invoker":{"name":"gh","pid":42}}}`), &req))
 	assert.Equal(t, "gh", req.Request.Requester.Name())
-	assert.Equal(t, procutil.PID(42), req.Request.Requester.SenderInfo().PID)
+	assert.Equal(t, procutil.PID(42), req.Request.Requester.SenderInfo().Invoker.PID)
 }

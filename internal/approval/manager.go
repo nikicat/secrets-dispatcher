@@ -352,7 +352,7 @@ func (m *Manager) ApproveAndAutoApprove(id RequestID) error {
 		return err
 	}, func(req *Request) {
 		m.cacheApproval(req)
-		m.AddAutoApproveRule(scope, req.SenderInfo.InvokerName)
+		m.AddAutoApproveRule(scope, req.SenderInfo.InvokerName())
 	})
 }
 
@@ -423,8 +423,11 @@ func (m *Manager) CheckTrustedSigner(info RequestInfo) bool {
 
 // Returns the /proc/PID/exe path of the invoker, or false when it is unknown.
 func (s SenderInfo) invokerExe() (procutil.Path, bool) {
+	if s.Invoker == nil {
+		return "", false
+	}
 	for _, p := range s.ProcessChain {
-		if p.PID == s.PID {
+		if p.PID == s.Invoker.PID {
 			return p.ExePath()
 		}
 	}

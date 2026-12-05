@@ -12,16 +12,16 @@ import (
 )
 
 func TestSenderInfoRequester(t *testing.T) {
-	info := sender.Info{PID: 42, UID: new(procutil.UID(1000)), InvokerName: "gh", SystemdUnit: "app.service"}
+	info := sender.Info{ConnectionPID: new(procutil.PID(42)), UID: new(procutil.UID(1000)), Invoker: &procutil.Invoker{Name: "gh", PID: 42}, SystemdUnit: "app.service"}
 	tests := []struct {
 		client ClientName
 		want   any
 		name   string
 		json   string
 	}{
-		{ClientLocal, ProcessRequester{info}, "gh", `{"type":"process","name":"gh","pid":42,"uid":1000,"invoker_name":"gh","systemd_unit":"app.service"}`},
-		{ClientSSHAgent, SSHAgentRequester{info}, "gh", `{"type":"ssh_agent","name":"gh","pid":42,"uid":1000,"invoker_name":"gh","systemd_unit":"app.service"}`},
-		{"remote:laptop", RemoteRequester{Client: "remote:laptop", Info: info}, "remote:laptop", `{"type":"remote","name":"remote:laptop","pid":42,"uid":1000,"invoker_name":"gh","systemd_unit":"app.service"}`},
+		{ClientLocal, ProcessRequester{info}, "gh", `{"type":"process","name":"gh","connection_pid":42,"uid":1000,"invoker":{"name":"gh","pid":42},"systemd_unit":"app.service"}`},
+		{ClientSSHAgent, SSHAgentRequester{info}, "gh", `{"type":"ssh_agent","name":"gh","connection_pid":42,"uid":1000,"invoker":{"name":"gh","pid":42},"systemd_unit":"app.service"}`},
+		{"remote:laptop", RemoteRequester{Client: "remote:laptop", Info: info}, "remote:laptop", `{"type":"remote","name":"remote:laptop","connection_pid":42,"uid":1000,"invoker":{"name":"gh","pid":42},"systemd_unit":"app.service"}`},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.client), func(t *testing.T) {
@@ -53,12 +53,12 @@ func TestSenderInfoRequester_Unknown(t *testing.T) {
 // A requester of a kind that a newer daemon sends keeps its kind, its name and
 // its sender's fields, and encodes back as it was sent.
 func TestRequesterUnmarshal_UnknownType(t *testing.T) {
-	const sent = `{"type":"robot","name":"r2","pid":7,"invoker_name":""}`
+	const sent = `{"type":"robot","name":"r2","connection_pid":7}`
 	var r Requester
 	require.NoError(t, json.Unmarshal([]byte(sent), &r))
 	assert.Equal(t, RequesterKind("robot"), r.Kind())
 	assert.Equal(t, "r2", r.Name())
-	assert.Equal(t, procutil.PID(7), r.Info().PID)
+	assert.Equal(t, new(procutil.PID(7)), r.Info().ConnectionPID)
 	again, err := json.Marshal(r)
 	require.NoError(t, err)
 	assert.JSONEq(t, sent, string(again))

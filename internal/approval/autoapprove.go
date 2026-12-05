@@ -265,7 +265,7 @@ func (m *Manager) AddRuleFromCancelled(id RequestID) error {
 	if err != nil {
 		return err
 	}
-	m.AddAutoApproveRule(scope, entry.Request.SenderInfo.InvokerName)
+	m.AddAutoApproveRule(scope, entry.Request.SenderInfo.InvokerName())
 	return nil
 }
 

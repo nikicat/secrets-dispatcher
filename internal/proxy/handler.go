@@ -175,8 +175,8 @@ func (c caller) called(set pathSet[secretPath], msg dbus.Message) (approval.Secr
 	return c.resolve(p)
 }
 
-// Lets the call's sender make the given request without a prompt, as
-// approval.Manager.Passthrough does. Returns the context of the upstream call
+// Lets the call's sender make the given request, which reveals no secret,
+// without a prompt (ADR 0018), as approval.Manager.Passthrough does. Returns the context of the upstream call
 // that the request is for. Errors with AccessDenied when a deny or ignore rule
 // matches.
 func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, *dbus.Error) {

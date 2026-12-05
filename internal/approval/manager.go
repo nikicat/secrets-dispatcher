@@ -92,8 +92,8 @@ type ManagerConfig struct {
 	// How long an auto-approve rule lasts after it is added.
 	AutoApproveDuration time.Duration
 	TrustedSigners      []TrustedSigner
-	// True if the manager drops Chrome's dummy secret writes without asking. False
-	// otherwise.
+	// True if the manager drops Chrome's dummy secret writes without asking
+	// (ADR 0018). False otherwise.
 	IgnoreChromeDummy bool
 	// The persistent rules from the config that approve, deny or ignore requests.
 	TrustRules []TrustRule
@@ -451,14 +451,15 @@ func (m *Manager) ListTrustRules() []TrustRule {
 // The xdg:schema that Chrome uses for its dummy keyring-unlock probes.
 const ChromeDummySchema = "_chrome_dummy_schema_for_unlocking"
 
-// Checks whether the manager drops the request as a Chrome dummy secret write.
+// Checks whether the manager drops the request as a Chrome dummy secret write
+// (ADR 0018).
 func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 	write, ok := info.Payload.(WritePayload)
 	return ok && m.ignoreChromeDummy && write.Object.Attributes["xdg:schema"] == ChromeDummySchema
 }
 
-// Records a request that is served without a prompt, as a matching trust rule
-// decides it (ADR 0005). Errors with ErrDeniedByRule or ErrIgnored, wrapped with
+// Records a request that is served without a prompt because it reveals no
+// secret (ADR 0018), as a matching trust rule decides it (ADR 0005). Errors with ErrDeniedByRule or ErrIgnored, wrapped with
 // the rule's name, when a deny or ignore rule matches.
 func (m *Manager) Passthrough(info RequestInfo) error {
 	if rule, ok := m.CheckTrustRules(info); ok {

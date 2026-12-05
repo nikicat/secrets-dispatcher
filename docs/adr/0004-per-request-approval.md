@@ -12,7 +12,9 @@ hand, trains the user to click approve without reading.
 ## Decision
 
 - **Every access is a separate request.** Approving one secret authorizes only
-  that request, apart from the short cache below.
+  that request, apart from the short cache below. Calls that reveal no secret,
+  such as SearchItems and Unlock, skip the prompt
+  ([ADR 0018](0018-calls-that-reveal-no-secret-skip-the-prompt.md)).
 - **A recent approval answers the same sender again.** For `approval_window`
   (default 5s), approving an item, or creating it, also approves later requests
   from the same sender for that item. Applications such as browsers and git

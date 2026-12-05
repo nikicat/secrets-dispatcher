@@ -254,8 +254,9 @@ func (m *Manager) ListAutoApproveRules() []AutoApproveRule {
 }
 
 // Adds an auto-approve rule made from the cancelled request with the given ID.
-// Errors with ErrNotFound when no cancelled request has that ID, and as
-// Request.AutoApproveScope does otherwise.
+// A denied or expired request earns none (ADR 0004). Errors with ErrNotFound
+// when no cancelled request has that ID, and as Request.AutoApproveScope does
+// otherwise.
 func (m *Manager) AddRuleFromCancelled(id RequestID) error {
 	entry, ok := m.GetHistoryEntry(id)
 	if !ok || entry.Resolution != ResolutionCancelled {

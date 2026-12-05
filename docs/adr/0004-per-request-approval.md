@@ -31,6 +31,15 @@ hand, trains the user to click approve without reading.
   a temporary rule for the matching pattern lasting
   `auto_approve_duration` (a Go duration, default 2m). Durable auto-approval is a
   trust rule in `config.yaml` ([ADR 0005](0005-trust-rules-on-the-process-chain.md)).
+- **A rule only extends a yes.** It is made with an approval, or from a request
+  that the client cancelled before the user answered: the client timed out, and
+  a rule lets its retry pass without racing that timeout again. A denied
+  request earns none, since the user said no, and neither does an expired one,
+  since nobody answered and there is no decision to extend.
+- **A failed signature earns no rule.** A gpg_sign request whose signature
+  fails is still approved, so git gets gpg's error, but the user approved a
+  signature that never happened. A rule would approve the retries, which fail
+  the same way (a wrong key, a locked card), without the user seeing them.
 - **Every attempt is logged**, approved, denied or ruled, on stderr, which
   journald keeps when the dispatcher runs as the user service
   ([ARCHITECTURE.md, Audit logging](../ARCHITECTURE.md#audit-logging)).

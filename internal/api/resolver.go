@@ -46,14 +46,16 @@ func (r *Resolver) Deny(id approval.RequestID) error {
 }
 
 // Adds an auto-approve rule made from the cancelled request with the given ID,
-// as approval.Manager.AddRuleFromCancelled does, with the same errors.
+// as approval.Manager.AddRuleFromCancelled does, with the same errors. Only a
+// cancelled request earns a rule this way (ADR 0004).
 func (r *Resolver) AddRuleFromCancelled(requestID approval.RequestID) error {
 	return r.Manager.AddRuleFromCancelled(requestID)
 }
 
 // Approves the pending request with the given ID and adds an auto-approve
 // rule, as Manager.ApproveAndAutoApprove does, with the same errors. A gpg_sign
-// request is approved with gpg's result, and a failed signature earns no rule.
+// request is approved with gpg's result, and a failed signature earns no rule
+// (ADR 0004).
 func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID) error {
 	pending, ok := r.Manager.GetPending(id)
 	if !ok {

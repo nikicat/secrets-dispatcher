@@ -178,6 +178,7 @@ const (
 	NotSupported     ErrorName = "org.freedesktop.DBus.Error.NotSupported"
 	InvalidSignature ErrorName = "org.freedesktop.DBus.Error.InvalidSignature"
 	UnknownInterface ErrorName = "org.freedesktop.DBus.Error.UnknownInterface"
+	UnknownProperty  ErrorName = "org.freedesktop.DBus.Error.UnknownProperty"
 	InvalidArgs      ErrorName = "org.freedesktop.DBus.Error.InvalidArgs"
 	AccessDenied     ErrorName = "org.freedesktop.DBus.Error.AccessDenied"
 	Failed           ErrorName = "org.freedesktop.DBus.Error.Failed"

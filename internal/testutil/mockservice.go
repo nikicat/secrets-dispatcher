@@ -269,19 +269,27 @@ func (m *MockSecretService) CreateCollection(properties map[string]dbus.Variant,
 }
 
 func (m *MockSecretService) Get(iface, property string) (dbus.Variant, *dbus.Error) {
-	if dbustypes.Interface(iface) == dbustypes.ServiceInterface && property == "Collections" {
-		return dbus.MakeVariant([]dbus.ObjectPath{DefaultCollectionPath}), nil
-	}
-	return dbus.Variant{}, &dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownProperty"}
+	props, _ := m.GetAll(iface)
+	return propertyOf(props, property)
 }
 
 func (m *MockSecretService) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
-	if dbustypes.Interface(iface) == dbustypes.ServiceInterface {
-		return map[string]dbus.Variant{
-			"Collections": dbus.MakeVariant([]dbus.ObjectPath{DefaultCollectionPath}),
-		}, nil
+	if dbustypes.Interface(iface) != dbustypes.ServiceInterface {
+		return nil, nil
 	}
-	return nil, nil
+	return map[string]dbus.Variant{
+		"Collections": dbus.MakeVariant([]dbus.ObjectPath{DefaultCollectionPath}),
+	}, nil
+}
+
+// Returns the named property of the given ones. Errors with UnknownProperty
+// when they lack it.
+func propertyOf(props map[string]dbus.Variant, name string) (dbus.Variant, *dbus.Error) {
+	v, ok := props[name]
+	if !ok {
+		return dbus.Variant{}, dbustypes.UnknownProperty.WithMessage(name)
+	}
+	return v, nil
 }
 
 // Ignores the change.
@@ -522,11 +530,7 @@ func (t collectionTree) Get(msg dbus.Message, iface, property string) (dbus.Vari
 	if dbusErr != nil {
 		return dbus.Variant{}, dbusErr
 	}
-	v, ok := props[property]
-	if !ok {
-		return dbus.Variant{}, &dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownProperty"}
-	}
-	return v, nil
+	return propertyOf(props, property)
 }
 
 func (t collectionTree) GetAll(msg dbus.Message, iface string) (map[string]dbus.Variant, *dbus.Error) {
@@ -556,24 +560,15 @@ func (i mockItems) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Error) {
 // Errors with IsLocked while the collection is locked.
 func (i mockItems) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbustypes.Secret, *dbus.Error) {
 	path := dbustypes.PathOf(msg)
-	i.service.mu.RLock()
-	defer i.service.mu.RUnlock()
-
-	codec, ok := i.service.sessions[session]
-	if !ok {
-		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(session)
+	secrets, dbusErr := i.service.GetSecrets([]dbus.ObjectPath{path}, session)
+	if dbusErr != nil {
+		return dbustypes.Secret{}, dbusErr
 	}
-
-	if i.service.locked {
-		return dbustypes.Secret{}, dbustypes.ErrLocked(path)
-	}
-
-	item, ok := i.service.items[path]
+	secret, ok := secrets[path]
 	if !ok {
 		return dbustypes.Secret{}, dbustypes.ErrObjectNotFound(path)
 	}
-
-	return codec.encode(session, item)
+	return secret, nil
 }
 
 func (i mockItems) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus.Error {

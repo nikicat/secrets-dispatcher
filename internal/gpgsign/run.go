@@ -20,7 +20,10 @@ import (
 // Serves the gpg-sign subcommand that git runs as gpg.program (ADR 0008). SIGINT
 // and SIGTERM cancel a signing request on the daemon.
 func Run(args []string, stdin io.Reader) ExitStatus {
-	c := thinClient{debug: os.Getenv("SECRETS_DISPATCHER_DEBUG") == "1"}
+	c := thinClient{
+		debug:        os.Getenv("SECRETS_DISPATCHER_DEBUG") == "1",
+		remoteSocket: unixsock.Path(os.Getenv(remoteSocketEnv)),
+	}
 
 	c.debugf("args=%v", args)
 	call, err := parseGPGArgs(args)
@@ -48,6 +51,9 @@ func (s signCall) run(c thinClient, stdin io.Reader) ExitStatus {
 // The process-wide settings of one gpg-sign invocation.
 type thinClient struct {
 	debug bool // set by SECRETS_DISPATCHER_DEBUG=1
+	// The socket of a remote daemon, from remoteSocketEnv. Empty to sign
+	// through the local daemon.
+	remoteSocket unixsock.Path
 }
 
 // The prefix of every message the thin client itself writes to stderr. gpg's
@@ -86,12 +92,12 @@ func collectSignInfo(keyID approval.GPGKeyID, stdin io.Reader) (*approval.GPGSig
 	return approval.NewGPGSignInfo(object, repo, keyID, gitStagedFiles{})
 }
 
-// Signs the given sign info through the remote socket that remoteSocketEnv
-// names, or through the local daemon when it names none.
+// Signs the given sign info through the remote socket, or through the local
+// daemon when there is none.
 func (c thinClient) sign(ctx context.Context, info *approval.GPGSignInfo) (SignOutcome, error) {
-	if socket := unixsock.Path(os.Getenv(remoteSocketEnv)); socket != "" {
-		c.debugf("remote socket=%s", socket)
-		return SignRemote(ctx, socket, info)
+	if c.remoteSocket != "" {
+		c.debugf("remote socket=%s", c.remoteSocket)
+		return SignRemote(ctx, c.remoteSocket, info)
 	}
 	return c.signLocal(ctx, info)
 }

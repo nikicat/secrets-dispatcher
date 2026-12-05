@@ -1,4 +1,5 @@
-// Package testutil provides test utilities including a mock Secret Service.
+// Package testutil holds helpers that tests in several packages share, such as
+// a mock Secret Service and private D-Bus daemons.
 package testutil
 
 import (
@@ -14,7 +15,7 @@ import (
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
-// MockSecretService is a minimal Secret Service implementation for testing.
+// A minimal Secret Service backend with one collection.
 type MockSecretService struct {
 	conn *dbus.Conn
 
@@ -34,7 +35,7 @@ type MockSecretService struct {
 	BeforeSessionClose func()
 }
 
-// MockItem represents a stored secret item.
+// An item in the mock's store.
 type MockItem struct {
 	Path        dbus.ObjectPath
 	Label       string
@@ -43,7 +44,6 @@ type MockItem struct {
 	ContentType string
 }
 
-// NewMockSecretService creates a new mock service.
 func NewMockSecretService() *MockSecretService {
 	return &MockSecretService{
 		items:    make(map[dbus.ObjectPath]*MockItem),
@@ -68,12 +68,10 @@ var DefaultAliasPath = dbustypes.CollectionRef{Name: "default", Alias: true}.Pat
 func (m *MockSecretService) Register(conn *dbus.Conn) error {
 	m.conn = conn
 
-	// Export Service interface
 	if err := conn.Export(m, dbustypes.ServicePath, string(dbustypes.ServiceInterface)); err != nil {
 		return fmt.Errorf("export Service: %w", err)
 	}
 
-	// Export Properties interface
 	if err := conn.Export(m, dbustypes.ServicePath, string(dbustypes.PropertiesInterface)); err != nil {
 		return fmt.Errorf("export Properties: %w", err)
 	}
@@ -85,7 +83,6 @@ func (m *MockSecretService) Register(conn *dbus.Conn) error {
 		return fmt.Errorf("export prompts: %w", err)
 	}
 
-	// Export Introspectable
 	if err := conn.Export(introspectable{m.Introspect}, dbustypes.ServicePath, string(dbustypes.IntrospectableInterface)); err != nil {
 		return fmt.Errorf("export Introspectable: %w", err)
 	}
@@ -106,7 +103,6 @@ func (m *MockSecretService) Register(conn *dbus.Conn) error {
 		}
 	}
 
-	// Request the bus name
 	reply, err := conn.RequestName(dbustypes.BusName, dbus.NameFlagReplaceExisting)
 	if err != nil {
 		return fmt.Errorf("request name: %w", err)
@@ -138,7 +134,8 @@ func (m *MockSecretService) EncryptedSessions() int {
 	return n
 }
 
-// OpenSession opens a secret transfer session, plain or DH.
+// Opens a plain or DH session. Errors with NotSupported for DH after
+// RefuseDH.
 func (m *MockSecretService) OpenSession(algorithm string, input dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
 	m.mu.RLock()
 	plainOnly := m.plainOnly
@@ -184,7 +181,8 @@ func (m *MockSecretService) HasSession(path dbus.ObjectPath) bool {
 	return ok
 }
 
-// SearchItems searches for items matching attributes.
+// Returns the items whose attributes contain the given ones. While the
+// collection is locked, it lists every match as locked.
 func (m *MockSecretService) SearchItems(attributes dbustypes.Attributes) ([]dbus.ObjectPath, []dbus.ObjectPath, *dbus.Error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -201,7 +199,6 @@ func (m *MockSecretService) SearchItems(attributes dbustypes.Attributes) ([]dbus
 	return matched, nil, nil
 }
 
-// GetSecrets retrieves secrets for the given items.
 func (m *MockSecretService) GetSecrets(items []dbus.ObjectPath, session dbus.ObjectPath) (map[dbus.ObjectPath]dbustypes.Secret, *dbus.Error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -229,9 +226,8 @@ func (m *MockSecretService) GetSecrets(items []dbus.ObjectPath, session dbus.Obj
 	return secrets, nil
 }
 
-// Unlock unlocks objects. If the collection is locked, unlocking requires a
-// prompt: the objects stay locked and the caller must invoke Prompt() on the
-// returned prompt path (mirroring gnome-keyring's behavior).
+// Returns a prompt instead of unlocking while the collection is locked, as
+// gnome-keyring does: the objects unlock once the caller calls Prompt on it.
 func (m *MockSecretService) Unlock(objects []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	m.mu.RLock()
 	locked := m.locked
@@ -243,7 +239,6 @@ func (m *MockSecretService) Unlock(objects []dbus.ObjectPath) ([]dbus.ObjectPath
 	return nil, m.newPrompt(objects), nil
 }
 
-// Lock locks the collection.
 func (m *MockSecretService) Lock(objects []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	m.mu.Lock()
 	m.locked = true
@@ -268,12 +263,11 @@ func (m *MockSecretService) SetAlias(name string, collection dbus.ObjectPath) *d
 	return nil
 }
 
-// CreateCollection creates a collection (mock returns default).
+// Returns the default collection; the mock makes no other.
 func (m *MockSecretService) CreateCollection(properties map[string]dbus.Variant, alias string) (dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	return DefaultCollectionPath, dbustypes.NoObject, nil
 }
 
-// Get implements Properties.Get.
 func (m *MockSecretService) Get(iface, property string) (dbus.Variant, *dbus.Error) {
 	if dbustypes.Interface(iface) == dbustypes.ServiceInterface && property == "Collections" {
 		return dbus.MakeVariant([]dbus.ObjectPath{DefaultCollectionPath}), nil
@@ -281,7 +275,6 @@ func (m *MockSecretService) Get(iface, property string) (dbus.Variant, *dbus.Err
 	return dbus.Variant{}, &dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownProperty"}
 }
 
-// GetAll implements Properties.GetAll.
 func (m *MockSecretService) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
 	if dbustypes.Interface(iface) == dbustypes.ServiceInterface {
 		return map[string]dbus.Variant{
@@ -291,12 +284,11 @@ func (m *MockSecretService) GetAll(iface string) (map[string]dbus.Variant, *dbus
 	return nil, nil
 }
 
-// Set implements Properties.Set (no-op).
+// Ignores the change.
 func (m *MockSecretService) Set(iface, property string, value dbus.Variant) *dbus.Error {
 	return nil
 }
 
-// Introspect returns introspection XML.
 func (m *MockSecretService) Introspect() string {
 	return `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
 "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
@@ -347,7 +339,7 @@ func (m *MockSecretService) Introspect() string {
 </node>`
 }
 
-// AddItem adds a secret item to the mock store (for test setup).
+// Adds an item to the default collection and returns its path.
 func (m *MockSecretService) AddItem(label string, attributes dbustypes.Attributes, secret []byte) dbus.ObjectPath {
 	return m.addItem(defaultCollection.Name, label, attributes, secret)
 }
@@ -371,28 +363,25 @@ func (m *MockSecretService) addItem(collection dbustypes.CollectionName, label s
 	return path
 }
 
-// ItemCount returns the number of items in the mock store.
 func (m *MockSecretService) ItemCount() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return len(m.items)
 }
 
-// SetLocked locks or unlocks the default collection (for test setup).
 func (m *MockSecretService) SetLocked(locked bool) {
 	m.mu.Lock()
 	m.locked = locked
 	m.mu.Unlock()
 }
 
-// Locked reports whether the default collection is locked.
 func (m *MockSecretService) Locked() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.locked
 }
 
-// LastWindowID returns the window ID passed to the most recent Prompt() call.
+// Returns the window ID of the latest Prompt call.
 func (m *MockSecretService) LastWindowID() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -455,7 +444,7 @@ func (p mockPrompts) completed(path dbus.ObjectPath, dismissed bool, result dbus
 	return nil
 }
 
-// mockCollection implements Collection interface.
+// Serves Collection at the default collection's path and its alias path.
 type mockCollection struct {
 	service *MockSecretService
 	path    dbus.ObjectPath
@@ -481,12 +470,11 @@ func (c *mockCollection) CreateItem(properties map[string]dbus.Variant, secret d
 		return dbustypes.NoObject, dbustypes.NoObject, dbusErr
 	}
 
-	// Check for existing item with same attributes (for replace)
+	// With replace, an item with the same attributes is updated in place.
 	if replace {
 		c.service.mu.Lock()
 		for path, item := range c.service.items {
 			if maps.Equal(item.Attributes, props.Attributes) {
-				// Update existing item
 				item.Label = label
 				item.Secret = value
 				item.ContentType = secret.ContentType
@@ -497,7 +485,6 @@ func (c *mockCollection) CreateItem(properties map[string]dbus.Variant, secret d
 		c.service.mu.Unlock()
 	}
 
-	// Create new item
 	path := c.service.addItem(c.collection(), label, props.Attributes, value)
 	return path, dbustypes.NoObject, nil
 }
@@ -566,6 +553,7 @@ func (i mockItems) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Error) {
 	return dbustypes.NoObject, nil
 }
 
+// Errors with IsLocked while the collection is locked.
 func (i mockItems) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbustypes.Secret, *dbus.Error) {
 	path := dbustypes.PathOf(msg)
 	i.service.mu.RLock()

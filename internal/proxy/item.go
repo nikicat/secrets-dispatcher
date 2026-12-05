@@ -75,8 +75,8 @@ func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbus
 
 	upstreamSession, ok := i.sessions.UpstreamSession(session)
 	if !ok {
-		i.logger.LogItemGetSecret(context.Background(), obj.Path, logging.ResultError, dbustypes.ErrSessionNotFound(string(session)))
-		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(string(session))
+		i.logger.LogItemGetSecret(context.Background(), obj.Path, logging.ResultError, dbustypes.ErrSessionNotFound(session))
+		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(session)
 	}
 
 	call := i.callUpstream(upstreamCall, obj.Path, dbustypes.ItemInterface.Member("GetSecret"), upstreamSession)
@@ -88,7 +88,7 @@ func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbus
 
 	encoded, ok := i.sessions.ForClient(session, secret)
 	if !ok {
-		err := dbustypes.ErrSessionNotFound(string(session))
+		err := dbustypes.ErrSessionNotFound(session)
 		i.logger.LogItemGetSecret(context.Background(), obj.Path, logging.ResultError, err)
 		return dbustypes.Secret{}, err
 	}
@@ -123,7 +123,7 @@ func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus
 
 	upstreamSecret, ok := i.sessions.ForUpstream(secret)
 	if !ok {
-		err := dbustypes.ErrSessionNotFound(string(secret.Session))
+		err := dbustypes.ErrSessionNotFound(secret.Session)
 		i.logger.LogItemSetSecret(caller.ctx, obj.Path, logging.ResultError, err)
 		return err
 	}

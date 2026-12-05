@@ -108,7 +108,7 @@ func (c caller) objectInfo(path dbus.ObjectPath) (approval.SecretObject, *dbus.E
 	p, ok := itemObjects{}.parse(path)
 	if !ok {
 		if _, item := dbustypes.ParseItemPath(path); item {
-			return approval.SecretObject{}, dbustypes.ErrObjectNotFound(string(path))
+			return approval.SecretObject{}, dbustypes.ErrObjectNotFound(path)
 		}
 		if p, ok = (collectionObjects{}).parse(path); !ok {
 			return c.collectionInfo(approval.SecretObject{Path: path}), nil
@@ -153,7 +153,7 @@ func (c caller) resolve(p secretPath) (approval.SecretObject, *dbus.Error) {
 	// ReadAlias gives NoObject for an alias that names no collection.
 	ref, ok := dbustypes.ParseCollectionPath(target)
 	if !ok || ref.Alias {
-		return approval.SecretObject{}, dbustypes.ErrObjectNotFound(string(p.path))
+		return approval.SecretObject{}, dbustypes.ErrObjectNotFound(p.path)
 	}
 	return approval.SecretObject{Path: target, Collection: &ref.Name}, nil
 }
@@ -252,7 +252,7 @@ func calledIn[T any](set pathSet[T], msg dbus.Message) (T, *dbus.Error) {
 	obj, ok := set.parse(path)
 	if !ok {
 		var none T
-		return none, dbustypes.ErrObjectNotFound(string(path))
+		return none, dbustypes.ErrObjectNotFound(path)
 	}
 	return obj, nil
 }

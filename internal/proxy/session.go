@@ -85,7 +85,7 @@ func (m *SessionManager) CloseSession(clientPath dbus.ObjectPath) error {
 	m.mu.Unlock()
 
 	if !ok {
-		return dbustypes.ErrSessionNotFound(string(clientPath))
+		return dbustypes.ErrSessionNotFound(clientPath)
 	}
 
 	obj := m.backendConn.Object(dbustypes.BusName, upstream)

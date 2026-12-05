@@ -10,29 +10,6 @@ the run did not change, so the run planned it instead of fixing it.
 
 ### approval
 
-- `internal/dbus/types.go:147`, `internal/dbus/types.go:157` (repeated
-  derivation). ParseCollectionPath and ParseItemPath both reject an empty
-  ref.Name after cutCollection, so the rule that an empty segment names no
-  collection is written twice outside the function that cuts the segment.
-  Fix: cutCollection returns false for an empty segment, and both callers drop
-  the check. (b5-8)
-- `internal/dbus/types.go:68-75`, `internal/dbus/types.go:99-132` (doc opens
-  with its name). Secret's doc and the ErrLocked, ErrSessionNotFound,
-  ErrObjectNotFound, ErrUnsupportedAlgorithm, ErrAccessDenied and ErrFailed
-  docs open with the declared name and restate the signature ("ErrLocked
-  returns an IsLocked error"); Secret's fields carry sentences in trailing
-  comments. Task vycht's sweep does not list package dbus.
-  Fix: Delete the restating docs (ErrInterfaceNotFound's "Returns an
-  UnknownInterface error that names the interface" is the shape for one kept);
-  Secret keeps its D-Bus signature fact on its own line, and the field
-  comments go or move above their fields. (b5-9)
-- `internal/dbus/types.go:61-62`, `internal/dbus/types.go:100`,
-  `internal/dbus/types.go:105` (primitive obsession). ErrLocked,
-  ErrSessionNotFound and ErrObjectNotFound take path string where
-  dbus.ObjectPath is the value, and ErrUnsupportedAlgorithm takes algo string
-  beside the untyped AlgorithmPlain and AlgorithmDH constants.
-  Fix: The path helpers take dbus.ObjectPath; an Algorithm string type for the
-  two constants and OpenSession's parameter. (b5-10)
 - `internal/approval/gpgsign.go:61`, `internal/approval/gpgsign.go:99`,
   `internal/approval/gpgsign.go:103` (primitive obsession).
   SignedCommit.ChangedFiles, StagedFiles.List, ListedFiles and
@@ -282,7 +259,7 @@ the run did not change, so the run planned it instead of fixing it.
   NameOwnerChanged body by position (Body[0..2] with three type assertions)
   and writes the "a unique name lost its owner" rule inline (name[0] == ':'
   and old != "" and new == ""). The same positional parsing appears in
-  internal/notification/desktop.go:202, :215. Unchanged lines.
+  internal/notification/dbus_notifier.go processSignals. Unchanged lines.
   Fix: a nameOwnerChange{name, oldOwner, newOwner} parsed from the signal in
   one function (or dbus.Store into it), with a disconnected()
   (sender.UniqueName, bool) method; the ':' test becomes a sender.UniqueName
@@ -301,14 +278,6 @@ the run did not change, so the run planned it instead of fixing it.
   literal and asserts its own fields back, calling nothing under test;
   TestNewSenderInfoResolver only checks non-nil. Unchanged lines.
   Fix: delete both tests (b12-25)
-
-### notification
-
-- `internal/notification/desktop_test.go:146` (restated code). "Zero delay for
-  existing tests — notifications fire immediately." narrates history
-  ("existing tests") and restates the 0 argument on the next line.
-  Fix: delete the comment (or fold into 39k8m's newTestHandler =
-  newTestHandlerWithDelay(0)) (b9-4)
 
 ### sshagent
 

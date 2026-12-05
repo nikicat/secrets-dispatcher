@@ -12,7 +12,7 @@ task, not here.
 ## State
 The 2026-11-22 batch fixed every other entry. Left: b4-15 and b9-13 wait on
 the user (body bound; reasons for the passthrough and Chrome-dummy rules),
-r1-17 waits on 9pz0t, b8-19 on vf553 and 1m5wn; the rest are redesigns.
+r1-17 waits on 9pz0t; the rest are redesigns.
 
 ### gpgsign
 
@@ -96,17 +96,6 @@ r1-17 waits on 9pz0t, b8-19 on vf553 and 1m5wn; the rest are redesigns.
   process matchers and the UI read the one they mean. The fields that a query
   can fail to fill say so in their types (optional values), and Resolve's doc
   no longer has to explain partial results. (rc3-d-20, u-longdocs)
-
-### notification
-
-- `internal/notification/desktop.go` (long file). desktop.go holds three
-  concepts in about 750 lines: the D-Bus notifier (connection, signals,
-  reconnect), the approval Handler (tracking, actions, follow-ups) and the
-  markup body formatting.
-  Fix: Split by concept into dbus_notifier.go (DBusNotifier, Action, Closed),
-  handler.go (Handler and its actions) and body.go (escapeMarkup, formatBody,
-  senderHeader, formatProcessChain, commitSubject). Best done after vf553 and
-  1m5wn, which rewrite much of the same code. (b8-19)
 
 ### proxy
 

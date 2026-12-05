@@ -125,7 +125,7 @@ func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]d
 
 	upstreamSecret, ok := c.sessions.ForUpstream(secret)
 	if !ok {
-		err := dbustypes.ErrSessionNotFound(string(secret.Session))
+		err := dbustypes.ErrSessionNotFound(secret.Session)
 		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultError, err)
 		return dbustypes.NoObject, dbustypes.NoObject, err
 	}

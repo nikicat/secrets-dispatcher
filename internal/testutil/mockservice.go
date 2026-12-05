@@ -143,7 +143,7 @@ func (m *MockSecretService) OpenSession(algorithm string, input dbus.Variant) (d
 	m.mu.RLock()
 	plainOnly := m.plainOnly
 	m.mu.RUnlock()
-	session, output, dbusErr := newMockSession(algorithm, input, plainOnly)
+	session, output, dbusErr := newMockSession(dbustypes.Algorithm(algorithm), input, plainOnly)
 	if dbusErr != nil {
 		return dbus.Variant{}, "", dbusErr
 	}
@@ -170,7 +170,7 @@ func (s mockSessions) Close(msg dbus.Message) *dbus.Error {
 	s.service.mu.Lock()
 	defer s.service.mu.Unlock()
 	if _, ok := s.service.sessions[path]; !ok {
-		return dbustypes.ErrSessionNotFound(string(path))
+		return dbustypes.ErrSessionNotFound(path)
 	}
 	delete(s.service.sessions, path)
 	return nil
@@ -208,13 +208,13 @@ func (m *MockSecretService) GetSecrets(items []dbus.ObjectPath, session dbus.Obj
 
 	codec, ok := m.sessions[session]
 	if !ok {
-		return nil, dbustypes.ErrSessionNotFound(string(session))
+		return nil, dbustypes.ErrSessionNotFound(session)
 	}
 
 	secrets := make(map[dbus.ObjectPath]dbustypes.Secret)
 	for _, path := range items {
 		if m.locked {
-			return nil, dbustypes.ErrLocked(string(path))
+			return nil, dbustypes.ErrLocked(path)
 		}
 		item, ok := m.items[path]
 		if !ok {
@@ -443,7 +443,7 @@ func (p mockPrompts) objects(path dbus.ObjectPath) ([]dbus.ObjectPath, *dbus.Err
 	defer p.service.mu.RUnlock()
 	objects, ok := p.service.prompts[path]
 	if !ok {
-		return nil, dbustypes.ErrObjectNotFound(string(path))
+		return nil, dbustypes.ErrObjectNotFound(path)
 	}
 	return objects, nil
 }
@@ -573,16 +573,16 @@ func (i mockItems) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbustyp
 
 	codec, ok := i.service.sessions[session]
 	if !ok {
-		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(string(session))
+		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(session)
 	}
 
 	if i.service.locked {
-		return dbustypes.Secret{}, dbustypes.ErrLocked(string(path))
+		return dbustypes.Secret{}, dbustypes.ErrLocked(path)
 	}
 
 	item, ok := i.service.items[path]
 	if !ok {
-		return dbustypes.Secret{}, dbustypes.ErrObjectNotFound(string(path))
+		return dbustypes.Secret{}, dbustypes.ErrObjectNotFound(path)
 	}
 
 	return codec.encode(session, item)
@@ -599,7 +599,7 @@ func (i mockItems) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus.Er
 
 	item, ok := i.service.items[path]
 	if !ok {
-		return dbustypes.ErrObjectNotFound(string(path))
+		return dbustypes.ErrObjectNotFound(path)
 	}
 
 	item.Secret = value
@@ -613,7 +613,7 @@ func (i mockItems) properties(path dbus.ObjectPath) (map[string]dbus.Variant, *d
 
 	item, ok := i.service.items[path]
 	if !ok {
-		return nil, dbustypes.ErrObjectNotFound(string(path))
+		return nil, dbustypes.ErrObjectNotFound(path)
 	}
 
 	return map[string]dbus.Variant{

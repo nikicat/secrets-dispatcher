@@ -80,8 +80,8 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 
 	upstreamSession, ok := s.sessions.UpstreamSession(session)
 	if !ok {
-		s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, dbustypes.ErrSessionNotFound(string(session)))
-		return nil, dbustypes.ErrSessionNotFound(string(session))
+		s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, dbustypes.ErrSessionNotFound(session))
+		return nil, dbustypes.ErrSessionNotFound(session)
 	}
 
 	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("GetSecrets"), paths, upstreamSession)
@@ -94,7 +94,7 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 	for path, secret := range secrets {
 		encoded, ok := s.sessions.ForClient(session, secret)
 		if !ok {
-			err := dbustypes.ErrSessionNotFound(string(session))
+			err := dbustypes.ErrSessionNotFound(session)
 			s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, err)
 			return nil, err
 		}

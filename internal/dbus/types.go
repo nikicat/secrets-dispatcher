@@ -140,22 +140,29 @@ const (
 	// Roots of the prompt and session paths.
 	PromptsPath  = ServicePath + "/prompt"
 	SessionsPath = ServicePath + "/session"
+)
 
-	// Algorithms for OpenSession.
-	AlgorithmPlain = "plain"
-	AlgorithmDH    = "dh-ietf1024-sha256-aes128-cbc-pkcs7"
+// An algorithm that OpenSession takes to carry secrets.
+type Algorithm string
+
+const (
+	AlgorithmPlain Algorithm = "plain"
+	AlgorithmDH    Algorithm = "dh-ietf1024-sha256-aes128-cbc-pkcs7"
 )
 
 // The path that the Secret Service returns for no object or for no prompt.
 const NoObject dbus.ObjectPath = "/"
 
-// Secret represents a secret value in the Secret Service protocol.
-// D-Bus signature: (oayays) - object path, byte array, byte array, string
+// A secret value as the Secret Service carries it, with the D-Bus signature
+// (oayays).
 type Secret struct {
-	Session     dbus.ObjectPath // Session used to encode the secret
-	Parameters  []byte          // Algorithm-specific parameters (empty for plain)
-	Value       []byte          // The secret value (possibly encrypted)
-	ContentType string          // MIME content type (e.g., "text/plain")
+	// The session whose algorithm encodes Value.
+	Session dbus.ObjectPath
+	// The algorithm's parameters, empty for plain.
+	Parameters []byte
+	// The secret, encrypted when the session's algorithm encrypts.
+	Value       []byte
+	ContentType string
 }
 
 // The name of a D-Bus error, such as org.freedesktop.Secret.Error.IsLocked.
@@ -181,19 +188,16 @@ func (n ErrorName) WithMessage(message string) *dbus.Error {
 	return &dbus.Error{Name: string(n), Body: []any{message}}
 }
 
-// ErrLocked returns an IsLocked error.
-func ErrLocked(path string) *dbus.Error {
-	return IsLocked.WithMessage("Object " + path + " is locked")
+func ErrLocked(path dbus.ObjectPath) *dbus.Error {
+	return IsLocked.WithMessage("Object " + string(path) + " is locked")
 }
 
-// ErrSessionNotFound returns a NoSession error.
-func ErrSessionNotFound(path string) *dbus.Error {
-	return NoSession.WithMessage("Session " + path + " does not exist")
+func ErrSessionNotFound(path dbus.ObjectPath) *dbus.Error {
+	return NoSession.WithMessage("Session " + string(path) + " does not exist")
 }
 
-// ErrObjectNotFound returns a NoSuchObject error.
-func ErrObjectNotFound(path string) *dbus.Error {
-	return NoSuchObject.WithMessage("Object " + path + " does not exist")
+func ErrObjectNotFound(path dbus.ObjectPath) *dbus.Error {
+	return NoSuchObject.WithMessage("Object " + string(path) + " does not exist")
 }
 
 // Returns an UnknownInterface error that names the interface.
@@ -201,17 +205,15 @@ func ErrInterfaceNotFound(iface Interface) *dbus.Error {
 	return UnknownInterface.WithMessage(string(iface))
 }
 
-// ErrUnsupportedAlgorithm returns a NotSupported error for unknown algorithms.
-func ErrUnsupportedAlgorithm(algo string) *dbus.Error {
-	return NotSupported.WithMessage("Algorithm " + algo + " is not supported")
+func ErrUnsupportedAlgorithm(algo Algorithm) *dbus.Error {
+	return NotSupported.WithMessage("Algorithm " + string(algo) + " is not supported")
 }
 
-// ErrAccessDenied returns an error when access to a secret is denied.
 func ErrAccessDenied(message string) *dbus.Error {
 	return AccessDenied.WithMessage(message)
 }
 
-// ErrFailed returns a generic Failed error wrapping the underlying error.
+// Returns a Failed error with err's message.
 func ErrFailed(err error) *dbus.Error {
 	return Failed.WithMessage(err.Error())
 }
@@ -256,7 +258,7 @@ func (r CollectionRef) ItemPath(item string) dbus.ObjectPath {
 // Returns the collection that a collection path names. A collection path is
 // CollectionsPath/C or AliasesPath/C.
 func ParseCollectionPath(path dbus.ObjectPath) (CollectionRef, bool) {
-	if ref, after, ok := cutCollection(path); ok && ref.Name != "" && after == "" {
+	if ref, after, ok := cutCollection(path); ok && after == "" {
 		return ref, true
 	}
 	return CollectionRef{}, false
@@ -266,7 +268,7 @@ func ParseCollectionPath(path dbus.ObjectPath) (CollectionRef, bool) {
 // collection path followed by /I.
 func ParseItemPath(path dbus.ObjectPath) (CollectionRef, bool) {
 	ref, after, ok := cutCollection(path)
-	if !ok || ref.Name == "" {
+	if !ok {
 		return CollectionRef{}, false
 	}
 	item, ok := strings.CutPrefix(after, "/")
@@ -277,7 +279,8 @@ func ParseItemPath(path dbus.ObjectPath) (CollectionRef, bool) {
 }
 
 // Returns the collection segment of a path under CollectionsPath or
-// AliasesPath, and the rest of the path after that segment.
+// AliasesPath, and the rest of the path after that segment. Reports false when
+// the path lies under neither or the segment is empty.
 func cutCollection(path dbus.ObjectPath) (ref CollectionRef, after string, ok bool) {
 	p := string(path)
 	rest, ok := strings.CutPrefix(p, CollectionsPath+"/")
@@ -290,6 +293,9 @@ func cutCollection(path dbus.ObjectPath) (ref CollectionRef, after string, ok bo
 	end := strings.IndexByte(rest, '/')
 	if end < 0 {
 		end = len(rest)
+	}
+	if end == 0 {
+		return CollectionRef{}, "", false
 	}
 	ref.Name = CollectionName(rest[:end])
 	return ref, rest[end:], true

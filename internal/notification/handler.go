@@ -1,0 +1,308 @@
+package notification
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os/exec"
+	"sync"
+	"time"
+
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/delaygroup"
+)
+
+// Resolves approval requests.
+type Approver interface {
+	Approve(id approval.RequestID) error
+	Deny(id approval.RequestID) error
+	AddRuleFromCancelled(requestID approval.RequestID) error
+	ApproveAndAutoApprove(id approval.RequestID) error
+}
+
+// The desktop notification surface for approving requests (ADR 0007).
+type Handler struct {
+	// Rules show only in the web UI.
+	approval.IgnoreEvents
+
+	notifier   Notifier
+	approver   Approver
+	listenAddr config.ListenAddr
+	showPIDs   bool
+	// The auto-approve duration as notifications show it, such as "2m".
+	autoApproveLabel  string
+	notificationDelay time.Duration
+	openURL           func(string) error
+
+	mu      sync.Mutex
+	shown   shownNotifications
+	pending *delaygroup.Group[approval.RequestID] // notifications waiting for the grace period
+}
+
+var _ approval.Observer = (*Handler)(nil)
+
+// The notification shown for each request, and the request of each
+// notification.
+type shownNotifications struct {
+	notifications map[approval.RequestID]NotificationID
+	requests      map[NotificationID]approval.RequestID
+}
+
+func (s shownNotifications) track(req approval.RequestID, id NotificationID) {
+	s.notifications[req] = id
+	s.requests[id] = req
+}
+
+func (s shownNotifications) forgetRequest(req approval.RequestID) (NotificationID, bool) {
+	id, ok := s.notifications[req]
+	if ok {
+		delete(s.notifications, req)
+		delete(s.requests, id)
+	}
+	return id, ok
+}
+
+func (s shownNotifications) forgetNotification(id NotificationID) (approval.RequestID, bool) {
+	req, ok := s.requests[id]
+	if ok {
+		delete(s.requests, id)
+		delete(s.notifications, req)
+	}
+	return req, ok
+}
+
+// Opens url in the user's browser with xdg-open, without waiting for it to exit.
+// Errors when xdg-open cannot be started.
+func OpenURL(url string) error {
+	cmd := exec.Command("xdg-open", url)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait() // Reaps the child, so it leaves no zombie.
+	return nil
+}
+
+type HandlerConfig struct {
+	// The web UI that a click on a notification opens.
+	ListenAddr config.ListenAddr
+	// Each process of a chain shows its PID.
+	ShowPIDs bool
+	// How long an "Approve 2m" rule lasts.
+	AutoApproveDuration time.Duration
+	// A request's notification shows only once this has passed, so a request
+	// that ends sooner shows none.
+	NotificationDelay time.Duration
+}
+
+func NewHandler(notifier Notifier, approver Approver, cfg HandlerConfig) *Handler {
+	return &Handler{
+		notifier:          notifier,
+		approver:          approver,
+		listenAddr:        cfg.ListenAddr,
+		showPIDs:          cfg.ShowPIDs,
+		autoApproveLabel:  formatDurationShort(cfg.AutoApproveDuration),
+		notificationDelay: cfg.NotificationDelay,
+		openURL:           OpenURL,
+		shown: shownNotifications{
+			notifications: make(map[approval.RequestID]NotificationID),
+			requests:      make(map[NotificationID]approval.RequestID),
+		},
+		pending: delaygroup.New[approval.RequestID](),
+	}
+}
+
+// Reads from the given actions channel and resolves requests.
+// Blocks until the channel is closed or the context is cancelled.
+func (h *Handler) ListenActions(ctx context.Context, actions <-chan Action) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case action, ok := <-actions:
+			if !ok {
+				return
+			}
+			h.handleAction(action)
+		}
+	}
+}
+
+func (h *Handler) handleAction(action Action) {
+	// Forgotten before resolving: the click already dismissed it, and a Close
+	// would make the server send a duplicate ActionInvoked.
+	h.mu.Lock()
+	reqID, ok := h.shown.forgetNotification(action.NotificationID)
+	h.mu.Unlock()
+
+	if !ok {
+		return
+	}
+
+	var err error
+	switch action.ActionKey {
+	case actionDefault:
+		if err := h.openURL(h.listenAddr.RequestURL(reqID)); err != nil {
+			slog.Warn("failed to open the web UI from notification", "action", action.ActionKey, "request_id", reqID, "error", err)
+		}
+		return
+	case actionApprove:
+		err = h.approver.Approve(reqID)
+	case actionApproveAndAutoApprove:
+		err = h.approver.ApproveAndAutoApprove(reqID)
+	case actionDeny:
+		err = h.approver.Deny(reqID)
+	case actionAutoApprove:
+		err = h.approver.AddRuleFromCancelled(reqID)
+	case actionDismiss:
+		return // just close the notification, do nothing
+	default:
+		slog.Debug("unknown action key", "action", action.ActionKey, "request_id", reqID)
+		return
+	}
+
+	if err != nil {
+		if errors.Is(err, approval.ErrNotFound) {
+			slog.Debug("request already resolved", "action", action.ActionKey, "request_id", reqID)
+		} else {
+			slog.Error("failed to resolve request from notification", "action", action.ActionKey, "request_id", reqID, "error", err)
+		}
+		return
+	}
+
+	slog.Info("resolved request from notification", "action", action.ActionKey, "request_id", reqID)
+}
+
+func (h *Handler) RequestCreated(p approval.Pending) {
+	if h.notificationDelay <= 0 {
+		h.sendNotification(p.Request)
+		return
+	}
+	h.pending.Schedule(p.Request.ID, h.notificationDelay, func() {
+		h.sendNotification(p.Request)
+	})
+}
+
+func (h *Handler) RequestEnded(entry approval.HistoryEntry) {
+	if entry.Resolution == approval.ResolutionCancelled {
+		h.handleCancelled(entry.Request)
+		return
+	}
+	h.handleResolved(entry.Request.ID)
+}
+
+// Returns the title and the icon of a request's notification.
+func notificationMeta(t approval.RequestType) (title, icon string) {
+	switch t {
+	case approval.RequestTypeGPGSign:
+		return "Sign commit", "emblem-important"
+	case approval.RequestTypeSearch:
+		return "Secrets searched", "dialog-password"
+	case approval.RequestTypeDelete:
+		return "Deletion requested", "dialog-warning"
+	case approval.RequestTypeWrite:
+		return "Secret write requested", "dialog-warning"
+	case approval.RequestTypeSSHSign:
+		return "SSH key requested", "dialog-password"
+	default:
+		return "Secret requested", "dialog-password"
+	}
+}
+
+// Returns a compact label for the given duration, such as "2m" or "1m30s".
+func formatDurationShort(d time.Duration) string {
+	if d <= 0 {
+		return "0s"
+	}
+	m := int(d.Minutes())
+	s := int(d.Seconds()) % 60
+	if m > 0 && s == 0 {
+		return fmt.Sprintf("%dm", m)
+	}
+	if m > 0 {
+		return fmt.Sprintf("%dm%ds", m, s)
+	}
+	return fmt.Sprintf("%ds", s)
+}
+
+func (h *Handler) approvalButtons(req *approval.Request) []Button {
+	buttons := []Button{{actionDefault, ""}, {actionApprove, "Approve"}}
+	if req.AutoApprovable() {
+		buttons = append(buttons, Button{actionApproveAndAutoApprove, "Approve " + h.autoApproveLabel})
+	}
+	return append(buttons, Button{actionDeny, "Deny"})
+}
+
+func (h *Handler) sendNotification(req *approval.Request) {
+	title, icon := notificationMeta(req.Type())
+	id, err := h.notifier.Notify(Message{Summary: title, Body: h.formatBody(req), Icon: icon, Buttons: h.approvalButtons(req)})
+	if err != nil {
+		slog.Error("failed to send notification", "error", err, "request_id", req.ID)
+		return
+	}
+
+	h.mu.Lock()
+	h.shown.track(req.ID, id)
+	h.mu.Unlock()
+
+	slog.Debug("sent desktop notification", "request_id", req.ID, "notification_id", id)
+}
+
+func (h *Handler) handleCancelled(req *approval.Request) {
+	if h.pending.Cancel(req.ID) {
+		slog.Debug("suppressed notification for quickly-cancelled request", "request_id", req.ID)
+		return // no notification was shown, skip the follow-up too
+	}
+
+	h.closeFor(req.ID)
+
+	// The follow-up only offers an auto-approve rule.
+	if !req.AutoApprovable() {
+		return
+	}
+
+	// Send a follow-up "Auto-approve?" notification
+	invoker := req.SenderInfo.InvokerName
+	if invoker == "" {
+		invoker = "client"
+	}
+	newID, err := h.notifier.Notify(Message{
+		Summary: fmt.Sprintf("%s timed out", invoker),
+		Body:    fmt.Sprintf("Auto-approve similar requests for %s?", h.autoApproveLabel),
+		Icon:    "dialog-question",
+		Buttons: []Button{{actionAutoApprove, "Auto-approve"}, {actionDismiss, "Dismiss"}},
+	})
+	if err != nil {
+		slog.Error("failed to send auto-approve notification", "error", err, "request_id", req.ID)
+		return
+	}
+
+	h.mu.Lock()
+	h.shown.track(req.ID, newID)
+	h.mu.Unlock()
+
+	slog.Debug("sent auto-approve notification", "request_id", req.ID, "notification_id", newID)
+}
+
+func (h *Handler) handleResolved(requestID approval.RequestID) {
+	if h.pending.Cancel(requestID) {
+		return
+	}
+	h.closeFor(requestID)
+}
+
+// Closes the notification shown for the request, if any.
+func (h *Handler) closeFor(requestID approval.RequestID) {
+	h.mu.Lock()
+	notifID, ok := h.shown.forgetRequest(requestID)
+	h.mu.Unlock()
+	if !ok {
+		return
+	}
+	if err := h.notifier.Close(notifID); err != nil {
+		slog.Debug("failed to close notification", "error", err, "notification_id", notifID)
+		return
+	}
+	slog.Debug("closed desktop notification", "request_id", requestID, "notification_id", notifID)
+}

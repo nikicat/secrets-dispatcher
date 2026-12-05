@@ -16,7 +16,7 @@ type mockSession struct {
 // Returns a session of the given algorithm and the output that OpenSession
 // replies with. Errors with NotSupported for an algorithm the mock lacks, and
 // for DH when plainOnly is set.
-func newMockSession(algorithm string, input dbus.Variant, plainOnly bool) (mockSession, dbus.Variant, *dbus.Error) {
+func newMockSession(algorithm dbustypes.Algorithm, input dbus.Variant, plainOnly bool) (mockSession, dbus.Variant, *dbus.Error) {
 	switch {
 	case algorithm == dbustypes.AlgorithmPlain:
 		return mockSession{}, dbus.MakeVariant(""), nil
@@ -59,7 +59,7 @@ func (m *MockSecretService) decode(secret dbustypes.Secret) ([]byte, *dbus.Error
 	s, ok := m.sessions[secret.Session]
 	m.mu.RUnlock()
 	if !ok {
-		return nil, dbustypes.ErrSessionNotFound(string(secret.Session))
+		return nil, dbustypes.ErrSessionNotFound(secret.Session)
 	}
 	if s.cipher == nil {
 		return secret.Value, nil

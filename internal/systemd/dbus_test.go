@@ -1,18 +1,19 @@
-package proxy
+package systemd
 
 import (
 	"testing"
 
-	"github.com/nikicat/secrets-dispatcher/internal/systemd"
+	"github.com/godbus/dbus/v5"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestDecodeUnitPath(t *testing.T) {
+func TestUnitFromObjectPath(t *testing.T) {
 	units := []struct {
 		name string
 		path string
-		want systemd.Unit
+		want Unit
 	}{
 		{
 			name: "ssh service",
@@ -47,8 +48,8 @@ func TestDecodeUnitPath(t *testing.T) {
 	}
 	for _, tt := range units {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := DecodeUnitPath(tt.path)
-			require.True(t, ok, "DecodeUnitPath(%q)", tt.path)
+			got, ok := UnitFromObjectPath(dbus.ObjectPath(tt.path))
+			require.True(t, ok, "UnitFromObjectPath(%q)", tt.path)
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -60,13 +61,13 @@ func TestDecodeUnitPath(t *testing.T) {
 	}
 	for name, path := range notUnits {
 		t.Run(name, func(t *testing.T) {
-			_, ok := DecodeUnitPath(path)
-			assert.False(t, ok, "DecodeUnitPath(%q)", path)
+			_, ok := UnitFromObjectPath(dbus.ObjectPath(path))
+			assert.False(t, ok, "UnitFromObjectPath(%q)", path)
 		})
 	}
 }
 
-func TestDecodeDBusPath(t *testing.T) {
+func TestUnescapePathElement(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -116,8 +117,8 @@ func TestDecodeDBusPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := decodeDBusPath(tt.input)
-			assert.Equal(t, tt.want, got, "decodeDBusPath(%q)", tt.input)
+			got := unescapePathElement(tt.input)
+			assert.Equal(t, tt.want, got, "unescapePathElement(%q)", tt.input)
 		})
 	}
 }

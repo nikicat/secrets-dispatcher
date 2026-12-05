@@ -88,8 +88,8 @@ type realDBusClient struct {
 }
 
 func (c realDBusClient) unitByPID(pid procutil.PID) (systemd.Unit, error) {
-	obj := c.conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1")
-	call := obj.Call("org.freedesktop.systemd1.Manager.GetUnitByPID", 0, pid)
+	obj := c.conn.Object(systemd.BusName, systemd.ManagerPath)
+	call := obj.Call(systemd.ManagerGetUnitByPID, 0, pid)
 	if call.Err != nil {
 		return "", call.Err
 	}
@@ -99,7 +99,7 @@ func (c realDBusClient) unitByPID(pid procutil.PID) (systemd.Unit, error) {
 		return "", err
 	}
 
-	unitName, ok := DecodeUnitPath(string(unitPath))
+	unitName, ok := systemd.UnitFromObjectPath(unitPath)
 	if !ok {
 		return "", fmt.Errorf("GetUnitByPID returned %q, which is not a unit path", unitPath)
 	}

@@ -1,4 +1,5 @@
-// Package systemd holds what the packages that install systemd units share.
+// Package systemd holds what the packages that install systemd units or ask
+// systemd about one share.
 package systemd
 
 import (

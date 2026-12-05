@@ -18,8 +18,9 @@ func TestResolverApproveAndAutoApprove_GPGSign(t *testing.T) {
 		res      approval.GPGResult
 		wantRule bool
 	}{
-		{"signed", approval.GPGResult{Signature: []byte("SIG")}, true},
-		{"gpg failed", approval.GPGResult{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}, false},
+		{"signed", approval.GPGRan{Signature: []byte("SIG")}, true},
+		{"gpg failed", approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}, false},
+		{"gpg not found", approval.GPGNotRun{Reason: approval.GPGNotFound}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -42,7 +43,7 @@ func TestResolverApproveAndAutoApprove_GPGSign(t *testing.T) {
 func TestResolverApproveAndAutoApprove_GPGSignWithoutExe(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	r := NewResolver(mgr, proxy.SlowUpstream{})
-	r.GPGRunner = &fakeGPGRunner{res: approval.GPGResult{Signature: []byte("SIG")}}
+	r.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG")}}
 	id := mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
 
 	require.ErrorIs(t, r.ApproveAndAutoApprove(id), approval.ErrNotAutoApprovable)

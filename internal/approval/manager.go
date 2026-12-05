@@ -112,9 +112,6 @@ type Request struct {
 	ID RequestID
 	RequestInfo
 	CreatedAt time.Time
-
-	// What gpg produced. HistoryEntry.GPGOutput says when it is set.
-	GPGResult GPGResult
 }
 
 // A request that waits for the user's decision.
@@ -207,6 +204,8 @@ type HistoryEntry struct {
 	Request    *Request
 	Resolution Resolution
 	ResolvedAt time.Time
+	// Set only by ApproveGPGSign and RecordAutoApprovedGPGSign.
+	gpgResult GPGResult
 }
 
 // Returns the History entry that records the request as ending now with the
@@ -599,6 +598,12 @@ func (m *Manager) addPending(info RequestInfo) *pendingRequest {
 // before its waiter and the observers hear of the end. Errors with ErrNotFound
 // when no such request is pending, and with admit's error, which keeps it pending.
 func (m *Manager) resolve(id RequestID, res Resolution, admit func(*Request) error, settle func(*Request)) error {
+	return m.end(id, func(req *Request) HistoryEntry { return req.historyEntry(res) }, admit, settle)
+}
+
+// Ends the pending request as resolve does, with the History entry that entry
+// builds for it.
+func (m *Manager) end(id RequestID, entry func(*Request) HistoryEntry, admit func(*Request) error, settle func(*Request)) error {
 	m.mu.Lock()
 	p, ok := m.pending[id]
 	if !ok {
@@ -615,7 +620,7 @@ func (m *Manager) resolve(id RequestID, res Resolution, admit func(*Request) err
 	if p.expiry != nil {
 		p.expiry.Stop()
 	}
-	p.outcome = p.Request.historyEntry(res)
+	p.outcome = entry(p.Request)
 	m.mu.Unlock()
 
 	if settle != nil {
@@ -704,14 +709,16 @@ func (m *Manager) GetPending(id RequestID) (Pending, bool) {
 	return p.Pending, true
 }
 
-// Approves a pending gpg_sign request with what gpg produced. A failed gpg run
-// is approved too, and the thin client then exits with its ExitCode.
+// Approves a pending gpg_sign request with what the daemon got for it. A failed
+// or missing gpg run is approved too, and the thin client then fails as
+// GPGResult.ForGit says.
 // Errors with ErrNotFound when no request with that id is pending.
 func (m *Manager) ApproveGPGSign(id RequestID, res GPGResult) error {
-	return m.resolve(id, ResolutionApproved, func(req *Request) error {
-		req.GPGResult = res
-		return nil
-	}, nil)
+	return m.end(id, func(req *Request) HistoryEntry {
+		entry := req.historyEntry(ResolutionApproved)
+		entry.gpgResult = res
+		return entry
+	}, nil, nil)
 }
 
 // Caches an approval of the item at the given path for the given sender, as if

@@ -2,6 +2,7 @@ package gpgsign
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 
@@ -19,33 +20,90 @@ const (
 	exitSystemError ExitStatus = 2
 )
 
-// How the daemon resolved one request. GPGResult is set as
-// approval.HistoryEntry.GPGOutput says.
-type SignOutcome struct {
+// How the daemon ended one request: signed, with what it got for the request
+// from gpg, or ended without a signature.
+type SignOutcome struct{ v signOutcome }
+
+type signOutcome interface {
+	// Writes what git reads for the outcome. Returns the process exit status.
+	report() ExitStatus
+	json() signOutcomeJSON
+	resolution() approval.Resolution
+	gpgResult() approval.GPGResult
+}
+
+// The request was approved, and the daemon ran gpg for it, or tried to.
+type signed struct {
+	result approval.Resolution
+	gpg    approval.GPGResult
+}
+
+// The request ended without approval, or was not a gpg_sign request.
+type unsigned struct{ result approval.Resolution }
+
+// The wire form of a SignOutcome: the resolution, beside gpg's result when the
+// request was signed.
+type signOutcomeJSON struct {
 	Result approval.Resolution `json:"result,omitempty"`
-	*approval.GPGResult
+	approval.GPGResultJSON
 }
 
-// Returns the outcome of a settled sign request, as History records it.
+// Returns the outcome of a settled request, as History records it.
 func OutcomeOf(entry approval.HistoryEntry) SignOutcome {
-	return SignOutcome{Result: entry.Resolution, GPGResult: entry.GPGOutput()}
+	if gpg := entry.GPGOutput(); gpg != nil {
+		return SignOutcome{signed{entry.Resolution, gpg}}
+	}
+	return SignOutcome{unsigned{entry.Resolution}}
 }
 
-// Errors when the outcome approves the request without gpg's output.
-func (o SignOutcome) check() error {
-	if o.Result.Approves() && o.GPGResult == nil {
-		return fmt.Errorf("%s without gpg output", o.Result)
+// Returns how the request ended.
+func (o SignOutcome) Result() approval.Resolution { return o.v.resolution() }
+
+// Returns what the daemon got from gpg for a signed request, and nil for any
+// other.
+func (o SignOutcome) GPG() approval.GPGResult { return o.v.gpgResult() }
+
+func (s signed) resolution() approval.Resolution   { return s.result }
+func (s signed) gpgResult() approval.GPGResult     { return s.gpg }
+func (u unsigned) resolution() approval.Resolution { return u.result }
+func (unsigned) gpgResult() approval.GPGResult     { return nil }
+
+func (o SignOutcome) MarshalJSON() ([]byte, error) { return json.Marshal(o.v.json()) }
+
+// Decodes an outcome. Errors when it carries gpg's result for a request that
+// it does not approve.
+func (o *SignOutcome) UnmarshalJSON(data []byte) error {
+	var w signOutcomeJSON
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
+	}
+	gpg, ok := w.GPGResultJSON.Result()
+	switch {
+	case !ok:
+		o.v = unsigned{w.Result}
+	case !w.Result.Approves():
+		return fmt.Errorf("gpg output for a request that ended %s", w.Result)
+	default:
+		o.v = signed{w.Result, gpg}
 	}
 	return nil
 }
 
-// Writes gpg's output for git when the request was approved, and a message on
+// Writes gpg's output for git when the request was signed, and a message on
 // stderr otherwise. Returns the process exit status.
-func (o SignOutcome) report() ExitStatus {
-	if o.Result.Approves() {
-		return o.emit()
+func (o SignOutcome) report() ExitStatus { return o.v.report() }
+
+func (s signed) report() ExitStatus { return ExitStatus(s.gpg.ForGit(os.Stdout, os.Stderr)) }
+
+func (s signed) json() signOutcomeJSON { return signOutcomeJSON{s.result, s.gpg.JSON()} }
+
+// An approval without gpg's result is the daemon's fault: an approved
+// gpg_sign request always carries one.
+func (u unsigned) report() ExitStatus {
+	if u.result.Approves() {
+		return systemError(fmt.Errorf("%s without gpg output", u.result))
 	}
-	switch o.Result {
+	switch u.result {
 	case approval.ResolutionDenied:
 		errorf("signing request denied by user")
 		return exitRefused
@@ -56,8 +114,10 @@ func (o SignOutcome) report() ExitStatus {
 		errorf("signing request timed out")
 		return exitRefused
 	}
-	return systemError(fmt.Errorf("unexpected result %q from the daemon", o.Result))
+	return systemError(fmt.Errorf("unexpected result %q from the daemon", u.result))
 }
+
+func (u unsigned) json() signOutcomeJSON { return signOutcomeJSON{Result: u.result} }
 
 // Tells git on stderr why a sign request got no outcome. Returns exitRefused
 // when ctx was cancelled, because the user interrupted the request, and
@@ -68,17 +128,4 @@ func reportFailure(ctx context.Context, err error) ExitStatus {
 		return exitRefused
 	}
 	return systemError(err)
-}
-
-// Writes gpg's status lines to stderr and, when gpg succeeded, the signature
-// to stdout. Returns gpg's own exit status.
-func (o SignOutcome) emit() ExitStatus {
-	if len(o.Status) > 0 {
-		os.Stderr.Write(o.Status) //nolint:errcheck
-	}
-	if !o.Succeeded() {
-		return ExitStatus(o.ExitCode)
-	}
-	os.Stdout.Write(o.Signature) //nolint:errcheck
-	return exitOK
 }

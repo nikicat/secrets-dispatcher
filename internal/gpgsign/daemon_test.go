@@ -132,6 +132,19 @@ type wsMsg struct {
 	RequestEnd
 }
 
+// Encodes the header's type beside the payload's fields, as the daemon does.
+func (m wsMsg) MarshalJSON() ([]byte, error) {
+	header, err := json.Marshal(m.Header)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := json.Marshal(m.RequestEnd)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(header[:len(header)-1], ','), fields[1:]...), nil
+}
+
 // The request that the WaitForResolution tests wait for.
 const testRequestID = "req"
 
@@ -147,14 +160,13 @@ func waitForTestResolution(t *testing.T, ctx context.Context, msgs ...any) (Sign
 // Returns the message of the given type that reports how the request with the
 // given ID ended.
 func ended(typ wsmsg.Type, id approval.RequestID, result approval.Resolution) wsMsg {
-	return wsMsg{wsmsg.Header{Type: typ}, RequestEnd{ID: id, Result: result}}
+	return wsMsg{wsmsg.Header{Type: typ}, RequestEnd{ID: id, SignOutcome: SignOutcome{unsigned{result}}}}
 }
 
-// Returns the request_resolved message for request testRequestID.
-func resolved(result approval.Resolution, out *approval.GPGResult) wsMsg {
-	msg := ended(wsmsg.RequestResolved, testRequestID, result)
-	msg.GPGResult = out
-	return msg
+// Returns the request_resolved message for request testRequestID, signed
+// with the given gpg result.
+func resolved(result approval.Resolution, gpg approval.GPGResult) wsMsg {
+	return wsMsg{wsmsg.Header{Type: wsmsg.RequestResolved}, RequestEnd{ID: testRequestID, SignOutcome: SignOutcome{signed{result, gpg}}}}
 }
 
 func TestWaitForResolution(t *testing.T) {
@@ -166,35 +178,33 @@ func TestWaitForResolution(t *testing.T) {
 	}{
 		{
 			name: "approved",
-			msgs: []any{resolved(approval.ResolutionApproved, &approval.GPGResult{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")})},
-			want: SignOutcome{Result: approval.ResolutionApproved,
-				GPGResult: &approval.GPGResult{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")}},
+			msgs: []any{resolved(approval.ResolutionApproved, approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")})},
+			want: SignOutcome{signed{approval.ResolutionApproved, approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")}}},
 		},
 		{
 			name: "auto-approved",
-			msgs: []any{resolved(approval.ResolutionAutoApproved, &approval.GPGResult{Signature: sig})},
-			want: SignOutcome{Result: approval.ResolutionAutoApproved, GPGResult: &approval.GPGResult{Signature: sig}},
+			msgs: []any{resolved(approval.ResolutionAutoApproved, approval.GPGRan{Signature: sig})},
+			want: SignOutcome{signed{approval.ResolutionAutoApproved, approval.GPGRan{Signature: sig}}},
 		},
 		{
 			name: "approved, gpg failed",
-			msgs: []any{resolved(approval.ResolutionApproved, &approval.GPGResult{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2})},
-			want: SignOutcome{Result: approval.ResolutionApproved,
-				GPGResult: &approval.GPGResult{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}},
+			msgs: []any{resolved(approval.ResolutionApproved, approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2})},
+			want: SignOutcome{signed{approval.ResolutionApproved, approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}}},
 		},
 		{
 			name: "denied",
-			msgs: []any{resolved(approval.ResolutionDenied, nil)},
-			want: SignOutcome{Result: approval.ResolutionDenied},
+			msgs: []any{ended(wsmsg.RequestResolved, testRequestID, approval.ResolutionDenied)},
+			want: SignOutcome{unsigned{approval.ResolutionDenied}},
 		},
 		{
 			name: "expired",
 			msgs: []any{ended(wsmsg.RequestExpired, testRequestID, approval.ResolutionExpired)},
-			want: SignOutcome{Result: approval.ResolutionExpired},
+			want: SignOutcome{unsigned{approval.ResolutionExpired}},
 		},
 		{
 			name: "cancelled",
 			msgs: []any{ended(wsmsg.RequestCancelled, testRequestID, approval.ResolutionCancelled)},
-			want: SignOutcome{Result: approval.ResolutionCancelled},
+			want: SignOutcome{unsigned{approval.ResolutionCancelled}},
 		},
 		{
 			name: "skips other requests and message types",
@@ -204,7 +214,7 @@ func TestWaitForResolution(t *testing.T) {
 				ended(wsmsg.Snapshot, testRequestID, approval.ResolutionApproved),
 				ended(wsmsg.RequestCancelled, testRequestID, approval.ResolutionCancelled),
 			},
-			want: SignOutcome{Result: approval.ResolutionCancelled},
+			want: SignOutcome{unsigned{approval.ResolutionCancelled}},
 		},
 	}
 	for _, tt := range tests {
@@ -230,6 +240,8 @@ func TestWaitForResolution_ContextCancelled(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// An approval that carries no gpg output decodes, and the thin client then
+// fails as a system error rather than handing git an empty signature.
 func TestSignRemote_ApprovedWithoutOutput(t *testing.T) {
 	socket := unixsock.Dir(t.TempDir()).Socket("remote")
 	ln, err := socket.Listen()
@@ -241,6 +253,7 @@ func TestSignRemote_ApprovedWithoutOutput(t *testing.T) {
 	srv.Start()
 	defer srv.Close()
 
-	_, err = SignRemote(context.Background(), socket, testSignInfo())
-	assert.ErrorContains(t, err, "without gpg output")
+	outcome, err := SignRemote(context.Background(), socket, testSignInfo())
+	require.NoError(t, err)
+	assert.Equal(t, exitSystemError, outcome.report())
 }

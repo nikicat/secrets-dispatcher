@@ -40,7 +40,7 @@ func newRemoteHarnessExpiring(t *testing.T, timeout time.Duration) *remoteHarnes
 	t.Helper()
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Timeout: timeout})
 	h := testHandlers(t, mgr)
-	h.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGResult{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}}
+	h.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}}
 	server := &Server{handlers: h, httpServer: &http.Server{}}
 	require.NoError(t, server.ServeAPISocket(config.RuntimeDir(t.TempDir())))
 	rs, err := server.ServeRemote("alice-laptop")
@@ -78,10 +78,8 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 
 	out := <-result
 	require.NoError(t, out.err)
-	assert.Equal(t, approval.ResolutionApproved, out.res.Result)
-	require.NotNil(t, out.res.GPGResult)
-	assert.Equal(t, []byte("SIG"), out.res.Signature)
-	assert.Equal(t, []byte("[GNUPG:] SIG_CREATED\n"), out.res.Status)
+	assert.Equal(t, approval.ResolutionApproved, out.res.Result())
+	assert.Equal(t, approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}, out.res.GPG())
 }
 
 func TestRemoteSign_ClientReadsEveryResolution(t *testing.T) {
@@ -102,8 +100,8 @@ func TestRemoteSign_ClientReadsEveryResolution(t *testing.T) {
 			require.NoError(t, c.resolve(rh, rh.waitPending(t).ID))
 			out := <-result
 			require.NoError(t, out.err)
-			assert.Equal(t, c.want, out.res.Result)
-			assert.Equal(t, c.want == approval.ResolutionApproved, out.res.GPGResult != nil, "GPGResult only on approval")
+			assert.Equal(t, c.want, out.res.Result())
+			assert.Equal(t, c.want == approval.ResolutionApproved, out.res.GPG() != nil, "a gpg result only on approval")
 		})
 	}
 }

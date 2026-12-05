@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -217,38 +219,107 @@ func (i *GPGSignInfo) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// What real gpg produced for one approved gpg_sign request.
-type GPGResult struct {
-	Signature []byte `json:"signature,omitempty"`
-	Status    []byte `json:"gpg_status,omitempty"`
-	// Sent even when zero, so that a result with no signature and no status
-	// still decodes as a result.
-	ExitCode GPGExitCode `json:"exit_code"`
+// What the daemon got for one approved gpg_sign request: gpg's output
+// (GPGRan), or why gpg did not run (GPGNotRun).
+type GPGResult interface {
+	// Checks whether gpg ran and produced a signature.
+	Succeeded() bool
+	// Writes what git reads from gpg (ADR 0008): the status lines to stderr
+	// and, on success, the signature to stdout. Returns the exit status for
+	// git.
+	ForGit(stdout, stderr io.Writer) int
+	// Returns the result as messages carry it.
+	JSON() GPGResultJSON
+	slog.LogValuer
+	isGPGResult()
 }
 
-// Checks whether gpg ran and produced a signature.
-func (r GPGResult) Succeeded() bool { return r.ExitCode == 0 }
+// What gpg produced when it ran.
+type GPGRan struct {
+	Signature []byte
+	Status    []byte
+	// gpg's own exit code.
+	ExitCode int
+}
 
-// The exit code of gpg for one sign request. It is the gpg process's own code,
-// or one of the codes below when gpg did not run.
-type GPGExitCode int
+func (r GPGRan) Succeeded() bool { return r.ExitCode == 0 }
 
-// Exit codes the daemon reports when it could not run gpg.
+func (r GPGRan) ForGit(stdout, stderr io.Writer) int {
+	stderr.Write(r.Status) //nolint:errcheck
+	if r.Succeeded() {
+		stdout.Write(r.Signature) //nolint:errcheck
+	}
+	return r.ExitCode
+}
+
+func (r GPGRan) JSON() GPGResultJSON {
+	return GPGResultJSON{Signature: r.Signature, Status: r.Status, ExitCode: &r.ExitCode}
+}
+
+func (r GPGRan) LogValue() slog.Value { return slog.IntValue(r.ExitCode) }
+
+func (GPGRan) isGPGResult() {}
+
+// Why the daemon could not run gpg.
+type GPGNotRunReason string
+
 const (
-	// gpg was found but did not start.
-	GPGNotStarted GPGExitCode = 1
-	// No gpg binary was found.
-	GPGNotFound GPGExitCode = 2
+	GPGNotFound   GPGNotRunReason = "not_found"
+	GPGNotStarted GPGNotRunReason = "not_started"
 )
+
+// The daemon could not run gpg.
+type GPGNotRun struct {
+	Reason GPGNotRunReason
+	// What went wrong, for the daemon's log.
+	Err error
+}
+
+func (GPGNotRun) Succeeded() bool { return false }
+
+// The exit status of a thin client that gets no signature through no fault of
+// gpg's. A thin client that predates GPGNotRun reads it as gpg's exit code.
+const gpgNotRunExitStatus = 2
+
+func (r GPGNotRun) ForGit(_, stderr io.Writer) int {
+	fmt.Fprintf(stderr, "[secrets-dispatcher] the daemon could not run gpg: %s\n", r.Reason)
+	return gpgNotRunExitStatus
+}
+
+func (r GPGNotRun) JSON() GPGResultJSON {
+	code := gpgNotRunExitStatus
+	return GPGResultJSON{NotRun: r.Reason, ExitCode: &code}
+}
+
+func (r GPGNotRun) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("not_run", string(r.Reason)), slog.Any("error", r.Err))
+}
+
+func (GPGNotRun) isGPGResult() {}
+
+// A GPGResult as messages carry it, flat so that it sits beside a message's
+// other fields. ExitCode is set exactly when the message carries a result.
+type GPGResultJSON struct {
+	Signature []byte          `json:"signature,omitempty"`
+	Status    []byte          `json:"gpg_status,omitempty"`
+	ExitCode  *int            `json:"exit_code,omitempty"`
+	NotRun    GPGNotRunReason `json:"not_run,omitempty"`
+}
+
+// Returns the result that j carries, or false when it carries none.
+func (j GPGResultJSON) Result() (GPGResult, bool) {
+	switch {
+	case j.ExitCode == nil:
+		return nil, false
+	case j.NotRun != "":
+		return GPGNotRun{Reason: j.NotRun}, true
+	}
+	return GPGRan{Signature: j.Signature, Status: j.Status, ExitCode: *j.ExitCode}, true
+}
 
 // Returns what gpg produced for an approved or auto-approved gpg_sign request,
 // and nil for any other request or resolution.
-func (e HistoryEntry) GPGOutput() *GPGResult {
-	if e.Request.Type() != RequestTypeGPGSign || !e.Resolution.Approves() {
-		return nil
-	}
-	return &e.Request.GPGResult
-}
+func (e HistoryEntry) GPGOutput() GPGResult { return e.gpgResult }
 
 func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
 
@@ -286,7 +357,8 @@ func (i *GPGSignInfo) RequestInfo(sender SenderInfo) RequestInfo {
 // given gpg result on it. Returns the request's ID.
 func (m *Manager) RecordAutoApprovedGPGSign(info RequestInfo, res GPGResult) RequestID {
 	req := info.newRecord()
-	req.GPGResult = res
-	m.publishEnd(req.historyEntry(ResolutionAutoApproved))
+	entry := req.historyEntry(ResolutionAutoApproved)
+	entry.gpgResult = res
+	m.publishEnd(entry)
 	return req.ID
 }

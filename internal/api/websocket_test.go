@@ -193,7 +193,7 @@ func TestWSHandler_RequestResolved(t *testing.T) {
 	msg := readMsg[requestResolvedMsg](f, conn)
 
 	assert.Equal(t, created.Request.ID, msg.ID)
-	assert.Equal(t, approval.ResolutionApproved, msg.Result)
+	assert.Equal(t, approval.ResolutionApproved, msg.Result())
 
 	<-done
 }
@@ -367,13 +367,13 @@ func TestWSHandler_MultipleConnections(t *testing.T) {
 // Checks that the gpgsign thin client reads how the server resolved a gpg_sign
 // request: approved, denied or cancelled.
 func TestWSHandler_GPGSignClientReadsResolution(t *testing.T) {
-	signed := &approval.GPGResult{Signature: []byte("SIG")}
+	signed := approval.GPGRan{Signature: []byte("SIG")}
 	tests := []struct {
 		resolve func(mgr *approval.Manager, id approval.RequestID) error
 		want    approval.Resolution
-		wantGPG *approval.GPGResult
+		wantGPG approval.GPGResult
 	}{
-		{func(mgr *approval.Manager, id approval.RequestID) error { return mgr.ApproveGPGSign(id, *signed) }, approval.ResolutionApproved, signed},
+		{func(mgr *approval.Manager, id approval.RequestID) error { return mgr.ApproveGPGSign(id, signed) }, approval.ResolutionApproved, signed},
 		{(*approval.Manager).Deny, approval.ResolutionDenied, nil},
 		{(*approval.Manager).Cancel, approval.ResolutionCancelled, nil},
 	}
@@ -388,8 +388,8 @@ func TestWSHandler_GPGSignClientReadsResolution(t *testing.T) {
 
 			outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)
 			require.NoError(t, err, "wait for resolution")
-			assert.Equal(t, tt.want, outcome.Result)
-			assert.Equal(t, tt.wantGPG, outcome.GPGResult)
+			assert.Equal(t, tt.want, outcome.Result())
+			assert.Equal(t, tt.wantGPG, outcome.GPG())
 		})
 	}
 }

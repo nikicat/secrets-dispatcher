@@ -14,45 +14,6 @@ The 2026-11-22 batch fixed every other entry. Left: b4-15 and b9-13 wait on
 the user (body bound; reasons for the passthrough and Chrome-dummy rules),
 r1-17 waits on 9pz0t; the rest are redesigns.
 
-### gpgsign
-
-- `internal/gpgsign/outcome.go` SignOutcome and SignOutcome.check,
-  `internal/approval/manager.go` Request.GPGResult,
-  `internal/approval/gpgsign.go` HistoryEntry.GPGOutput (algebraic
-  blindness). Every approval.Request carries a `GPGResult GPGResult` field
-  that means something only for an approved or auto-approved gpg_sign
-  request, and its doc says "HistoryEntry.GPGOutput says when it is set".
-  GPGOutput re-derives that from Type and Resolution. gpgsign.SignOutcome
-  pairs `Result Resolution` with `*GPGResult`, its doc points at GPGOutput
-  again, and check() rejects an approving result without gpg output at run
-  time. One fact (a result is present exactly when a gpg_sign request was
-  approved) is stated three times and enforced by a run-time check, because
-  no type carries it.
-  Fix: On the daemon side, Request loses its GPGResult field. ApproveGPGSign
-  and RecordAutoApprovedGPGSign store the result in the settled History entry
-  (an unexported `gpgResult *GPGResult` set only by those two), and
-  GPGOutput() reads it without re-deriving. On the client side, SignOutcome
-  becomes a sum decoded by UnmarshalJSON into either Signed{GPGResult} (for a
-  result that approves) or Refused{Resolution}. That replaces check() and the
-  embedded pointer, and report() switches on the variant. Land it together
-  with the GPGResult entry below, which rebuilds the same type. (s1-1)
-- `internal/approval/gpgsign.go` GPGResult, GPGExitCode, GPGNotStarted and
-  GPGNotFound; `internal/api/gpgsign.go` GPGRunner.Sign and
-  defaultGPGRunner.Sign (algebraic blindness). GPGExitCode is "the gpg
-  process's own code, or one of the codes below when gpg did not run".
-  GPGNotStarted = 1 collides with gpg's own failure code 1, so a result
-  cannot say whether gpg ran. GPGResult's "Sent even when zero" field comment
-  compensates on the same type. GPGRunner.Sign returns both an error and a
-  meaningful result when gpg cannot run, and its doc has to say which
-  ExitCode the result then carries.
-  Fix: GPGResult becomes a sum, Ran{Signature, Status, ExitCode} or
-  NotRun{Reason} (not found, not started), with a MarshalJSON that keeps the
-  exit_code wire key. Succeeded and the thin client's emit switch on it.
-  GPGRunner.Sign returns an error type that carries the exit code to report
-  (or the NotRun reason), so its doc no longer describes the result that comes
-  with the error. Land it with the SignOutcome entry above. (s1-10,
-  u-longdocs)
-
 ### approval
 
 - `internal/approval/signedobject.go` SignedObject.Parse and maxSignedLine

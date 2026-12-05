@@ -52,9 +52,8 @@ func convertRequest(req *approval.Request) RequestRecord {
 }
 
 // Returns the request that convertRequest was given, with the sender that
-// approval.Requester.SenderInfo returns, and without GPGResult, which the API
-// does not send. Summary, Description and Choices are ignored, since
-// convertRequest derives them.
+// approval.Requester.SenderInfo returns. Summary, Description and Choices are
+// ignored, since convertRequest derives them.
 func (r RequestRecord) request() *approval.Request {
 	return &approval.Request{
 		ID:        r.ID,

@@ -208,8 +208,8 @@ type fakeGPGRunner struct {
 	res approval.GPGResult
 }
 
-func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) (approval.GPGResult, error) {
-	return f.res, nil
+func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) approval.GPGResult {
+	return f.res
 }
 
 // Guards the fail-closed half of the comm-spoofing fix: a gpg_sign auto-approve
@@ -218,7 +218,7 @@ func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) (approval
 func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
-	handlers.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGResult{
+	handlers.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{
 		Signature: []byte("FAKE_SIG"),
 		Status:    []byte("[GNUPG:] SIG_CREATED D"),
 	}}

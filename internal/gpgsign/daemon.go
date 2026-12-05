@@ -133,6 +133,28 @@ type RequestEnd struct {
 	SignOutcome
 }
 
+// Encodes the ID beside the outcome's fields. Without it, the embedded
+// SignOutcome's own MarshalJSON would leave the ID out.
+func (e RequestEnd) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ID approval.RequestID `json:"id"`
+		signOutcomeJSON
+	}{e.ID, e.v.json()})
+}
+
+// Decodes the ID even when the outcome does not decode, so that the caller can
+// tell whose message is broken. Errors as SignOutcome.UnmarshalJSON does.
+func (e *RequestEnd) UnmarshalJSON(data []byte) error {
+	var id struct {
+		ID approval.RequestID `json:"id"`
+	}
+	if err := json.Unmarshal(data, &id); err != nil {
+		return err
+	}
+	e.ID = id.ID
+	return e.SignOutcome.UnmarshalJSON(data)
+}
+
 // Returns the payload that reports how the request of the given History entry
 // ended.
 func RequestEndOf(entry approval.HistoryEntry) RequestEnd {
@@ -141,7 +163,7 @@ func RequestEndOf(entry approval.HistoryEntry) RequestEnd {
 
 // Returns how the request with the given ID ended, once the daemon reports it
 // resolved, expired or cancelled. Errors when the request's message does not
-// decode, or approves it without gpg's output.
+// decode, as SignOutcome.UnmarshalJSON says.
 func WaitForResolution(ctx context.Context, conn *websocket.Conn, requestID approval.RequestID) (SignOutcome, error) {
 	for {
 		_, data, err := conn.Read(ctx)
@@ -154,8 +176,7 @@ func WaitForResolution(ctx context.Context, conn *websocket.Conn, requestID appr
 			continue
 		}
 		var msg RequestEnd
-		// Unmarshal fills the fields it can before it reports a bad value, so
-		// the id of a message whose signature does not decode is known.
+		// The id is known even when the outcome does not decode.
 		err = json.Unmarshal(data, &msg)
 		if msg.ID != requestID {
 			// Another request's message, or one too broken to tell.
@@ -164,6 +185,6 @@ func WaitForResolution(ctx context.Context, conn *websocket.Conn, requestID appr
 		if err != nil {
 			return SignOutcome{}, fmt.Errorf("decode message for request %s: %w", requestID, err)
 		}
-		return msg.SignOutcome, msg.SignOutcome.check()
+		return msg.SignOutcome, nil
 	}
 }

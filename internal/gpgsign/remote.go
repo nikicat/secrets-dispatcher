@@ -31,14 +31,12 @@ type SignResponse struct {
 
 // Submits the given sign info through the given remote socket and blocks until
 // the request is resolved. Cancelling the given context cancels the request on
-// the daemon. Errors when the socket approves the request without gpg's output.
+// the daemon. Errors when the socket's answer does not decode, as
+// SignOutcome.UnmarshalJSON says.
 func SignRemote(ctx context.Context, socketPath unixsock.Path, info *approval.GPGSignInfo) (SignOutcome, error) {
 	remote := socketAPI(socketPath, remoteSocketIdentity{})
 	res, err := apiclient.PostJSON[SignRequest, SignOutcome](ctx, remote, RemoteSignPath, SignRequest{GPGSignInfo: info})
 	if err != nil {
-		return SignOutcome{}, fmt.Errorf("remote socket %s: %w", socketPath, err)
-	}
-	if err := res.check(); err != nil {
 		return SignOutcome{}, fmt.Errorf("remote socket %s: %w", socketPath, err)
 	}
 	return res, nil

@@ -78,27 +78,20 @@ func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID) error {
 }
 
 // Signs the given object with the real gpg, and reports a slow gpg as
-// proxy.WithSlowNotify does for the given call. Errors as GPGRunner.Sign does.
-func (r *Resolver) signGPG(sign *approval.GPGSignInfo, call proxy.UpstreamCallContext) (approval.GPGResult, error) {
-	// WithSlowNotify carries one value, so the result and its error travel together.
-	type run struct {
-		res approval.GPGResult
-		err error
-	}
-	out := proxy.WithSlowNotify(r.SlowUpstream, call, func() run {
-		res, err := r.GPGRunner.Sign(sign.KeyID, sign.SignedObject())
-		return run{res, err}
+// proxy.WithSlowNotify does for the given call.
+func (r *Resolver) signGPG(sign *approval.GPGSignInfo, call proxy.UpstreamCallContext) approval.GPGResult {
+	return proxy.WithSlowNotify(r.SlowUpstream, call, func() approval.GPGResult {
+		return r.GPGRunner.Sign(sign.KeyID, sign.SignedObject())
 	})
-	return out.res, out.err
 }
 
 // Signs the given pending gpg_sign request with the real gpg, and approves it
-// with what gpg produced, failure included. Returns that result. Errors as
+// with what the daemon got, failure included. Returns that result. Errors as
 // Manager.ApproveGPGSign does.
 func (r *Resolver) approveGPGSign(req *approval.Request, sign *approval.GPGSignInfo) (approval.GPGResult, error) {
-	res, err := r.signGPG(sign, proxy.PromptedCall(req.RequestInfo))
-	if err != nil || !res.Succeeded() {
-		slog.Error("gpg signing failed", "error", err, "exit_code", res.ExitCode)
+	res := r.signGPG(sign, proxy.PromptedCall(req.RequestInfo))
+	if !res.Succeeded() {
+		slog.Error("gpg signing failed", "gpg", res)
 	}
 	return res, r.Manager.ApproveGPGSign(req.ID, res)
 }

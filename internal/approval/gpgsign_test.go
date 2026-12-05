@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -138,7 +139,8 @@ func TestCreate_GPGSign_Concurrent(t *testing.T) {
 func TestRecordAutoApprovedGPGSign_Resolution(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{})
 
-	id := mgr.RecordAutoApprovedGPGSign(sampleGPGSignRequest(), GPGResult{Signature: []byte("sig"), Status: []byte("status")})
+	res := GPGRan{Signature: []byte("sig"), Status: []byte("status")}
+	id := mgr.RecordAutoApprovedGPGSign(sampleGPGSignRequest(), res)
 	require.NotEmpty(t, id, "request ID")
 
 	events := obs.Events()
@@ -151,6 +153,7 @@ func TestRecordAutoApprovedGPGSign_Resolution(t *testing.T) {
 	history := mgr.History()
 	require.Len(t, history, 1)
 	assert.Equal(t, ResolutionAutoApproved, history[0].Resolution)
+	assert.Equal(t, res, history[0].GPGOutput())
 }
 
 // A subject longer than the bound is cut at a character, not a byte, so one
@@ -165,31 +168,52 @@ func TestGPGSignInfoSubject_LongCyrillicLine(t *testing.T) {
 	assert.Equal(t, maxSubjectRunes, utf8.RuneCountInString(subject), "subject runes")
 }
 
+// Only ApproveGPGSign leaves gpg's result on the History entry; a request
+// that ends any other way carries none.
 func TestHistoryEntryGPGOutput(t *testing.T) {
-	tests := []struct {
-		name       string
-		payload    Payload
-		resolution Resolution
-		want       bool
+	res := GPGRan{Signature: []byte("sig")}
+	for _, tc := range []struct {
+		name string
+		end  func(*Manager, RequestID) error
+		want GPGResult
 	}{
-		{"gpg_sign approved", CommitSignInfoForTest("repo", "fix"), ResolutionApproved, true},
-		{"gpg_sign auto-approved", CommitSignInfoForTest("repo", "fix"), ResolutionAutoApproved, true},
-		{"gpg_sign denied", CommitSignInfoForTest("repo", "fix"), ResolutionDenied, false},
-		{"gpg_sign cancelled", CommitSignInfoForTest("repo", "fix"), ResolutionCancelled, false},
-		{"gpg_sign expired", CommitSignInfoForTest("repo", "fix"), ResolutionExpired, false},
-		{"get_secret approved", GetSecretPayload{}, ResolutionApproved, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := &Request{Payload: tt.payload, GPGResult: GPGResult{Signature: []byte("sig")}}
-			got := HistoryEntry{Request: req, Resolution: tt.resolution}.GPGOutput()
-			if !tt.want {
-				assert.Nil(t, got, "GPGOutput()")
-				return
-			}
-			assert.Same(t, &req.GPGResult, got, "GPGOutput() is not the request's own GPGResult")
+		{"approved with gpg", func(m *Manager, id RequestID) error { return m.ApproveGPGSign(id, res) }, res},
+		{"denied", (*Manager).Deny, nil},
+		{"cancelled", (*Manager).Cancel, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := NewManagerForTest(ManagerConfig{})
+			require.NoError(t, tc.end(mgr, mgr.Create(sampleGPGSignRequest())))
+			history := mgr.History()
+			require.Len(t, history, 1)
+			assert.Equal(t, tc.want, history[0].GPGOutput())
 		})
 	}
+}
+
+// A result decodes back to itself, a missing gpg keeps its exit status for a
+// thin client that predates GPGNotRun, and a message without exit_code carries
+// no result.
+func TestGPGResultJSON(t *testing.T) {
+	for _, tc := range []struct {
+		res  GPGResult
+		json string
+	}{
+		{GPGRan{Signature: []byte("SIG"), Status: []byte("ok")}, `{"signature":"U0lH","gpg_status":"b2s=","exit_code":0}`},
+		{GPGRan{ExitCode: 2}, `{"exit_code":2}`},
+		{GPGNotRun{Reason: GPGNotFound}, `{"exit_code":2,"not_run":"not_found"}`},
+	} {
+		data, err := json.Marshal(tc.res.JSON())
+		require.NoError(t, err)
+		assert.JSONEq(t, tc.json, string(data))
+		var j GPGResultJSON
+		require.NoError(t, json.Unmarshal(data, &j))
+		got, ok := j.Result()
+		require.True(t, ok)
+		assert.Equal(t, tc.res, got)
+	}
+	_, ok := GPGResultJSON{}.Result()
+	assert.False(t, ok)
 }
 
 // Await returns the History entry of an expired gpg_sign request, and the

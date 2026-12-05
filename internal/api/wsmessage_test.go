@@ -41,8 +41,8 @@ func TestWSMessage_JSON(t *testing.T) {
 	client := proxy.SocketClient("laptop", "/run/laptop.sock")
 	signed := goldenRequest()
 	signed.Payload = approval.CommitSignInfoForTest("repo", "fix")
-	signed.GPGResult = approval.GPGResult{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED")}
-	signedEnd := endedMessages(approval.HistoryEntry{Request: signed, Resolution: approval.ResolutionAutoApproved, ResolvedAt: goldenTime})
+	signedEnd := endedMessages(approval.HistoryEntry{Request: signed, Resolution: approval.ResolutionAutoApproved, ResolvedAt: goldenTime}.
+		WithGPGOutputForTest(approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED")}))
 
 	const (
 		// The golden request's object without its closing brace.

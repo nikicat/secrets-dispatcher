@@ -14,20 +14,19 @@ import (
 )
 
 type GPGRunner interface {
-	// Returns what gpg produced when it signed the object with the given key. A gpg that runs
-	// and fails is no error. Errors when gpg cannot be found or started, and the result's
-	// ExitCode is then approval.GPGNotFound or approval.GPGNotStarted.
-	Sign(keyID approval.GPGKeyID, obj approval.SignedObject) (approval.GPGResult, error)
+	// Returns what gpg produced when it signed the object with the given key,
+	// or why it could not run. A gpg that runs and fails is a GPGRan.
+	Sign(keyID approval.GPGKeyID, obj approval.SignedObject) approval.GPGResult
 }
 
 // Runs the first gpg in PATH that is not this binary.
 type defaultGPGRunner struct{}
 
 // Runs gpg with the flags that ADR 0008 records.
-func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObject) (approval.GPGResult, error) {
+func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObject) approval.GPGResult {
 	gpgPath, err := gpgsign.FindRealGPG()
 	if err != nil {
-		return approval.GPGResult{ExitCode: approval.GPGNotFound}, fmt.Errorf("find gpg: %w", err)
+		return approval.GPGNotRun{Reason: approval.GPGNotFound, Err: err}
 	}
 	cmd := exec.Command(gpgPath, "--status-fd=2", "-bsau", string(keyID))
 	cmd.Stdin = bytes.NewReader(obj)
@@ -37,19 +36,18 @@ func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObje
 	cmd.Stdout = &sigBuf
 	cmd.Stderr = &statusBuf
 	err = cmd.Run()
-	var exitCode approval.GPGExitCode
+	res := approval.GPGRan{Status: statusBuf.Bytes()}
 	if err != nil {
-		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-			exitCode = approval.GPGExitCode(exitErr.ExitCode())
-		} else {
-			return approval.GPGResult{Status: statusBuf.Bytes(), ExitCode: approval.GPGNotStarted}, fmt.Errorf("gpg exec failed: %w", err)
+		exitErr, ok := errors.AsType[*exec.ExitError](err)
+		if !ok {
+			return approval.GPGNotRun{Reason: approval.GPGNotStarted, Err: err}
 		}
+		res.ExitCode = exitErr.ExitCode()
 	}
-	res := approval.GPGResult{Status: statusBuf.Bytes(), ExitCode: exitCode}
 	if res.Succeeded() {
 		res.Signature = sigBuf.Bytes()
 	}
-	return res, nil
+	return res
 }
 
 // Signs the request at once when its signer is trusted or an auto-approve rule
@@ -102,16 +100,11 @@ func signLogAttrs(sign *approval.GPGSignInfo, sender approval.SenderInfo) slog.A
 }
 
 // Signs the given request without a prompt, records it as auto-approved with
-// what gpg produced, failure included, and responds with its ID. Responds with
-// 500 instead when gpg cannot run.
+// what gpg produced, failure included, and responds with its ID.
 func (h *Handlers) signAndRecordAutoApproved(w http.ResponseWriter, sign *approval.GPGSignInfo, request approval.RequestInfo, reason string) {
-	res, err := h.resolver.signGPG(sign, proxy.RequestCall(request))
-	if err != nil {
-		writeError(w, fmt.Sprintf("gpg exec failed: %v", err), http.StatusInternalServerError)
-		return
-	}
+	res := h.resolver.signGPG(sign, proxy.RequestCall(request))
 	if !res.Succeeded() {
-		slog.Error("auto-approved gpg failed", "reason", reason, "exit_code", res.ExitCode, signLogAttrs(sign, request.SenderInfo))
+		slog.Error("auto-approved gpg failed", "reason", reason, "gpg", res, signLogAttrs(sign, request.SenderInfo))
 	}
 
 	id := h.resolver.Manager.RecordAutoApprovedGPGSign(request, res)

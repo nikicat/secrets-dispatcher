@@ -87,3 +87,9 @@ func NewManagerForTest(cfg ManagerConfig) *Manager {
 func DeniedByRuleForTest(rule string) string {
 	return ruleError(ErrDeniedByRule, rule).Error()
 }
+
+// Returns the entry with the given gpg result, as ApproveGPGSign leaves it.
+func (e HistoryEntry) WithGPGOutputForTest(res GPGResult) HistoryEntry {
+	e.gpgResult = res
+	return e
+}

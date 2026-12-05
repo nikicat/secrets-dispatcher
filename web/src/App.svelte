@@ -24,7 +24,7 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
-  import { scopeProps, secretObjects } from "./lib/payload";
+  import { scopeProps, secretObjects, typeLabel } from "./lib/payload";
 
   let authState = $state<AuthState>("checking");
   let requests = $state<PendingRequest[]>([]);
@@ -475,7 +475,7 @@
               <li class="rule-entry">
                 <div class="rule-header">
                   <span class="history-type history-type--gpg_sign"
-                    >GPG Sign</span
+                    >{typeLabel("gpg_sign")}</span
                   >
                   <span class="rule-permanent">permanent</span>
                 </div>
@@ -489,7 +489,7 @@
               <li class="rule-entry">
                 <div class="rule-header">
                   <span class="history-type history-type--{rule.request_type}">
-                    {#if rule.request_type === "gpg_sign"}GPG Sign{:else if rule.request_type === "search"}Search{:else if rule.request_type === "delete"}Delete{:else if rule.request_type === "write"}Write{:else}Secret{/if}
+                    {typeLabel(rule.request_type)}
                   </span>
                   <div class="rule-header-right">
                     <span class="rule-expiry"
@@ -813,13 +813,7 @@
                     >
                       {ruleActionLabels[rule.action]}
                       {#if rule.request_types?.length}{rule.request_types
-                          .map((t) =>
-                            t === "get_secret"
-                              ? "Secret"
-                              : t === "ssh_sign"
-                                ? "SSH Sign"
-                                : t.charAt(0).toUpperCase() + t.slice(1),
-                          )
+                          .map(typeLabel)
                           .join(", ")}{:else}All{/if}
                     </span>
                     <span class="rule-permanent">config</span>

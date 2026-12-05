@@ -5,27 +5,21 @@ import type {
   SecretObject,
 } from "./types";
 
-// Returns the label that the web UI shows for a request type, or the type's own
-// name for a type that a newer daemon sends (ADR 0016).
+// The label that the web UI shows for each request type (ADR 0016).
+export const requestTypeLabels: Record<RequestType, string> = {
+  get_secret: "Secret",
+  unlock: "Unlock",
+  write: "Write",
+  delete: "Delete",
+  search: "Search",
+  ssh_sign: "SSH Sign",
+  gpg_sign: "GPG Sign",
+};
+
+// Returns the type's label, or the type's own name for a type that a newer
+// daemon sends (ADR 0016).
 export function typeLabel(type: RequestType): string {
-  switch (type) {
-    case "get_secret":
-      return "Secret";
-    case "unlock":
-      return "Unlock";
-    case "write":
-      return "Write";
-    case "delete":
-      return "Delete";
-    case "search":
-      return "Search";
-    case "ssh_sign":
-      return "SSH Sign";
-    case "gpg_sign":
-      return "GPG Sign";
-    default:
-      return type;
-  }
+  return requestTypeLabels[type] ?? type;
 }
 
 // Returns the scope of the rule that the auto-approve choice adds, or

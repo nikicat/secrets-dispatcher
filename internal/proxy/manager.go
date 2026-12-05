@@ -47,6 +47,7 @@ type ClientObserver interface {
 }
 
 type proxyInstance struct {
+	client ClientInfo
 	proxy  *Proxy
 	claim  Claim
 	cancel context.CancelFunc
@@ -153,8 +154,8 @@ func (m *Manager) Run(ctx context.Context) error {
 func (m *Manager) Clients() []ClientInfo {
 	proxies := m.proxies.snapshot()
 	clients := make([]ClientInfo, 0, len(proxies))
-	for path, inst := range proxies {
-		clients = append(clients, SocketClient(inst.proxy.claim.Name, path))
+	for _, inst := range proxies {
+		clients = append(clients, inst.client)
 	}
 	return clients
 }
@@ -253,39 +254,39 @@ func (m *Manager) startProxy(ctx context.Context, socketPath unixsock.Path) {
 	}
 
 	proxyCtx, cancel := context.WithCancel(ctx)
-	inst := &proxyInstance{proxy: p, claim: claim, cancel: cancel, done: make(chan struct{})}
+	inst := &proxyInstance{client: SocketClient(clientName, socketPath), proxy: p, claim: claim, cancel: cancel, done: make(chan struct{})}
 	m.proxies.add(socketPath, inst)
 
 	slog.Info("started proxy",
 		"socket", socketPath,
 		"client", clientName)
 
-	m.notifyConnected(SocketClient(clientName, socketPath))
-	go m.serve(proxyCtx, socketPath, inst)
+	m.notifyConnected(inst.client)
+	go m.serve(proxyCtx, inst)
 }
 
 // Runs the given proxy until the context ends or its socket closes, then gives
 // its client name back.
-func (m *Manager) serve(ctx context.Context, socketPath unixsock.Path, inst *proxyInstance) {
+func (m *Manager) serve(ctx context.Context, inst *proxyInstance) {
 	defer close(inst.done)
-	p := inst.proxy
-	err := p.Run(ctx)
+	client := inst.client
+	err := inst.proxy.Run(ctx)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		slog.Error("proxy error",
-			"socket", socketPath,
-			"client", p.claim.Name,
+			"socket", client.SocketPath,
+			"client", client.Name,
 			"error", err)
 	}
-	p.Close()
+	inst.proxy.Close()
 
 	slog.Info("stopped proxy",
-		"socket", socketPath,
-		"client", p.claim.Name)
+		"socket", client.SocketPath,
+		"client", client.Name)
 
-	m.notifyDisconnected(SocketClient(p.claim.Name, socketPath))
+	m.notifyDisconnected(client)
 	inst.claim.Release()
 	// Last, so that stopProxy still finds the entry, and waits on done, until the name is free.
-	m.proxies.remove(socketPath)
+	m.proxies.remove(client.SocketPath)
 }
 
 // Stops the proxy of the given socket and returns once its client name is free.

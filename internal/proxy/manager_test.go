@@ -77,9 +77,9 @@ func TestManager_StopProxy_WaitsForName(t *testing.T) {
 	claim, err := mgr.factory.Claim("vm")
 	require.NoError(t, err, "Claim")
 	ctx, cancel := context.WithCancel(t.Context())
-	inst := &proxyInstance{proxy: p, claim: claim, cancel: cancel, done: make(chan struct{})}
+	inst := &proxyInstance{client: SocketClient("vm", socketPath), proxy: p, claim: claim, cancel: cancel, done: make(chan struct{})}
 	mgr.proxies.add(socketPath, inst)
-	go mgr.serve(ctx, socketPath, inst)
+	go mgr.serve(ctx, inst)
 
 	mgr.stopProxy(socketPath)
 	_, ok := approvalMgr.ClaimClient("vm")

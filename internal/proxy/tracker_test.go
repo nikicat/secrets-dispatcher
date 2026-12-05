@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
@@ -173,4 +175,32 @@ func TestTrackerConcurrentRequestsFromSameSender(t *testing.T) {
 	client.Close()
 	t.Log("Client disconnected")
 	requireCancelled(t, ctxB, "surviving request was not cancelled after sender disconnect")
+}
+
+// Only a unique name that lost its owner is a disconnected client.
+func TestNameOwnerChangeDisconnected(t *testing.T) {
+	signal := func(body ...any) *dbus.Signal {
+		return &dbus.Signal{Name: dbustypes.BusDaemonInterface.Member(nameOwnerChanged), Body: body}
+	}
+	tests := map[string]struct {
+		signal *dbus.Signal
+		want   sender.UniqueName
+		ok     bool
+	}{
+		"unique name lost":    {signal(":1.7", ":1.7", ""), ":1.7", true},
+		"unique name gained":  {signal(":1.7", "", ":1.7"), "", false},
+		"well-known name":     {signal("org.example", ":1.7", ""), "", false},
+		"wrong body":          {signal(":1.7", ":1.7"), "", false},
+		"other signal member": {&dbus.Signal{Name: "org.example.Other", Body: []any{":1.7", ":1.7", ""}}, "", false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			change, ok := parseNameOwnerChange(tt.signal)
+			client, disconnected := change.disconnected()
+			assert.Equal(t, tt.ok, ok && disconnected)
+			if tt.ok {
+				assert.Equal(t, tt.want, client)
+			}
+		})
+	}
 }

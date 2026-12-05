@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
@@ -13,6 +14,12 @@ import (
 
 // A D-Bus unique connection name, such as ":1.123".
 type UniqueName string
+
+// Returns the given bus name as a unique name. Reports false for a well-known
+// name, which does not start with a colon.
+func ParseUniqueName(name string) (UniqueName, bool) {
+	return UniqueName(name), strings.HasPrefix(name, ":")
+}
 
 // The process behind a request.
 type Info struct {

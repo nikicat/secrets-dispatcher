@@ -13,6 +13,29 @@ import (
 // The bus daemon's signal that a name changed owner.
 const nameOwnerChanged = "NameOwnerChanged"
 
+// The body of a NameOwnerChanged signal.
+type nameOwnerChange struct {
+	name, oldOwner, newOwner string
+}
+
+// Parses the given signal as NameOwnerChanged. Reports false for any other
+// signal.
+func parseNameOwnerChange(signal *dbus.Signal) (nameOwnerChange, bool) {
+	var c nameOwnerChange
+	if signal.Name != dbustypes.BusDaemonInterface.Member(nameOwnerChanged) ||
+		dbus.Store(signal.Body, &c.name, &c.oldOwner, &c.newOwner) != nil {
+		return nameOwnerChange{}, false
+	}
+	return c, true
+}
+
+// Returns the client that disconnected: a unique name that lost its owner.
+// Reports false for any other change.
+func (c nameOwnerChange) disconnected() (sender.UniqueName, bool) {
+	name, ok := sender.ParseUniqueName(c.name)
+	return name, ok && c.oldOwner != "" && c.newOwner == ""
+}
+
 // Identifies a single in-flight request within a sender's set.
 type requestID uint64
 
@@ -66,26 +89,10 @@ func (t *clientTracker) processSignals() {
 				return
 			}
 
-			if signal.Name != dbustypes.BusDaemonInterface.Member(nameOwnerChanged) {
-				continue
-			}
-
-			// NameOwnerChanged(name string, old_owner string, new_owner string)
-			if len(signal.Body) != 3 {
-				continue
-			}
-
-			name, ok1 := signal.Body[0].(string)
-			oldOwner, ok2 := signal.Body[1].(string)
-			newOwner, ok3 := signal.Body[2].(string)
-
-			if !ok1 || !ok2 || !ok3 {
-				continue
-			}
-
-			// Client disconnected when: name is a unique name, old_owner is non-empty, new_owner is empty
-			if name != "" && name[0] == ':' && oldOwner != "" && newOwner == "" {
-				t.clientDisconnected(sender.UniqueName(oldOwner))
+			if change, ok := parseNameOwnerChange(signal); ok {
+				if client, ok := change.disconnected(); ok {
+					t.clientDisconnected(client)
+				}
 			}
 		}
 	}

@@ -21,14 +21,7 @@ test.afterAll(async () => {
 test.describe("Request ID on Pending Cards", () => {
   test("pending card shows truncated request ID", async ({ page }) => {
     await backend.authenticate(page);
-    const reqId = await backend.createGPGSignRequest({
-      repo_name: "id-test-repo",
-      commit_msg: "feat: test request id display",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "IDTEST01",
-      changed_files: ["main.go"],
-    });
+    const reqId = await backend.createGPGSignRequest();
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
@@ -64,14 +57,7 @@ test.describe("Request ID on History Cards", () => {
     page,
   }) => {
     await backend.authenticate(page);
-    const reqId = await backend.createGPGSignRequest({
-      repo_name: "history-id-repo",
-      commit_msg: "feat: history id test",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "HISTID01",
-      changed_files: ["file.go"],
-    });
+    const reqId = await backend.createGPGSignRequest();
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();

@@ -59,11 +59,11 @@ export interface TestBackend {
    */
   openWithHistory: (page: Page, history: HistoryEntry[]) => Promise<SendToPage>;
   /**
-   * Posts a GPG sign request for the given commit from the given client, and
-   * returns its request ID.
+   * Posts a GPG sign request from the given client for the commit that
+   * testCommit builds from the given fields, and returns its request ID.
    */
   createGPGSignRequest: (
-    commit: CommitFields,
+    fields?: Partial<CommitFields>,
     client?: string,
   ) => Promise<string>;
   /** Fetches the given API path as fetch does, with the backend's token. */
@@ -633,7 +633,8 @@ export async function startTestBackend(
         throw new Error(`POST ${action} of ${id} failed: ${res.status}`);
       }
     },
-    createGPGSignRequest: async (commit, client = "test-repo") => {
+    createGPGSignRequest: async (fields = {}, client = "test-repo") => {
+      const commit = testCommit(fields);
       const res = await api("/api/v1/gpg-sign/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

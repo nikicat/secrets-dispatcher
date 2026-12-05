@@ -24,14 +24,7 @@ test.afterAll(async () => {
 
 test.describe("GPG Sign API", () => {
   test("POST creates a pending gpg_sign request", async () => {
-    const reqId = await backend.createGPGSignRequest({
-      repo_name: "myrepo",
-      commit_msg: "feat: add login",
-      author: "Alice <alice@example.com> 1700000000 +0000",
-      committer: "Alice <alice@example.com> 1700000000 +0000",
-      key_id: "ABCD1234",
-      changed_files: ["auth.go"],
-    });
+    const reqId = await backend.createGPGSignRequest({ key_id: "ABCD1234" });
     expect(reqId).toBeTruthy();
 
     // Verify it appears in the pending list.
@@ -67,7 +60,6 @@ test.describe("GPG Sign Card Rendering", () => {
       repo_name: "my-app",
       commit_msg: "fix: resolve null pointer in parser",
       author: "Bob <bob@example.com> 1700000000 +0000",
-      committer: "Bob <bob@example.com> 1700000000 +0000",
       key_id: "DEADBEEF",
       changed_files: ["parser.go"],
     });
@@ -107,13 +99,8 @@ test.describe("GPG Sign Card Rendering", () => {
   test("shows multi-line commit body behind toggle", async ({ page }) => {
     await backend.authenticate(page);
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "my-app",
       commit_msg:
         "feat: add OAuth2 support\n\nImplements RFC 6749 authorization code flow.\nIncludes refresh token rotation.",
-      author: "Alice <alice@example.com> 1700000000 +0000",
-      committer: "Alice <alice@example.com> 1700000000 +0000",
-      key_id: "AAA111",
-      changed_files: ["oauth.go", "config.go"],
     });
 
     const card = page.locator(".card--gpg_sign");
@@ -148,12 +135,8 @@ test.describe("GPG Sign Card Rendering", () => {
   test("shows different committer in More details", async ({ page }) => {
     await backend.authenticate(page);
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "collab-repo",
-      commit_msg: "docs: update readme",
       author: "Alice <alice@example.com> 1700000000 +0000",
       committer: "Bob <bob@example.com> 1700000001 +0000",
-      key_id: "KEY123",
-      changed_files: ["README.md"],
     });
 
     const card = page.locator(".card--gpg_sign");
@@ -180,13 +163,8 @@ test.describe("GPG Sign Corner Cases", () => {
   }) => {
     await backend.authenticate(page);
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "new-project",
       commit_msg: "Initial commit",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "INIT0001",
       changed_files: [],
-      // No parent_hash — initial commit.
     });
 
     const card = page.locator(".card--gpg_sign");
@@ -206,11 +184,7 @@ test.describe("GPG Sign Corner Cases", () => {
   test("empty commit — no file changes but has parent", async ({ page }) => {
     await backend.authenticate(page);
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "my-repo",
       commit_msg: "chore: empty commit for CI trigger",
-      author: "CI Bot <ci@example.com> 1700000000 +0000",
-      committer: "CI Bot <ci@example.com> 1700000000 +0000",
-      key_id: "CI000001",
       changed_files: [],
       parent_hash: "abc123def456",
     });
@@ -234,11 +208,7 @@ test.describe("GPG Sign Corner Cases", () => {
   test("merge commit — message style and parent hash", async ({ page }) => {
     await backend.authenticate(page);
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "main-repo",
       commit_msg: "Merge branch 'feature/auth' into main",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "MERGE001",
       changed_files: ["auth.go", "middleware.go", "go.sum"],
       parent_hash: "aaa111bbb222",
     });
@@ -266,13 +236,9 @@ test.describe("GPG Sign Corner Cases", () => {
   }) => {
     await backend.authenticate(page);
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "my-repo",
       commit_msg: "fix: correct typo in handler",
       author: "Alice <alice@example.com> 1700000000 +0000",
       committer: "Alice <alice@example.com> 1700001000 +0000",
-      key_id: "AMEND001",
-      changed_files: ["handler.go"],
-      parent_hash: "def456abc789",
     });
 
     const card = page.locator(".card--gpg_sign");
@@ -297,14 +263,7 @@ test.describe("GPG Sign Corner Cases", () => {
   }) => {
     await backend.authenticate(page);
     const files = Array.from({ length: 8 }, (_, i) => `src/file${i + 1}.go`);
-    const reqId = await backend.createGPGSignRequest({
-      repo_name: "big-change",
-      commit_msg: "refactor: restructure src directory",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "BIG00001",
-      changed_files: files,
-    });
+    const reqId = await backend.createGPGSignRequest({ changed_files: files });
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
@@ -339,12 +298,7 @@ test.describe("GPG Sign Corner Cases", () => {
   test("single-line commit — no body toggle shown", async ({ page }) => {
     await backend.authenticate(page);
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "my-repo",
       commit_msg: "chore: bump version to 1.2.3",
-      author: "Release Bot <bot@example.com> 1700000000 +0000",
-      committer: "Release Bot <bot@example.com> 1700000000 +0000",
-      key_id: "RELEASE1",
-      changed_files: ["version.go"],
     });
 
     const card = page.locator(".card--gpg_sign");
@@ -358,14 +312,7 @@ test.describe("GPG Sign Corner Cases", () => {
 
   test("empty commit message", async ({ page }) => {
     await backend.authenticate(page);
-    const reqId = await backend.createGPGSignRequest({
-      repo_name: "my-repo",
-      commit_msg: "",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "EMPTY001",
-      changed_files: ["file.go"],
-    });
+    const reqId = await backend.createGPGSignRequest({ commit_msg: "" });
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
@@ -384,12 +331,8 @@ test.describe("GPG Sign Corner Cases", () => {
   }) => {
     await backend.authenticate(page);
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "my-repo",
-      commit_msg: "test: same identity",
       author: "Same <same@example.com> 1700000000 +0000",
       committer: "Same <same@example.com> 1700000000 +0000",
-      key_id: "SAME0001",
-      changed_files: ["test.go"],
     });
 
     const card = page.locator(".card--gpg_sign");
@@ -475,14 +418,7 @@ test.describe("GPG Sign Corner Cases", () => {
 test.describe("GPG Sign Approval Flow", () => {
   test("deny removes request from UI and adds to history", async ({ page }) => {
     await backend.authenticate(page);
-    await backend.createGPGSignRequest({
-      repo_name: "my-repo",
-      commit_msg: "feat: to be denied",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "DENY0001",
-      changed_files: ["main.go"],
-    });
+    await backend.createGPGSignRequest({ commit_msg: "feat: to be denied" });
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
@@ -510,14 +446,7 @@ test.describe("GPG Sign Approval Flow", () => {
     page,
   }) => {
     await backend.authenticate(page);
-    const reqId = await backend.createGPGSignRequest({
-      repo_name: "my-repo",
-      commit_msg: "feat: to be approved",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "APPR0001",
-      changed_files: ["main.go"],
-    });
+    const reqId = await backend.createGPGSignRequest();
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
@@ -538,12 +467,7 @@ test.describe("GPG Sign Approval Flow", () => {
 
     // Create a request via API — UI should get it via WebSocket.
     const reqId = await backend.createGPGSignRequest({
-      repo_name: "ws-test",
       commit_msg: "chore: test websocket delivery",
-      author: "Dev <dev@example.com> 1700000000 +0000",
-      committer: "Dev <dev@example.com> 1700000000 +0000",
-      key_id: "WS000001",
-      changed_files: ["ws.go"],
     });
 
     // Card should appear without page reload.

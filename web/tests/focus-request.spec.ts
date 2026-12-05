@@ -3,7 +3,6 @@ import {
   type CommitFields,
   startTestBackend,
   type TestBackend,
-  testCommit,
 } from "./fixtures/test-utils.mts";
 
 declare global {
@@ -33,7 +32,7 @@ test.afterAll(async () => {
 async function createRequest(
   overrides: Partial<CommitFields> = {},
 ): Promise<string> {
-  return backend.createGPGSignRequest(testCommit(overrides), "focus-test");
+  return backend.createGPGSignRequest(overrides, "focus-test");
 }
 
 /** Logs the page in to the given backend and opens the request's focus view. */
@@ -246,7 +245,7 @@ test.describe("Focus Mode — Request Expiration", () => {
 
   test("shows message when focused request expires", async ({ page }) => {
     const reqId = await shortBackend.createGPGSignRequest(
-      testCommit({ commit_msg: "feat: will expire" }),
+      { commit_msg: "feat: will expire" },
       "expire-test",
     );
 

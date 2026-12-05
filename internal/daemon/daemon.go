@@ -40,28 +40,10 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer conn.Close()
 
-	// Create and export the dispatcher.
-	dispatcher := NewDispatcher(cfg.Version)
-
-	if err := conn.Export(dispatcher, ObjectPath, string(Interface)); err != nil {
-		return fmt.Errorf("export dispatcher: %w", err)
+	if err := exportDispatcher(conn, NewDispatcher(cfg.Version)); err != nil {
+		return err
 	}
 
-	// Always export Introspectable — without it busctl introspect gives opaque errors.
-	node := &introspect.Node{
-		Interfaces: []introspect.Interface{
-			introspect.IntrospectData,
-			{
-				Name:    string(Interface),
-				Methods: introspect.Methods(dispatcher),
-			},
-		},
-	}
-	if err := conn.Export(introspect.NewIntrospectable(node), ObjectPath, string(dbustypes.IntrospectableInterface)); err != nil {
-		return fmt.Errorf("export introspectable: %w", err)
-	}
-
-	// Request the well-known bus name.
 	reply, err := conn.RequestName(BusName, dbus.NameFlagDoNotQueue)
 	if err != nil {
 		return fmt.Errorf("request bus name %q: %w", BusName, err)
@@ -72,12 +54,28 @@ func Run(ctx context.Context, cfg Config) error {
 
 	slog.Info("daemon ready", "bus_name", BusName)
 
-	// Notify systemd that startup is complete.
 	SdNotify("READY=1")
 
-	// Block until context is cancelled (SIGTERM/SIGINT handled by caller).
 	<-ctx.Done()
 
 	slog.Info("daemon shutting down")
+	return nil
+}
+
+// Exports the dispatcher at ObjectPath, with the Introspectable interface that
+// busctl introspect needs to describe it.
+func exportDispatcher(conn *dbus.Conn, d *Dispatcher) error {
+	if err := conn.Export(d, ObjectPath, string(Interface)); err != nil {
+		return fmt.Errorf("export dispatcher: %w", err)
+	}
+	node := &introspect.Node{
+		Interfaces: []introspect.Interface{
+			introspect.IntrospectData,
+			{Name: string(Interface), Methods: introspect.Methods(d)},
+		},
+	}
+	if err := conn.Export(introspect.NewIntrospectable(node), ObjectPath, string(dbustypes.IntrospectableInterface)); err != nil {
+		return fmt.Errorf("export introspectable: %w", err)
+	}
 	return nil
 }

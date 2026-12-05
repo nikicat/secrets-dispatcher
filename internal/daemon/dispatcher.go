@@ -10,9 +10,9 @@ import (
 
 // D-Bus interface constants for the companion daemon.
 const (
-	BusName                        = "net.mowaka.SecretsDispatcher1"
-	ObjectPath                     = dbus.ObjectPath("/net/mowaka/SecretsDispatcher1")
-	Interface  dbustypes.Interface = "net.mowaka.SecretsDispatcher1"
+	BusName    = "net.mowaka.SecretsDispatcher1"
+	ObjectPath = dbus.ObjectPath("/net/mowaka/SecretsDispatcher1")
+	Interface  = dbustypes.Interface(BusName)
 )
 
 // The D-Bus object exported under ObjectPath and Interface.

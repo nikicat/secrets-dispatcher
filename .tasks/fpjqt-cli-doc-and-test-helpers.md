@@ -14,4 +14,4 @@ Done when the package doc says what cli is now (the CLI's reads and decisions
 over the daemon API, and their output), or goes, and the tests share small
 format helpers with `require.NoError`.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b1-19, b1-26).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b1-19, b1-26).

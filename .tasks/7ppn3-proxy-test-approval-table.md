@@ -16,4 +16,4 @@ Done when the approve path is folded into the table and the four tests go, one
 `newApprovalManager(t, opts)` builds the config, and the helper docs say "the
 given …".
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b13-12, b13-13).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b13-12, b13-13).

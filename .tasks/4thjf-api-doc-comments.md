@@ -20,4 +20,4 @@ Done when each tautology is deleted or keeps only its fact in a verb-first
 opening, and the helpers say "the given …". Overlaps Tvycht's sweep; do
 whichever lands first and drop the other's api part.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b3-9, b4-7, b4-8).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b3-9, b4-7, b4-8).

@@ -20,4 +20,4 @@ Chrome-dummy docs link to it. Overlaps T86dw6.
 ## Next
 Ask the user for the reasons behind both decisions.
 
-Part of Tpqk2f. Found by the 2026-11-21 23:24 unsmell run (b9-13).
+Found by the 2026-11-21 23:24 unsmell run (b9-13).

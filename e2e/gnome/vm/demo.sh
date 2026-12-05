@@ -112,6 +112,14 @@ gui_unlock() { # [timeout] [soft]
     fi
 }
 
+# gui_glide waits for a labelled shell element and glides the visible cursor
+# onto it. Fails when the label does not show within the timeout.
+gui_glide() { # <label> <timeout>
+    local xy
+    xy=$(vmssh "$(wait_locate_snippet "$1" "$2")") || return 1
+    printf 'glide %s\n' "$xy" | qmp
+}
+
 # gui_click waits for a labelled notification button (Approve/Deny), glides the
 # visible cursor onto it (the on-camera "click"), then activates it in-process via
 # the locator extension. A synthesized QMP click on the banner was timing-fragile
@@ -121,11 +129,9 @@ gui_unlock() { # [timeout] [soft]
 # in-process sidesteps pointer-event routing entirely; the glide is kept purely
 # for the visible cursor. Confirms the label is gone, retrying if not.
 gui_click() { # <label>
-    local xy i
+    local i
     for ((i = 0; i < 4; i++)); do
-        xy=$(vmssh "$(wait_locate_snippet "$1" 15)") || return 1
-        [[ -n "$xy" ]] || return 1
-        printf 'glide %s\n' "$xy" | qmp # visible cursor movement onto the button
+        gui_glide "$1" 15 || return 1
         vmssh "busctl --user call org.gnome.Shell /org/gnome/Shell/SecretsDemoLocator \
             org.gnome.Shell.SecretsDemoLocator ClickButton s '$1' >/dev/null 2>&1" || true
         sleep 0.6
@@ -140,9 +146,7 @@ gui_click() { # <label>
 # clicks it with a real pointer click. The top-panel menus need a real click to
 # open, unlike the notification buttons gui_click activates in-process.
 gui_press() { # <label>
-    local xy
-    xy=$(vmssh "$(wait_locate_snippet "$1" 10)") || return 1
-    printf 'glide %s\nclick\n' "$xy" | qmp
+    gui_glide "$1" 10 && echo click | qmp
 }
 
 # verify_secret confirms the secret value actually printed in a client terminal

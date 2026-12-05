@@ -18,4 +18,4 @@ process matchers and the UI read the one they mean; the fields a query can
 fail to fill are optional in their types, and Resolve's doc no longer explains
 partial results.
 
-Part of Tpqk2f. Found by the 2026-11-21 23:24 unsmell run (rc3-d-20).
+Found by the 2026-11-21 23:24 unsmell run (rc3-d-20).

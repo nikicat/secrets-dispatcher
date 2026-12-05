@@ -21,4 +21,4 @@ Done when lookups use `maps.Equal` and `slices.Collect(maps.Keys)`, one
 and one per-object property table serve Get and GetAll, and one constructor
 registers the mock and reports Export failures.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b13-9, b13-10, b13-11, b13-14).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b13-9, b13-10, b13-11, b13-14).

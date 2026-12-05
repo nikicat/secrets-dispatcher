@@ -14,4 +14,4 @@ already imports api) and keeps its methods on a local wrapper, or the wire
 types move to a package that api and cli both import. Related: Ttkncw
 does the same for the web.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b1-16).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b1-16).

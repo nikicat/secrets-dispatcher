@@ -15,4 +15,4 @@ Done when `internal/systemd` has `UnitFromObjectPath(dbus.ObjectPath) (Unit,
 bool)`, decoding with encoding/hex, and the systemd1 names as constants;
 proxy's unitByPID calls it, and `unitpath.go` goes.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b12-13).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b12-13).

@@ -12,4 +12,4 @@ tags: [refactor, gpgsign]
 Done when Run reads both into thinClient (debug, and the remote socket as a
 `unixsock.Path`) and sign branches on the field.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b2-10).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b2-10).

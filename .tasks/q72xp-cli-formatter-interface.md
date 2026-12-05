@@ -12,4 +12,4 @@ FormatDecision).
 Done when Formatter is an interface with jsonFormatter and textFormatter
 implementations, and main.go picks one from the --json flag.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b1-18).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b1-18).

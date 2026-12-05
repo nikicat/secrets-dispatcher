@@ -17,4 +17,4 @@ methods, `cache.go` the approval cache and Claim/ReleaseClient, and
 `manager.go` keeps the Manager core and its History. A move only, no code
 changes.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b6-11).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b6-11).

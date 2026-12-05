@@ -15,4 +15,4 @@ tags: [refactor, proxy]
 Done when one unexport-under-lock serves both, the field is gone, and a
 `startShellPrompter(t, frontAddr)` helper serves both tests.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b10-14, b10-15, b10-17).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b10-14, b10-15, b10-17).

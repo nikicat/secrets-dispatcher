@@ -14,4 +14,4 @@ tags: [refactor, daemon]
 Done when Interface is declared from BusName, an `exportDispatcher(conn, d)`
 helper holds the introspection, and the restating comments go.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b14-19, b14-20).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b14-19, b14-20).

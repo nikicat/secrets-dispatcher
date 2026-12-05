@@ -15,4 +15,4 @@ remain in verb-first form: SearchItems lists matches as locked while the
 collection is locked; Unlock returns a prompt instead of unlocking while
 locked, as gnome-keyring does; GetSecret errors IsLocked while locked.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b13-6, b13-7).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b13-6, b13-7).

@@ -20,4 +20,4 @@ go. This accepts a long line.
 Ask the user first whether the API should bound the request body instead,
 since nothing else limits it.
 
-Part of Tpqk2f. Found by the 2026-11-21 23:24 unsmell run (b4-15).
+Found by the 2026-11-21 23:24 unsmell run (b4-15).

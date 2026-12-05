@@ -19,4 +19,4 @@ real value, so the zero clauses go. ApprovalWindow becomes an optional
 window that the config parser sets only when caching is on. The web takes the
 duration only from the snapshot and has no default of its own.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b6-12, b14-14, x-12).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b6-12, b14-14, x-12).

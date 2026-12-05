@@ -13,4 +13,4 @@ files it filters are typed independently.
 Done when a repo-relative path type (such as `RepoPath`) types the staged files
 and the prefix, with the prefix test as its method.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b5-11).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b5-11).

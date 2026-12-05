@@ -18,4 +18,4 @@ Done when a setup helper and a `waitPending` built on `require.Eventually`
 serve both tests, the lookup compares blobs, and the destination is a value
 whose zero means unknown.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b8-11, b8-13, b8-14).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b8-11, b8-13, b8-14).

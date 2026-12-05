@@ -14,4 +14,4 @@ tags: [tests, proxy]
 Done when one helper returns the tracker, client connection and client name
 with t.Cleanup, and the two empty tests are deleted.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b12-23, b12-25).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b12-23, b12-25).

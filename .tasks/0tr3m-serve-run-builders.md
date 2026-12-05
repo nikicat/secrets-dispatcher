@@ -14,4 +14,4 @@ Done when named builders hold the detail (notifications as one optional value
 holding both the notifier and its handler, the chain reader, the ssh runner)
 and Run reads as its steps.
 
-Part of Tv45jy. Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b14-21).
+Found by the 2026-11-22 20:25 unsmell run (`.git/unsmell/20261122-202523`) (b14-21).

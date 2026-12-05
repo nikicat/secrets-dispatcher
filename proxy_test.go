@@ -107,8 +107,8 @@ type approvalProxy struct {
 	client *dbus.Conn
 }
 
-// Starts a proxy as startProxy does, deciding through
-// approval.NewManagerForTest(cfg).
+// Starts a proxy as startProxy does, deciding through a test manager with the
+// given config.
 func (e *testEnv) startApprovalProxy(cfg approval.ManagerConfig) approvalProxy {
 	e.t.Helper()
 	mgr := approval.NewManagerForTest(cfg)

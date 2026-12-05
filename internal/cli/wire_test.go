@@ -82,8 +82,8 @@ func TestFormatEntry_PendingJSON(t *testing.T) {
 	req := PendingEntry{Request: RequestRecord{ID: "req-1", Type: "get_secret", CreatedAt: wireCreated}, ExpiresAt: wireExpires}
 
 	var shown, listed bytes.Buffer
-	require.NoError(t, NewFormatter(&shown, true).FormatEntry(req))
-	require.NoError(t, NewFormatter(&listed, true).FormatPending([]PendingEntry{req}))
+	require.NoError(t, JSONFormatter{W: &shown}.FormatEntry(req))
+	require.NoError(t, JSONFormatter{W: &listed}.FormatPending([]PendingEntry{req}))
 
 	var list []json.RawMessage
 	require.NoError(t, json.Unmarshal(listed.Bytes(), &list))

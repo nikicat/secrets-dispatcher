@@ -14,10 +14,10 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
-func render(t *testing.T, format func(*Formatter) error) string {
+func render(t *testing.T, format func(TextFormatter) error) string {
 	t.Helper()
 	var buf strings.Builder
-	require.NoError(t, format(NewFormatter(&buf, false)))
+	require.NoError(t, format(TextFormatter{W: &buf}))
 	return buf.String()
 }
 
@@ -35,7 +35,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		Requester: requesterForTest(approval.ClientLocal, "a-process-name-longer-than-twenty", 4242, 1000),
 		Summary:   "a label that is longer than the summary column",
 	}
-	pending := render(t, func(f *Formatter) error {
+	pending := render(t, func(f TextFormatter) error {
 		return f.FormatPending([]PendingEntry{{Request: req, ExpiresAt: time.Now().Add(-time.Minute)}})
 	})
 	assert.Equal(t, ""+
@@ -44,7 +44,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		"0123456…  a-process-name-long…     4242   1000  get_secret    a label that is longer t…  expired\n",
 		pending)
 
-	history := render(t, func(f *Formatter) error {
+	history := render(t, func(f TextFormatter) error {
 		return f.FormatHistory([]HistoryEntry{{Request: RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, Resolution: approval.ResolutionAutoApproved, ResolvedAt: time.Now().Add(time.Hour)}})
 	})
 	assert.Equal(t, ""+
@@ -59,7 +59,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		Requester: requesterForTest("клиент-с-длинным-именем", "", 4242, 1000),
 		Summary:   "пароль от почты на работе и дома",
 	}
-	cut := render(t, func(f *Formatter) error {
+	cut := render(t, func(f TextFormatter) error {
 		return f.FormatPending([]PendingEntry{{Request: cyrillic, ExpiresAt: time.Now().Add(-time.Minute)}})
 	})
 	assert.Equal(t, ""+
@@ -85,7 +85,7 @@ func TestFormatEntry_PendingLayout(t *testing.T) {
 		},
 		ExpiresAt: time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
-	out := render(t, func(f *Formatter) error { return f.FormatEntry(entry) })
+	out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 	before, _, ok := strings.Cut(out, "Expires:")
 	require.True(t, ok, out)
 	assert.Equal(t, ""+
@@ -116,7 +116,7 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 	} {
 		t.Run(string(tc.client), func(t *testing.T) {
 			entry := HistoryEntry{Request: RequestRecord{ID: "abc", Requester: requesterForTest(tc.client, "ssh", 0, 1000)}}
-			out := render(t, func(f *Formatter) error { return f.FormatEntry(entry) })
+			out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 			assert.Contains(t, out, tc.want)
 		})
 	}
@@ -130,7 +130,7 @@ func TestFormatEntry_UnknownKinds(t *testing.T) {
 		"requester":{"type":"robot","name":"r2","connection_pid":7},"description":"","data":{"host":"api.github.com"},
 		"choices":[{"id":"approve"},{"id":"auto_approve","scope":{"invoker_exe":"/usr/bin/curl","request_type":"http","data":{}}},{"id":"maybe"}],
 		"expires_at":"2999-01-01T00:00:00Z"}`), &entry))
-	out := render(t, func(f *Formatter) error { return f.FormatEntry(entry) })
+	out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 	assert.Contains(t, out, "Type:      http\n")
 	assert.Contains(t, out, "Requester: r2\n")
 	assert.Contains(t, out, "Summary:   GET api.github.com\n")

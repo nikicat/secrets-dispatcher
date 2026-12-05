@@ -188,7 +188,12 @@ func (f clientFlags) client() (*cli.Client, error) {
 }
 
 // Returns the formatter of the API's replies on stdout.
-func (f clientFlags) formatter() *cli.Formatter { return cli.NewFormatter(os.Stdout, f.JSON) }
+func (f clientFlags) formatter() cli.Formatter {
+	if f.JSON {
+		return cli.JSONFormatter{W: os.Stdout}
+	}
+	return cli.TextFormatter{W: os.Stdout}
+}
 
 // The positional argument of a command that acts on one request.
 type requestArg struct {

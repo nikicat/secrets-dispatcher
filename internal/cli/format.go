@@ -11,24 +11,38 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
-// Writes the CLI's output as JSON or as text.
-type Formatter struct {
-	w      io.Writer
-	asJSON bool
+// Writes the CLI's output: JSONFormatter for scripts, TextFormatter for people.
+type Formatter interface {
+	FormatPending(entries []PendingEntry) error
+	FormatEntry(e Entry) error
+	FormatHistory(entries []HistoryEntry) error
+	// Writes the resolution that the given decision gave the request with the
+	// given ID.
+	FormatDecision(d Decision, id approval.RequestID) error
 }
 
-func NewFormatter(w io.Writer, asJSON bool) *Formatter {
-	return &Formatter{w: w, asJSON: asJSON}
+// Writes each value as one line of JSON.
+type JSONFormatter struct{ W io.Writer }
+
+func (f JSONFormatter) encode(v any) error { return json.NewEncoder(f.W).Encode(v) }
+
+func (f JSONFormatter) FormatPending(entries []PendingEntry) error { return f.encode(entries) }
+func (f JSONFormatter) FormatEntry(e Entry) error                  { return f.encode(e) }
+func (f JSONFormatter) FormatHistory(entries []HistoryEntry) error { return f.encode(entries) }
+
+func (f JSONFormatter) FormatDecision(d Decision, id approval.RequestID) error {
+	return f.encode(struct {
+		Status approval.Resolution `json:"status"`
+		ID     approval.RequestID  `json:"id"`
+	}{d.resolution(), id})
 }
 
-// Writes the pending entries as JSON or as a table.
-func (f *Formatter) FormatPending(entries []PendingEntry) error {
-	if f.asJSON {
-		return json.NewEncoder(f.w).Encode(entries)
-	}
+// Writes lists as tables and single entries as labelled fields.
+type TextFormatter struct{ W io.Writer }
 
+func (f TextFormatter) FormatPending(entries []PendingEntry) error {
 	if len(entries) == 0 {
-		fmt.Fprintln(f.w, "No pending requests")
+		fmt.Fprintln(f.W, "No pending requests")
 		return nil
 	}
 
@@ -36,9 +50,9 @@ func (f *Formatter) FormatPending(entries []PendingEntry) error {
 		[]column[PendingEntry]{{title: "SUMMARY", width: 25, value: func(e PendingEntry) string { return e.Request.Summary }}},
 		lastColumn[PendingEntry]{title: "EXPIRES", value: func(e PendingEntry) string { return timeLeftUntil(e.ExpiresAt).String() }},
 	)
-	t.writeHeader(f.w)
+	t.writeHeader(f.W)
 	for _, entry := range entries {
-		t.writeRow(f.w, entry)
+		t.writeRow(f.W, entry)
 	}
 	return nil
 }
@@ -157,12 +171,8 @@ func (l timeLeft) String() string {
 	return time.Duration(l).String()
 }
 
-// Writes the entry as JSON or as text.
-func (f *Formatter) FormatEntry(e Entry) error {
-	if f.asJSON {
-		return json.NewEncoder(f.w).Encode(e)
-	}
-	_, err := fmt.Fprint(f.w, e)
+func (f TextFormatter) FormatEntry(e Entry) error {
+	_, err := fmt.Fprint(f.W, e)
 	return err
 }
 
@@ -265,14 +275,9 @@ func (d *details) expiry(expiresAt time.Time) {
 	d.field("Expires", fmt.Sprintf("%s (%s)", expiresAt.Format(time.RFC3339), status))
 }
 
-// Writes the history entries as JSON or as a table.
-func (f *Formatter) FormatHistory(entries []HistoryEntry) error {
-	if f.asJSON {
-		return json.NewEncoder(f.w).Encode(entries)
-	}
-
+func (f TextFormatter) FormatHistory(entries []HistoryEntry) error {
 	if len(entries) == 0 {
-		fmt.Fprintln(f.w, "No history entries")
+		fmt.Fprintln(f.W, "No history entries")
 		return nil
 	}
 
@@ -283,9 +288,9 @@ func (f *Formatter) FormatHistory(entries []HistoryEntry) error {
 		},
 		lastColumn[HistoryEntry]{title: "RESOLVED", value: func(e HistoryEntry) string { return formatAgo(e.ResolvedAt) }},
 	)
-	t.writeHeader(f.w)
+	t.writeHeader(f.W)
 	for _, entry := range entries {
-		t.writeRow(f.w, entry)
+		t.writeRow(f.W, entry)
 	}
 	return nil
 }
@@ -298,15 +303,7 @@ func formatAgo(t time.Time) string {
 	return ago.String() + " ago"
 }
 
-// Writes the resolution that the given decision gave the request with the
-// given ID.
-func (f *Formatter) FormatDecision(d Decision, id approval.RequestID) error {
-	if f.asJSON {
-		return json.NewEncoder(f.w).Encode(struct {
-			Status approval.Resolution `json:"status"`
-			ID     approval.RequestID  `json:"id"`
-		}{d.resolution(), id})
-	}
-	fmt.Fprintf(f.w, "Request %s: %s\n", id, d.resolution())
+func (f TextFormatter) FormatDecision(d Decision, id approval.RequestID) error {
+	fmt.Fprintf(f.W, "Request %s: %s\n", id, d.resolution())
 	return nil
 }

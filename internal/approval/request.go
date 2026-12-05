@@ -1,0 +1,143 @@
+package approval
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type RequestType string
+
+const (
+	RequestTypeGetSecret RequestType = "get_secret"
+	RequestTypeSearch    RequestType = "search"
+	RequestTypeDelete    RequestType = "delete"
+	RequestTypeWrite     RequestType = "write"
+	RequestTypeSSHSign   RequestType = "ssh_sign"
+	RequestTypeUnlock    RequestType = "unlock"
+)
+
+// What a caller knows about one request before the manager decides on it: the
+// envelope and the payload of its kind (ADR 0015).
+type RequestInfo struct {
+	SenderInfo SenderInfo
+	Payload    Payload
+}
+
+// Returns the request's type, which its payload decides.
+func (info RequestInfo) Type() RequestType { return info.Payload.Type() }
+
+// Returns the request as a gpg_sign request, or false for any other request.
+func (info RequestInfo) GPGSign() (GPGSignRequest, bool) {
+	sign, ok := info.Payload.(*GPGSignInfo)
+	return GPGSignRequest{Sign: sign, Sender: info.SenderInfo}, ok && sign != nil
+}
+
+// Returns what a search request searches for, or false for any other request.
+func (info RequestInfo) Search() (SearchPayload, bool) {
+	search, ok := info.Payload.(SearchPayload)
+	return search, ok
+}
+
+// Returns a new record of the request, created now.
+func (info RequestInfo) newRecord() *Request {
+	return &Request{
+		ID:          RequestID(uuid.New().String()),
+		RequestInfo: info,
+		CreatedAt:   time.Now(),
+	}
+}
+
+// Identifies one approval request for its whole life.
+type RequestID string
+
+// A secret access request. The Manager holds it as pending while it waits for
+// the user, and History keeps it once it is settled.
+type Request struct {
+	ID RequestID
+	RequestInfo
+	CreatedAt time.Time
+}
+
+// A request that waits for the user's decision.
+type Pending struct {
+	*Request
+	// When the request ends with ResolutionExpired, unless it ends otherwise
+	// first (ADR 0004).
+	ExpiresAt time.Time
+}
+
+// Checks whether the request has expired by the given time.
+func (p Pending) expired(now time.Time) bool {
+	return !p.ExpiresAt.After(now)
+}
+
+// A pending request as the Manager holds it. It ends exactly once, through
+// Manager.resolve.
+type pendingRequest struct {
+	Pending
+	// Closed when the request ends, after the outcome field is set.
+	done    chan struct{}
+	outcome HistoryEntry
+	// Ends the request at ExpiresAt.
+	expiry *time.Timer
+}
+
+type Resolution string
+
+const (
+	ResolutionApproved     Resolution = "approved"
+	ResolutionDenied       Resolution = "denied"
+	ResolutionExpired      Resolution = "expired"
+	ResolutionCancelled    Resolution = "cancelled"
+	ResolutionAutoApproved Resolution = "auto_approved"
+	ResolutionIgnored      Resolution = "ignored"
+)
+
+var resolutions = []Resolution{
+	ResolutionApproved, ResolutionDenied, ResolutionExpired,
+	ResolutionCancelled, ResolutionAutoApproved, ResolutionIgnored,
+}
+
+// Checks whether the request was approved, by the user or by a rule.
+func (r Resolution) Approves() bool {
+	return r == ResolutionApproved || r == ResolutionAutoApproved
+}
+
+// Returns nil when the resolution approves the request, ErrTimeout when the
+// request expired, and ErrDenied otherwise.
+func (r Resolution) err() error {
+	switch {
+	case r.Approves():
+		return nil
+	case r == ResolutionExpired:
+		return ErrTimeout
+	}
+	return ErrDenied
+}
+
+// Errors when the text is not one of the Resolution constants.
+func (r *Resolution) UnmarshalText(text []byte) error {
+	v := Resolution(text)
+	if !slices.Contains(resolutions, v) {
+		return fmt.Errorf("unknown resolution %q", text)
+	}
+	*r = v
+	return nil
+}
+
+type HistoryEntry struct {
+	Request    *Request
+	Resolution Resolution
+	ResolvedAt time.Time
+	// Set only by ApproveGPGSign and RecordAutoApprovedGPGSign.
+	gpgResult GPGResult
+}
+
+// Returns the History entry that records the request as ending now with the
+// given resolution.
+func (r *Request) historyEntry(res Resolution) HistoryEntry {
+	return HistoryEntry{Request: r, Resolution: res, ResolvedAt: time.Now()}
+}

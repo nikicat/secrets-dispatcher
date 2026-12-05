@@ -108,3 +108,21 @@ func (c *approvalCache) release(claim ClientClaim) {
 	}
 	c.entries.DeleteFunc(func(key approvalCacheKey) bool { return key.client == claim.Name && key.claim == claim.gen })
 }
+
+// Caches an approval of the item at the given path for the given sender, as if
+// the user had approved it.
+func (m *Manager) CacheItemForSender(senderInfo SenderInfo, itemPath dbus.ObjectPath) {
+	m.cache.record(senderInfo, itemPath)
+}
+
+// Claims the given client name for a bus. Reports false when another bus
+// already holds the name, so that one name never stands for two buses at once.
+func (m *Manager) ClaimClient(name ClientName) (ClientClaim, bool) {
+	return m.cache.claim(name)
+}
+
+// Releases the claim after its bus has stopped, and forgets the approvals
+// cached under it.
+func (m *Manager) ReleaseClient(c ClientClaim) {
+	m.cache.release(c)
+}

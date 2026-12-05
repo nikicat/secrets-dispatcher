@@ -26,7 +26,7 @@ const (
 	testSocket unixsock.Path       = "/path/to/socket"
 )
 
-// Mints a live browser session on auth and returns its "session=<id>" Cookie
+// Mints a live browser session on the given auth and returns its "session=<id>" Cookie
 // header value.
 func mintSession(t *testing.T, auth *Auth) string {
 	t.Helper()
@@ -54,7 +54,7 @@ func decodeResponse[T any](t *testing.T, rr *httptest.ResponseRecorder, wantStat
 }
 
 // Serves a request with the given method, path and JSON body through the routes
-// that handlers register, as the server does behind its auth, and returns the
+// that the given handlers register, as the server does behind its auth, and returns the
 // response.
 func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, body)
@@ -68,7 +68,7 @@ func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.Re
 	return rr
 }
 
-// testHandlers creates handlers with a test auth for use in tests.
+// Returns handlers over the given manager, with a test auth and one client.
 func testHandlers(t *testing.T, mgr *approval.Manager) *Handlers {
 	t.Helper()
 	auth := newTestAuth(t)
@@ -88,7 +88,7 @@ func (p pendingRequest) wait(t *testing.T) error {
 	return testutil.Recv(t, p.done, time.Second, "RequireApproval did not unblock")
 }
 
-// Starts a get_secret request from testClient for items in the
+// Starts a get_secret request from testClient for the given items in the
 // background, and returns the channel that receives RequireApproval's error.
 func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.SecretObject) <-chan error {
 	done := make(chan error, 1)
@@ -99,15 +99,15 @@ func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.
 	return done
 }
 
-// Starts a request as startRequest does, and returns once mgr lists it as
-// pending. The request is cancelled when the test ends.
+// Starts a request as startRequest does, and returns once the manager lists it
+// as pending. The request is cancelled when the test ends.
 func startPending(t *testing.T, mgr *approval.Manager, items ...approval.SecretObject) pendingRequest {
 	t.Helper()
 	done := startRequest(t.Context(), mgr, items...)
 	return pendingRequest{ID: waitPending(t, mgr).ID, done: done}
 }
 
-// Returns the one request that mgr holds pending, once it does.
+// Returns the one request that the given manager holds pending, once it does.
 func waitPending(t *testing.T, mgr *approval.Manager) approval.Pending {
 	t.Helper()
 	var pending []approval.Pending

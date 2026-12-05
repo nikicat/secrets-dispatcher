@@ -22,7 +22,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/wsmsg"
 )
 
-// mockClientProvider implements ClientProvider for testing.
+// A ClientProvider that reports fixed clients.
 type mockClientProvider struct {
 	clients []proxy.ClientInfo
 }

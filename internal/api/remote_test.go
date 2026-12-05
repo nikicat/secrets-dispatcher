@@ -35,7 +35,8 @@ func newRemoteHarness(t *testing.T) *remoteHarness {
 	return newRemoteHarnessExpiring(t, remoteTimeout)
 }
 
-// Like newRemoteHarness, with pending requests expiring after timeout.
+// Returns a harness as newRemoteHarness does, whose pending requests expire
+// after the given timeout.
 func newRemoteHarnessExpiring(t *testing.T, timeout time.Duration) *remoteHarness {
 	t.Helper()
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Timeout: timeout})

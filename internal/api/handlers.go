@@ -119,6 +119,8 @@ func (h *Handlers) HandleLog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, HistoryResponse{Entries: historyEntries(h.resolver.Manager)})
 }
 
+// Writes the given value as a 200 JSON response, or a 500 when it cannot be
+// encoded.
 func writeJSON(w http.ResponseWriter, v any) {
 	if err := respondJSON(w, http.StatusOK, v); err != nil {
 		writeError(w, "failed to encode response", http.StatusInternalServerError)
@@ -129,8 +131,8 @@ func writeError(w http.ResponseWriter, message string, code int) {
 	respondJSON(w, code, apiclient.ErrorResponse{Error: message})
 }
 
-// Writes v as a JSON response with the given status code. Errors when v cannot
-// be encoded, and then writes nothing.
+// Writes the given value as a JSON response with the given status code. Errors
+// when the value cannot be encoded, and then writes nothing.
 func respondJSON(w http.ResponseWriter, code int, v any) error {
 	body, err := json.Marshal(v)
 	if err != nil {
@@ -142,8 +144,9 @@ func respondJSON(w http.ResponseWriter, code int, v any) error {
 	return nil
 }
 
-// Decodes the request's JSON body into body, or writes the error response and
-// returns false.
+// Decodes the request's JSON body into the given value. When the body is not
+// valid JSON of its type, writes a 400 that names the decode error and returns
+// false.
 func decodeBody(w http.ResponseWriter, r *http.Request, body any) bool {
 	if err := json.NewDecoder(r.Body).Decode(body); err != nil {
 		writeError(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
@@ -164,7 +167,6 @@ func (h *Handlers) HandleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate the JWT
 	claims, err := h.auth.ValidateJWT(req.Token)
 	if err != nil {
 		writeError(w, "invalid or expired token", http.StatusUnauthorized)

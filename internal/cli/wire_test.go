@@ -32,8 +32,8 @@ var (
 	wireResolved = wireCreated.Add(time.Minute)
 )
 
-// Checks that each field cli declares decodes from the daemon's encoding of a
-// request, for each variant of requester.
+// Checks that the daemon's encoding of a request decodes with its data kept as
+// JSON, as cli reads it, for each variant of requester.
 func TestAPIWire(t *testing.T) {
 	sign, err := approval.NewGPGSignInfo(approval.SignedObject("tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\nfix: thing\n"), "repo", "KEY", approval.ListedFiles{"a.go"})
 	require.NoError(t, err)
@@ -61,17 +61,17 @@ func TestAPIWire(t *testing.T) {
 		}
 		t.Run(string(client), func(t *testing.T) {
 			t.Run("pending", func(t *testing.T) {
-				got := decodeAsCLI[PendingResponse](t, api.PendingListResponse{
-					Requests: []api.PendingRequest{{RequestRecord: apiRecord, ExpiresAt: wireExpires}},
+				got := decodeAsCLI[pendingList](t, api.PendingListResponse{
+					Requests: []api.PendingRequest{{Record: apiRecord, ExpiresAt: wireExpires}},
 				})
-				assert.Equal(t, PendingResponse{Requests: []PendingEntry{{Request: want, ExpiresAt: wireExpires}}}, got)
+				assert.Equal(t, pendingListOf(pendingEntry(want, wireExpires)), got)
 			})
 
 			t.Run("history", func(t *testing.T) {
-				got := decodeAsCLI[HistoryResponse](t, api.HistoryResponse{
+				got := decodeAsCLI[historyList](t, api.HistoryResponse{
 					Entries: []api.HistoryEntry{{Request: apiRecord, Resolution: approval.ResolutionApproved, ResolvedAt: wireResolved}},
 				})
-				assert.Equal(t, HistoryResponse{Entries: []HistoryEntry{{Request: want, Resolution: "approved", ResolvedAt: wireResolved}}}, got)
+				assert.Equal(t, historyListOf(historyEntry(want, "approved", wireResolved)), got)
 			})
 		})
 	}
@@ -79,7 +79,7 @@ func TestAPIWire(t *testing.T) {
 
 // show --json prints a pending request as list --json prints each one.
 func TestFormatEntry_PendingJSON(t *testing.T) {
-	req := PendingEntry{Request: RequestRecord{ID: "req-1", Type: "get_secret", CreatedAt: wireCreated}, ExpiresAt: wireExpires}
+	req := pendingEntry(RequestRecord{ID: "req-1", Type: "get_secret", CreatedAt: wireCreated}, wireExpires)
 
 	var shown, listed bytes.Buffer
 	require.NoError(t, JSONFormatter{W: &shown}.FormatEntry(req))

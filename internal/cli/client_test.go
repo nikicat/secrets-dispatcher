@@ -10,11 +10,47 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nikicat/secrets-dispatcher/internal/api"
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
+
+// The API's lists as the fake server sends them.
+type (
+	pendingList = api.PendingList[json.RawMessage]
+	historyList = api.HistoryList[json.RawMessage]
+)
+
+// Returns a pending entry of the given request that expires at the given time.
+func pendingEntry(r RequestRecord, expires time.Time) PendingEntry {
+	return PendingEntry{api.Pending[json.RawMessage]{Record: r, ExpiresAt: expires}}
+}
+
+// Returns a History entry of the given request, resolved as res at the given
+// time.
+func historyEntry(r RequestRecord, res approval.Resolution, at time.Time) HistoryEntry {
+	return HistoryEntry{api.History[json.RawMessage]{Request: r, Resolution: res, ResolvedAt: at}}
+}
+
+// Returns the API's pending list of the given entries.
+func pendingListOf(entries ...PendingEntry) pendingList {
+	var l pendingList
+	for _, e := range entries {
+		l.Requests = append(l.Requests, e.Pending)
+	}
+	return l
+}
+
+// Returns the API's History list of the given entries.
+func historyListOf(entries ...HistoryEntry) historyList {
+	var l historyList
+	for _, e := range entries {
+		l.Entries = append(l.Entries, e.History)
+	}
+	return l
+}
 
 // Closes the server when the test ends.
 func newTestClient(t *testing.T, token config.AuthToken, handler http.HandlerFunc) *Client {
@@ -25,9 +61,7 @@ func newTestClient(t *testing.T, token config.AuthToken, handler http.HandlerFun
 }
 
 func TestClient_Pending(t *testing.T) {
-	requests := []PendingEntry{
-		{Request: RequestRecord{ID: "req-123", Summary: "Secret1", CreatedAt: time.Now(), Type: approval.RequestTypeGetSecret}, ExpiresAt: time.Now().Add(5 * time.Minute)},
-	}
+	request := pendingEntry(RequestRecord{ID: "req-123", Summary: "Secret1", CreatedAt: time.Now(), Type: approval.RequestTypeGetSecret}, time.Now().Add(5*time.Minute))
 
 	const token config.AuthToken = "test-token"
 	client := newTestClient(t, token, func(w http.ResponseWriter, r *http.Request) {
@@ -35,27 +69,21 @@ func TestClient_Pending(t *testing.T) {
 		got, err := config.ParseAuthorization(r.Header)
 		assert.NoError(t, err)
 		assert.Equal(t, token, got)
-		json.NewEncoder(w).Encode(PendingResponse{Requests: requests})
+		json.NewEncoder(w).Encode(pendingListOf(request))
 	})
 	result, err := client.Pending(t.Context())
 	require.NoError(t, err)
 
 	require.Len(t, result, 1)
-	assert.Equal(t, approval.RequestID("req-123"), result[0].Request.ID)
+	assert.Equal(t, approval.RequestID("req-123"), result[0].Record().ID)
 }
 
 func TestClient_History(t *testing.T) {
-	entries := []HistoryEntry{
-		{
-			Request:    RequestRecord{ID: "req-456", Type: approval.RequestTypeGetSecret},
-			Resolution: approval.ResolutionApproved,
-			ResolvedAt: time.Now(),
-		},
-	}
+	entry := historyEntry(RequestRecord{ID: "req-456", Type: approval.RequestTypeGetSecret}, approval.ResolutionApproved, time.Now())
 
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v1/log", r.URL.Path)
-		json.NewEncoder(w).Encode(HistoryResponse{Entries: entries})
+		json.NewEncoder(w).Encode(historyListOf(entry))
 	})
 	result, err := client.History(t.Context())
 	require.NoError(t, err)
@@ -77,11 +105,11 @@ func (p pendingAPI) client(t *testing.T) *Client {
 	return newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/v1/pending":
-			requests := make([]PendingEntry, len(p.ids))
-			for i, id := range p.ids {
-				requests[i].Request = RequestRecord{ID: id, Type: approval.RequestTypeGetSecret}
+			var requests []PendingEntry
+			for _, id := range p.ids {
+				requests = append(requests, pendingEntry(RequestRecord{ID: id, Type: approval.RequestTypeGetSecret}, time.Time{}))
 			}
-			json.NewEncoder(w).Encode(PendingResponse{Requests: requests})
+			json.NewEncoder(w).Encode(pendingListOf(requests...))
 		case p.decision != nil && r.URL.Path == "/api/v1/pending/"+string(p.resolved)+"/"+string(p.decision.action()):
 			assert.Equal(t, http.MethodPost, r.Method)
 		default:
@@ -132,17 +160,17 @@ func TestClient_PartialID_NotFound(t *testing.T) {
 }
 
 func TestClient_Find_Pending(t *testing.T) {
-	requests := []PendingEntry{
-		{Request: RequestRecord{ID: "req-111", Type: approval.RequestTypeGetSecret}},
-		{Request: RequestRecord{ID: "req-222", Type: approval.RequestTypeGetSecret, Summary: "two"}},
-	}
+	requests := pendingListOf(
+		pendingEntry(RequestRecord{ID: "req-111", Type: approval.RequestTypeGetSecret}, time.Time{}),
+		pendingEntry(RequestRecord{ID: "req-222", Type: approval.RequestTypeGetSecret, Summary: "two"}, time.Time{}),
+	)
 
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/pending":
-			json.NewEncoder(w).Encode(PendingResponse{Requests: requests})
+			json.NewEncoder(w).Encode(requests)
 		case "/api/v1/log":
-			json.NewEncoder(w).Encode(HistoryResponse{})
+			json.NewEncoder(w).Encode(historyList{})
 		}
 	})
 
@@ -150,7 +178,7 @@ func TestClient_Find_Pending(t *testing.T) {
 	require.NoError(t, err)
 	pending, ok := result.(PendingEntry)
 	require.True(t, ok, "expected a pending request, got %+v", result)
-	assert.Equal(t, "two", pending.Request.Summary)
+	assert.Equal(t, "two", pending.Record().Summary)
 }
 
 func TestClient_Find_History(t *testing.T) {
@@ -159,11 +187,11 @@ func TestClient_Find_History(t *testing.T) {
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/pending":
-			json.NewEncoder(w).Encode(PendingResponse{})
+			json.NewEncoder(w).Encode(pendingList{})
 		case "/api/v1/log":
-			json.NewEncoder(w).Encode(HistoryResponse{Entries: []HistoryEntry{
-				{Request: RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Summary: "old"}, Resolution: approval.ResolutionApproved, ResolvedAt: resolvedAt},
-			}})
+			json.NewEncoder(w).Encode(historyListOf(
+				historyEntry(RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Summary: "old"}, approval.ResolutionApproved, resolvedAt),
+			))
 		}
 	})
 
@@ -188,6 +216,6 @@ func TestClient_Unauthorized(t *testing.T) {
 func TestPendingEntryDecodesRequester(t *testing.T) {
 	var req PendingEntry
 	require.NoError(t, json.Unmarshal([]byte(`{"type":"get_secret","data":{},"requester":{"type":"process","name":"gh","invoker":{"name":"gh","pid":42}}}`), &req))
-	assert.Equal(t, "gh", req.Request.Requester.Name())
-	assert.Equal(t, procutil.PID(42), req.Request.Requester.SenderInfo().Invoker.PID)
+	assert.Equal(t, "gh", req.Record().Requester.Name())
+	assert.Equal(t, procutil.PID(42), req.Record().Requester.SenderInfo().Invoker.PID)
 }

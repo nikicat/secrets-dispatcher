@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/api"
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
@@ -23,79 +24,40 @@ func NewClient(serverAddr config.ListenAddr, token config.AuthToken) *Client {
 	return &Client{api: apiclient.New(serverAddr.BaseURL(), token, &http.Client{Timeout: 10 * time.Second})}
 }
 
-// A request as the daemon's API sends it (ADR 0016).
-type RequestRecord struct {
-	ID        approval.RequestID   `json:"id"`
-	CreatedAt time.Time            `json:"created_at"`
-	Type      approval.RequestType `json:"type"`
-	Requester approval.Requester   `json:"requester"`
-	// One line of plain text that describes the request.
-	Summary string `json:"summary"`
-	// Plain text that describes the request in full.
-	Description string `json:"description"`
-	// The payload of Type, which the CLI shows only in its JSON output.
-	Data    json.RawMessage   `json:"data"`
-	Choices []approval.Choice `json:"choices"`
-}
+// A request as the daemon's API sends it (ADR 0016), with its data kept as
+// JSON, which the CLI shows only in its JSON output.
+type RequestRecord = api.Record[json.RawMessage]
 
-type PendingEntry struct {
-	Request   RequestRecord
-	ExpiresAt time.Time
-}
+type PendingEntry struct{ api.Pending[json.RawMessage] }
 
-// The JSON of a PendingEntry.
-type pendingEntryJSON struct {
-	RequestRecord
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-func (e PendingEntry) MarshalJSON() ([]byte, error) {
-	return json.Marshal(pendingEntryJSON{e.Request, e.ExpiresAt})
-}
-
-func (e *PendingEntry) UnmarshalJSON(data []byte) error {
-	var w pendingEntryJSON
-	if err := json.Unmarshal(data, &w); err != nil {
-		return err
-	}
-	*e = PendingEntry{Request: w.RequestRecord, ExpiresAt: w.ExpiresAt}
-	return nil
-}
-
-type HistoryEntry struct {
-	Request    RequestRecord       `json:"request"`
-	Resolution approval.Resolution `json:"resolution"`
-	ResolvedAt time.Time           `json:"resolved_at"`
-}
+type HistoryEntry struct{ api.History[json.RawMessage] }
 
 type Entry interface {
 	Record() RequestRecord
 	fmt.Stringer
 }
 
-func (e PendingEntry) Record() RequestRecord { return e.Request }
+func (e PendingEntry) Record() RequestRecord { return e.Pending.Record }
 func (e HistoryEntry) Record() RequestRecord { return e.Request }
-
-// The answer of the pending endpoint.
-type PendingResponse struct {
-	Requests []PendingEntry `json:"requests"`
-}
-
-// The answer of the history endpoint.
-type HistoryResponse struct {
-	Entries []HistoryEntry `json:"entries"`
-}
 
 // Returns every pending request.
 func (c *Client) Pending(ctx context.Context) ([]PendingEntry, error) {
-	result, err := apiclient.GetJSON[PendingResponse](ctx, c.api, apiclient.PathPending)
-	return result.Requests, err
+	result, err := apiclient.GetJSON[api.PendingList[json.RawMessage]](ctx, c.api, apiclient.PathPending)
+	entries := make([]PendingEntry, len(result.Requests))
+	for i, r := range result.Requests {
+		entries[i] = PendingEntry{r}
+	}
+	return entries, err
 }
 
 // Returns the resolved requests.
 func (c *Client) History(ctx context.Context) ([]HistoryEntry, error) {
-	result, err := apiclient.GetJSON[HistoryResponse](ctx, c.api, apiclient.PathLog)
-	return result.Entries, err
+	result, err := apiclient.GetJSON[api.HistoryList[json.RawMessage]](ctx, c.api, apiclient.PathLog)
+	entries := make([]HistoryEntry, len(result.Entries))
+	for i, e := range result.Entries {
+		entries[i] = HistoryEntry{e}
+	}
+	return entries, err
 }
 
 // A request ID as the user types it, whole or only its start.
@@ -155,10 +117,10 @@ func (c *Client) Resolve(ctx context.Context, prefix IDPrefix, d Decision) (appr
 		return "", err
 	}
 
-	if err := c.api.PostAction(ctx, req.Request.ID, d.action()); err != nil {
+	if err := c.api.PostAction(ctx, req.Record().ID, d.action()); err != nil {
 		return "", err
 	}
-	return req.Request.ID, nil
+	return req.Record().ID, nil
 }
 
 // Returns the entry whose ID is the given prefix, or else the one entry whose

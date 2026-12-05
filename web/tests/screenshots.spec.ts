@@ -133,6 +133,7 @@ const gpgSignRequest: WSRequestCreatedMessage = {
         "go.sum",
       ],
       parent_hash: "f7ca80c",
+      commit_object: "",
     },
   }),
 };

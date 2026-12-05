@@ -35,12 +35,12 @@ var gpgSignInfoGolden = []gpgSignInfoRow{
 	{
 		name:   "tag",
 		object: SignedObject("object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"),
-		wire:   `{"repo_name":"repo","kind":"tag","commit_msg":"v1","author":"Alice <a@x>","committer":"","key_id":"KEY","changed_files":null,"tag_name":"v1.0","target":"def","commit_object":"object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"}`,
+		wire:   `{"repo_name":"repo","kind":"tag","commit_msg":"v1","author":"Alice <a@x>","committer":"","key_id":"KEY","tag_name":"v1.0","target":"def","commit_object":"object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"}`,
 	},
 	{
 		name:   "push",
 		object: SignedObject("certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n0 1 refs/heads/main\n"),
-		wire:   `{"repo_name":"repo","kind":"push","commit_msg":"0 1 refs/heads/main","author":"Alice <a@x>","committer":"","key_id":"KEY","changed_files":null,"pushee":"https://x/r.git","commit_object":"certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n0 1 refs/heads/main\n"}`,
+		wire:   `{"repo_name":"repo","kind":"push","commit_msg":"0 1 refs/heads/main","author":"Alice <a@x>","committer":"","key_id":"KEY","pushee":"https://x/r.git","commit_object":"certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n0 1 refs/heads/main\n"}`,
 	},
 }
 

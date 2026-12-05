@@ -47,7 +47,7 @@ func (f TextFormatter) FormatPending(entries []PendingEntry) error {
 	}
 
 	t := requestTable(
-		[]column[PendingEntry]{{title: "SUMMARY", width: 25, value: func(e PendingEntry) string { return e.Request.Summary }}},
+		[]column[PendingEntry]{{title: "SUMMARY", width: 25, value: func(e PendingEntry) string { return e.Record().Summary }}},
 		lastColumn[PendingEntry]{title: "EXPIRES", value: func(e PendingEntry) string { return timeLeftUntil(e.ExpiresAt).String() }},
 	)
 	t.writeHeader(f.W)
@@ -178,8 +178,8 @@ func (f TextFormatter) FormatEntry(e Entry) error {
 
 func (e PendingEntry) String() string {
 	var d details
-	d.request(&e.Request)
-	d.choices(e.Request.Choices)
+	d.request(&e.Pending.Record)
+	d.choices(e.Pending.Choices)
 	d.expiry(e.ExpiresAt)
 	return d.String()
 }

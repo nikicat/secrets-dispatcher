@@ -17,13 +17,18 @@ type StatusResponse struct {
 }
 
 // The body of GET /api/v1/pending.
-type PendingListResponse struct {
-	Requests []PendingRequest `json:"requests"`
+type PendingListResponse = PendingList[approval.Payload]
+
+// The body of GET /api/v1/pending, with each request's data as D.
+type PendingList[D any] struct {
+	Requests []Pending[D] `json:"requests"`
 }
 
 // A request as the API sends it in a History entry, in the model of ADR 0016.
-// PendingRequest adds what only a pending request has.
-type RequestRecord struct {
+// Pending adds what only a pending request has. D holds the data: the daemon
+// has it as approval.Payload, and a client that only passes it on keeps it as
+// json.RawMessage, which also holds the data of a type it does not know.
+type Record[D any] struct {
 	ID        approval.RequestID   `json:"id"`
 	CreatedAt time.Time            `json:"created_at"`
 	Type      approval.RequestType `json:"type"`
@@ -33,9 +38,11 @@ type RequestRecord struct {
 	// Plain text that describes the request in full.
 	Description string `json:"description"`
 	// The payload of Type (ADR 0015).
-	Data    approval.Payload  `json:"data"`
+	Data    D                 `json:"data"`
 	Choices []approval.Choice `json:"choices"`
 }
+
+type RequestRecord = Record[approval.Payload]
 
 // Returns the request as the API sends it.
 func convertRequest(req *approval.Request) RequestRecord {
@@ -54,14 +61,12 @@ func convertRequest(req *approval.Request) RequestRecord {
 // Returns the request that convertRequest was given, with the sender that
 // approval.Requester.SenderInfo returns. Summary, Description and Choices are
 // ignored, since convertRequest derives them.
-func (r RequestRecord) request() *approval.Request {
+func requestOf(r RequestRecord) *approval.Request {
 	return &approval.Request{
-		ID:        r.ID,
-		CreatedAt: r.CreatedAt,
-		RequestInfo: approval.RequestInfo{
-			SenderInfo: r.Requester.SenderInfo(),
-			Payload:    r.Data,
-		},
+		ID:         r.ID,
+		CreatedAt:  r.CreatedAt,
+		SenderInfo: r.Requester.SenderInfo(),
+		Payload:    r.Data,
 	}
 }
 
@@ -82,16 +87,21 @@ func decodePayload[P approval.Payload](data []byte) (approval.Payload, error) {
 	return p, err
 }
 
-// Decodes the data as the record's type says. Errors when the type is
-// unknown, or the data does not decode as that type's payload.
-func (r *RequestRecord) UnmarshalJSON(data []byte) error {
-	type plain RequestRecord
+// Decodes the data into D. An approval.Payload is decoded as the record's type
+// says, and errors when the type is unknown or the data does not decode as that
+// type's payload.
+func (r *Record[D]) UnmarshalJSON(data []byte) error {
+	type plain Record[D]
 	w := struct {
 		*plain
 		Data json.RawMessage `json:"data"`
 	}{plain: (*plain)(r)}
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
+	}
+	payload, ok := any(&r.Data).(*approval.Payload)
+	if !ok {
+		return json.Unmarshal(w.Data, &r.Data)
 	}
 	decode, ok := payloadDecoders[r.Type]
 	if !ok {
@@ -101,18 +111,21 @@ func (r *RequestRecord) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("data of a %s request: %w", r.Type, err)
 	}
-	r.Data = p
+	*payload = p
 	return nil
 }
 
-type PendingRequest struct {
-	RequestRecord
+// A pending request as the API sends it.
+type Pending[D any] struct {
+	Record[D]
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// Decodes the record as RequestRecord.UnmarshalJSON does, which would
-// otherwise take the whole decode and drop ExpiresAt.
-func (p *PendingRequest) UnmarshalJSON(data []byte) error {
+type PendingRequest = Pending[approval.Payload]
+
+// Decodes the record as Record.UnmarshalJSON does, which would otherwise take
+// the whole decode and drop ExpiresAt.
+func (p *Pending[D]) UnmarshalJSON(data []byte) error {
 	var expiry struct {
 		ExpiresAt time.Time `json:"expires_at"`
 	}
@@ -120,12 +133,12 @@ func (p *PendingRequest) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	p.ExpiresAt = expiry.ExpiresAt
-	return json.Unmarshal(data, &p.RequestRecord)
+	return json.Unmarshal(data, &p.Record)
 }
 
 // Returns the pending request as the API sends it.
 func convertPending(p approval.Pending) PendingRequest {
-	return PendingRequest{RequestRecord: convertRequest(p.Request), ExpiresAt: p.ExpiresAt}
+	return PendingRequest{Record: convertRequest(p.Request), ExpiresAt: p.ExpiresAt}
 }
 
 // A trust rule as the API sends it, with Client set to the glob the rule
@@ -157,11 +170,13 @@ type ActionResponse struct {
 }
 
 // A resolved request, as the API sends it.
-type HistoryEntry struct {
-	Request    RequestRecord       `json:"request"`
+type History[D any] struct {
+	Request    Record[D]           `json:"request"`
 	Resolution approval.Resolution `json:"resolution"`
 	ResolvedAt time.Time           `json:"resolved_at"`
 }
+
+type HistoryEntry = History[approval.Payload]
 
 // Returns the entry as the API sends it.
 func convertHistoryEntry(entry approval.HistoryEntry) HistoryEntry {
@@ -172,15 +187,18 @@ func convertHistoryEntry(entry approval.HistoryEntry) HistoryEntry {
 	}
 }
 
-// Returns the entry that convertHistoryEntry was given, as
-// RequestRecord.request returns its request.
-func (e HistoryEntry) entry() approval.HistoryEntry {
-	return approval.HistoryEntry{Request: e.Request.request(), Resolution: e.Resolution, ResolvedAt: e.ResolvedAt}
+// Returns the entry that convertHistoryEntry was given, as requestOf returns
+// its request.
+func entryOf(e HistoryEntry) approval.HistoryEntry {
+	return approval.HistoryEntry{Request: requestOf(e.Request), Resolution: e.Resolution, ResolvedAt: e.ResolvedAt}
 }
 
 // The body of GET /api/v1/log.
-type HistoryResponse struct {
-	Entries []HistoryEntry `json:"entries"`
+type HistoryResponse = HistoryList[approval.Payload]
+
+// The body of GET /api/v1/log, with each request's data as D.
+type HistoryList[D any] struct {
+	Entries []History[D] `json:"entries"`
 }
 
 // The request body of POST /api/v1/auth.

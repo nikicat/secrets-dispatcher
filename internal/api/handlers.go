@@ -210,7 +210,7 @@ func (h *Handlers) HandleTestInjectHistory(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	h.resolver.Manager.AddHistoryEntry(entry.entry())
+	h.resolver.Manager.AddHistoryEntry(entryOf(entry))
 
 	writeJSON(w, ActionResponse{Status: ActionCreated})
 }

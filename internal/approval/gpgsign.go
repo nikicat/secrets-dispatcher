@@ -185,7 +185,7 @@ type gpgSignInfoWire struct {
 	Author       string      `json:"author"`
 	Committer    string      `json:"committer"`
 	KeyID        GPGKeyID    `json:"key_id"`
-	ChangedFiles []RepoPath  `json:"changed_files"`
+	ChangedFiles []RepoPath  `json:"changed_files,omitempty"`
 	ParentHash   ObjectHash  `json:"parent_hash,omitempty"`
 	TagName      TagName     `json:"tag_name,omitempty"`
 	Target       ObjectHash  `json:"target,omitempty"`

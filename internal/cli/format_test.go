@@ -24,7 +24,7 @@ func render(t *testing.T, format func(TextFormatter) error) string {
 // Returns the requester that the given client makes of a process with the
 // given invoker name, PID and UID.
 func requesterForTest(client approval.ClientName, name procutil.ProcessName, pid procutil.PID, uid procutil.UID) approval.Requester {
-	return approval.SenderInfo{Client: client, Info: sender.Info{Invoker: &procutil.Invoker{Name: name, PID: pid}, UID: &uid}}.Requester()
+	return approval.SenderInfo{Client: client, Invoker: &procutil.Invoker{Name: name, PID: pid}, UID: &uid}.Requester()
 }
 
 // Pins the column layout of the pending and history tables.
@@ -36,7 +36,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		Summary:   "a label that is longer than the summary column",
 	}
 	pending := render(t, func(f TextFormatter) error {
-		return f.FormatPending([]PendingEntry{{Request: req, ExpiresAt: time.Now().Add(-time.Minute)}})
+		return f.FormatPending([]PendingEntry{pendingEntry(req, time.Now().Add(-time.Minute))})
 	})
 	assert.Equal(t, ""+
 		"ID        REQUESTER                 PID    UID  TYPE          SUMMARY                    EXPIRES\n"+
@@ -45,7 +45,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		pending)
 
 	history := render(t, func(f TextFormatter) error {
-		return f.FormatHistory([]HistoryEntry{{Request: RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, Resolution: approval.ResolutionAutoApproved, ResolvedAt: time.Now().Add(time.Hour)}})
+		return f.FormatHistory([]HistoryEntry{historyEntry(RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, approval.ResolutionAutoApproved, time.Now().Add(time.Hour))})
 	})
 	assert.Equal(t, ""+
 		"ID        REQUESTER                 PID    UID  TYPE          RESULT      SUMMARY               RESOLVED\n"+
@@ -60,7 +60,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		Summary:   "пароль от почты на работе и дома",
 	}
 	cut := render(t, func(f TextFormatter) error {
-		return f.FormatPending([]PendingEntry{{Request: cyrillic, ExpiresAt: time.Now().Add(-time.Minute)}})
+		return f.FormatPending([]PendingEntry{pendingEntry(cyrillic, time.Now().Add(-time.Minute))})
 	})
 	assert.Equal(t, ""+
 		"ID        REQUESTER                 PID    UID  TYPE          SUMMARY                    EXPIRES\n"+
@@ -72,19 +72,20 @@ func TestFormatTables_Layout(t *testing.T) {
 // Pins the text layout of a pending request. Every value sits in one column,
 // whatever its label, and the description is indented under its own label.
 func TestFormatEntry_PendingLayout(t *testing.T) {
-	entry := PendingEntry{
-		Request: RequestRecord{
+	entry := pendingEntry(
+		RequestRecord{
 			ID: "abc", Type: approval.RequestTypeGetSecret,
 			CreatedAt: time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC),
-			Requester: approval.SenderInfo{Client: approval.ClientLocal, Info: sender.Info{
+			Requester: approval.SenderInfo{
+				Client: approval.ClientLocal,
 				Sender: new(sender.UniqueName(":1.42")), ConnectionPID: new(procutil.PID(1234)), SystemdUnit: "myapp.service",
-			}}.Requester(),
+			}.Requester(),
 			Summary:     "pw",
 			Description: "Collection: login\nItem: pw\nPath: /org/freedesktop/secrets/collection/login/1",
 			Choices:     []approval.Choice{approval.ApproveChoice(), approval.DenyChoice()},
 		},
-		ExpiresAt: time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC),
-	}
+		time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC),
+	)
 	out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 	before, _, ok := strings.Cut(out, "Expires:")
 	require.True(t, ok, out)
@@ -115,7 +116,7 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 		{"remote:laptop", "Requester: remote:laptop (remote host)\n"},
 	} {
 		t.Run(string(tc.client), func(t *testing.T) {
-			entry := HistoryEntry{Request: RequestRecord{ID: "abc", Requester: requesterForTest(tc.client, "ssh", 0, 1000)}}
+			entry := historyEntry(RequestRecord{ID: "abc", Requester: requesterForTest(tc.client, "ssh", 0, 1000)}, "", time.Time{})
 			out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 			assert.Contains(t, out, tc.want)
 		})

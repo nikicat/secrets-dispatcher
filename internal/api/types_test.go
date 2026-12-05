@@ -16,7 +16,7 @@ import (
 // The web UI reads a remote requester's name as its client name.
 func TestPendingRequestRemoteRequesterWireFormat(t *testing.T) {
 	sender := approval.SenderInfo{Client: config.RemoteName("laptop").Client()}
-	data, err := json.Marshal(PendingRequest{RequestRecord: RequestRecord{Requester: sender.Requester()}})
+	data, err := json.Marshal(PendingRequest{Requester: sender.Requester()})
 	require.NoError(t, err)
 	var wire struct {
 		Requester map[string]any `json:"requester"`
@@ -46,7 +46,7 @@ func TestHistoryEntryRoundTrip(t *testing.T) {
 				Resolution: approval.ResolutionApproved,
 				ResolvedAt: time.Unix(2, 0),
 			}
-			assert.Equal(t, entry, convertHistoryEntry(entry).entry())
+			assert.Equal(t, entry, entryOf(convertHistoryEntry(entry)))
 		})
 	}
 }

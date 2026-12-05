@@ -1,10 +1,11 @@
 package proxy
 
 import (
+	"log/slog"
+
 	"github.com/godbus/dbus/v5"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
-	"github.com/nikicat/secrets-dispatcher/internal/logging"
 )
 
 // Serves org.freedesktop.Secret.Service.
@@ -25,42 +26,42 @@ func (serviceObject) object(_ dbus.Message, iface dbustypes.Interface) (dbus.Obj
 }
 
 // Opens a session for transferring secrets.
-// Signature: OpenSession(algorithm String, input Variant) -> (output Variant, result ObjectPath)
-func (s *Service) OpenSession(algorithm string, input dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
+func (s *Service) OpenSession(algorithm string, input dbus.Variant) (_ dbus.Variant, _ dbus.ObjectPath, dbusErr *dbus.Error) {
+	rec := s.logger.Call("OpenSession", slog.String("algorithm", algorithm))
+	defer func() { rec.End(dbusErr) }()
+
 	output, sessionPath, err := s.sessions.CreateSession(algorithm, input)
 	if err != nil {
-		s.logger.LogOpenSession(algorithm, "", logging.ResultError, err)
 		return dbus.Variant{}, dbustypes.NoObject, dbustypes.AsDBusError(err)
 	}
-
-	s.logger.LogOpenSession(algorithm, sessionPath, logging.ResultOK, nil)
+	rec.Add(slog.Any("session", sessionPath))
 	return output, sessionPath, nil
 }
 
 // Returns the items whose attributes match the given ones.
-// Signature: SearchItems(attributes Dict<String,String>) -> (unlocked Array<ObjectPath>, locked Array<ObjectPath>)
-func (s *Service) SearchItems(msg dbus.Message, attributes map[string]string) ([]dbus.ObjectPath, []dbus.ObjectPath, *dbus.Error) {
-	upstreamCall, err := s.caller(msg).passthrough(searchRequest(attributes))
-	if err != nil {
-		return nil, nil, dbustypes.ErrAccessDenied(err.Error())
-	}
+func (s *Service) SearchItems(msg dbus.Message, attributes map[string]string) (_, _ []dbus.ObjectPath, dbusErr *dbus.Error) {
+	rec := s.logger.Call("SearchItems", slog.Any("attributes", attributes))
+	defer func() { rec.End(dbusErr) }()
 
+	upstreamCall, dbusErr := s.caller(msg).passthrough(searchRequest(attributes))
+	if dbusErr != nil {
+		return nil, nil, dbusErr
+	}
 	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("SearchItems"), attributes)
 	var unlocked, locked []dbus.ObjectPath
 	if err := call.Store(&unlocked, &locked); err != nil {
-		s.logger.LogSearchItems(attributes, 0, 0, logging.ResultError, err)
 		return nil, nil, dbustypes.ErrFailed(err)
 	}
-
-	s.logger.LogSearchItems(attributes, len(unlocked), len(locked), logging.ResultOK, nil)
+	rec.Add(slog.Int("unlocked_count", len(unlocked)), slog.Int("locked_count", len(locked)))
 	return unlocked, locked, nil
 }
 
 // Returns the given items' secrets, encoded for the given session, when the one
 // request for all of them is approved (ADR 0004). Errors with AccessDenied when
 // it is denied or expires, and with NoSession when the session is unknown.
-// Signature: GetSecrets(items Array<ObjectPath>, session ObjectPath) -> (secrets Dict<ObjectPath,Secret>)
-func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session dbus.ObjectPath) (map[dbus.ObjectPath]dbustypes.Secret, *dbus.Error) {
+func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session dbus.ObjectPath) (_ map[dbus.ObjectPath]dbustypes.Secret, dbusErr *dbus.Error) {
+	rec := s.logger.Call("GetSecrets", slog.Any("items", items))
+	defer func() { rec.End(dbusErr) }()
 	caller, release := s.startApprovalCaller(msg)
 	defer release()
 
@@ -68,70 +69,56 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 	if dbusErr != nil {
 		return nil, dbusErr
 	}
-	paths := infos.Paths()
-
-	upstreamCall, err := caller.requireRead(approval.GetSecretPayload{Objects: infos})
-	if err != nil {
-		s.logger.LogGetSecrets(paths, logging.ResultDenied, err)
-		return nil, dbustypes.ErrAccessDenied(err.Error())
+	upstreamCall, dbusErr := caller.requireRead(approval.GetSecretPayload{Objects: infos})
+	if dbusErr != nil {
+		return nil, dbusErr
 	}
 
 	upstreamSession, ok := s.sessions.UpstreamSession(session)
 	if !ok {
-		s.logger.LogGetSecrets(paths, logging.ResultError, dbustypes.ErrSessionNotFound(session))
 		return nil, dbustypes.ErrSessionNotFound(session)
 	}
-
-	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("GetSecrets"), paths, upstreamSession)
+	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("GetSecrets"), infos.Paths(), upstreamSession)
 	var secrets map[dbus.ObjectPath]dbustypes.Secret
 	if err := call.Store(&secrets); err != nil {
-		s.logger.LogGetSecrets(paths, logging.ResultError, err)
 		return nil, dbustypes.ErrFailed(err)
 	}
-
 	for path, secret := range secrets {
 		encoded, ok := s.sessions.ForClient(session, secret)
 		if !ok {
-			err := dbustypes.ErrSessionNotFound(session)
-			s.logger.LogGetSecrets(paths, logging.ResultError, err)
-			return nil, err
+			return nil, dbustypes.ErrSessionNotFound(session)
 		}
 		secrets[path] = encoded
 	}
-
-	s.logger.LogGetSecrets(paths, logging.ResultOK, nil)
 	return secrets, nil
 }
 
 // Unlocks the given items and collections.
-// Signature: Unlock(objects Array<ObjectPath>) -> (unlocked Array<ObjectPath>, prompt ObjectPath)
-func (s *Service) Unlock(msg dbus.Message, objects []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
+func (s *Service) Unlock(msg dbus.Message, objects []dbus.ObjectPath) (_ []dbus.ObjectPath, _ dbus.ObjectPath, dbusErr *dbus.Error) {
+	rec := s.logger.Call("Unlock", slog.Any("objects", objects))
+	defer func() { rec.End(dbusErr) }()
+
 	caller := s.caller(msg)
 	infos, dbusErr := caller.objectInfos(objects)
 	if dbusErr != nil {
 		return nil, dbustypes.NoObject, dbusErr
 	}
-	paths := infos.Paths()
-
-	upstreamCall, err := caller.passthrough(approval.RequestInfo{Payload: approval.UnlockPayload{Objects: infos}})
-	if err != nil {
-		return nil, dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
+	upstreamCall, dbusErr := caller.passthrough(approval.RequestInfo{Payload: approval.UnlockPayload{Objects: infos}})
+	if dbusErr != nil {
+		return nil, dbustypes.NoObject, dbusErr
 	}
 
-	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("Unlock"), paths)
+	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("Unlock"), infos.Paths())
 	var unlocked []dbus.ObjectPath
 	var prompt dbus.ObjectPath
 	if err := call.Store(&unlocked, &prompt); err != nil {
-		s.logger.LogUnlock(paths, 0, logging.ResultError, err)
 		return nil, dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
-
-	s.logger.LogUnlock(paths, len(unlocked), logging.ResultOK, nil)
+	rec.Add(slog.Int("unlocked_count", len(unlocked)))
 	return unlocked, prompt, nil
 }
 
 // Locks the given items and collections.
-// Signature: Lock(objects Array<ObjectPath>) -> (locked Array<ObjectPath>, prompt ObjectPath)
 func (s *Service) Lock(msg dbus.Message, objects []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	call := s.callUpstream(s.callContext(msg), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("Lock"), objects)
 	var locked []dbus.ObjectPath
@@ -144,21 +131,19 @@ func (s *Service) Lock(msg dbus.Message, objects []dbus.ObjectPath) ([]dbus.Obje
 }
 
 // Returns the collection with the given alias.
-// Signature: ReadAlias(name String) -> (collection ObjectPath)
-func (s *Service) ReadAlias(msg dbus.Message, name string) (dbus.ObjectPath, *dbus.Error) {
+func (s *Service) ReadAlias(msg dbus.Message, name string) (collection dbus.ObjectPath, dbusErr *dbus.Error) {
+	rec := s.logger.Call("ReadAlias", slog.String("alias", name))
+	defer func() { rec.End(dbusErr) }()
+
 	call := s.callUpstream(s.callContext(msg), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("ReadAlias"), name)
-	var collection dbus.ObjectPath
 	if err := call.Store(&collection); err != nil {
-		s.logger.LogReadAlias(name, "", logging.ResultError, err)
 		return dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
-
-	s.logger.LogReadAlias(name, collection, logging.ResultOK, nil)
+	rec.Add(slog.Any("collection", collection))
 	return collection, nil
 }
 
 // Gives the given collection the given alias.
-// Signature: SetAlias(name String, collection ObjectPath)
 func (s *Service) SetAlias(msg dbus.Message, name string, collection dbus.ObjectPath) *dbus.Error {
 	call := s.callUpstream(s.callContext(msg), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("SetAlias"), name, collection)
 	if call.Err != nil {
@@ -168,7 +153,6 @@ func (s *Service) SetAlias(msg dbus.Message, name string, collection dbus.Object
 }
 
 // Creates a collection.
-// Signature: CreateCollection(properties Dict<String,Variant>, alias String) -> (collection ObjectPath, prompt ObjectPath)
 func (s *Service) CreateCollection(msg dbus.Message, properties map[string]dbus.Variant, alias string) (dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	call := s.callUpstream(s.callContext(msg), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("CreateCollection"), properties, alias)
 	var collection, prompt dbus.ObjectPath

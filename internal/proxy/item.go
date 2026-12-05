@@ -1,12 +1,11 @@
 package proxy
 
 import (
-	"errors"
+	"log/slog"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
-	"github.com/nikicat/secrets-dispatcher/internal/logging"
 )
 
 // Serves org.freedesktop.Secret.Item.
@@ -25,8 +24,9 @@ func (itemObjects) parse(path dbus.ObjectPath) (secretPath, bool) {
 
 // Deletes the item when the request is approved. Errors with AccessDenied when
 // it is denied or expires.
-// Signature: Delete() -> (prompt ObjectPath)
-func (i *ItemHandler) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Error) {
+func (i *ItemHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, dbusErr *dbus.Error) {
+	rec := i.logger.Call("Item.Delete", slog.Any("item", dbustypes.PathOf(msg)))
+	defer func() { rec.End(dbusErr) }()
 	caller, release := i.startApprovalCaller(msg)
 	defer release()
 
@@ -34,30 +34,24 @@ func (i *ItemHandler) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Error) {
 	if dbusErr != nil {
 		return dbustypes.NoObject, dbusErr
 	}
-
-	info := approval.RequestInfo{Payload: approval.DeletePayload{Object: caller.itemInfo(obj)}}
-	upstreamCall, err := caller.requireApproval(info)
-	if err != nil {
-		i.logger.LogItemDelete(obj.Path, logging.ResultDenied, err)
-		return dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
+	upstreamCall, dbusErr := caller.requireApproval(approval.DeletePayload{Object: caller.itemInfo(obj)})
+	if dbusErr != nil {
+		return dbustypes.NoObject, dbusErr
 	}
 
 	call := i.callUpstream(upstreamCall, obj.Path, dbustypes.ItemInterface.Member("Delete"))
-	var prompt dbus.ObjectPath
 	if err := call.Store(&prompt); err != nil {
 		return dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
-
-	i.logger.LogItemDelete(obj.Path, logging.ResultOK, nil)
-
 	return prompt, nil
 }
 
 // Returns the item's secret, encoded for the given session, when the request is
 // approved. Errors with AccessDenied when it is denied or expires, and with
 // NoSession when the given session is unknown.
-// Signature: GetSecret(session ObjectPath) -> (secret Secret)
-func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbustypes.Secret, *dbus.Error) {
+func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (_ dbustypes.Secret, dbusErr *dbus.Error) {
+	rec := i.logger.Call("Item.GetSecret", slog.Any("item", dbustypes.PathOf(msg)))
+	defer func() { rec.End(dbusErr) }()
 	caller, release := i.startApprovalCaller(msg)
 	defer release()
 
@@ -65,42 +59,33 @@ func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbus
 	if dbusErr != nil {
 		return dbustypes.Secret{}, dbusErr
 	}
-
-	upstreamCall, err := caller.requireRead(approval.GetSecretPayload{Objects: approval.SecretObjects{caller.itemInfo(obj)}})
-	if err != nil {
-		i.logger.LogItemGetSecret(obj.Path, logging.ResultDenied, err)
-		return dbustypes.Secret{}, dbustypes.ErrAccessDenied(err.Error())
+	upstreamCall, dbusErr := caller.requireRead(approval.GetSecretPayload{Objects: approval.SecretObjects{caller.itemInfo(obj)}})
+	if dbusErr != nil {
+		return dbustypes.Secret{}, dbusErr
 	}
 
 	upstreamSession, ok := i.sessions.UpstreamSession(session)
 	if !ok {
-		i.logger.LogItemGetSecret(obj.Path, logging.ResultError, dbustypes.ErrSessionNotFound(session))
 		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(session)
 	}
-
 	call := i.callUpstream(upstreamCall, obj.Path, dbustypes.ItemInterface.Member("GetSecret"), upstreamSession)
 	var secret dbustypes.Secret
 	if err := call.Store(&secret); err != nil {
-		i.logger.LogItemGetSecret(obj.Path, logging.ResultError, err)
 		return dbustypes.Secret{}, dbustypes.ErrFailed(err)
 	}
-
 	encoded, ok := i.sessions.ForClient(session, secret)
 	if !ok {
-		err := dbustypes.ErrSessionNotFound(session)
-		i.logger.LogItemGetSecret(obj.Path, logging.ResultError, err)
-		return dbustypes.Secret{}, err
+		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(session)
 	}
-
-	i.logger.LogItemGetSecret(obj.Path, logging.ResultOK, nil)
 	return encoded, nil
 }
 
 // Replaces the item's secret when the request is approved. An ignored write
 // (ADR 0005) succeeds and writes nothing. Errors with AccessDenied when the
 // request is denied or expires.
-// Signature: SetSecret(secret Secret)
-func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus.Error {
+func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) (dbusErr *dbus.Error) {
+	rec := i.logger.Call("Item.SetSecret", slog.Any("item", dbustypes.PathOf(msg)))
+	defer func() { rec.End(dbusErr) }()
 	caller, release := i.startApprovalCaller(msg)
 	defer release()
 
@@ -108,31 +93,18 @@ func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus
 	if dbusErr != nil {
 		return dbusErr
 	}
-
-	info := approval.RequestInfo{Payload: approval.WritePayload{Object: caller.itemInfo(obj)}}
-	upstreamCall, err := caller.requireApproval(info)
-	if err != nil {
-		if errors.Is(err, approval.ErrIgnored) {
-			i.logger.LogItemSetSecret(obj.Path, logging.ResultIgnored, nil)
-			return nil
-		}
-		i.logger.LogItemSetSecret(obj.Path, logging.ResultDenied, err)
-		return dbustypes.ErrAccessDenied(err.Error())
+	upstreamCall, send, dbusErr := caller.requireWrite(caller.itemInfo(obj), rec)
+	if !send {
+		return dbusErr
 	}
 
 	upstreamSecret, ok := i.sessions.ForUpstream(secret)
 	if !ok {
-		err := dbustypes.ErrSessionNotFound(secret.Session)
-		i.logger.LogItemSetSecret(obj.Path, logging.ResultError, err)
-		return err
+		return dbustypes.ErrSessionNotFound(secret.Session)
 	}
-
 	call := i.callUpstream(upstreamCall, obj.Path, dbustypes.ItemInterface.Member("SetSecret"), upstreamSecret)
 	if call.Err != nil {
 		return dbustypes.ErrFailed(call.Err)
 	}
-
-	i.logger.LogItemSetSecret(obj.Path, logging.ResultOK, nil)
-
 	return nil
 }

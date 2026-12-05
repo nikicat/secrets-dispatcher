@@ -28,7 +28,6 @@ func (promptObjects) parse(path dbus.ObjectPath) (dbus.ObjectPath, bool) {
 }
 
 // Performs the prompt. Its result arrives in the Completed signal.
-// Signature: Prompt(window_id String)
 func (h *PromptHandler) Prompt(msg dbus.Message, windowID string) *dbus.Error {
 	path, dbusErr := calledIn(promptObjects{}, msg)
 	if dbusErr != nil {

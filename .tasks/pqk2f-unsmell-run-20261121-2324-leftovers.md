@@ -110,23 +110,6 @@ r1-17 waits on 9pz0t; the rest are redesigns.
   Fix: Record both decisions in ADR 0004 (or a new ADR), then link the
   passthrough and Chrome-dummy docs to them. The reasons have to come from the
   user. (b9-13)
-- `internal/proxy/collection.go` CollectionHandler.Delete, SearchItems and
-  CreateItem; `internal/proxy/item.go` ItemHandler.Delete, GetSecret and
-  SetSecret; `internal/proxy/service.go` Service.GetSecrets;
-  `internal/logging/audit.go` Logger.logMethod and Logger.LogCreateItem
-  (concept mixing, algebraic blindness). ADR 0004 says every attempt is
-  logged, but CollectionHandler.Delete, SearchItems and CreateItem and
-  ItemHandler.Delete and SetSecret return upstream failures (and SearchItems
-  its denial) without an audit line. GetSecret and GetSecrets instead write
-  the same log call at every exit. The logging is written per exit, not once
-  per call. In the logger, every Log* method takes `result Result, err error`
-  side by side, though err goes only with denied or error, and LogCreateItem
-  (for a CreateItem call that created no item) still accepts ResultOK.
-  Fix: One outcome type that the proxy builds once per call (ok, ignored,
-  denied with its error, error with its error), which logMethod renders. Each
-  D-Bus method is split into an inner function that returns its result and
-  error, and the method logs once from that outcome. LogCreateItem then takes
-  only a failure outcome. (b9-22, rc2-b-8)
 - `internal/proxy/slow_upstream.go` UpstreamCallContext, RequestCall,
   PromptedCall, SenderCall and ResolvedSenderCall (algebraic blindness).
   UpstreamCallContext holds three shapes in one struct: a request call, a

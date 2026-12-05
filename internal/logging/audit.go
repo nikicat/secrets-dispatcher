@@ -8,6 +8,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 // Writes one audit record per D-Bus call, through the default slog handler.
@@ -25,94 +26,58 @@ func New(client approval.ClientName) *Logger {
 }
 
 // Outcome of one D-Bus call, as its audit record names it.
-type Result string
+type result string
 
 const (
-	ResultOK     Result = "ok"
-	ResultDenied Result = "denied"
-	ResultError  Result = "error"
+	resultOK     result = "ok"
+	resultDenied result = "denied"
+	resultError  result = "error"
 	// The call was a write that an ignore rule dropped, and the client was told
 	// it succeeded.
-	ResultIgnored Result = "ignored"
+	resultIgnored result = "ignored"
 )
 
-// Logs a D-Bus method call with its result.
-func (l *Logger) logMethod(method string, result Result, err error, args ...slog.Attr) {
-	attrs := []slog.Attr{
-		slog.String("client", string(l.client)),
-		slog.String("method", method),
-		slog.String("result", string(result)),
+// The audit record of one D-Bus call (ADR 0004 logs every attempt). The proxy
+// starts it when the call comes in, adds what the call returns, and ends it
+// once with the error it replies with.
+type Call struct {
+	l       *Logger
+	method  string
+	attrs   []slog.Attr
+	ignored bool
+}
+
+// Starts the record of a call of the given method with the given arguments.
+func (l *Logger) Call(method string, args ...slog.Attr) *Call {
+	return &Call{l: l, method: method, attrs: args}
+}
+
+// Adds what the call returned.
+func (c *Call) Add(attrs ...slog.Attr) { c.attrs = append(c.attrs, attrs...) }
+
+// Records the call as a write that an ignore rule dropped (ADR 0005).
+func (c *Call) Ignore() { c.ignored = true }
+
+// Writes the record. The call's result is ok when it replies with no error
+// (ignored after Ignore), denied when it replies with AccessDenied, and error
+// otherwise.
+func (c *Call) End(reply *dbus.Error) {
+	res := resultOK
+	switch {
+	case reply != nil && reply.Name == string(dbustypes.AccessDenied):
+		res = resultDenied
+	case reply != nil:
+		res = resultError
+	case c.ignored:
+		res = resultIgnored
 	}
-	attrs = append(attrs, args...)
-	if err != nil {
-		attrs = append(attrs, slog.String("error", err.Error()))
+	attrs := append([]slog.Attr{
+		slog.String("client", string(c.l.client)),
+		slog.String("method", c.method),
+		slog.String("result", string(res)),
+	}, c.attrs...)
+	if reply != nil {
+		attrs = append(attrs, slog.String("error", reply.Error()))
 	}
-
-	l.LogAttrs(context.Background(), slog.LevelInfo, "dbus_call", attrs...)
-}
-
-// Logs a GetSecrets call with the requested items.
-func (l *Logger) LogGetSecrets(items []dbus.ObjectPath, result Result, err error) {
-	l.logMethod("GetSecrets", result, err, slog.Any("items", items))
-}
-
-func (l *Logger) LogOpenSession(algorithm string, sessionPath dbus.ObjectPath, result Result, err error) {
-	l.logMethod("OpenSession", result, err,
-		slog.String("algorithm", algorithm),
-		slog.String("session", string(sessionPath)))
-}
-
-func (l *Logger) LogSearchItems(attributes map[string]string, unlocked, locked int, result Result, err error) {
-	l.logMethod("SearchItems", result, err,
-		slog.Any("attributes", attributes),
-		slog.Int("unlocked_count", unlocked),
-		slog.Int("locked_count", locked))
-}
-
-func (l *Logger) LogUnlock(objects []dbus.ObjectPath, unlocked int, result Result, err error) {
-	l.logMethod("Unlock", result, err,
-		slog.Any("objects", objects),
-		slog.Int("unlocked_count", unlocked))
-}
-
-func (l *Logger) LogReadAlias(alias string, collection dbus.ObjectPath, result Result, err error) {
-	l.logMethod("ReadAlias", result, err,
-		slog.String("alias", alias),
-		slog.String("collection", string(collection)))
-}
-
-func (l *Logger) LogCollectionDelete(collection dbus.ObjectPath, result Result, err error) {
-	l.logMethod("Collection.Delete", result, err, slog.String("collection", string(collection)))
-}
-
-func (l *Logger) LogCollectionSearchItems(collection dbus.ObjectPath, attributes map[string]string, count int, result Result, err error) {
-	l.logMethod("Collection.SearchItems", result, err,
-		slog.String("collection", string(collection)),
-		slog.Any("attributes", attributes),
-		slog.Int("count", count))
-}
-
-// Logs a CreateItem call on the given collection that created no item.
-// LogItemCreated logs the one that did.
-func (l *Logger) LogCreateItem(collection dbus.ObjectPath, result Result, err error) {
-	l.logMethod("Collection.CreateItem", result, err, slog.String("collection", string(collection)))
-}
-
-// Logs a CreateItem call on the given collection that created the given item.
-func (l *Logger) LogItemCreated(collection, item dbus.ObjectPath) {
-	l.logMethod("Collection.CreateItem", ResultOK, nil,
-		slog.String("collection", string(collection)),
-		slog.String("item", string(item)))
-}
-
-func (l *Logger) LogItemDelete(item dbus.ObjectPath, result Result, err error) {
-	l.logMethod("Item.Delete", result, err, slog.String("item", string(item)))
-}
-
-func (l *Logger) LogItemGetSecret(item dbus.ObjectPath, result Result, err error) {
-	l.logMethod("Item.GetSecret", result, err, slog.String("item", string(item)))
-}
-
-func (l *Logger) LogItemSetSecret(item dbus.ObjectPath, result Result, err error) {
-	l.logMethod("Item.SetSecret", result, err, slog.String("item", string(item)))
+	c.l.LogAttrs(context.Background(), slog.LevelInfo, "dbus_call", attrs...)
 }

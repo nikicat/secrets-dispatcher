@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -170,11 +171,12 @@ func (c caller) called(set pathSet[secretPath], msg dbus.Message) (approval.Secr
 
 // Lets the call's sender make the given request without a prompt, as
 // approval.Manager.Passthrough does. Returns the context of the upstream call
-// that the request is for.
-func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, error) {
+// that the request is for. Errors with AccessDenied when a deny or ignore rule
+// matches.
+func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, *dbus.Error) {
 	info.SenderInfo = c.sender
 	if err := c.h.approval.Passthrough(info); err != nil {
-		return UpstreamCallContext{}, err
+		return UpstreamCallContext{}, dbustypes.ErrAccessDenied(err.Error())
 	}
 	return RequestCall(info), nil
 }
@@ -195,26 +197,48 @@ func (h *handler) startApprovalCaller(msg dbus.Message) (approvalCaller, func())
 
 // Requires the call's sender to get the user's approval of the given read, as
 // approval.Manager.RequireRead does. Returns the context of the upstream call
-// that the read is for.
-func (c approvalCaller) requireRead(read approval.GetSecretPayload) (UpstreamCallContext, error) {
+// that the read is for. Errors with AccessDenied when the read is refused.
+func (c approvalCaller) requireRead(read approval.GetSecretPayload) (UpstreamCallContext, *dbus.Error) {
 	info := approval.RequestInfo{SenderInfo: c.sender, Payload: read}
 	prompted, err := c.h.approval.RequireRead(c.ctx, c.sender, read)
-	if prompted {
-		return PromptedCall(info), err
-	}
-	return RequestCall(info), err
+	return upstreamCallFor(info, prompted, err)
 }
 
 // Requires the call's sender to get the user's approval of the given request,
 // as approval.Manager.RequireApproval does. Returns the context of the
-// upstream call that the request is for.
-func (c approvalCaller) requireApproval(info approval.RequestInfo) (UpstreamCallContext, error) {
-	info.SenderInfo = c.sender
+// upstream call that the request is for. Errors with AccessDenied when the
+// request is refused.
+func (c approvalCaller) requireApproval(payload approval.Payload) (UpstreamCallContext, *dbus.Error) {
+	info := approval.RequestInfo{SenderInfo: c.sender, Payload: payload}
 	prompted, err := c.h.approval.RequireApproval(c.ctx, info)
-	if prompted {
-		return PromptedCall(info), err
+	return upstreamCallFor(info, prompted, err)
+}
+
+// Requires approval of a write of the given item, as requireApproval does.
+// Reports whether to send the write upstream. An ignore rule drops the write
+// (ADR 0005): send is false with no error, so that the call succeeds, and rec
+// records it as ignored.
+func (c approvalCaller) requireWrite(item approval.SecretObject, rec *logging.Call) (call UpstreamCallContext, send bool, dbusErr *dbus.Error) {
+	info := approval.RequestInfo{SenderInfo: c.sender, Payload: approval.WritePayload{Object: item}}
+	prompted, err := c.h.approval.RequireApproval(c.ctx, info)
+	if errors.Is(err, approval.ErrIgnored) {
+		rec.Ignore()
+		return UpstreamCallContext{}, false, nil
 	}
-	return RequestCall(info), err
+	call, dbusErr = upstreamCallFor(info, prompted, err)
+	return call, dbusErr == nil, dbusErr
+}
+
+// Returns the context of the upstream call that an approved request is for.
+// Errors with AccessDenied when err refused the request.
+func upstreamCallFor(info approval.RequestInfo, prompted bool, err error) (UpstreamCallContext, *dbus.Error) {
+	if err != nil {
+		return UpstreamCallContext{}, dbustypes.ErrAccessDenied(err.Error())
+	}
+	if prompted {
+		return PromptedCall(info), nil
+	}
+	return RequestCall(info), nil
 }
 
 // An upstream collection or item as the client's path names it.

@@ -188,27 +188,6 @@ the run did not change, so the run planned it instead of fixing it.
   forbid
   Fix: say 'the given upstream', 'the given chain reader', 'the given client',
   'the bus that the given connector opens' (b10-20)
-- `internal/proxy/collection.go:33`, `internal/proxy/collection.go:62`,
-  `internal/proxy/collection.go:86` (restated code). Fifteen "Signature: X(…)
-  -> (…)" doc lines restate the D-Bus signature that the Go signature, the
-  Secret Service spec and the introspection XML already state. The changeset
-  rewrote the line above each but left these.
-  Fix: delete the Signature lines (b11-11)
-- `internal/proxy/collection.go:34-59`, `internal/proxy/item.go:33-58`
-  (duplication). CollectionHandler.Delete and ItemHandler.Delete are the same
-  25 lines apart from the info builder, the interface and the log method, and
-  the approval block (start caller, build RequestInfo, requireApproval, log
-  denied, AccessDenied) recurs in CreateItem, GetSecret, SetSecret and
-  GetSecrets.
-  Fix: One approvalCaller method that runs the request and returns the
-  upstream call context or the D-Bus error to reply with, built together with
-  the per-call outcome type of b9-22. (b11-15)
-- `internal/proxy/item.go:79-83`, `internal/proxy/service.go:86-90` (repeated
-  derivation). GetSecret and GetSecrets each look the client session up and
-  build dbustypes.ErrSessionNotFound(string(session)) twice, once to log and
-  once to return.
-  Fix: A SessionManager method that returns the local session or the NoSession
-  D-Bus error; both sites log and return that one value. (b11-16)
 - `internal/proxy/collection.go:121` (restated code). The comment restates the
   next line ("Cache the new item path") and names an in-repo-external caller
   as the reason ("e.g., gh verification").

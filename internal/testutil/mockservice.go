@@ -29,6 +29,9 @@ type MockSecretService struct {
 	itemCtr      atomic.Uint64
 	promptCtr    atomic.Uint64
 	plainOnly    bool // OpenSession refuses DH, as a plain-only backend does
+
+	// Runs at the start of every Session.Close when set. Set it before Register.
+	BeforeSessionClose func()
 }
 
 // MockItem represents a stored secret item.
@@ -160,6 +163,9 @@ type mockSessions struct {
 // Ends the session at the called path, so that secrets no longer travel over
 // it. Errors with NoSession when the path names no open session.
 func (s mockSessions) Close(msg dbus.Message) *dbus.Error {
+	if s.service.BeforeSessionClose != nil {
+		s.service.BeforeSessionClose()
+	}
 	path := dbustypes.PathOf(msg)
 	s.service.mu.Lock()
 	defer s.service.mu.Unlock()

@@ -52,23 +52,18 @@ type mockServiceEnv struct {
 
 func newMockServiceEnv(t *testing.T) *mockServiceEnv {
 	t.Helper()
-	return newMockServiceEnvWith(t, func(*dbus.Conn) {})
+	return newMockServiceEnvFor(t, testutil.NewMockSecretService())
 }
 
-// Returns a mockServiceEnv as newMockServiceEnv does, with export run on the
-// mock's connection before the proxy starts. godbus races an export against a
-// call that the connection is serving.
-func newMockServiceEnvWith(t *testing.T, export func(mockConn *dbus.Conn)) *mockServiceEnv {
+// Returns a mockServiceEnv as newMockServiceEnv does, around the given mock.
+func newMockServiceEnvFor(t *testing.T, mock *testutil.MockSecretService) *mockServiceEnv {
 	t.Helper()
 	frontAddr, backendAddr := testutil.StartDBusDaemon(t), testutil.StartDBusDaemon(t)
 
 	mockConn, err := dbus.Connect(backendAddr)
 	require.NoError(t, err, "connect mock to backend bus")
 	t.Cleanup(func() { mockConn.Close() })
-
-	mock := testutil.NewMockSecretService()
 	require.NoError(t, mock.Register(mockConn), "register mock service")
-	export(mockConn)
 
 	proxy := startTestProxy(t, frontAddr, backendAddr)
 

@@ -53,20 +53,12 @@ func TestProxyFailsWhenSessionBusNameIsHeld(t *testing.T) {
 	require.ErrorIs(t, p.ConnectWith(frontConn, backendConn), errBusNameTaken)
 }
 
-// A backend whose sessions' Close holds shutdown until the test lets it go.
-type stalledSessions struct{ closing, release chan struct{} }
-
-func (s stalledSessions) Close(dbus.Message) *dbus.Error {
-	close(s.closing)
-	<-s.release
-	return nil
-}
-
 func TestProxyReleasesBusNameBeforeClosingBackend(t *testing.T) {
-	stalled := stalledSessions{make(chan struct{}), make(chan struct{})}
-	env := newMockServiceEnvWith(t, func(mockConn *dbus.Conn) {
-		require.NoError(t, mockConn.ExportSubtree(stalled, dbustypes.SessionsPath, string(dbustypes.SessionInterface)))
-	})
+	// The backend's Session.Close holds shutdown until the test lets it go.
+	closing, released := make(chan struct{}), make(chan struct{})
+	mock := testutil.NewMockSecretService()
+	mock.BeforeSessionClose = func() { close(closing); <-released }
+	env := newMockServiceEnvFor(t, mock)
 	openPlainSession(t, env.client)
 
 	successor, err := dbus.Connect(env.frontAddr)
@@ -77,11 +69,11 @@ func TestProxyReleasesBusNameBeforeClosingBackend(t *testing.T) {
 	require.Equal(t, dbus.RequestNameReplyInQueue, reply)
 
 	// Runs before the proxy's own cleanup, so a failed wait does not leave its Close stuck.
-	release := sync.OnceFunc(func() { close(stalled.release) })
+	release := sync.OnceFunc(func() { close(released) })
 	t.Cleanup(release)
 	closed := make(chan struct{})
 	go func() { env.proxy.Close(); close(closed) }()
-	testutil.Recv(t, stalled.closing, testutil.BusWait, "backend Session.Close not reached")
+	testutil.Recv(t, closing, testutil.BusWait, "backend Session.Close not reached")
 	got, err := busDaemon{successor}.nameOwner(dbustypes.BusName)
 	release()
 	testutil.Recv(t, closed, testutil.BusWait, "proxy Close did not return")

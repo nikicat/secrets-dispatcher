@@ -3,10 +3,9 @@ package service
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 )
 
@@ -19,16 +18,10 @@ type installInputs struct {
 	start      bool
 }
 
-// Returns the inputs of an install with opts. Errors with config.ErrNoRuntimeDir
-// when there is no runtime directory. Errors when the config does not load, and
-// as resolveMode and Mode.topology do.
-func resolveInstallInputs(ctx context.Context, opts Options) (installInputs, error) {
+// Returns the inputs of an install with opts under the runtime directory.
+// Errors when the config does not load, and as resolveMode and Mode.topology do.
+func resolveInstallInputs(ctx context.Context, opts Options, runtimeDir config.RuntimeDir) (installInputs, error) {
 	draft, err := opts.config().Draft()
-	if err != nil {
-		return installInputs{}, err
-	}
-
-	runtimeDir, err := config.LookupRuntimeDir()
 	if err != nil {
 		return installInputs{}, err
 	}
@@ -42,13 +35,9 @@ func resolveInstallInputs(ctx context.Context, opts Options) (installInputs, err
 		return installInputs{}, err
 	}
 
-	self, err := os.Executable()
+	self, err := procutil.SelfExe()
 	if err != nil {
-		return installInputs{}, fmt.Errorf("find executable: %w", err)
-	}
-	self, err = filepath.EvalSymlinks(self)
-	if err != nil {
-		return installInputs{}, fmt.Errorf("resolve executable: %w", err)
+		return installInputs{}, err
 	}
 
 	return installInputs{
@@ -56,7 +45,7 @@ func resolveInstallInputs(ctx context.Context, opts Options) (installInputs, err
 		topology:   topology,
 		runtimeDir: runtimeDir,
 		draft:      draft,
-		execStart:  systemd.NewCommand(self, config.ServeArgs(draft.File())...),
+		execStart:  systemd.NewCommand(string(self), config.ServeArgs(draft.File())...),
 		start:      opts.Start,
 	}, nil
 }
@@ -115,9 +104,13 @@ type installPlan struct {
 }
 
 // Returns the installPlan of an install with opts into the layout. Errors as
-// resolveInstallInputs and layout.plan do.
+// config.LookupRuntimeDir, resolveInstallInputs and layout.plan do.
 func (l layout) planInstall(ctx context.Context, opts Options) (installPlan, error) {
-	in, err := resolveInstallInputs(ctx, opts)
+	runtimeDir, err := config.LookupRuntimeDir()
+	if err != nil {
+		return installPlan{}, err
+	}
+	in, err := resolveInstallInputs(ctx, opts, runtimeDir)
 	if err != nil {
 		return installPlan{}, err
 	}

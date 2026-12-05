@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -41,14 +42,10 @@ func (s GitConfigScope) flag() string {
 // in scope, leaving commit.gpgsign alone (ADR 0008). When remoteSocket is set,
 // the wrapper signs through the socket at that absolute path (ADR 0011).
 func SetupGitConfig(scope GitConfigScope, remoteSocket unixsock.Path) error {
-	self, err := os.Executable()
+	// The wrapper calls the real binary, not a symlink to it.
+	self, err := procutil.SelfExe()
 	if err != nil {
-		return fmt.Errorf("find executable: %w", err)
-	}
-	// Resolve symlinks so the wrapper calls the real binary path.
-	self, err = filepath.EvalSymlinks(self)
-	if err != nil {
-		return fmt.Errorf("resolve executable: %w", err)
+		return err
 	}
 
 	// Write shell wrapper to ~/.local/bin/secrets-dispatcher-gpg.
@@ -63,7 +60,7 @@ func SetupGitConfig(scope GitConfigScope, remoteSocket unixsock.Path) error {
 		return fmt.Errorf("create wrapper dir: %w", err)
 	}
 
-	if err := os.WriteFile(wrapperPath, []byte(wrapperScript(self, remoteSocket)), 0755); err != nil {
+	if err := os.WriteFile(wrapperPath, []byte(wrapperScript(string(self), remoteSocket)), 0755); err != nil {
 		return fmt.Errorf("write wrapper: %w", err)
 	}
 

@@ -25,24 +25,32 @@ func writeConfig(t *testing.T, body string) string {
 	return path
 }
 
-// Returns the command line that args parse into, and the selected command.
-func parse(t *testing.T, args ...string) (*commandLine, string) {
+// Returns the command line that args parse into, the selected command, and the
+// error of parsing.
+func tryParse(t *testing.T, args ...string) (*commandLine, string, error) {
 	t.Helper()
 	var c commandLine
 	parser, err := newParser(&c)
 	require.NoError(t, err)
 	ctx, err := parser.Parse(args)
+	if err != nil {
+		return &c, "", err
+	}
+	return &c, ctx.Command(), nil
+}
+
+// Returns the command line that args parse into, and the selected command.
+func parse(t *testing.T, args ...string) (*commandLine, string) {
+	t.Helper()
+	c, cmd, err := tryParse(t, args...)
 	require.NoError(t, err)
-	return &c, ctx.Command()
+	return c, cmd
 }
 
 // Returns the error of parsing args.
 func parseError(t *testing.T, args ...string) error {
 	t.Helper()
-	var c commandLine
-	parser, err := newParser(&c)
-	require.NoError(t, err)
-	_, err = parser.Parse(args)
+	_, _, err := tryParse(t, args...)
 	return err
 }
 

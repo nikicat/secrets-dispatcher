@@ -371,9 +371,7 @@ func TestProvision_IncludesPAMConfig(t *testing.T) {
 			require.NoError(t, err)
 			want := debianCommonSession + "# Added by secrets-dispatcher provision.\nsession include secrets-dispatcher\n"
 			assert.Equal(t, want, string(got), "session stack")
-			info, err := os.Stat(path)
-			require.NoError(t, err)
-			assert.Equal(t, os.FileMode(0640), info.Mode().Perm(), "session stack mode")
+			testutil.AssertPerm(t, path, 0640)
 		})
 	}
 }

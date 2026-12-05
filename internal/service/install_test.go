@@ -591,8 +591,7 @@ func TestUnmaskNoBackupRemovesMask(t *testing.T) {
 
 // --- output verbosity ---
 
-// captureStdout runs fn with os.Stdout redirected to a pipe and returns
-// everything it printed.
+// Returns what fn printed to stdout.
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	orig := os.Stdout

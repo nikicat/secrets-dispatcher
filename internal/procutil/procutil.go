@@ -91,6 +91,19 @@ func (p *Path) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// Returns the real path of this process's executable, with symlinks resolved.
+func SelfExe() (Path, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("find executable: %w", err)
+	}
+	self, err = filepath.EvalSymlinks(self)
+	if err != nil {
+		return "", fmt.Errorf("resolve executable: %w", err)
+	}
+	return Path(self), nil
+}
+
 // One process of a chain, as /proc describes it.
 type Process struct {
 	// The process name, from /proc/<pid>/comm.

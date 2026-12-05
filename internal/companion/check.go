@@ -83,10 +83,9 @@ func Check(cfg Config) []CheckResult {
 	))
 
 	// 6. D-Bus policy file exists.
-	dbusPolicy := "/usr/share/dbus-1/system.d/net.mowaka.SecretsDispatcher1.conf"
-	dbusPolicyExists := fileExists(dbusPolicy)
+	dbusPolicyExists := fileExists(dbusPolicyPath)
 	results = append(results, checkResult("D-Bus policy file exists", dbusPolicyExists,
-		fmt.Sprintf("policy file %q exists", dbusPolicy),
+		fmt.Sprintf("policy file %q exists", dbusPolicyPath),
 		cfg.provisionHint(),
 	))
 

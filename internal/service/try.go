@@ -35,8 +35,7 @@ func Try(ctx context.Context, opts TryOptions) error {
 	if err != nil {
 		return err
 	}
-	trialFile := runtimeDir.TrialConfig()
-	in, err := resolveInstallInputs(ctx, Options{Config: trialConfig{opts.ConfigPath, trialFile}, Start: true, Mode: new(ModeLocal), Backend: opts.Backend})
+	in, err := resolveInstallInputs(ctx, Options{Config: trialConfig{opts.ConfigPath, runtimeDir.TrialConfig()}, Start: true, Mode: new(ModeLocal), Backend: opts.Backend}, runtimeDir)
 	if err != nil {
 		return err
 	}
@@ -52,7 +51,7 @@ func Try(ctx context.Context, opts TryOptions) error {
 
 	// Remember the provider being displaced so the restore can confirm it is
 	// back. No step has run yet, so this is the pre-takeover state.
-	t := trial{layout: l, config: trialFile, narration: opts.Narration, orig: DetectProvider(ctx)}
+	t := trial{layout: l, config: in.draft.File(), narration: opts.Narration, orig: DetectProvider(ctx)}
 
 	// Ctrl-C has cancelled ctx by now, and the restore must still run.
 	restoreCtx := context.WithoutCancel(ctx)

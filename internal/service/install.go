@@ -28,7 +28,7 @@ type plannedUnit struct{ content, note string }
 // The unit files to install, by unit.
 type unitFiles map[systemd.Unit]plannedUnit
 
-// allUnitNames lists every unit file the package may install.
+// Every unit file the package may install.
 var allUnitNames = []systemd.Unit{
 	busSocketUnit,
 	busServiceUnit,
@@ -194,7 +194,6 @@ func (h host) narrateFileChanges(changes []unitFileChange) {
 	}
 }
 
-// lookPathFunc is the function used to find binaries on PATH.
 // Replaced in tests.
 var lookPathFunc = exec.LookPath
 
@@ -230,8 +229,8 @@ func (p installPlan) run(ctx context.Context, n Narration) error {
 	return nil
 }
 
-// ownerWaitTimeout bounds the post-start/post-restore ownership confirmation
-// polls. Shortened in tests.
+// Bounds the polls that confirm ownership after a start or a restore.
+// Shortened in tests.
 var ownerWaitTimeout = 5 * time.Second
 
 // Returns the Secret Service provider as soon as one of the given kind owns

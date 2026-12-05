@@ -11,6 +11,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/nikicat/secrets-dispatcher/internal/daemon"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 )
@@ -158,10 +159,12 @@ func (c companion) writeDBusPolicy(desktopUser string) error {
 		return err
 	}
 
-	path := "/usr/share/dbus-1/system.d/net.mowaka.SecretsDispatcher1.conf"
-	slog.Info("writing D-Bus policy", "path", path)
-	return writeFileFunc(path, content, 0644)
+	slog.Info("writing D-Bus policy", "path", dbusPolicyPath)
+	return writeFileFunc(dbusPolicyPath, content, 0644)
 }
+
+// The system bus policy that lets the daemon own its name.
+const dbusPolicyPath = "/usr/share/dbus-1/system.d/" + daemon.BusName + ".conf"
 
 // The companion daemon's systemd user unit.
 const daemonUnit systemd.Unit = "secrets-dispatcher-daemon.service"

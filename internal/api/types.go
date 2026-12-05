@@ -1,14 +1,12 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
-	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
 // StatusResponse is returned by GET /api/v1/status.
@@ -23,101 +21,107 @@ type PendingListResponse struct {
 	Requests []PendingRequest `json:"requests"`
 }
 
-// ItemInfo contains metadata about a secret item.
-type ItemInfo struct {
-	Path       string                    `json:"path"`
-	Label      string                    `json:"label"`
-	Attributes dbustypes.Attributes      `json:"attributes"`
-	Collection *dbustypes.CollectionName `json:"collection,omitempty"`
-}
-
-// Returns the item as the API sends it.
-func convertItem(item approval.ItemInfo) ItemInfo {
-	return ItemInfo{Path: item.Path, Label: item.Label, Attributes: item.Attributes, Collection: item.Collection}
-}
-
-// Returns the item that convertItem was given.
-func (i ItemInfo) item() approval.ItemInfo {
-	return approval.ItemInfo{Path: i.Path, Label: i.Label, Attributes: i.Attributes, Collection: i.Collection}
-}
-
-// A request as the API sends it in a History entry. PendingRequest adds what
-// only a pending request has.
+// A request as the API sends it in a History entry, in the model of ADR 0016.
+// PendingRequest adds what only a pending request has.
 type RequestRecord struct {
-	ID               approval.RequestID    `json:"id"`
-	Client           approval.ClientName   `json:"client"`
-	Items            []ItemInfo            `json:"items"`
-	Session          dbus.ObjectPath       `json:"session"`
-	CreatedAt        time.Time             `json:"created_at"`
-	Type             approval.RequestType  `json:"type"`
-	SearchAttributes dbustypes.Attributes  `json:"search_attributes,omitempty"`
-	SenderInfo       sender.Info           `json:"sender_info"`
-	GPGSignInfo      *approval.GPGSignInfo `json:"gpg_sign_info,omitempty"`
-	// The scope that an auto-approve rule made from the request gets, for a
-	// request that approval.Request.AutoApprovable accepts.
-	AutoApproveScope *approval.AutoApproveScope `json:"auto_approve_scope,omitempty"`
+	ID        approval.RequestID   `json:"id"`
+	CreatedAt time.Time            `json:"created_at"`
+	Type      approval.RequestType `json:"type"`
+	Requester approval.Requester   `json:"requester"`
+	// One line of plain text that describes the request.
+	Summary string `json:"summary"`
+	// Plain text that describes the request in full.
+	Description string `json:"description"`
+	// The payload of Type (ADR 0015).
+	Data    approval.Payload  `json:"data"`
+	Choices []approval.Choice `json:"choices"`
 }
 
 // Returns the request as the API sends it.
 func convertRequest(req *approval.Request) RequestRecord {
-	items := make([]ItemInfo, len(req.Items))
-	for i, item := range req.Items {
-		items[i] = convertItem(item)
-	}
-	sign, _ := req.GPGSign()
-	search, _ := req.Search()
-	var scope *approval.AutoApproveScope
-	if s, err := req.AutoApproveScope(); err == nil {
-		scope = &s
-	}
 	return RequestRecord{
-		ID:               req.ID,
-		Client:           req.SenderInfo.Client,
-		Items:            items,
-		Session:          req.Session,
-		CreatedAt:        req.CreatedAt,
-		Type:             req.Type,
-		SearchAttributes: search.Attributes,
-		SenderInfo:       req.SenderInfo.Info,
-		GPGSignInfo:      sign,
-		AutoApproveScope: scope,
+		ID:          req.ID,
+		CreatedAt:   req.CreatedAt,
+		Type:        req.Type(),
+		Requester:   req.SenderInfo.Requester(),
+		Summary:     req.Payload.Summary(),
+		Description: req.Payload.Description(),
+		Data:        req.Payload,
+		Choices:     req.Choices(),
 	}
 }
 
-// Returns the request that convertRequest was given, except for
-// SenderInfo.PeerTrusted and GPGResult, which the API does not send.
-// AutoApproveScope is ignored, since convertRequest derives it.
+// Returns the request that convertRequest was given, with the sender that
+// approval.Requester.SenderInfo returns, and without GPGResult, which the API
+// does not send. Summary, Description and Choices are ignored, since
+// convertRequest derives them.
 func (r RequestRecord) request() *approval.Request {
-	items := make([]approval.ItemInfo, len(r.Items))
-	for i, item := range r.Items {
-		items[i] = item.item()
-	}
 	return &approval.Request{
-		ID:         r.ID,
-		Items:      items,
-		Session:    r.Session,
-		CreatedAt:  r.CreatedAt,
-		Type:       r.Type,
-		Payload:    r.payload(),
-		SenderInfo: approval.SenderInfo{Info: r.SenderInfo, Client: r.Client},
+		ID:        r.ID,
+		CreatedAt: r.CreatedAt,
+		RequestInfo: approval.RequestInfo{
+			SenderInfo: r.Requester.SenderInfo(),
+			Payload:    r.Data,
+		},
 	}
 }
 
-// Returns the approval payload for the record's type, or nil for a type that
-// carries none.
-func (r RequestRecord) payload() approval.Payload {
-	switch r.Type {
-	case approval.RequestTypeGPGSign:
-		return r.GPGSignInfo
-	case approval.RequestTypeSearch:
-		return approval.SearchPayload{Attributes: r.SearchAttributes}
+// The payload decoders by request type.
+var payloadDecoders = map[approval.RequestType]func([]byte) (approval.Payload, error){
+	approval.RequestTypeGetSecret: decodePayload[approval.GetSecretPayload],
+	approval.RequestTypeUnlock:    decodePayload[approval.UnlockPayload],
+	approval.RequestTypeWrite:     decodePayload[approval.WritePayload],
+	approval.RequestTypeDelete:    decodePayload[approval.DeletePayload],
+	approval.RequestTypeSearch:    decodePayload[approval.SearchPayload],
+	approval.RequestTypeSSHSign:   decodePayload[approval.SSHSignPayload],
+	approval.RequestTypeGPGSign:   decodePayload[*approval.GPGSignInfo],
+}
+
+func decodePayload[P approval.Payload](data []byte) (approval.Payload, error) {
+	var p P
+	err := json.Unmarshal(data, &p)
+	return p, err
+}
+
+// Decodes the data as the record's type says. Errors when the type is
+// unknown, or the data does not decode as that type's payload.
+func (r *RequestRecord) UnmarshalJSON(data []byte) error {
+	type plain RequestRecord
+	w := struct {
+		*plain
+		Data json.RawMessage `json:"data"`
+	}{plain: (*plain)(r)}
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
 	}
+	decode, ok := payloadDecoders[r.Type]
+	if !ok {
+		return fmt.Errorf("unknown request type %q", r.Type)
+	}
+	p, err := decode(w.Data)
+	if err != nil {
+		return fmt.Errorf("data of a %s request: %w", r.Type, err)
+	}
+	r.Data = p
 	return nil
 }
 
 type PendingRequest struct {
 	RequestRecord
 	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Decodes the record as RequestRecord.UnmarshalJSON does, which would
+// otherwise take the whole decode and drop ExpiresAt.
+func (p *PendingRequest) UnmarshalJSON(data []byte) error {
+	var expiry struct {
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if err := json.Unmarshal(data, &expiry); err != nil {
+		return err
+	}
+	p.ExpiresAt = expiry.ExpiresAt
+	return json.Unmarshal(data, &p.RequestRecord)
 }
 
 // Returns the pending request as the API sends it.

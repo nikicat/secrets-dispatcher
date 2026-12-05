@@ -26,7 +26,7 @@ func newTestClient(t *testing.T, token config.AuthToken, handler http.HandlerFun
 
 func TestClient_Pending(t *testing.T) {
 	requests := []PendingEntry{
-		{Request: RequestRecord{ID: "req-123", Client: "user@host", Items: []ItemInfo{{Label: "Secret1", Path: "/org/secrets/1"}}, CreatedAt: time.Now(), Type: "get_secret"}, ExpiresAt: time.Now().Add(5 * time.Minute)},
+		{Request: RequestRecord{ID: "req-123", Summary: "Secret1", CreatedAt: time.Now(), Type: "get_secret"}, ExpiresAt: time.Now().Add(5 * time.Minute)},
 	}
 
 	const token config.AuthToken = "test-token"
@@ -47,7 +47,7 @@ func TestClient_Pending(t *testing.T) {
 func TestClient_History(t *testing.T) {
 	entries := []HistoryEntry{
 		{
-			Request:    RequestRecord{ID: "req-456", Client: "user@host"},
+			Request:    RequestRecord{ID: "req-456", Type: "get_secret"},
 			Resolution: approval.ResolutionApproved,
 			ResolvedAt: time.Now(),
 		},
@@ -79,7 +79,7 @@ func (p pendingAPI) client(t *testing.T) *Client {
 		case r.URL.Path == "/api/v1/pending":
 			requests := make([]PendingEntry, len(p.ids))
 			for i, id := range p.ids {
-				requests[i].Request.ID = id
+				requests[i].Request = RequestRecord{ID: id, Type: "get_secret"}
 			}
 			json.NewEncoder(w).Encode(PendingResponse{Requests: requests})
 		case p.decision != nil && r.URL.Path == "/api/v1/pending/"+string(p.resolved)+"/"+string(p.decision.action()):
@@ -133,8 +133,8 @@ func TestClient_PartialID_NotFound(t *testing.T) {
 
 func TestClient_Find_Pending(t *testing.T) {
 	requests := []PendingEntry{
-		{Request: RequestRecord{ID: "req-111", Client: "client1"}},
-		{Request: RequestRecord{ID: "req-222", Client: "client2"}},
+		{Request: RequestRecord{ID: "req-111", Type: "get_secret"}},
+		{Request: RequestRecord{ID: "req-222", Type: "get_secret", Summary: "two"}},
 	}
 
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +150,7 @@ func TestClient_Find_Pending(t *testing.T) {
 	require.NoError(t, err)
 	pending, ok := result.(PendingEntry)
 	require.True(t, ok, "expected a pending request, got %+v", result)
-	assert.Equal(t, approval.ClientName("client2"), pending.Request.Client)
+	assert.Equal(t, "two", pending.Request.Summary)
 }
 
 func TestClient_Find_History(t *testing.T) {
@@ -162,7 +162,7 @@ func TestClient_Find_History(t *testing.T) {
 			json.NewEncoder(w).Encode(PendingResponse{})
 		case "/api/v1/log":
 			json.NewEncoder(w).Encode(HistoryResponse{Entries: []HistoryEntry{
-				{Request: RequestRecord{ID: "old-req", Client: "client3"}, Resolution: approval.ResolutionApproved, ResolvedAt: resolvedAt},
+				{Request: RequestRecord{ID: "old-req", Type: "get_secret", Summary: "old"}, Resolution: approval.ResolutionApproved, ResolvedAt: resolvedAt},
 			}})
 		}
 	})
@@ -171,7 +171,7 @@ func TestClient_Find_History(t *testing.T) {
 	require.NoError(t, err)
 	entry, ok := result.(HistoryEntry)
 	require.True(t, ok, "expected a History entry, got %+v", result)
-	assert.Equal(t, approval.ClientName("client3"), entry.Request.Client)
+	assert.Equal(t, "old", entry.Request.Summary)
 	assert.Equal(t, approval.ResolutionApproved, entry.Resolution)
 }
 
@@ -184,10 +184,10 @@ func TestClient_Unauthorized(t *testing.T) {
 	assert.ErrorContains(t, err, "unauthorized")
 }
 
-// The CLI reads the invoker under the JSON key that the API writes.
-func TestPendingEntryDecodesInvokerName(t *testing.T) {
+// The CLI reads the requester under the JSON keys that the API writes.
+func TestPendingEntryDecodesRequester(t *testing.T) {
 	var req PendingEntry
-	require.NoError(t, json.Unmarshal([]byte(`{"sender_info":{"pid":42,"invoker_name":"gh"}}`), &req))
-	assert.Equal(t, "gh", req.Request.SenderInfo.InvokerName)
-	assert.Equal(t, procutil.PID(42), req.Request.SenderInfo.PID)
+	require.NoError(t, json.Unmarshal([]byte(`{"type":"get_secret","data":{},"requester":{"type":"process","name":"gh","pid":42,"invoker_name":"gh"}}`), &req))
+	assert.Equal(t, "gh", req.Request.Requester.Name())
+	assert.Equal(t, procutil.PID(42), req.Request.Requester.SenderInfo().PID)
 }

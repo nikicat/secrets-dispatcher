@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   pendingRequest,
+  secretKind,
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
@@ -40,13 +41,13 @@ test.describe("GPG Sign API", () => {
       requests: Array<{
         id: string;
         type: string;
-        gpg_sign_info: { key_id: string };
+        data: { key_id: string };
       }>;
     };
     const found = data.requests.find((r) => r.id === reqId);
     expect(found).toBeTruthy();
     expect(found!.type).toBe("gpg_sign");
-    expect(found!.gpg_sign_info.key_id).toBe("ABCD1234");
+    expect(found!.data.key_id).toBe("ABCD1234");
 
     // Clean up: deny so it doesn't leak into other tests.
     await fetch(`${backend.url}/api/v1/pending/${reqId}/deny`, {
@@ -477,15 +478,13 @@ test.describe("GPG Sign Corner Cases", () => {
       type: "request_created",
       request: pendingRequest({
         id: "chain-test-001",
-        client: "chain-client",
-        items: [
-          {
-            path: "/secrets/collection/test/1",
-            label: "ChainItem",
-            attributes: {},
-          },
-        ],
-        sender_info: {
+        ...secretKind("get_secret", {
+          path: "/secrets/collection/test/1",
+          label: "ChainItem",
+          attributes: {},
+        }),
+        summary: "ChainItem",
+        requester: {
           sender: ":1.42",
           pid: 1234,
           invoker_name: "claude",

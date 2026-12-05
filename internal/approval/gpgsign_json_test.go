@@ -68,7 +68,7 @@ func TestGPGSignInfo_UnmarshalJSON(t *testing.T) {
 func TestGPGSignInfo_UnmarshalJSON_IgnoresClientDisplayFields(t *testing.T) {
 	var got GPGSignInfo
 	require.NoError(t, json.Unmarshal([]byte(`{"kind":"push","commit_msg":"lie","author":"Mallory","tag_name":"v9","commit_object":"object def\ntag v1\n\nv1\n"}`), &got))
-	assert.Equal(t, SignedPayload{Message: "v1", Details: TagDetails{Name: "v1", Target: "def"}}, got.Signed())
+	assert.Equal(t, SignedTag{Message: "v1", Name: "v1", Target: "def"}, got.Signed())
 }
 
 // Bytes that are not UTF-8, such as a Latin-1 commit message, are refused

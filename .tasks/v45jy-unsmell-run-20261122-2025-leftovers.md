@@ -35,7 +35,7 @@ the run did not change, so the run planned it instead of fixing it.
   two constants and OpenSession's parameter. (b5-10)
 - `internal/approval/gpgsign.go:61`, `internal/approval/gpgsign.go:99`,
   `internal/approval/gpgsign.go:103` (primitive obsession).
-  CommitDetails.ChangedFiles, StagedFiles.List, ListedFiles and
+  SignedCommit.ChangedFiles, StagedFiles.List, ListedFiles and
   TrustedSigner.FilePrefix all hold paths relative to the repository's top
   level as plain strings, so the fields that must agree (a prefix and the
   files it filters) are typed independently.
@@ -151,18 +151,6 @@ the run did not change, so the run planned it instead of fixing it.
   and adds its methods on a local wrapper; or the wire types move to a package
   that api and cli both import. Either way one spelling per key, and Path
   becomes dbus.ObjectPath. (b1-16)
-- `internal/cli/client.go:46-58`, `internal/cli/format.go:153-170`,
-  `internal/cli/format.go:274-284` (algebraic blindness). cli.GPGSignInfo is
-  flat: TagName and Target matter only for a tag, Pushee only for a push,
-  ChangedFiles, ParentHash and Committer only for a commit. It hand-mirrors
-  approval's wire form (gpgSignInfoWire, internal/approval/gpgsign.go:139),
-  though cli imports approval, whose GPGSignInfo is a sum over ObjectDetails
-  with UnmarshalJSON. Summary and the changeset's writeSignInfo each switch on
-  Kind.
-  Fix: cli decodes into approval.GPGSignInfo, and the per-kind writers and
-  summaries hang off its details through an exported interface method rather
-  than a Kind switch (the owner forbids type switches on sealed sums); or a
-  cli-local sum with the same shape. (b1-17)
 - `internal/cli/format.go:18-25` (boolean blindness). Formatter.asJSON picks a
   branch at the top of each of its four methods (FormatPending, FormatEntry,
   FormatHistory, FormatDecision).

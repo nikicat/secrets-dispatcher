@@ -4,11 +4,14 @@ export type CollectionName = string;
 // A shell pattern, as Go path.Match reads it (approval.Glob).
 export type Glob = string;
 
-export interface ItemInfo {
+// One Secret Service object that a request is about: an item, or a collection
+// (Go approval.SecretObject).
+export interface SecretObject {
   path: string;
-  label: string;
-  attributes: Record<string, string>;
+  // Absent when the path names no collection.
   collection?: CollectionName;
+  label: string;
+  attributes?: Record<string, string>;
 }
 
 export interface ProcessInfo {
@@ -46,33 +49,77 @@ export interface GPGSignInfo {
   pushee?: string; // push only: destination URL
 }
 
-// A request as a History entry carries it. PendingRequest adds what only a
-// pending request has.
-export interface RequestRecord {
-  id: string;
-  client: string;
-  items: ItemInfo[];
-  session: string;
-  created_at: string;
-  type:
-    | "get_secret"
-    | "search"
-    | "gpg_sign"
-    | "delete"
-    | "write"
-    | "unlock"
-    | "ssh_sign";
-  search_attributes?: Record<string, string>;
-  sender_info: SenderInfo;
-  gpg_sign_info?: GPGSignInfo;
-  // The scope that an auto-approve rule made from the request gets, for a
-  // request that Go approval.Request.AutoApprovable accepts.
-  auto_approve_scope?: AutoApproveScope;
+// The data of each type of request (Go approval.*Payload).
+export interface GetSecretPayload {
+  objects: SecretObject[];
 }
 
-export interface PendingRequest extends RequestRecord {
-  expires_at: string;
+export interface UnlockPayload {
+  objects: SecretObject[];
 }
+
+export interface WritePayload {
+  object: SecretObject;
+}
+
+export interface DeletePayload {
+  object: SecretObject;
+}
+
+export interface SearchPayload {
+  attributes?: Record<string, string>;
+}
+
+export interface SSHSignPayload {
+  fingerprint: string;
+  comment?: string;
+  destination?: string; // absent when the client did not say
+}
+
+// Who asks for a request (Go approval.Requester): a process on the session
+// bus, a process that asks the SSH agent, or a process on a remote host, which
+// is named by its client. Every variant carries what its bus reported.
+export type Requester = SenderInfo & {
+  type: "process" | "ssh_agent" | "remote";
+  name: string;
+};
+
+// One answer that the user can give to a request (Go approval.Choice).
+export type Choice =
+  | { id: "approve" }
+  | { id: "auto_approve"; scope: AutoApproveScope }
+  | { id: "deny" };
+
+// What every kind of request carries (ADR 0016).
+interface RequestEnvelope {
+  id: string;
+  created_at: string;
+  requester: Requester;
+  // One line of plain text that describes the request.
+  summary: string;
+  // Plain text that describes the request in full.
+  description: string;
+  choices: Choice[];
+}
+
+// A request as a History entry carries it: the envelope, and the data that its
+// type says. PendingRequest adds what only a pending request has.
+export type RequestRecord = RequestEnvelope &
+  (
+    | { type: "get_secret"; data: GetSecretPayload }
+    | { type: "unlock"; data: UnlockPayload }
+    | { type: "write"; data: WritePayload }
+    | { type: "delete"; data: DeletePayload }
+    | { type: "search"; data: SearchPayload }
+    | { type: "ssh_sign"; data: SSHSignPayload }
+    | { type: "gpg_sign"; data: GPGSignInfo }
+  );
+
+export type RequestType = RequestRecord["type"];
+
+export type PendingRequest = RequestRecord & {
+  expires_at: string;
+};
 
 export interface ClientInfo {
   name: string;
@@ -114,19 +161,39 @@ export interface HistoryEntry {
   resolved_at: string;
 }
 
-// The requests that an auto-approve rule covers (Go approval.AutoApproveScope).
-export interface AutoApproveScope {
-  invoker_exe: string;
-  request_type: string;
+// What of a request's data an auto-approve rule covers, by the kind of
+// request (Go approval.*Scope).
+export interface SecretScope {
   collection?: CollectionName;
   attributes?: Record<string, string>;
 }
 
-export interface AutoApproveRule extends AutoApproveScope {
+export interface SearchScope {
+  attributes?: Record<string, string>;
+}
+
+export interface SSHSignScope {
+  fingerprint: string;
+  destination?: string;
+}
+
+// The requests that an auto-approve rule covers: those of its type from its
+// invoker, whose data its data scope covers (Go approval.AutoApproveScope).
+export type AutoApproveScope = { invoker_exe: string } & (
+  | {
+      request_type: "get_secret" | "unlock" | "write" | "delete";
+      data: SecretScope;
+    }
+  | { request_type: "search"; data: SearchScope }
+  | { request_type: "ssh_sign"; data: SSHSignScope }
+  | { request_type: "gpg_sign"; data: Record<string, never> }
+);
+
+export type AutoApproveRule = AutoApproveScope & {
   id: string;
   invoker_name: string;
   expires_at: string;
-}
+};
 
 export interface TrustedSigner {
   exe_path: string;

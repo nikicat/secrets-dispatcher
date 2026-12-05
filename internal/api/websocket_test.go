@@ -170,11 +170,11 @@ func TestWSHandler_RequestCreated(t *testing.T) {
 
 	reqCtx, reqCancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer reqCancel()
-	done := startRequest(reqCtx, f.mgr, approval.ItemInfo{Path: "/test/item"})
+	done := startRequest(reqCtx, f.mgr, approval.SecretObject{Path: "/test/item"})
 
 	msg := readMsg[requestCreatedMsg](f, conn)
 
-	assert.Equal(t, testClient, msg.Request.Client)
+	assert.Equal(t, testClient, msg.Request.Requester.SenderInfo().Client)
 
 	<-done
 }
@@ -184,7 +184,7 @@ func TestWSHandler_RequestResolved(t *testing.T) {
 	conn := f.dial()
 	f.read(conn, wsmsg.Snapshot)
 
-	done := startRequest(t.Context(), f.mgr, approval.ItemInfo{Path: "/test/item"})
+	done := startRequest(t.Context(), f.mgr, approval.SecretObject{Path: "/test/item"})
 
 	created := readMsg[requestCreatedMsg](f, conn)
 	f.mgr.Approve(created.Request.ID)
@@ -202,7 +202,7 @@ func TestWSHandler_HistoryEntryIsTheStoredEntry(t *testing.T) {
 	conn := f.dial()
 	f.read(conn, wsmsg.Snapshot)
 
-	done := startRequest(t.Context(), f.mgr, approval.ItemInfo{Path: "/test/item"})
+	done := startRequest(t.Context(), f.mgr, approval.SecretObject{Path: "/test/item"})
 
 	created := readMsg[requestCreatedMsg](f, conn)
 	f.mgr.Approve(created.Request.ID)
@@ -225,7 +225,7 @@ func TestWSHandler_RequestExpired(t *testing.T) {
 	conn := f.dial()
 	f.read(conn, wsmsg.Snapshot)
 
-	done := startRequest(t.Context(), mgr, approval.ItemInfo{Path: "/test/item"})
+	done := startRequest(t.Context(), mgr, approval.SecretObject{Path: "/test/item"})
 
 	f.read(conn, wsmsg.RequestCreated)
 	f.read(conn, wsmsg.RequestExpired)
@@ -239,7 +239,7 @@ func TestWSHandler_RequestCancelled(t *testing.T) {
 	f.read(conn, wsmsg.Snapshot)
 
 	reqCtx, reqCancel := context.WithCancel(t.Context())
-	done := startRequest(reqCtx, f.mgr, approval.ItemInfo{Path: "/test/item"})
+	done := startRequest(reqCtx, f.mgr, approval.SecretObject{Path: "/test/item"})
 
 	f.read(conn, wsmsg.RequestCreated)
 	reqCancel()
@@ -265,13 +265,12 @@ func TestWSHandler_BroadcastClient(t *testing.T) {
 // collection, for the auto-approve rule tests to build rules from.
 func ghSecretRequest() *approval.Request {
 	return &approval.Request{
-		Type:       approval.RequestTypeGetSecret,
-		Items:      []approval.ItemInfo{approval.ItemInCollectionForTest("default", "i1")},
+		Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{approval.ItemInCollectionForTest("default", "i1")}},
 		SenderInfo: approval.LocalSenderForTest("gh", "/usr/bin/gh"),
 	}
 }
 
-func TestConvertRequest_EncodesAutoApproveScope(t *testing.T) {
+func TestConvertRequest_EncodesChoices(t *testing.T) {
 	noExe := ghSecretRequest()
 	noExe.SenderInfo.ProcessChain[0].Exe = nil
 
@@ -280,8 +279,12 @@ func TestConvertRequest_EncodesAutoApproveScope(t *testing.T) {
 		req  *approval.Request
 		want any
 	}{
-		{"local process with exe", ghSecretRequest(), map[string]any{"invoker_exe": "/usr/bin/gh", "request_type": "get_secret", "collection": "default"}},
-		{"process without exe", noExe, nil},
+		{"local process with exe", ghSecretRequest(), []any{
+			map[string]any{"id": "approve"},
+			map[string]any{"id": "auto_approve", "scope": map[string]any{"invoker_exe": "/usr/bin/gh", "request_type": "get_secret", "data": map[string]any{"collection": "default"}}},
+			map[string]any{"id": "deny"},
+		}},
+		{"process without exe", noExe, []any{map[string]any{"id": "approve"}, map[string]any{"id": "deny"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -290,7 +293,7 @@ func TestConvertRequest_EncodesAutoApproveScope(t *testing.T) {
 
 			var fields map[string]any
 			require.NoError(t, json.Unmarshal(data, &fields))
-			assert.Equal(t, tt.want, fields["auto_approve_scope"])
+			assert.Equal(t, tt.want, fields["choices"])
 		})
 	}
 }
@@ -314,14 +317,16 @@ func TestWSHandler_AutoApproveRuleAdded(t *testing.T) {
 	f.read(conn, wsmsg.Snapshot)
 
 	req := ghSecretRequest()
-	req.Items[0].Attributes = map[string]string{"service": "gh:github.com"}
+	get := req.Payload.(approval.GetSecretPayload)
+	get.Objects[0].Attributes = map[string]string{"service": "gh:github.com"}
+	req.Payload = get
 	mustAddRule(t, f.mgr, req)
 
 	msg := readMsg[autoApproveRuleAddedMsg](f, conn)
 
 	assert.Equal(t, "gh", msg.AutoApproveRule.InvokerName)
 	assert.Equal(t, approval.RequestTypeGetSecret, msg.AutoApproveRule.RequestType)
-	assert.Equal(t, approval.OnlyCollection("default"), msg.AutoApproveRule.Collection)
+	assert.Equal(t, approval.SecretScope{Collection: approval.OnlyCollection("default"), Attributes: map[string]string{"service": "gh:github.com"}}, msg.AutoApproveRule.Payload)
 	assert.NotEmpty(t, msg.AutoApproveRule.ID, "rule ID")
 }
 

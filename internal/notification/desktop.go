@@ -464,8 +464,8 @@ func (h *Handler) RequestEnded(entry approval.HistoryEntry) {
 	h.handleResolved(entry.Request.ID)
 }
 
-func (h *Handler) notificationMeta(req *approval.Request) (summary, icon string) {
-	switch req.Type {
+func (h *Handler) notificationMeta(req *approval.Request) (title, icon string) {
+	switch req.Type() {
 	case approval.RequestTypeGPGSign:
 		return "Sign commit", "emblem-important"
 	case approval.RequestTypeSearch:
@@ -506,9 +506,9 @@ func (h *Handler) approvalButtons(req *approval.Request) []Button {
 }
 
 func (h *Handler) sendNotification(req *approval.Request) {
-	summary, icon := h.notificationMeta(req)
+	title, icon := h.notificationMeta(req)
 	body := h.formatBody(req)
-	id, err := h.notifier.Notify(summary, body, icon, h.approvalButtons(req))
+	id, err := h.notifier.Notify(title, body, icon, h.approvalButtons(req))
 	if err != nil {
 		slog.Error("failed to send notification", "error", err, "request_id", req.ID)
 		return
@@ -633,14 +633,6 @@ func formatProcessChain(chain []procutil.Process, showPIDs bool) string {
 	return strings.Join(names, " ← ")
 }
 
-// Returns the first line of a commit message.
-func commitSubject(msg string) string {
-	if before, _, ok := strings.Cut(msg, "\n"); ok {
-		return before
-	}
-	return msg
-}
-
 // Returns the markup header "<b>name</b>@client[pid]: " for s, with each value
 // escaped. The name and the pid are left out when unknown. A request without a
 // process chain is shown by the client it came from (ADR 0003).
@@ -668,56 +660,17 @@ func (h *Handler) formatBody(req *approval.Request) string {
 		}
 	}
 
-	search, _ := req.Search()
-
-	switch req.Type {
-	case approval.RequestTypeGPGSign:
-		if sign, ok := req.GPGSign(); ok {
-			fmt.Fprintf(&b, "<b>%s</b>: <i>%s</i>", esc(string(sign.RepoName)), esc(commitSubject(sign.Signed().Message)))
-			writeChain(req.SenderInfo.ProcessChain)
+	chain := req.SenderInfo.ProcessChain
+	summary := req.Payload.Summary()
+	if len(chain) > 0 {
+		if summary != "" {
+			fmt.Fprintf(&b, "<b>%s</b>", esc(summary))
 		}
-	case approval.RequestTypeSSHSign:
-		if len(req.Items) > 0 {
-			fmt.Fprintf(&b, "<b>%s</b>", esc(req.Items[0].DisplayLabel()))
-			if dest := req.Items[0].SSHDestination(); dest != "" {
-				fmt.Fprintf(&b, " → %s", esc(dest))
-			}
-		}
-		writeChain(req.SenderInfo.ProcessChain)
-	default:
-		if len(req.SenderInfo.ProcessChain) > 0 {
-			switch req.Type {
-			case approval.RequestTypeGetSecret, approval.RequestTypeDelete, approval.RequestTypeWrite:
-				if len(req.Items) == 1 {
-					fmt.Fprintf(&b, "<b>%s</b>", esc(req.Items[0].DisplayLabel()))
-				} else {
-					fmt.Fprintf(&b, "<b>%d items</b>", len(req.Items))
-				}
-			case approval.RequestTypeSearch:
-				if len(search.Attributes) > 0 {
-					fmt.Fprintf(&b, "<b>%s</b>", esc(search.Attributes.String()))
-				} else {
-					b.WriteString("<b>all</b>")
-				}
-			}
-			writeChain(req.SenderInfo.ProcessChain)
-		} else {
-			b.WriteString(senderHeader(req.SenderInfo))
-
-			switch req.Type {
-			case approval.RequestTypeGetSecret, approval.RequestTypeDelete, approval.RequestTypeWrite:
-				if len(req.Items) == 1 {
-					fmt.Fprintf(&b, "<i>%s</i>", esc(req.Items[0].DisplayLabel()))
-				} else {
-					fmt.Fprintf(&b, "<i>%d items</i>", len(req.Items))
-				}
-			case approval.RequestTypeSearch:
-				if len(search.Attributes) > 0 {
-					fmt.Fprintf(&b, "<i>%s</i>", esc(search.Attributes.String()))
-				} else {
-					b.WriteString("<i>all</i>")
-				}
-			}
+		writeChain(chain)
+	} else {
+		b.WriteString(senderHeader(req.SenderInfo))
+		if summary != "" {
+			fmt.Fprintf(&b, "<i>%s</i>", esc(summary))
 		}
 	}
 

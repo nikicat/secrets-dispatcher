@@ -12,10 +12,12 @@ import type { AddressInfo } from "node:net";
 import { preview, type PreviewServer } from "vite";
 import { expect, type Page, type WebSocketRoute } from "@playwright/test";
 import type {
+  AutoApproveScope,
+  Choice,
   HistoryEntry,
-  ItemInfo,
+  SecretObject,
   PendingRequest,
-  SenderInfo,
+  Requester,
   WSMessage,
   WSSnapshotMessage,
 } from "../../src/lib/types.ts";
@@ -144,7 +146,7 @@ export function testCommit(fields: Partial<CommitFields> = {}): CommitFields {
  * Returns a secret item with the given label in the given collection, as the
  * backend sends it.
  */
-export function secretItem(collection: string, label: string): ItemInfo {
+export function secretItem(collection: string, label: string): SecretObject {
   return {
     path: `/org/freedesktop/secrets/collection/${collection}/1`,
     label,
@@ -153,39 +155,88 @@ export function secretItem(collection: string, label: string): ItemInfo {
   };
 }
 
-/** Fields of a pending request that override the test defaults. */
-export type RequestFields = Omit<Partial<PendingRequest>, "sender_info"> & {
-  sender_info?: Partial<SenderInfo>;
-};
+/** A request's type with the data of that type. */
+export type RequestKind<R = PendingRequest> = R extends PendingRequest
+  ? Pick<R, "type" | "data">
+  : never;
+
+/** The request types whose data names Secret Service objects. */
+export type SecretRequestType = "get_secret" | "unlock" | "write" | "delete";
+
+/**
+ * Returns the type and data of a request of the given type for the given
+ * objects. A write or a delete names only the first.
+ */
+export function secretKind(
+  type: SecretRequestType,
+  ...objects: SecretObject[]
+): RequestKind {
+  switch (type) {
+    case "get_secret":
+      return { type, data: { objects } };
+    case "unlock":
+      return { type, data: { objects } };
+    case "write":
+      return { type, data: { object: objects[0] } };
+    case "delete":
+      return { type, data: { object: objects[0] } };
+  }
+}
+
+/**
+ * Fields of a pending request that override the test defaults. A type is
+ * given together with its data, or the default get_secret is kept.
+ */
+export type RequestFields = Partial<
+  Omit<PendingRequest, "type" | "data" | "requester">
+> &
+  (RequestKind | { type?: undefined; data?: undefined }) & {
+    requester?: Partial<Requester>;
+  };
+
+/** The choices of a request whose auto-approve rule gets the given scope. */
+export function choicesWithAutoApprove(scope: AutoApproveScope): Choice[] {
+  return [{ id: "approve" }, { id: "auto_approve", scope }, { id: "deny" }];
+}
+
+/** The choices of a request that cannot be auto-approved. */
+export const choicesWithoutAutoApprove: Choice[] = [
+  { id: "approve" },
+  { id: "deny" },
+];
 
 /**
  * Returns a pending request with test defaults, overridden by the given fields.
- * A partial `sender_info` is merged over the default sender.
+ * A partial `requester` is merged over the default process. A process gets the
+ * name that the daemon gives it, unless the fields name it.
  */
 export function pendingRequest({
-  sender_info,
+  requester,
   ...fields
 }: RequestFields): PendingRequest {
+  const sender: Omit<Requester, "name"> & { name?: string } = {
+    type: "process",
+    sender: ":1.100",
+    pid: 1000,
+    uid: 1000,
+    invoker_name: "test.service",
+    ...requester,
+  };
+  const name =
+    sender.type === "remote" ? "" : sender.invoker_name || sender.systemd_unit;
   return {
     id: "test-request",
-    client: "local",
-    type: "get_secret",
-    items: [secretItem("default", "Test Secret")],
-    session: "/org/freedesktop/secrets/session/s1",
-    sender_info: {
-      sender: ":1.100",
-      pid: 1000,
-      uid: 1000,
-      invoker_name: "test.service",
-      ...sender_info,
-    },
+    ...secretKind("get_secret", secretItem("default", "Test Secret")),
+    summary: "Test Secret",
+    description: "",
+    requester: { name: name ?? "", ...sender },
     created_at: new Date().toISOString(),
     expires_at: new Date(Date.now() + 300_000).toISOString(),
-    auto_approve_scope: {
+    choices: choicesWithAutoApprove({
       invoker_exe: "/usr/bin/test",
       request_type: "get_secret",
-      collection: "default",
-    },
+      data: { collection: "default" },
+    }),
     ...fields,
   };
 }

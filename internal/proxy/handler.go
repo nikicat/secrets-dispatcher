@@ -77,105 +77,93 @@ func (h *handler) caller(msg dbus.Message) caller {
 
 // Returns the given upstream item with its label and attributes. Both are empty
 // when the backend gives either with the wrong type, which is logged.
-func (c caller) itemInfo(obj secretObject) approval.ItemInfo {
+func (c caller) itemInfo(obj approval.SecretObject) approval.SecretObject {
 	props := make(map[string]dbus.Variant, 2)
 	for _, property := range []string{dbustypes.ItemLabel, dbustypes.ItemAttributes} {
-		if v, err := c.h.getProperty(ResolvedSenderCall(c.sender), obj.path, property); err == nil {
+		if v, err := c.h.getProperty(ResolvedSenderCall(c.sender), obj.Path, property); err == nil {
 			props[property] = v
 		}
 	}
-	info, err := obj.withProperties(props)
+	info, err := obj.WithProperties(props)
 	if err != nil {
-		c.h.logger.Warn("backend item has a mistyped property", "path", obj.path, "error", err)
-		return obj.info()
+		c.h.logger.Warn("backend item has a mistyped property", "path", obj.Path, "error", err)
+		return obj
 	}
 	return info
 }
 
-// Returns the given upstream collection as an item.
-func (c caller) collectionInfo(obj secretObject) approval.ItemInfo {
-	info := obj.info()
-	if v, err := c.h.getProperty(ResolvedSenderCall(c.sender), obj.path, dbustypes.CollectionLabel); err == nil {
-		info.Label, _ = v.Value().(string)
+// Returns the given upstream collection with its label.
+func (c caller) collectionInfo(obj approval.SecretObject) approval.SecretObject {
+	if v, err := c.h.getProperty(ResolvedSenderCall(c.sender), obj.Path, dbustypes.CollectionLabel); err == nil {
+		obj.Label, _ = v.Value().(string)
 	}
-	return info
+	return obj
 }
 
 // Returns the upstream item or collection at a path that a client passed as an
-// argument, as an item. The path may name anything. Errors with NoSuchObject
-// when itemObjects refuses an item path, and as resolve does.
-func (c caller) objectInfo(path dbus.ObjectPath) (approval.ItemInfo, *dbus.Error) {
+// argument. The path may name anything. Errors with NoSuchObject when
+// itemObjects refuses an item path, and as resolve does.
+func (c caller) objectInfo(path dbus.ObjectPath) (approval.SecretObject, *dbus.Error) {
 	describe := c.itemInfo
 	p, ok := itemObjects{}.parse(path)
 	if !ok {
 		if _, item := dbustypes.ParseItemPath(path); item {
-			return approval.ItemInfo{}, dbustypes.ErrObjectNotFound(string(path))
+			return approval.SecretObject{}, dbustypes.ErrObjectNotFound(string(path))
 		}
 		if p, ok = (collectionObjects{}).parse(path); !ok {
-			return c.collectionInfo(secretObject{path: path}), nil
+			return c.collectionInfo(approval.SecretObject{Path: path}), nil
 		}
 		describe = c.collectionInfo
 	}
 	obj, dbusErr := c.resolve(p)
 	if dbusErr != nil {
-		return approval.ItemInfo{}, dbusErr
+		return approval.SecretObject{}, dbusErr
 	}
 	return describe(obj), nil
 }
 
 // Returns the upstream objects at the given paths, each as objectInfo gives it.
-// Errors as objectInfo does for the first path it refuses.
-func (c caller) objectInfos(paths []dbus.ObjectPath) (requestItems, *dbus.Error) {
-	items := make(requestItems, len(paths))
+// A collection named by an alias comes under its own path, which the call sends
+// upstream (ARCHITECTURE.md, "How a request is decided"). Errors as objectInfo
+// does for the first path it refuses.
+func (c caller) objectInfos(paths []dbus.ObjectPath) (approval.SecretObjects, *dbus.Error) {
+	objs := make(approval.SecretObjects, len(paths))
 	for i, path := range paths {
-		info, dbusErr := c.objectInfo(path)
+		obj, dbusErr := c.objectInfo(path)
 		if dbusErr != nil {
 			return nil, dbusErr
 		}
-		items[i] = info
+		objs[i] = obj
 	}
-	return items, nil
-}
-
-// The items of a request, one for each path that the client passed.
-type requestItems []approval.ItemInfo
-
-// Returns the paths that the call sends upstream. A collection named by an
-// alias is sent under its own path (ARCHITECTURE.md, "How a request is decided").
-func (r requestItems) paths() []dbus.ObjectPath {
-	paths := make([]dbus.ObjectPath, len(r))
-	for i, item := range r {
-		paths[i] = dbus.ObjectPath(item.Path)
-	}
-	return paths
+	return objs, nil
 }
 
 // Returns the object under its collection's own path. An alias is resolved
 // through the backend's ReadAlias (ARCHITECTURE.md, "How a request is decided").
 // Errors with NoSuchObject when the alias names no collection.
-func (c caller) resolve(p secretPath) (secretObject, *dbus.Error) {
+func (c caller) resolve(p secretPath) (approval.SecretObject, *dbus.Error) {
 	if !p.collection.Alias {
-		return secretObject{p.path, &p.collection.Name}, nil
+		return approval.SecretObject{Path: p.path, Collection: &p.collection.Name}, nil
 	}
 	call := c.h.callUpstream(ResolvedSenderCall(c.sender), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("ReadAlias"), string(p.collection.Name))
 	var target dbus.ObjectPath
 	if err := call.Store(&target); err != nil {
-		return secretObject{}, dbustypes.ErrFailed(err)
+		return approval.SecretObject{}, dbustypes.ErrFailed(err)
 	}
 	// ReadAlias gives NoObject for an alias that names no collection.
 	ref, ok := dbustypes.ParseCollectionPath(target)
 	if !ok || ref.Alias {
-		return secretObject{}, dbustypes.ErrObjectNotFound(string(p.path))
+		return approval.SecretObject{}, dbustypes.ErrObjectNotFound(string(p.path))
 	}
-	return secretObject{target, &ref.Name}, nil
+	return approval.SecretObject{Path: target, Collection: &ref.Name}, nil
 }
 
 // Returns the called object of the given set, resolved as resolve does. Errors
 // with NoSuchObject when the set does not hold it, and as resolve does.
-func (c caller) called(set pathSet[secretPath], msg dbus.Message) (secretObject, *dbus.Error) {
+func (c caller) called(set pathSet[secretPath], msg dbus.Message) (approval.SecretObject, *dbus.Error) {
 	p, dbusErr := calledIn(set, msg)
 	if dbusErr != nil {
-		return secretObject{}, dbusErr
+		return approval.SecretObject{}, dbusErr
 	}
 	return c.resolve(p)
 }
@@ -205,6 +193,18 @@ func (h *handler) startApprovalCaller(msg dbus.Message) (approvalCaller, func())
 	return approvalCaller{caller: h.caller(msg), ctx: ctx}, release
 }
 
+// Requires the call's sender to get the user's approval of the given read, as
+// approval.Manager.RequireRead does. Returns the context of the upstream call
+// that the read is for.
+func (c approvalCaller) requireRead(read approval.GetSecretPayload) (UpstreamCallContext, error) {
+	info := approval.RequestInfo{SenderInfo: c.sender, Payload: read}
+	prompted, err := c.h.approval.RequireRead(c.ctx, c.sender, read)
+	if prompted {
+		return PromptedCall(info), err
+	}
+	return RequestCall(info), err
+}
+
 // Requires the call's sender to get the user's approval of the given request,
 // as approval.Manager.RequireApproval does. Returns the context of the
 // upstream call that the request is for.
@@ -221,31 +221,6 @@ func (c approvalCaller) requireApproval(info approval.RequestInfo) (UpstreamCall
 type secretPath struct {
 	path       dbus.ObjectPath
 	collection dbustypes.CollectionRef
-}
-
-// An upstream collection or item, and the collection, never an alias, that it
-// is or lies in.
-type secretObject struct {
-	path dbus.ObjectPath
-	// Nil when a path that a client passed as an argument names no collection.
-	collection *dbustypes.CollectionName
-}
-
-// Returns the object as an item with no label or attributes.
-func (o secretObject) info() approval.ItemInfo {
-	return approval.ItemInfo{Path: string(o.path), Collection: o.collection}
-}
-
-// Returns the object as the item that the given property dict describes.
-// Errors when a property has the wrong type.
-func (o secretObject) withProperties(props map[string]dbus.Variant) (approval.ItemInfo, error) {
-	p, err := dbustypes.ParseItemProperties(props)
-	if err != nil {
-		return approval.ItemInfo{}, err
-	}
-	info := o.info()
-	info.Label, info.Attributes = p.Label, p.Attributes
-	return info, nil
 }
 
 // Serves org.freedesktop.DBus.Properties by forwarding each call upstream, to

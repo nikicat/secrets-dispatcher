@@ -60,4 +60,4 @@ App → secrets-dispatcher → gopass-secret-service → GoPass → GPG
 | Process chain detection | Working — full ancestry with exe, CWD, systemd unit |
 | Trust rules engine | Working — process + secret matching with globs |
 | Client pairing (remote) | Planned |
-| DH session encryption | Working — DH or `plain` sessions with clients, a `plain` session with the backend ([ADR 0001](adr/0001-proxy-the-secret-service.md)) |
+| DH session encryption | Working — sessions pass through to the backend with the client's algorithm ([ADR 0001](adr/0001-proxy-the-secret-service.md)) |

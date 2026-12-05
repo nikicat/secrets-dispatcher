@@ -41,51 +41,36 @@ func (o SignedObject) Parse() (SignedPayload, error) {
 		headers = append(headers, line)
 	}
 	if err := scanner.Err(); err != nil {
-		return SignedPayload{}, fmt.Errorf("signed object has a line longer than %d bytes: %w", maxSignedLine, err)
+		return nil, fmt.Errorf("signed object has a line longer than %d bytes: %w", maxSignedLine, err)
 	}
 
-	p := SignedPayload{Message: strings.TrimRight(strings.Join(bodyLines, "\n"), "\n")}
 	if len(headers) == 0 {
-		return SignedPayload{}, ErrNotSignable
+		return nil, ErrNotSignable
 	}
+	message := strings.TrimRight(strings.Join(bodyLines, "\n"), "\n")
 
-	var (
-		commit CommitDetails
-		tag    TagDetails
-		push   PushDetails
-	)
-	for _, h := range headers {
-		key, value, _ := strings.Cut(h, " ")
-		switch key {
-		case "object":
-			if tag.Target == "" {
-				tag.Target = ObjectHash(value)
+	// Returns the value of the first header with the given key, as git reads
+	// a header that appears twice.
+	first := func(key string) string {
+		for _, h := range headers {
+			if k, value, _ := strings.Cut(h, " "); k == key {
+				return value
 			}
-		case "author", "tagger", "pusher":
-			p.Signer = value
-		case "committer":
-			commit.Committer = value
-		case "parent":
-			if commit.ParentHash == "" {
-				commit.ParentHash = ObjectHash(value)
-			}
-		case "tag":
-			tag.Name = TagName(value)
-		case "pushee":
-			push.Pushee = RemoteURL(value)
 		}
+		return ""
 	}
 
 	// The first header names the kind of object (gitformat-signature(5)).
 	switch key, value, _ := strings.Cut(headers[0], " "); {
 	case key == "tree":
-		p.Details = commit
+		return SignedCommit{
+			Message: message, Author: first("author"), Committer: first("committer"),
+			ParentHash: ObjectHash(first("parent")),
+		}, nil
 	case key == "object":
-		p.Details = tag
+		return SignedTag{Message: message, Tagger: first("tagger"), Name: TagName(first("tag")), Target: ObjectHash(value)}, nil
 	case key == "certificate" && strings.HasPrefix(value, "version "):
-		p.Details = push
-	default:
-		return SignedPayload{}, ErrNotSignable
+		return SignedPush{RefUpdates: message, Pusher: first("pusher"), Pushee: RemoteURL(first("pushee"))}, nil
 	}
-	return p, nil
+	return nil, ErrNotSignable
 }

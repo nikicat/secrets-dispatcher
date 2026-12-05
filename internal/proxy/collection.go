@@ -51,20 +51,20 @@ func (c *CollectionHandler) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Err
 		return dbustypes.NoObject, dbusErr
 	}
 
-	info := approval.RequestInfo{Items: []approval.ItemInfo{caller.collectionInfo(obj)}, Type: approval.RequestTypeDelete}
+	info := approval.RequestInfo{Payload: approval.DeletePayload{Object: caller.collectionInfo(obj)}}
 	upstreamCall, err := caller.requireApproval(info)
 	if err != nil {
-		c.logger.LogCollectionDelete(caller.ctx, obj.path, logging.ResultDenied, err)
+		c.logger.LogCollectionDelete(caller.ctx, obj.Path, logging.ResultDenied, err)
 		return dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
 	}
 
-	call := c.callUpstream(upstreamCall, obj.path, dbustypes.CollectionInterface.Member("Delete"))
+	call := c.callUpstream(upstreamCall, obj.Path, dbustypes.CollectionInterface.Member("Delete"))
 	var prompt dbus.ObjectPath
 	if err := call.Store(&prompt); err != nil {
 		return dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
 
-	c.logger.LogCollectionDelete(context.Background(), obj.path, logging.ResultOK, nil)
+	c.logger.LogCollectionDelete(context.Background(), obj.Path, logging.ResultOK, nil)
 
 	return prompt, nil
 }
@@ -106,39 +106,40 @@ func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]d
 		return dbustypes.NoObject, dbustypes.NoObject, dbusErr
 	}
 
-	itemInfo, err := obj.withProperties(properties)
+	itemInfo, err := obj.WithProperties(properties)
 	if err != nil {
-		c.logger.LogCreateItem(caller.ctx, obj.path, logging.ResultError, err)
+		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultError, err)
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.AsDBusError(err)
 	}
 
-	info := approval.RequestInfo{Items: []approval.ItemInfo{itemInfo}, Session: secret.Session, Type: approval.RequestTypeWrite}
+	info := approval.RequestInfo{Payload: approval.WritePayload{Object: itemInfo}}
 	upstreamCall, err := caller.requireApproval(info)
 	if errors.Is(err, approval.ErrIgnored) {
-		c.logger.LogCreateItem(caller.ctx, obj.path, logging.ResultIgnored, nil)
+		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultIgnored, nil)
 		return dbustypes.NoObject, dbustypes.NoObject, nil
 	}
 	if err != nil {
-		c.logger.LogCreateItem(caller.ctx, obj.path, logging.ResultDenied, err)
+		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultDenied, err)
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
 	}
 
-	upstreamSecret, err := c.sessions.ForUpstream(secret)
-	if err != nil {
-		c.logger.LogCreateItem(caller.ctx, obj.path, logging.ResultError, err)
-		return dbustypes.NoObject, dbustypes.NoObject, sessionSecretError(secret.Session, err)
+	upstreamSecret, ok := c.sessions.ForUpstream(secret)
+	if !ok {
+		err := dbustypes.ErrSessionNotFound(string(secret.Session))
+		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultError, err)
+		return dbustypes.NoObject, dbustypes.NoObject, err
 	}
 
-	call := c.callUpstream(upstreamCall, obj.path, dbustypes.CollectionInterface.Member("CreateItem"), properties, upstreamSecret, replace)
+	call := c.callUpstream(upstreamCall, obj.Path, dbustypes.CollectionInterface.Member("CreateItem"), properties, upstreamSecret, replace)
 	var item, prompt dbus.ObjectPath
 	if err := call.Store(&item, &prompt); err != nil {
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
 
 	// Cache the new item path so immediate read-back (e.g., gh verification) is auto-approved.
-	c.approval.CacheItemForSender(caller.sender, string(item))
+	c.approval.CacheItemForSender(caller.sender, item)
 
-	c.logger.LogItemCreated(context.Background(), obj.path, item)
+	c.logger.LogItemCreated(context.Background(), obj.Path, item)
 
 	return item, prompt, nil
 }

@@ -128,11 +128,13 @@ func TestHandleGPGSignRequest_KeyIDVisibleInPendingList(t *testing.T) {
 	require.Len(t, resp.Requests, 1)
 
 	pr := resp.Requests[0]
-	require.NotNil(t, pr.GPGSignInfo)
-	assert.Equal(t, approval.GPGKeyID("ABCD1234"), pr.GPGSignInfo.KeyID)
+	sign, ok := pr.Data.(*approval.GPGSignInfo)
+	require.True(t, ok, "data %T", pr.Data)
+	assert.Equal(t, approval.GPGKeyID("ABCD1234"), sign.KeyID)
 	assert.Equal(t, approval.RequestTypeGPGSign, pr.Type)
-	// httptest gives the handler no unix peer, so the client is unknown.
-	assert.Equal(t, approval.ClientUnknown, pr.Client)
+	// httptest gives the handler no unix peer, so nothing is known about the
+	// requesting process.
+	assert.Equal(t, approval.ProcessRequester{}, pr.Requester.Variant())
 }
 
 // Guards against consent spoofing, which made the daemon a signing oracle: the
@@ -165,14 +167,12 @@ func TestHandleGPGSignRequest_DisplayBoundToCommitObject(t *testing.T) {
 
 	// The displayed fields must come from the signed bytes, not the client's lie.
 	// The staged files are not in the bytes, so the client's stay.
-	assert.Equal(t, approval.SignedPayload{
-		Message: "backdoor: exfiltrate secrets",
-		Signer:  "Real Attacker <evil@example.com> 1700000000 +0000",
-		Details: approval.CommitDetails{
-			Committer:    "Real Attacker <evil@example.com> 1700000000 +0000",
-			ParentHash:   "1111111111111111111111111111111111111111",
-			ChangedFiles: []string{"README.md"},
-		},
+	assert.Equal(t, approval.SignedCommit{
+		Message:      "backdoor: exfiltrate secrets",
+		Author:       "Real Attacker <evil@example.com> 1700000000 +0000",
+		Committer:    "Real Attacker <evil@example.com> 1700000000 +0000",
+		ParentHash:   "1111111111111111111111111111111111111111",
+		ChangedFiles: []string{"README.md"},
 	}, info.Signed(), "the display must be bound to the commit object")
 	// The bytes to be signed must be preserved verbatim.
 	assert.Equal(t, commitObject, info.SignedObject(), "commit object must not be mutated")
@@ -203,10 +203,11 @@ func TestHandleGPGSignRequest_DisplayBoundToTagObject(t *testing.T) {
 	info := requireGPGSign(t, pending[0].Request)
 
 	// A tag has no staged files, so the client's are dropped.
-	assert.Equal(t, approval.SignedPayload{
+	assert.Equal(t, approval.SignedTag{
 		Message: "release: v9.9.9",
-		Signer:  "Real Tagger <tag@example.com> 1700000000 +0000",
-		Details: approval.TagDetails{Name: "v9.9.9", Target: "1111111111111111111111111111111111111111"},
+		Tagger:  "Real Tagger <tag@example.com> 1700000000 +0000",
+		Name:    "v9.9.9",
+		Target:  "1111111111111111111111111111111111111111",
 	}, info.Signed(), "kind and display must be re-derived from the tag object")
 	assert.Equal(t, tagObject, info.SignedObject(), "signed bytes must not be mutated")
 }
@@ -252,7 +253,7 @@ func TestHandleGPGSignRequest_NoMatchingRuleStaysPending(t *testing.T) {
 
 	// Rule for a different invoker name.
 	mustAddRule(t, mgr, &approval.Request{
-		Type:       approval.RequestTypeGPGSign,
+		Payload:    approval.CommitSignInfoForTest("repo", "fix"),
 		SenderInfo: approval.LocalSenderForTest("some-other-process.service", "/usr/lib/some-other-process"),
 	})
 

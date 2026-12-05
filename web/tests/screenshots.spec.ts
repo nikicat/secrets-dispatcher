@@ -4,11 +4,12 @@ import {
   PROJECT_ROOT,
   secretItem,
   startTestBackend,
+  type SecretRequestType,
+  secretKind,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
 import type {
   HistoryEntry,
-  PendingRequest,
   Resolution,
   TrustRule,
   WSRequestCreatedMessage,
@@ -42,18 +43,17 @@ const secretRequest: WSRequestCreatedMessage = {
   type: "request_created",
   request: pendingRequest({
     id: "req-screenshot-secret-001",
-    items: [
-      {
-        path: "/org/freedesktop/secrets/collection/login/github-token",
-        label: "GitHub Personal Access Token",
-        attributes: {
-          "xdg:schema": "org.freedesktop.Secret.Generic",
-          service: "github.com",
-          username: "developer",
-        },
+    ...secretKind("get_secret", {
+      path: "/org/freedesktop/secrets/collection/login/github-token",
+      label: "GitHub Personal Access Token",
+      attributes: {
+        "xdg:schema": "org.freedesktop.Secret.Generic",
+        service: "github.com",
+        username: "developer",
       },
-    ],
-    sender_info: {
+    }),
+    summary: "GitHub Personal Access Token",
+    requester: {
       sender: ":1.142",
       pid: 48210,
       invoker_name: "app-org.freedesktop.secrets.slice",
@@ -89,11 +89,9 @@ const gpgSignRequest: WSRequestCreatedMessage = {
   type: "request_created",
   request: pendingRequest({
     id: "req-screenshot-gpg-001",
-    client: "gpg-sign",
-    items: [],
-    session: "",
     type: "gpg_sign",
-    sender_info: {
+    summary: "my-project: feat: add OAuth2 login flow",
+    requester: {
       sender: "local",
       pid: 49300,
       invoker_name: "",
@@ -119,7 +117,7 @@ const gpgSignRequest: WSRequestCreatedMessage = {
         },
       ],
     },
-    gpg_sign_info: {
+    data: {
       repo_name: "my-project",
       kind: "commit",
       commit_msg:
@@ -149,7 +147,7 @@ function makeHistory(): HistoryEntry[] {
     label: string;
     unit: string;
     collection: string;
-    type: PendingRequest["type"];
+    type: SecretRequestType;
   }[] = [
     {
       id: "hist-1",
@@ -205,9 +203,9 @@ function makeHistory(): HistoryEntry[] {
     entries.push({
       request: pendingRequest({
         id: r.id,
-        items: [secretItem(r.collection, r.label)],
-        type: r.type,
-        sender_info: {
+        ...secretKind(r.type, secretItem(r.collection, r.label)),
+        summary: r.label,
+        requester: {
           pid: 10000,
           invoker_name: r.unit,
         },

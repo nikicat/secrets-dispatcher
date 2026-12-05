@@ -13,9 +13,23 @@ import (
 )
 
 // Returns the named item in the named collection.
-func ItemInCollectionForTest(collection, name string) ItemInfo {
+func ItemInCollectionForTest(collection, name string) SecretObject {
 	ref := dbustypes.CollectionRef{Name: dbustypes.CollectionName(collection)}
-	return ItemInfo{Path: string(ref.ItemPath(name)), Collection: &ref.Name}
+	return SecretObject{Path: ref.ItemPath(name), Collection: &ref.Name}
+}
+
+// Returns a payload of the given type that names nothing: no object, key or
+// attribute.
+func PayloadForTest(t RequestType) Payload {
+	return map[RequestType]Payload{
+		RequestTypeGetSecret: GetSecretPayload{},
+		RequestTypeUnlock:    UnlockPayload{},
+		RequestTypeWrite:     WritePayload{},
+		RequestTypeDelete:    DeletePayload{},
+		RequestTypeSearch:    SearchPayload{},
+		RequestTypeSSHSign:   SSHSignPayload{},
+		RequestTypeGPGSign:   &GPGSignInfo{},
+	}[t]
 }
 
 // Returns a sender on the session bus whose invoker has the given command name

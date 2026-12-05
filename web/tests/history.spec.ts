@@ -2,13 +2,11 @@ import { expect, test } from "@playwright/test";
 import {
   pendingRequest,
   startTestBackend,
+  type SecretRequestType,
+  secretKind,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
-import type {
-  HistoryEntry,
-  PendingRequest,
-  Resolution,
-} from "../src/lib/types.ts";
+import type { HistoryEntry, Resolution } from "../src/lib/types.ts";
 
 // These tests verify the history feature of the WebUI.
 // The tests in this file share one isolated backend instance.
@@ -109,18 +107,15 @@ test.describe("Request History UI", () => {
           history_entry: {
             request: pendingRequest({
               id: "ignored-test-1",
-              client: "test-client",
-              items: [
-                {
-                  path: "/org/freedesktop/secrets/collection/default/1",
-                  label: "Chrome Safe Storage",
-                  attributes: {
-                    "xdg:schema": "_chrome_dummy_schema_for_unlocking",
-                  },
+              ...secretKind("write", {
+                path: "/org/freedesktop/secrets/collection/default/1",
+                label: "Chrome Safe Storage",
+                attributes: {
+                  "xdg:schema": "_chrome_dummy_schema_for_unlocking",
                 },
-              ],
-              type: "write",
-              sender_info: { pid: 12345, invoker_name: "chrome.service" },
+              }),
+              summary: "Chrome Safe Storage",
+              requester: { pid: 12345, invoker_name: "chrome.service" },
             }),
             resolution: "ignored",
             resolved_at: resolvedAt,
@@ -148,18 +143,15 @@ test.describe("Request History UI", () => {
       {
         request: pendingRequest({
           id: "snap-ignored-1",
-          client: "test-client",
-          items: [
-            {
-              path: "/org/freedesktop/secrets/collection/default/2",
-              label: "Chrome Dummy",
-              attributes: {
-                "xdg:schema": "_chrome_dummy_schema_for_unlocking",
-              },
+          ...secretKind("write", {
+            path: "/org/freedesktop/secrets/collection/default/2",
+            label: "Chrome Dummy",
+            attributes: {
+              "xdg:schema": "_chrome_dummy_schema_for_unlocking",
             },
-          ],
-          type: "write",
-          sender_info: {
+          }),
+          summary: "Chrome Dummy",
+          requester: {
             sender: ":1.200",
             pid: 54321,
             invoker_name: "chrome.service",
@@ -186,15 +178,18 @@ test.describe("Auto-Approved History Collapsing", () => {
     resolution: Resolution,
     invokerName: string,
     itemPath: string,
-    type: PendingRequest["type"] = "get_secret",
+    type: SecretRequestType = "get_secret",
   ): HistoryEntry {
     return {
       request: pendingRequest({
         id,
-        client: "test-client",
-        items: [{ path: itemPath, label: `item-${id}`, attributes: {} }],
-        type,
-        sender_info: { invoker_name: invokerName },
+        ...secretKind(type, {
+          path: itemPath,
+          label: `item-${id}`,
+          attributes: {},
+        }),
+        summary: `item-${id}`,
+        requester: { invoker_name: invokerName },
       }),
       resolution,
       resolved_at: new Date().toISOString(),

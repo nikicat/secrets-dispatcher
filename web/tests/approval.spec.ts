@@ -123,10 +123,9 @@ test.describe("Approval Flow", () => {
     expect(response.status()).toBe(404);
   });
 
-  test("pending list response has correct ItemInfo structure", async ({
+  test("pending list response has the request envelope", async ({
     request,
   }) => {
-    // Verify the API response structure matches expected ItemInfo format
     const token = await backend.getAuthToken();
 
     const response = await request.get(`${backend.url}/api/v1/pending`, {
@@ -138,25 +137,18 @@ test.describe("Approval Flow", () => {
     expect(response.status()).toBe(200);
     const data = await response.json();
 
-    // Verify response structure - requests should be an array
     expect(data).toHaveProperty("requests");
     expect(Array.isArray(data.requests)).toBe(true);
 
-    // When there are requests, each item should have ItemInfo structure
-    // (path, label, attributes) - we verify the type shape even if empty
+    // Each request has the fields of ADR 0016.
     for (const req of data.requests) {
       expect(req).toHaveProperty("id");
-      expect(req).toHaveProperty("client");
-      expect(req).toHaveProperty("items");
-      expect(req).toHaveProperty("session");
-      expect(Array.isArray(req.items)).toBe(true);
-
-      // Each item should have ItemInfo structure
-      for (const item of req.items) {
-        expect(item).toHaveProperty("path");
-        expect(item).toHaveProperty("label");
-        expect(item).toHaveProperty("attributes");
-      }
+      expect(req).toHaveProperty("type");
+      expect(req).toHaveProperty("requester");
+      expect(req).toHaveProperty("summary");
+      expect(req).toHaveProperty("description");
+      expect(req).toHaveProperty("data");
+      expect(req).toHaveProperty("choices");
     }
   });
 });

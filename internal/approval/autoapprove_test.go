@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,7 +34,7 @@ func mustAddRule(t *testing.T, mgr *Manager, req *Request) AutoApproveRuleID {
 func TestRequestAutoApproveScope_RefusesRequestWithoutExe(t *testing.T) {
 	req := &Request{
 		ID:         "remote-1",
-		Type:       RequestTypeGetSecret,
+		Payload:    GetSecretPayload{},
 		SenderInfo: RemoteSenderForTest("gh"),
 	}
 
@@ -46,8 +47,7 @@ func TestApproveAndAutoApprove_LeavesRequestWithoutExePending(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, RequestInfo{
-			Session:    "session",
-			Type:       RequestTypeGetSecret,
+			Payload:    GetSecretPayload{},
 			SenderInfo: RemoteSenderForTest("gh"),
 		})
 
@@ -69,8 +69,7 @@ func TestAddRuleFromCancelled_OnlyCancelledRequestsEarnARule(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 		end := func(resolve func(RequestID) error) RequestID {
 			call := startApproval(context.Background(), mgr, RequestInfo{
-				Session:    "session",
-				Type:       RequestTypeGetSecret,
+				Payload:    GetSecretPayload{},
 				SenderInfo: ghSender,
 			})
 			id := waitPendingID(t, mgr)
@@ -100,8 +99,7 @@ func TestAutoApproveRule_MatchesRetry(t *testing.T) {
 	item.Attributes = map[string]string{"service": "gh:github.com"}
 	req := &Request{
 		ID:         "req-1",
-		Type:       RequestTypeWrite,
-		Items:      []ItemInfo{item},
+		Payload:    WritePayload{Object: item},
 		SenderInfo: ghSender,
 	}
 	mustAddRule(t, mgr, req)
@@ -110,8 +108,7 @@ func TestAutoApproveRule_MatchesRetry(t *testing.T) {
 	retry := ItemInCollectionForTest("default", "i99")
 	retry.Attributes = map[string]string{"service": "gh:github.com", "extra": "val"}
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-		Items:      []ItemInfo{retry},
-		Type:       RequestTypeWrite,
+		Payload:    WritePayload{Object: retry},
 		SenderInfo: ghSender,
 	})
 	assert.True(t, ok, "expected auto-approve rule to match retry request")
@@ -121,25 +118,23 @@ func TestAutoApproveRule_MatchesRetry(t *testing.T) {
 // is not auto-approved, since rules match on the exe (ADR 0005).
 func TestAutoApproveRule_CommSpoofDoesNotMatch(t *testing.T) {
 	tests := []struct {
-		name  string
-		typ   RequestType
-		items []ItemInfo
-		comm  string
-		exe   procutil.Path
+		name    string
+		payload Payload
+		comm    string
+		exe     procutil.Path
 	}{
 		{
-			name:  "get_secret",
-			typ:   RequestTypeGetSecret,
-			items: []ItemInfo{ItemInCollectionForTest("login", "github-token")},
-			comm:  "node",
-			exe:   "/usr/bin/node",
+			name:    "get_secret",
+			payload: GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("login", "github-token")}},
+			comm:    "node",
+			exe:     "/usr/bin/node",
 		},
-		{name: "gpg_sign", typ: RequestTypeGPGSign, comm: "git", exe: "/usr/bin/git"},
+		{name: "gpg_sign", payload: CommitSignInfoForTest("repo", "fix"), comm: "git", exe: "/usr/bin/git"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mgr := NewManagerForTest(ManagerConfig{})
-			genuine := RequestInfo{Type: tt.typ, Items: tt.items, SenderInfo: LocalSenderForTest(tt.comm, tt.exe)}
+			genuine := RequestInfo{Payload: tt.payload, SenderInfo: LocalSenderForTest(tt.comm, tt.exe)}
 			// The user chose "always allow" for the real binary.
 			mustAddRule(t, mgr, &Request{RequestInfo: genuine})
 
@@ -160,15 +155,13 @@ func TestAutoApproveRule_DifferentInvokerNoMatch(t *testing.T) {
 
 	req := &Request{
 		ID:         "req-1",
-		Type:       RequestTypeGetSecret,
-		Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
+		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 		SenderInfo: ghSender,
 	}
 	mustAddRule(t, mgr, req)
 
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-		Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
-		Type:       RequestTypeGetSecret,
+		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 		SenderInfo: LocalSenderForTest("seahorse", "/usr/bin/seahorse"),
 	})
 	assert.False(t, ok, "expected no match for different invoker")
@@ -180,8 +173,7 @@ func TestAutoApproveRule_Expiry(t *testing.T) {
 
 		req := &Request{
 			ID:         "req-1",
-			Type:       RequestTypeGetSecret,
-			Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
+			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 			SenderInfo: ghSender,
 		}
 		mustAddRule(t, mgr, req)
@@ -189,8 +181,7 @@ func TestAutoApproveRule_Expiry(t *testing.T) {
 		time.Sleep(60 * time.Millisecond)
 
 		_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-			Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
-			Type:       RequestTypeGetSecret,
+			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 			SenderInfo: ghSender,
 		})
 		require.False(t, ok, "expected expired rule not to match")
@@ -206,8 +197,7 @@ func TestAutoApproveRule_IntegrationWithRequireApproval(t *testing.T) {
 	item.Attributes = map[string]string{"service": "gh:github.com"}
 	req := &Request{
 		ID:         "req-1",
-		Type:       RequestTypeGetSecret,
-		Items:      []ItemInfo{item},
+		Payload:    GetSecretPayload{Objects: SecretObjects{item}},
 		SenderInfo: ghSender,
 	}
 	mustAddRule(t, mgr, req)
@@ -215,9 +205,7 @@ func TestAutoApproveRule_IntegrationWithRequireApproval(t *testing.T) {
 	retry := ItemInCollectionForTest("default", "i99")
 	retry.Attributes = item.Attributes
 	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
-		Items:      []ItemInfo{retry},
-		Session:    "session",
-		Type:       RequestTypeGetSecret,
+		Payload:    GetSecretPayload{Objects: SecretObjects{retry}},
 		SenderInfo: ghSender,
 	})
 	assert.NoError(t, err, "expected auto-approved")
@@ -228,7 +216,7 @@ func TestAutoApproveRule_ListAndRemove(t *testing.T) {
 
 	req := &Request{
 		ID:         "req-1",
-		Type:       RequestTypeGetSecret,
+		Payload:    GetSecretPayload{},
 		SenderInfo: ghSender,
 	}
 	ruleID := mustAddRule(t, mgr, req)
@@ -247,8 +235,7 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 	item.Attributes = map[string]string{"service": "gh:github.com"}
 	req := &Request{
 		ID:         "req-1",
-		Type:       RequestTypeGetSecret,
-		Items:      []ItemInfo{item},
+		Payload:    GetSecretPayload{Objects: SecretObjects{item}},
 		SenderInfo: ghSender,
 	}
 	mustAddRule(t, mgr, req)
@@ -257,8 +244,7 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 	superset := ItemInCollectionForTest("default", "i2")
 	superset.Attributes = map[string]string{"service": "gh:github.com", "user": "nb"}
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-		Items:      []ItemInfo{superset},
-		Type:       RequestTypeGetSecret,
+		Payload:    GetSecretPayload{Objects: SecretObjects{superset}},
 		SenderInfo: ghSender,
 	})
 	assert.True(t, ok, "expected subset attribute match")
@@ -267,15 +253,14 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 	other := ItemInCollectionForTest("default", "i2")
 	other.Attributes = map[string]string{"service": "other:example.com"}
 	_, ok = mgr.CheckAutoApproveRules(RequestInfo{
-		Items:      []ItemInfo{other},
-		Type:       RequestTypeGetSecret,
+		Payload:    GetSecretPayload{Objects: SecretObjects{other}},
 		SenderInfo: ghSender,
 	})
 	assert.False(t, ok, "expected no match for different attribute value")
 }
 
 func TestAutoApproveRule_AttributeValuesAreLiteral(t *testing.T) {
-	serviceItem := func(service string) ItemInfo {
+	serviceItem := func(service string) SecretObject {
 		item := ItemInCollectionForTest("default", "i1")
 		item.Attributes = map[string]string{"service": service}
 		return item
@@ -284,13 +269,11 @@ func TestAutoApproveRule_AttributeValuesAreLiteral(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 		mustAddRule(t, mgr, &Request{
 			ID:         "req-1",
-			Type:       RequestTypeGetSecret,
-			Items:      []ItemInfo{serviceItem(made)},
+			Payload:    GetSecretPayload{Objects: SecretObjects{serviceItem(made)}},
 			SenderInfo: ghSender,
 		})
 		_, ok := mgr.CheckAutoApproveRules(RequestInfo{
-			Items:      []ItemInfo{serviceItem(asked)},
-			Type:       RequestTypeGetSecret,
+			Payload:    GetSecretPayload{Objects: SecretObjects{serviceItem(asked)}},
 			SenderInfo: ghSender,
 		})
 		return ok
@@ -310,8 +293,7 @@ func TestAutoApproveRule_DedupRefreshesExpiry(t *testing.T) {
 
 		req := &Request{
 			ID:         "req-1",
-			Type:       RequestTypeGetSecret,
-			Items:      []ItemInfo{ItemInCollectionForTest("default", "i1")},
+			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 			SenderInfo: ghSender,
 		}
 
@@ -339,16 +321,14 @@ func TestAutoApproveRule_DifferentAttributesNotDeduped(t *testing.T) {
 	item1.Attributes = map[string]string{"service": "gh:github.com", "username": "nikicat"}
 	req1 := &Request{
 		ID:         "req-1",
-		Type:       RequestTypeWrite,
-		Items:      []ItemInfo{item1},
+		Payload:    WritePayload{Object: item1},
 		SenderInfo: ghSender,
 	}
 	item2 := ItemInCollectionForTest("default", "i2")
 	item2.Attributes = map[string]string{"service": "gh:github.com", "username": ""}
 	req2 := &Request{
 		ID:         "req-2",
-		Type:       RequestTypeWrite,
-		Items:      []ItemInfo{item2},
+		Payload:    WritePayload{Object: item2},
 		SenderInfo: ghSender,
 	}
 
@@ -369,8 +349,7 @@ func TestAutoApproveRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 		item.Attributes = attrs
 		return &Request{
 			ID:         id,
-			Type:       RequestTypeWrite,
-			Items:      []ItemInfo{item},
+			Payload:    WritePayload{Object: item},
 			SenderInfo: ghSender,
 		}
 	}
@@ -389,7 +368,7 @@ func TestAutoApproveRule_RefreshRacesCheck(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	req := &Request{
 		ID:         "req-1",
-		Type:       RequestTypeGetSecret,
+		Payload:    GetSecretPayload{},
 		SenderInfo: ghSender,
 	}
 	scope := mustScope(t, req)
@@ -403,7 +382,7 @@ func TestAutoApproveRule_RefreshRacesCheck(t *testing.T) {
 	})
 	wg.Go(func() {
 		for range 200 {
-			mgr.CheckAutoApproveRules(RequestInfo{Type: RequestTypeGetSecret, SenderInfo: ghSender})
+			mgr.CheckAutoApproveRules(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: ghSender})
 		}
 	})
 	wg.Wait()
@@ -413,7 +392,7 @@ func TestAutoApproveRule_RefreshRacesCheck(t *testing.T) {
 // log record, and both scopes survive a JSON round trip.
 func TestCollectionScope_JSONAndLog(t *testing.T) {
 	for _, scope := range []CollectionScope{AnyCollection, OnlyCollection("login")} {
-		rule := AutoApproveRule{ID: "r", InvokerExe: "/usr/bin/gh", RequestType: RequestTypeGetSecret, Collection: scope}
+		rule := AutoApproveRule{ID: "r", InvokerExe: "/usr/bin/gh", RequestType: RequestTypeGetSecret, Payload: SecretScope{Collection: scope}}
 		data, err := json.Marshal(rule)
 		require.NoError(t, err)
 		var log bytes.Buffer
@@ -423,10 +402,47 @@ func TestCollectionScope_JSONAndLog(t *testing.T) {
 			assert.NotContains(t, log.String(), "collection")
 		} else {
 			assert.Contains(t, string(data), `"collection":"login"`)
-			assert.Contains(t, log.String(), "rule.collection=login")
+			assert.Contains(t, log.String(), "rule.scope.collection=login")
 		}
-		var got AutoApproveRule
+		var got struct {
+			Payload SecretScope `json:"data"`
+		}
 		require.NoError(t, json.Unmarshal(data, &got))
-		assert.Equal(t, scope, got.Collection)
+		assert.Equal(t, scope, got.Payload.Collection)
 	}
+}
+
+// A rule made from a search covers later searches for at least its attributes.
+func TestAutoApproveRule_SearchCoversSameAttributes(t *testing.T) {
+	mgr := NewManagerForTest(ManagerConfig{})
+	search := func(attrs dbustypes.Attributes) RequestInfo {
+		return RequestInfo{Payload: SearchPayload{Attributes: attrs}, SenderInfo: ghSender}
+	}
+	mustAddRule(t, mgr, &Request{RequestInfo: search(dbustypes.Attributes{"service": "gh"})})
+
+	_, ok := mgr.CheckAutoApproveRules(search(dbustypes.Attributes{"service": "gh"}))
+	assert.True(t, ok, "the same search")
+	_, ok = mgr.CheckAutoApproveRules(search(dbustypes.Attributes{"service": "gh", "user": "me"}))
+	assert.True(t, ok, "a narrower search")
+	_, ok = mgr.CheckAutoApproveRules(search(nil))
+	assert.False(t, ok, "a search for everything")
+}
+
+// A rule made from an ssh_sign request covers only the same key for the same
+// host.
+func TestAutoApproveRule_SSHSignCoversKeyAndHost(t *testing.T) {
+	mgr := NewManagerForTest(ManagerConfig{})
+	sign := func(fingerprint string, host *string) RequestInfo {
+		return RequestInfo{Payload: SSHSignPayload{Fingerprint: fingerprint, Destination: host}, SenderInfo: ghSender}
+	}
+	mustAddRule(t, mgr, &Request{RequestInfo: sign("SHA256:a", new("github.com"))})
+
+	_, ok := mgr.CheckAutoApproveRules(sign("SHA256:a", new("github.com")))
+	assert.True(t, ok, "the same key and host")
+	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:b", new("github.com")))
+	assert.False(t, ok, "another key")
+	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", new("evil.example")))
+	assert.False(t, ok, "another host")
+	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", nil))
+	assert.False(t, ok, "an unknown host")
 }

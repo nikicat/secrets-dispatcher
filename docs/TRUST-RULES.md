@@ -155,13 +155,13 @@ downstream named after one fails to load.
 | Field | Notes |
 |---|---|
 | `action` | `approve` · `deny` · `ignore` (`ignore` is valid only for `write`) |
-| `request_types` | `get_secret` · `search` · `delete` · `write` · `unlock` — omit to match all |
+| `request_types` | `get_secret` · `search` · `delete` · `write` · `unlock` — omit to match all, SSH signing included |
 | `client` | glob; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus — omitted, `deny` matches every client and other actions only `local` |
 | `process.exe` | glob; kernel-resolved `/proc/PID/exe` — **preferred** |
 | `process.name` | glob; `comm`, 15-char, spoofable — advisory |
 | `process.args` | glob; matched per cmdline arg — for interpreter-run scripts |
 | `process.cwd` | glob; working directory of any process in the chain |
 | `process.unit` | glob; systemd unit name |
-| `secret.collection` / `secret.label` | glob (for `get_secret` / `delete` / `write`) |
+| `secret.collection` / `secret.label` | glob; a rule with `secret` matches only `get_secret`, `delete`, `write` and `unlock`, and fails to load if its `request_types` name another |
 | `secret.attributes` | subset match; values are globs. A missing attribute counts as empty |
-| `search_attributes` | glob map, for `search` requests; a rule that sets it matches no other request type |
+| `search_attributes` | glob map; a rule with it matches only `search`, and fails to load if its `request_types` name another or it also sets `secret` |

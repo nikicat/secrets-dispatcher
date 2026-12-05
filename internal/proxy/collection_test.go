@@ -5,7 +5,6 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -95,33 +94,5 @@ func TestCollectionTreeParse(t *testing.T) {
 func TestSearchRequest(t *testing.T) {
 	attributes := map[string]string{"service": "gh", "account": "me", "a": ""}
 	got := searchRequest(attributes)
-	want := approval.RequestInfo{
-		Items:   []approval.ItemInfo{{Label: "a=, account=me, service=gh"}},
-		Type:    approval.RequestTypeSearch,
-		Payload: approval.SearchPayload{Attributes: attributes},
-	}
-	assert.Equal(t, want, got)
-	assert.Equal(t, []approval.ItemInfo{{}}, searchRequest(nil).Items, "searchRequest(nil) has one unlabelled item")
-}
-
-func TestSecretObjectWithProperties(t *testing.T) {
-	login := dbustypes.CollectionName("login")
-	obj := secretObject{"/org/freedesktop/secrets/collection/login", &login}
-	got, err := obj.withProperties(map[string]dbus.Variant{
-		dbustypes.ItemLabel:      dbus.MakeVariant("token"),
-		dbustypes.ItemAttributes: dbus.MakeVariant(map[string]string{"service": "gh"}),
-		"Label":                  dbus.MakeVariant("unqualified"),
-	})
-	require.NoError(t, err)
-	assert.Equal(t, approval.ItemInfo{
-		Path:       "/org/freedesktop/secrets/collection/login",
-		Label:      "token",
-		Attributes: map[string]string{"service": "gh"},
-		Collection: &login,
-	}, got)
-
-	_, err = secretObject{path: "/c"}.withProperties(map[string]dbus.Variant{
-		dbustypes.ItemLabel: dbus.MakeVariant(42),
-	})
-	assert.Error(t, err, "a mistyped label")
+	assert.Equal(t, approval.RequestInfo{Payload: approval.SearchPayload{Attributes: attributes}}, got)
 }

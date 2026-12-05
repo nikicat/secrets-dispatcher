@@ -1,10 +1,13 @@
 import { expect, test } from "@playwright/test";
 import {
+  choicesWithAutoApprove,
+  choicesWithoutAutoApprove,
   pendingRequest,
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
 import type {
+  AutoApproveScope,
   HistoryEntry,
   PendingRequest,
   WSSnapshotMessage,
@@ -70,7 +73,7 @@ test.describe("Auto-Approve Rules WebSocket", () => {
             invoker_name: "test-invoker",
             invoker_exe: "/usr/bin/test-invoker",
             request_type: "get_secret",
-            collection: "default",
+            data: { collection: "default" },
             expires_at: expiresAt,
           },
         ],
@@ -96,7 +99,7 @@ test.describe("Auto-Approve Rules WebSocket", () => {
             invoker_name: "ws-invoker",
             invoker_exe: "/usr/bin/ws-invoker",
             request_type: "search",
-            collection: "login",
+            data: { attributes: { service: "login" } },
             expires_at: expiresAt,
           },
         },
@@ -123,7 +126,7 @@ test.describe("Auto-Approve Rules WebSocket", () => {
             invoker_name: "remove-me",
             invoker_exe: "/usr/bin/remove-me",
             request_type: "search",
-            collection: "login",
+            data: { attributes: { service: "login" } },
             expires_at: expiresAt,
           },
         ],
@@ -161,7 +164,7 @@ test.describe("Auto-Approve Rule Reset", () => {
             invoker_name: "reset-invoker",
             invoker_exe: "/usr/bin/reset-invoker",
             request_type: "get_secret",
-            collection: "default",
+            data: { collection: "default" },
             expires_at: initialExpiry,
           },
         ],
@@ -182,7 +185,7 @@ test.describe("Auto-Approve Rule Reset", () => {
         invoker_name: "reset-invoker",
         invoker_exe: "/usr/bin/reset-invoker",
         request_type: "get_secret",
-        collection: "default",
+        data: { collection: "default" },
         expires_at: resetExpiry,
       },
     });
@@ -208,6 +211,7 @@ test.describe("Auto-Approve Rule Reset", () => {
             invoker_name: "tick-invoker",
             invoker_exe: "/usr/bin/tick-invoker",
             request_type: "search",
+            data: {},
             expires_at: initialExpiry,
           },
         ],
@@ -224,6 +228,7 @@ test.describe("Auto-Approve Rule Reset", () => {
         invoker_name: "tick-invoker",
         invoker_exe: "/usr/bin/tick-invoker",
         request_type: "search",
+        data: {},
         expires_at: resetExpiry,
       },
     });
@@ -255,6 +260,7 @@ test.describe("Auto-Approve Rule Timer", () => {
             invoker_name: "timer-test",
             invoker_exe: "/usr/bin/timer-test",
             request_type: "get_secret",
+            data: {},
             expires_at: expiresAt,
           },
         ],
@@ -287,6 +293,7 @@ test.describe("Auto-Approve Rule Timer", () => {
             invoker_name: "expiring-test",
             invoker_exe: "/usr/bin/expiring-test",
             request_type: "get_secret",
+            data: {},
             expires_at: expiresAt,
           },
         ],
@@ -303,7 +310,7 @@ test.describe("Auto-Approve Rule Timer", () => {
 test.describe("Approve and auto-approve", () => {
   const localAndRemote = () => [
     pendingRequest({ id: "local-req" }),
-    pendingRequest({ id: "remote-req", auto_approve_scope: undefined }),
+    pendingRequest({ id: "remote-req", choices: choicesWithoutAutoApprove }),
   ];
 
   test("is offered only on a request a rule could match", async ({ page }) => {
@@ -353,13 +360,16 @@ test.describe("Approve and auto-approve", () => {
     page,
   }) => {
     const expiresAt = new Date(Date.now() + 90_000).toISOString();
-    const scope = (exe: string) => ({
+    const scope = (exe: string): AutoApproveScope => ({
       invoker_exe: exe,
       request_type: "get_secret",
-      collection: "default",
+      data: { collection: "default" },
     });
     const cancelled = (id: string, exe: string): HistoryEntry => ({
-      request: pendingRequest({ id, auto_approve_scope: scope(exe) }),
+      request: pendingRequest({
+        id,
+        choices: choicesWithAutoApprove(scope(exe)),
+      }),
       resolution: "cancelled",
       resolved_at: new Date().toISOString(),
     });

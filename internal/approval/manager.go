@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -60,52 +60,6 @@ func (IgnoreEvents) RequestEnded(HistoryEntry)   {}
 func (IgnoreEvents) RuleAdded(AutoApproveRule)   {}
 func (IgnoreEvents) RuleRemoved(AutoApproveRule) {}
 
-// One object that a request is about. Path is the D-Bus path of a Secret
-// Service item or collection, or the fingerprint of an ssh_sign key. The item
-// of a gpgsign or search request has only a Label.
-type ItemInfo struct {
-	Path       string
-	Label      string
-	Attributes dbustypes.Attributes
-	// Nil for an item that no collection holds, such as an ssh_sign key.
-	Collection *dbustypes.CollectionName
-}
-
-// Returns the item's label, or its path when it has no label.
-func (i ItemInfo) DisplayLabel() string {
-	if i.Label != "" {
-		return i.Label
-	}
-	return i.Path
-}
-
-// The item attributes of an ssh_sign item: the key's fingerprint and the host
-// the request is for. Trust rules can match them like any other item attribute.
-const (
-	sshFingerprintAttr = "fingerprint"
-	sshDestinationAttr = "destination"
-)
-
-// Returns the item of an ssh_sign request for the key with the given
-// fingerprint, labelled with the key's comment or else the fingerprint.
-func SSHSignItem(fingerprint, comment string, destination *string) ItemInfo {
-	label := comment
-	if label == "" {
-		label = fingerprint
-	}
-	attrs := dbustypes.Attributes{sshFingerprintAttr: fingerprint}
-	if destination != nil {
-		attrs[sshDestinationAttr] = *destination
-	}
-	return ItemInfo{Path: fingerprint, Label: label, Attributes: attrs}
-}
-
-// Returns the host an SSH sign request's item is for, or "" when the client
-// did not say.
-func (i ItemInfo) SSHDestination() string {
-	return i.Attributes[sshDestinationAttr]
-}
-
 type RequestType string
 
 const (
@@ -117,61 +71,27 @@ const (
 	RequestTypeUnlock    RequestType = "unlock"
 )
 
-// Checks whether a recent approval of the same items may answer a request of
-// type t. Delete and write requests always ask, since each one changes the
-// keyring.
-func (t RequestType) cacheable() bool {
-	return t != RequestTypeDelete && t != RequestTypeWrite
-}
-
-// What a caller knows about one secret access request before the manager
-// decides on it.
+// What a caller knows about one request before the manager decides on it: the
+// envelope and the payload of its kind (ADR 0015).
 type RequestInfo struct {
-	Items      []ItemInfo
-	Session    dbus.ObjectPath
-	Type       RequestType
 	SenderInfo SenderInfo
-	// Nil for a type of request that carries no Payload.
-	Payload Payload
+	Payload    Payload
 }
 
-// The data that only one type of request carries. A request's Type alone
-// decides what the request is, and a payload of another type reads as no
-// payload.
-type Payload interface {
-	// Returns the type of request that carries the payload.
-	requestType() RequestType
-}
-
-// What a search request searches for.
-type SearchPayload struct {
-	Attributes dbustypes.Attributes
-}
-
-func (SearchPayload) requestType() RequestType { return RequestTypeSearch }
-
-func (*GPGSignInfo) requestType() RequestType { return RequestTypeGPGSign }
-
-// Returns the payload of type P that a request of type t carries, or false
-// when it carries none.
-func payloadAs[P Payload](t RequestType, p Payload) (P, bool) {
-	if v, ok := p.(P); ok && v.requestType() == t {
-		return v, true
-	}
-	var zero P
-	return zero, false
-}
+// Returns the request's type, which its payload decides.
+func (info RequestInfo) Type() RequestType { return info.Payload.Type() }
 
 // Returns the signing context of a gpg_sign request, or false for any other
 // request.
 func (info RequestInfo) GPGSign() (*GPGSignInfo, bool) {
-	sign, ok := payloadAs[*GPGSignInfo](info.Type, info.Payload)
+	sign, ok := info.Payload.(*GPGSignInfo)
 	return sign, ok && sign != nil
 }
 
 // Returns what a search request searches for, or false for any other request.
 func (info RequestInfo) Search() (SearchPayload, bool) {
-	return payloadAs[SearchPayload](info.Type, info.Payload)
+	search, ok := info.Payload.(SearchPayload)
+	return search, ok
 }
 
 // Returns a new record of the request, created now.
@@ -237,18 +157,7 @@ func (r *Request) AutoApproveScope() (AutoApproveScope, error) {
 	if !ok {
 		return AutoApproveScope{}, ErrNotAutoApprovable
 	}
-	scope := AutoApproveScope{InvokerExe: exe, RequestType: r.Type}
-
-	if len(r.Items) > 0 {
-		if name := r.Items[0].Collection; name != nil {
-			scope.Collection = OnlyCollection(*name)
-		}
-		scope.Attributes = r.Items[0].Attributes
-	}
-	if search, ok := r.Search(); ok && len(search.Attributes) > 0 {
-		scope.Attributes = search.Attributes
-	}
-	return scope, nil
+	return AutoApproveScope{InvokerExe: exe, RequestType: r.Type(), Payload: r.Payload.autoApproveScope()}, nil
 }
 
 type Resolution string
@@ -318,19 +227,73 @@ type AutoApproveRule struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// The requests that an auto-approve rule covers.
+// The requests that an auto-approve rule covers: those of its type from its
+// invoker, whose payload its PayloadScope covers.
 type AutoApproveScope struct {
-	InvokerExe  procutil.Path        `json:"invoker_exe,omitempty"`
-	RequestType RequestType          `json:"request_type"`
-	Collection  CollectionScope      `json:"collection,omitzero"`
-	Attributes  dbustypes.Attributes `json:"attributes,omitempty"`
+	InvokerExe  procutil.Path `json:"invoker_exe,omitempty"`
+	RequestType RequestType   `json:"request_type"`
+	Payload     PayloadScope  `json:"data"`
+}
+
+// The scope decoders by request type.
+var scopeDecoders = map[RequestType]func([]byte) (PayloadScope, error){
+	RequestTypeGetSecret: decodeScope[SecretScope],
+	RequestTypeUnlock:    decodeScope[SecretScope],
+	RequestTypeWrite:     decodeScope[SecretScope],
+	RequestTypeDelete:    decodeScope[SecretScope],
+	RequestTypeSearch:    decodeScope[SearchScope],
+	RequestTypeSSHSign:   decodeScope[SSHSignScope],
+	RequestTypeGPGSign:   decodeScope[GPGSignScope],
+}
+
+func decodeScope[S PayloadScope](data []byte) (PayloadScope, error) {
+	var s S
+	err := json.Unmarshal(data, &s)
+	return s, err
+}
+
+// Decodes the payload scope as the request type says, and keeps the scope of a
+// type that this build does not know as it was sent. Errors when the scope
+// does not decode as its type's.
+func (s *AutoApproveScope) UnmarshalJSON(data []byte) error {
+	type plain AutoApproveScope
+	w := struct {
+		*plain
+		Payload json.RawMessage `json:"data"`
+	}{plain: (*plain)(s)}
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
+	}
+	decode, ok := scopeDecoders[s.RequestType]
+	if !ok {
+		s.Payload = otherScope(w.Payload)
+		return nil
+	}
+	scope, err := decode(w.Payload)
+	if err != nil {
+		return fmt.Errorf("scope of %s requests: %w", s.RequestType, err)
+	}
+	s.Payload = scope
+	return nil
 }
 
 func (s AutoApproveScope) Equal(o AutoApproveScope) bool {
-	return s.InvokerExe == o.InvokerExe &&
-		s.RequestType == o.RequestType &&
-		s.Collection == o.Collection &&
-		maps.Equal(s.Attributes, o.Attributes)
+	return s.InvokerExe == o.InvokerExe && s.RequestType == o.RequestType && reflect.DeepEqual(s.Payload, o.Payload)
+}
+
+// Decodes the scope as AutoApproveScope.UnmarshalJSON does, which would
+// otherwise take the whole decode and drop the rule's own fields.
+func (r *AutoApproveRule) UnmarshalJSON(data []byte) error {
+	var own struct {
+		ID          AutoApproveRuleID `json:"id"`
+		InvokerName string            `json:"invoker_name"`
+		ExpiresAt   time.Time         `json:"expires_at"`
+	}
+	if err := json.Unmarshal(data, &own); err != nil {
+		return err
+	}
+	r.ID, r.InvokerName, r.ExpiresAt = own.ID, own.InvokerName, own.ExpiresAt
+	return json.Unmarshal(data, &r.AutoApproveScope)
 }
 
 func (r AutoApproveRule) LogValue() slog.Value {
@@ -338,7 +301,7 @@ func (r AutoApproveRule) LogValue() slog.Value {
 		slog.Any("rule_id", r.ID),
 		slog.String("invoker", r.InvokerName),
 		slog.Any("type", r.RequestType),
-		slog.Any("collection", r.Collection),
+		slog.Any("scope", r.Payload),
 		slog.Time("expires_at", r.ExpiresAt),
 	}
 	return slog.GroupValue(attrs...)
@@ -349,26 +312,10 @@ func (r AutoApproveRule) expired(now time.Time) bool {
 	return !r.ExpiresAt.After(now)
 }
 
-// Checks whether the scope covers the given request. Like an approve trust
-// rule, it must cover every item of the request (ADR 0005). A request with no
-// items matches only a scope with no collection and no attributes.
+// Checks whether the scope covers the given request.
 func (s AutoApproveScope) matches(info RequestInfo) bool {
 	exe, ok := info.SenderInfo.invokerExe()
-	if !ok || s.InvokerExe != exe || s.RequestType != info.Type {
-		return false
-	}
-	if len(info.Items) == 0 {
-		return s.Collection == AnyCollection && len(s.Attributes) == 0
-	}
-	for _, it := range info.Items {
-		if !s.Collection.covers(it) {
-			return false
-		}
-		if !it.Attributes.Contain(s.Attributes) {
-			return false
-		}
-	}
-	return true
+	return ok && s.InvokerExe == exe && s.RequestType == info.Type() && s.Payload.covers(info.Payload)
 }
 
 // The collections whose items an auto-approve rule covers. AnyCollection covers
@@ -385,12 +332,12 @@ func OnlyCollection(name dbustypes.CollectionName) CollectionScope {
 	return CollectionScope{name: name, only: true}
 }
 
-// Checks whether the given item lies in a collection that the scope covers.
-func (c CollectionScope) covers(item ItemInfo) bool {
+// Checks whether the given object lies in a collection that the scope covers.
+func (c CollectionScope) covers(obj SecretObject) bool {
 	if !c.only {
 		return true
 	}
-	return item.Collection != nil && *item.Collection == c.name
+	return obj.Collection != nil && *obj.Collection == c.name
 }
 
 // Returns the collection name, or for AnyCollection an empty group, which slog
@@ -559,8 +506,8 @@ func (m *Manager) AddHistoryEntry(entry HistoryEntry) {
 	m.pushHistory(entry)
 }
 
-// Blocks until the user decides, unless the approval cache or a rule decides
-// first (ADR 0004). Reports whether the user approved at a prompt. Errors with
+// Blocks until the user decides, unless a rule decides first (ADR 0004).
+// Reports whether the user approved at a prompt. Errors with
 // ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the context's error.
 func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (prompted bool, err error) {
 	if m.disabled {
@@ -570,10 +517,6 @@ func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (prompt
 	if m.dropsChromeDummyWrite(info) {
 		m.record(ResolutionIgnored, info)
 		return false, ErrIgnored
-	}
-
-	if m.cache.covers(info) {
-		return false, nil
 	}
 
 	if rule, ok := m.CheckAutoApproveRules(info); ok {
@@ -591,6 +534,15 @@ func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (prompt
 		return false, ctx.Err()
 	}
 	return entry.Resolution.Approves(), entry.Resolution.err()
+}
+
+// Requires approval of the read as RequireApproval does, unless the sender
+// recently had every object it reads approved (ADR 0004).
+func (m *Manager) RequireRead(ctx context.Context, sender SenderInfo, read GetSecretPayload) (prompted bool, err error) {
+	if m.cache.covers(sender, read.Objects.Paths()) {
+		return false, nil
+	}
+	return m.RequireApproval(ctx, RequestInfo{SenderInfo: sender, Payload: read})
 }
 
 // Creates a pending request that expires after the manager's timeout
@@ -691,7 +643,15 @@ func (m *Manager) Pending() []Pending {
 // Approves the pending request with the given id and caches the approval of its
 // items. Errors with ErrNotFound when no such request is pending.
 func (m *Manager) Approve(id RequestID) error {
-	return m.resolve(id, ResolutionApproved, nil, m.cache.putRequest)
+	return m.resolve(id, ResolutionApproved, nil, m.cacheApproval)
+}
+
+// Records the user's approval of the objects that the request names, so that
+// the sender's reads of them need no prompt for a while (ADR 0004).
+func (m *Manager) cacheApproval(req *Request) {
+	if secret, ok := req.Payload.(secretPayload); ok {
+		m.cache.record(req.SenderInfo, secret.objects().Paths()...)
+	}
 }
 
 // Approves the request as Approve does, errors included, and adds an
@@ -703,7 +663,7 @@ func (m *Manager) ApproveAndAutoApprove(id RequestID) error {
 		scope, err = req.AutoApproveScope()
 		return err
 	}, func(req *Request) {
-		m.cache.putRequest(req)
+		m.cacheApproval(req)
 		m.AddAutoApproveRule(scope, req.SenderInfo.InvokerName)
 	})
 }
@@ -755,8 +715,8 @@ func (m *Manager) ApproveGPGSign(id RequestID, res GPGResult) error {
 
 // Caches an approval of the item at the given path for the given sender, as if
 // the user had approved it.
-func (m *Manager) CacheItemForSender(senderInfo SenderInfo, itemPath string) {
-	m.cache.put(senderInfo, itemPath)
+func (m *Manager) CacheItemForSender(senderInfo SenderInfo, itemPath dbus.ObjectPath) {
+	m.cache.record(senderInfo, itemPath)
 }
 
 // Claims the given client name for a bus. Reports false when another bus
@@ -883,7 +843,7 @@ func (m *Manager) CheckTrustedSigner(info RequestInfo) bool {
 		return false
 	}
 	return slices.ContainsFunc(m.trustedSigners, func(ts TrustedSigner) bool {
-		return ts.matches(info.SenderInfo.ProcessChain, sign.RepoName, sign.Signed().Details)
+		return ts.matches(info.SenderInfo.ProcessChain, sign.RepoName, sign.Signed())
 	})
 }
 
@@ -916,12 +876,8 @@ const chromeDummySchema = "_chrome_dummy_schema_for_unlocking"
 
 // Checks whether the manager drops the request as a Chrome dummy secret write.
 func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
-	if !m.ignoreChromeDummy || info.Type != RequestTypeWrite {
-		return false
-	}
-	return slices.ContainsFunc(info.Items, func(item ItemInfo) bool {
-		return item.Attributes["xdg:schema"] == chromeDummySchema
-	})
+	write, ok := info.Payload.(WritePayload)
+	return ok && m.ignoreChromeDummy && write.Object.Attributes["xdg:schema"] == chromeDummySchema
 }
 
 // Records a request that is served without a prompt, as a matching trust rule

@@ -24,7 +24,7 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
-  import { senderDisplayName } from "./lib/sender";
+  import { scopeProps, secretObjects } from "./lib/payload";
 
   let authState = $state<AuthState>("checking");
   let requests = $state<PendingRequest[]>([]);
@@ -356,10 +356,11 @@
 
   function autoApproveKey(e: HistoryEntry): string {
     const type = e.request.type;
-    const invoker = e.request.sender_info
-      ? senderDisplayName(e.request.sender_info)
-      : "";
-    const items = e.request.items.map((i) => i.path).join("\0");
+    const invoker = e.request.requester.name;
+    const objects = secretObjects(e.request);
+    const items = objects.length
+      ? objects.map((o) => o.path).join("\0")
+      : e.request.summary;
     return `${type}\0${invoker}\0${items}`;
   }
 
@@ -514,11 +515,7 @@
                     </button>
                   </div>
                 </div>
-                <PropsTable
-                  process={rule.invoker_name}
-                  collection={rule.collection}
-                  attributes={rule.attributes}
-                />
+                <PropsTable process={rule.invoker_name} {...scopeProps(rule)} />
               </li>
             {/each}
           </ul>

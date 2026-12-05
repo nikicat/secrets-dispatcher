@@ -9,13 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
-	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
 type Client struct {
@@ -26,46 +22,19 @@ func NewClient(serverAddr config.ListenAddr, token config.AuthToken) *Client {
 	return &Client{api: apiclient.New(serverAddr.BaseURL(), token, &http.Client{Timeout: 10 * time.Second})}
 }
 
-// The metadata of a secret item.
-type ItemInfo struct {
-	Path       string                    `json:"path"`
-	Label      string                    `json:"label"`
-	Attributes dbustypes.Attributes      `json:"attributes"`
-	Collection *dbustypes.CollectionName `json:"collection,omitempty"`
-}
-
-// Returns the item's label, or its path when it has no label.
-func (i ItemInfo) DisplayLabel() string {
-	if i.Label != "" {
-		return i.Label
-	}
-	return i.Path
-}
-
-type GPGSignInfo struct {
-	RepoName     approval.RepoName    `json:"repo_name"`
-	Kind         approval.GPGSignKind `json:"kind"`
-	CommitMsg    string               `json:"commit_msg"`
-	Author       string               `json:"author"`
-	Committer    string               `json:"committer"`
-	KeyID        approval.GPGKeyID    `json:"key_id"`
-	ChangedFiles []string             `json:"changed_files"`
-	ParentHash   approval.ObjectHash  `json:"parent_hash,omitempty"`
-	TagName      approval.TagName     `json:"tag_name,omitempty"`
-	Target       approval.ObjectHash  `json:"target,omitempty"`
-	Pushee       approval.RemoteURL   `json:"pushee,omitempty"`
-}
-
+// A request as the daemon's API sends it (ADR 0016).
 type RequestRecord struct {
-	ID               approval.RequestID   `json:"id"`
-	Client           approval.ClientName  `json:"client"`
-	Items            []ItemInfo           `json:"items"`
-	Session          dbus.ObjectPath      `json:"session"`
-	CreatedAt        time.Time            `json:"created_at"`
-	Type             approval.RequestType `json:"type"`
-	SearchAttributes dbustypes.Attributes `json:"search_attributes,omitempty"`
-	GPGSignInfo      *GPGSignInfo         `json:"gpg_sign_info,omitempty"`
-	SenderInfo       sender.Info          `json:"sender_info"`
+	ID        approval.RequestID   `json:"id"`
+	CreatedAt time.Time            `json:"created_at"`
+	Type      approval.RequestType `json:"type"`
+	Requester approval.Requester   `json:"requester"`
+	// One line of plain text that describes the request.
+	Summary string `json:"summary"`
+	// Plain text that describes the request in full.
+	Description string `json:"description"`
+	// The payload of Type, which the CLI shows only in its JSON output.
+	Data    json.RawMessage   `json:"data"`
+	Choices []approval.Choice `json:"choices"`
 }
 
 type PendingEntry struct {

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
@@ -20,11 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The proxy client, its socket and the D-Bus session that the fixtures report.
+// The proxy client and its socket that the fixtures report.
 const (
-	testClient  approval.ClientName = "test-client"
-	testSocket  unixsock.Path       = "/path/to/socket"
-	testSession dbus.ObjectPath     = "/session/1"
+	testClient approval.ClientName = "test-client"
+	testSocket unixsock.Path       = "/path/to/socket"
 )
 
 // Mints a live browser session on auth and returns its "session=<id>" Cookie
@@ -81,12 +79,12 @@ func (p pendingRequest) wait(t *testing.T) error {
 	return testutil.Recv(t, p.done, time.Second, "RequireApproval did not unblock")
 }
 
-// Starts a get_secret request from testClient for items on testSession in the
+// Starts a get_secret request from testClient for items in the
 // background, and returns the channel that receives RequireApproval's error.
-func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.ItemInfo) <-chan error {
+func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.SecretObject) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		_, err := mgr.RequireApproval(ctx, approval.RequestInfo{Items: items, Session: testSession, Type: approval.RequestTypeGetSecret, SenderInfo: approval.SenderInfo{Client: testClient}})
+		_, err := mgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}, SenderInfo: approval.SenderInfo{Client: testClient}})
 		done <- err
 	}()
 	return done
@@ -94,7 +92,7 @@ func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.
 
 // Starts a request as startRequest does, and returns once mgr lists it as
 // pending. The request is cancelled when the test ends.
-func startPending(t *testing.T, mgr *approval.Manager, items ...approval.ItemInfo) pendingRequest {
+func startPending(t *testing.T, mgr *approval.Manager, items ...approval.SecretObject) pendingRequest {
 	t.Helper()
 	done := startRequest(t.Context(), mgr, items...)
 	var id approval.RequestID
@@ -152,7 +150,7 @@ func TestHandlePendingList_WithRequests(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
 
-	startPending(t, mgr, approval.ItemInfo{Path: "/test/item1"}, approval.ItemInfo{Path: "/test/item2"})
+	startPending(t, mgr, approval.SecretObject{Path: "/test/item1"}, approval.SecretObject{Path: "/test/item2"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending", nil)
 	rr := httptest.NewRecorder()
@@ -164,16 +162,16 @@ func TestHandlePendingList_WithRequests(t *testing.T) {
 	require.Len(t, resp.Requests, 1)
 
 	r := resp.Requests[0]
-	assert.Equal(t, testClient, r.Client)
-	assert.Len(t, r.Items, 2)
-	assert.Equal(t, testSession, r.Session)
+	assert.Equal(t, testClient, r.Requester.SenderInfo().Client)
+	get := r.Data.(approval.GetSecretPayload)
+	assert.Len(t, get.Objects, 2)
 }
 
 func TestHandleApprove_Success(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
 
-	pending := startPending(t, mgr, approval.ItemInfo{Path: "/test/item"})
+	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/approve", nil)
 	rr := httptest.NewRecorder()
@@ -213,7 +211,7 @@ func TestHandleDeny_Success(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
 
-	pending := startPending(t, mgr, approval.ItemInfo{Path: "/test/item"})
+	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/deny", nil)
 	rr := httptest.NewRecorder()
@@ -231,7 +229,7 @@ func TestHandleCancel_Success(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
 
-	pending := startPending(t, mgr, approval.ItemInfo{Path: "/test/item"})
+	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/cancel", nil)
 	rr := httptest.NewRecorder()
@@ -282,7 +280,7 @@ func TestHandleLog_WithHistory(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
 
-	pending := startPending(t, mgr, approval.ItemInfo{Path: "/test/item", Label: "Test Item"})
+	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item", Label: "Test Item"})
 
 	// Approve the request
 	require.NoError(t, mgr.Approve(pending.ID))
@@ -300,7 +298,7 @@ func TestHandleLog_WithHistory(t *testing.T) {
 	entry := resp.Entries[0]
 	assert.Equal(t, approval.ResolutionApproved, entry.Resolution)
 	assert.Equal(t, pending.ID, entry.Request.ID)
-	assert.Equal(t, testClient, entry.Request.Client)
+	assert.Equal(t, testClient, entry.Request.Requester.SenderInfo().Client)
 }
 
 func TestExtractRequestID(t *testing.T) {

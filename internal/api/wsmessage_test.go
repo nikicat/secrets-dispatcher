@@ -20,10 +20,8 @@ func goldenRequest() *approval.Request {
 	item.Label = "Token"
 	return &approval.Request{
 		ID:         "req-1",
-		Items:      []approval.ItemInfo{item},
-		Session:    "/session/1",
+		Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{item}},
 		CreatedAt:  goldenTime,
-		Type:       approval.RequestTypeGetSecret,
 		SenderInfo: approval.SenderInfo{Client: "laptop"},
 	}
 }
@@ -39,19 +37,19 @@ func goldenEnd(res approval.Resolution) []WSMessage {
 func TestWSMessage_JSON(t *testing.T) {
 	pending := approval.Pending{Request: goldenRequest(), ExpiresAt: goldenTime.Add(time.Minute)}
 	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Resolution: approval.ResolutionApproved, ResolvedAt: goldenTime})
-	rule := approval.AutoApproveRule{ID: "rule-1", InvokerName: "gh", InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeGetSecret, Collection: approval.OnlyCollection("default"), ExpiresAt: goldenTime}
+	rule := approval.AutoApproveRule{ID: "rule-1", InvokerName: "gh", InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeGetSecret, Payload: approval.SecretScope{Collection: approval.OnlyCollection("default")}, ExpiresAt: goldenTime}
 	client := proxy.ClientInfo{Name: "laptop", SocketPath: "/run/laptop.sock"}
 	signed := goldenRequest()
-	signed.Type = approval.RequestTypeGPGSign
+	signed.Payload = approval.CommitSignInfoForTest("repo", "fix")
 	signed.GPGResult = approval.GPGResult{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED")}
 	signedEnd := endedMessages(approval.HistoryEntry{Request: signed, Resolution: approval.ResolutionAutoApproved, ResolvedAt: goldenTime})
 
 	const (
 		// The golden request's object without its closing brace.
-		recordJSON  = `{"id":"req-1","client":"laptop","items":[{"path":"/org/freedesktop/secrets/collection/default/1","label":"Token","attributes":null,"collection":"default"}],"session":"/session/1","created_at":"2026-11-21T12:00:00Z","type":"get_secret","sender_info":{"pid":0,"invoker_name":""}`
+		recordJSON  = `{"id":"req-1","created_at":"2026-11-21T12:00:00Z","type":"get_secret","requester":{"type":"remote","name":"laptop","pid":0,"invoker_name":""},"summary":"Token","description":"Collection: default\nItem: Token\nPath: /org/freedesktop/secrets/collection/default/1","data":{"objects":[{"path":"/org/freedesktop/secrets/collection/default/1","collection":"default","label":"Token"}]},"choices":[{"id":"approve"},{"id":"deny"}]`
 		pendingJSON = recordJSON + `,"expires_at":"2026-11-21T12:01:00Z"}`
 		entryJSON   = `{"request":` + recordJSON + `},"resolution":"approved","resolved_at":"2026-11-21T12:00:00Z"}`
-		ruleJSON    = `{"id":"rule-1","invoker_name":"gh","invoker_exe":"/usr/bin/gh","request_type":"get_secret","collection":"default","expires_at":"2026-11-21T12:00:00Z"}`
+		ruleJSON    = `{"id":"rule-1","invoker_name":"gh","invoker_exe":"/usr/bin/gh","request_type":"get_secret","data":{"collection":"default"},"expires_at":"2026-11-21T12:00:00Z"}`
 		clientJSON  = `{"name":"laptop","socket_path":"/run/laptop.sock"}`
 	)
 	tests := []struct {

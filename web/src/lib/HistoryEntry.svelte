@@ -2,13 +2,17 @@
   import type { ComponentProps } from "svelte";
   import type {
     HistoryEntry as HistoryEntryType,
-    RequestRecord,
     AutoApproveRule,
-    AutoApproveScope,
   } from "./types";
   import ProcessChain from "./ProcessChain.svelte";
   import PropsTable from "./PropsTable.svelte";
-  import { senderDisplayName } from "./sender";
+  import {
+    autoApproveScope,
+    scopeEqual,
+    secretObjects,
+    typeLabel,
+  } from "./payload";
+  import { requesterText } from "./requester";
 
   interface Props {
     entry: HistoryEntryType;
@@ -45,90 +49,26 @@
     }
   }
 
-  function formatSenderInfo(entry: HistoryEntryType): string {
-    const info = entry.request.sender_info;
-    if (!info) {
-      return entry.request.client;
-    }
-
-    // Prefix with repo for gpg_sign
-    const repoPrefix =
-      entry.request.type === "gpg_sign" && entry.request.gpg_sign_info
-        ? entry.request.gpg_sign_info.repo_name + " · "
-        : "";
-
-    const user = info.uid !== undefined ? `UID ${info.uid}` : "";
-
-    // If we have a process or unit name, show that with user
-    const name = senderDisplayName(info);
-    if (name) {
-      return repoPrefix + (user ? `${name} (${user})` : name);
-    }
-
-    // Fall back to user with PID
-    if (info.pid && user) {
-      return repoPrefix + `${user} (PID ${info.pid})`;
-    }
-
-    // Fall back to just PID
-    if (info.pid) {
-      return repoPrefix + `PID ${info.pid}`;
-    }
-
-    // Fall back to client name
-    return repoPrefix + entry.request.client;
-  }
-
-  function historyItemsSummary(request: RequestRecord): string {
-    if (request.type === "gpg_sign" && request.gpg_sign_info) {
-      return request.gpg_sign_info.commit_msg.split("\n")[0];
-    }
-    return request.items.map((i) => i.label || i.path).join(", ");
-  }
-
   type Attributes = Record<string, string>;
 
   const request = $derived(entry.request);
-  const firstItem = $derived(request.items.at(0));
+  const firstItem = $derived(secretObjects(request).at(0));
 
   function nonEmpty(attrs: Attributes | undefined): Attributes | undefined {
     return attrs && Object.keys(attrs).length > 0 ? attrs : undefined;
   }
 
   const tableProps: ComponentProps<typeof PropsTable> = $derived({
-    process:
-      (request.sender_info && senderDisplayName(request.sender_info)) ||
-      undefined,
+    process: request.requester.name || undefined,
     collection: firstItem?.collection,
     attributes:
-      nonEmpty(request.search_attributes) ?? nonEmpty(firstItem?.attributes),
+      (request.type === "search"
+        ? nonEmpty(request.data.attributes)
+        : undefined) ?? nonEmpty(firstItem?.attributes),
   });
 
-  function attributesEqual(
-    a: Attributes | undefined,
-    b: Attributes | undefined,
-  ): boolean {
-    const aa = a ?? {};
-    const bb = b ?? {};
-    const keysA = Object.keys(aa);
-    const keysB = Object.keys(bb);
-    if (keysA.length !== keysB.length) return false;
-    return keysA.every((k) => aa[k] === bb[k]);
-  }
-
-  // Mirrors Go AutoApproveScope.Equal, which decides whether approving the
-  // request resets a rule's timer or adds a rule.
-  function scopeEqual(a: AutoApproveScope, b: AutoApproveScope): boolean {
-    return (
-      a.invoker_exe === b.invoker_exe &&
-      a.request_type === b.request_type &&
-      a.collection === b.collection &&
-      attributesEqual(a.attributes, b.attributes)
-    );
-  }
-
   const hasMatchingRule = $derived.by(() => {
-    const scope = request.auto_approve_scope;
+    const scope = autoApproveScope(request);
     return !!scope && autoApproveRules.some((r) => scopeEqual(r, scope));
   });
 </script>
@@ -137,21 +77,7 @@
   <div class="history-entry-header">
     <div class="history-entry-badges">
       <span class="history-type history-type--{entry.request.type}">
-        {#if entry.request.type === "gpg_sign"}
-          GPG Sign
-        {:else if entry.request.type === "search"}
-          Search
-        {:else if entry.request.type === "delete"}
-          Delete
-        {:else if entry.request.type === "write"}
-          Write
-        {:else if entry.request.type === "unlock"}
-          Unlock
-        {:else if entry.request.type === "ssh_sign"}
-          SSH Sign
-        {:else}
-          Secret
-        {/if}
+        {typeLabel(entry.request.type)}
       </span>
       <span class="history-resolution {resolutionClass(entry.resolution)}"
         >{entry.resolution}</span
@@ -168,14 +94,14 @@
     >
   </div>
   <div class="history-entry-details">
-    <span class="history-items">{historyItemsSummary(entry.request)}</span>
+    <span class="history-items">{entry.request.summary}</span>
     <ProcessChain
-      chain={entry.request.sender_info?.process_chain ?? []}
-      fallbackText={formatSenderInfo(entry)}
+      chain={entry.request.requester.process_chain ?? []}
+      fallbackText={requesterText(entry.request.requester)}
     />
   </div>
   <PropsTable {...tableProps} />
-  {#if entry.resolution === "cancelled" && request.auto_approve_scope}
+  {#if entry.resolution === "cancelled" && autoApproveScope(request)}
     <button
       class="btn-auto-approve"
       onclick={() => onAutoApprove(entry.request.id)}

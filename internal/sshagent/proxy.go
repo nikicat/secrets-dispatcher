@@ -61,16 +61,11 @@ func (p *proxyAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.S
 
 func (p *proxyAgent) signWithApproval(key ssh.PublicKey, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
 	fingerprint := ssh.FingerprintSHA256(key)
-	comment := p.findKeyComment(key)
-	item := approval.SSHSignItem(fingerprint, comment, p.destination)
+	sign := approval.SSHSignPayload{Fingerprint: fingerprint, Comment: p.findKeyComment(key), Destination: p.destination}
 
-	p.logger.Info("sign request received",
-		"fingerprint", fingerprint,
-		"comment", comment,
-		"destination", item.SSHDestination(),
-		"invoker", p.senderInfo.InvokerName)
+	p.logger.Info("sign request received", "key", sign.Summary(), "fingerprint", fingerprint, "invoker", p.senderInfo.InvokerName)
 
-	info := approval.RequestInfo{Items: []approval.ItemInfo{item}, Type: approval.RequestTypeSSHSign, SenderInfo: p.senderInfo}
+	info := approval.RequestInfo{Payload: sign, SenderInfo: p.senderInfo}
 	if _, err := p.approval.RequireApproval(context.TODO(), info); err != nil {
 		p.logger.Info("sign request denied", "fingerprint", fingerprint, "error", err)
 		return nil, fmt.Errorf("sign request denied: %w", err)

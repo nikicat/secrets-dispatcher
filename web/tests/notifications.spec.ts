@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   pendingRequest,
+  secretKind,
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
@@ -118,9 +119,13 @@ test.describe("Browser Notifications", () => {
     await openWithRequests(page, HIDDEN_GRANTED, [
       pendingRequest({
         id: "test-123",
-        client: "my-app",
-        items: [{ path: "/secrets/api-key", label: "API Key", attributes: {} }],
-        sender_info: {
+        ...secretKind("get_secret", {
+          path: "/secrets/api-key",
+          label: "API Key",
+          attributes: {},
+        }),
+        summary: "API Key",
+        requester: {
           pid: 1234,
           invoker_name: "",
           systemd_unit: "my-app.service",
@@ -130,9 +135,9 @@ test.describe("Browser Notifications", () => {
 
     expect(await notificationCalls(page)).toMatchObject([
       {
-        title: "Secret Request",
+        title: "Secret request",
         options: {
-          body: "Client: my-app\nProcess: my-app.service\nSecret: API Key",
+          body: "API Key\nFrom: my-app.service (UID 1000)",
           tag: "test-123",
           requireInteraction: true,
         },
@@ -156,43 +161,43 @@ test.describe("Browser Notifications", () => {
     expect(await notificationCalls(page)).toEqual([]);
   });
 
-  test("notification body counts multiple items and falls back to the PID", async ({
+  test("notification body shows the short description and falls back to the PID", async ({
     page,
   }) => {
     await openWithRequests(page, HIDDEN_GRANTED, [
       pendingRequest({
         id: "test-multi",
-        client: "batch-app",
-        items: [
+        ...secretKind(
+          "get_secret",
           { path: "/secrets/key1", label: "Key 1", attributes: {} },
           { path: "/secrets/key2", label: "Key 2", attributes: {} },
           { path: "/secrets/key3", label: "Key 3", attributes: {} },
-        ],
-        sender_info: { pid: 5678, invoker_name: "" },
+        ),
+        summary: "3 items",
+        requester: { pid: 5678, invoker_name: "" },
       }),
     ]);
 
     expect(await notificationCalls(page)).toMatchObject([
-      { options: { body: "Client: batch-app\nPID: 5678\nSecrets: 3 items" } },
+      { options: { body: "3 items\nFrom: UID 1000 (PID 5678)" } },
     ]);
   });
 
-  test("notification body names the type of a search request", async ({
+  test("notification body shows a search request's short description", async ({
     page,
   }) => {
     await openWithRequests(page, HIDDEN_GRANTED, [
       pendingRequest({
         id: "test-search",
-        client: "search-app",
         type: "search",
-        items: [],
-        search_attributes: { username: "admin" },
-        sender_info: { pid: 4321, invoker_name: "" },
+        data: { attributes: { username: "admin" } },
+        summary: "username=admin",
+        requester: { pid: 4321, invoker_name: "" },
       }),
     ]);
 
     expect(await notificationCalls(page)).toMatchObject([
-      { options: { body: "Client: search-app\nPID: 4321\nType: search" } },
+      { options: { body: "username=admin\nFrom: UID 1000 (PID 4321)" } },
     ]);
   });
 

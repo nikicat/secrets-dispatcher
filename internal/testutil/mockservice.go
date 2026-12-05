@@ -20,7 +20,7 @@ type MockSecretService struct {
 
 	mu           sync.RWMutex
 	items        map[dbus.ObjectPath]*MockItem
-	sessions     map[dbus.ObjectPath]bool
+	sessions     map[dbus.ObjectPath]mockSession
 	prompts      map[dbus.ObjectPath][]dbus.ObjectPath // the objects each prompt unlocks
 	aliases      map[string]dbus.ObjectPath            // the collection that ReadAlias gives for each alias
 	locked       bool                                  // the default collection (and all its items) is locked
@@ -28,6 +28,7 @@ type MockSecretService struct {
 	sessionCtr   atomic.Uint64
 	itemCtr      atomic.Uint64
 	promptCtr    atomic.Uint64
+	plainOnly    bool // OpenSession refuses DH, as a plain-only backend does
 }
 
 // MockItem represents a stored secret item.
@@ -43,7 +44,7 @@ type MockItem struct {
 func NewMockSecretService() *MockSecretService {
 	return &MockSecretService{
 		items:    make(map[dbus.ObjectPath]*MockItem),
-		sessions: make(map[dbus.ObjectPath]bool),
+		sessions: make(map[dbus.ObjectPath]mockSession),
 		prompts:  make(map[dbus.ObjectPath][]dbus.ObjectPath),
 		aliases:  map[string]dbus.ObjectPath{"default": DefaultCollectionPath},
 	}
@@ -114,21 +115,41 @@ func (m *MockSecretService) Register(conn *dbus.Conn) error {
 	return nil
 }
 
-// OpenSession opens a secret transfer session.
-func (m *MockSecretService) OpenSession(algorithm string, input dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
-	if algorithm != dbustypes.AlgorithmPlain {
-		return dbus.Variant{}, "", dbustypes.ErrUnsupportedAlgorithm(algorithm)
-	}
+// Makes OpenSession refuse DH from now on, as a plain-only backend does.
+func (m *MockSecretService) RefuseDH() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.plainOnly = true
+}
 
-	id := m.sessionCtr.Add(1)
-	path := dbustypes.SessionPath(id)
+// Reports how many of the open sessions are DH.
+func (m *MockSecretService) EncryptedSessions() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	n := 0
+	for _, s := range m.sessions {
+		if s.cipher != nil {
+			n++
+		}
+	}
+	return n
+}
+
+// OpenSession opens a secret transfer session, plain or DH.
+func (m *MockSecretService) OpenSession(algorithm string, input dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
+	m.mu.RLock()
+	plainOnly := m.plainOnly
+	m.mu.RUnlock()
+	session, output, dbusErr := newMockSession(algorithm, input, plainOnly)
+	if dbusErr != nil {
+		return dbus.Variant{}, "", dbusErr
+	}
+	path := dbustypes.SessionPath(m.sessionCtr.Add(1))
 
 	m.mu.Lock()
-	m.sessions[path] = true
+	m.sessions[path] = session
 	m.mu.Unlock()
-
-	// For "plain" algorithm, output is empty string
-	return dbus.MakeVariant(""), path, nil
+	return output, path, nil
 }
 
 // The sessions that OpenSession opened.
@@ -142,7 +163,7 @@ func (s mockSessions) Close(msg dbus.Message) *dbus.Error {
 	path := dbustypes.PathOf(msg)
 	s.service.mu.Lock()
 	defer s.service.mu.Unlock()
-	if !s.service.sessions[path] {
+	if _, ok := s.service.sessions[path]; !ok {
 		return dbustypes.ErrSessionNotFound(string(path))
 	}
 	delete(s.service.sessions, path)
@@ -153,7 +174,8 @@ func (s mockSessions) Close(msg dbus.Message) *dbus.Error {
 func (m *MockSecretService) HasSession(path dbus.ObjectPath) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.sessions[path]
+	_, ok := m.sessions[path]
+	return ok
 }
 
 // SearchItems searches for items matching attributes.
@@ -178,7 +200,8 @@ func (m *MockSecretService) GetSecrets(items []dbus.ObjectPath, session dbus.Obj
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.sessions[session] {
+	codec, ok := m.sessions[session]
+	if !ok {
 		return nil, dbustypes.ErrSessionNotFound(string(session))
 	}
 
@@ -191,12 +214,11 @@ func (m *MockSecretService) GetSecrets(items []dbus.ObjectPath, session dbus.Obj
 		if !ok {
 			continue
 		}
-		secrets[path] = dbustypes.Secret{
-			Session:     session,
-			Parameters:  nil,
-			Value:       item.Secret,
-			ContentType: item.ContentType,
+		secret, dbusErr := codec.encode(session, item)
+		if dbusErr != nil {
+			return nil, dbusErr
 		}
+		secrets[path] = secret
 	}
 	return secrets, nil
 }
@@ -448,6 +470,10 @@ func (c *mockCollection) CreateItem(properties map[string]dbus.Variant, secret d
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.AsDBusError(err)
 	}
 	label := cmp.Or(props.Label, "Untitled")
+	value, dbusErr := c.service.decode(secret)
+	if dbusErr != nil {
+		return dbustypes.NoObject, dbustypes.NoObject, dbusErr
+	}
 
 	// Check for existing item with same attributes (for replace)
 	if replace {
@@ -456,7 +482,7 @@ func (c *mockCollection) CreateItem(properties map[string]dbus.Variant, secret d
 			if maps.Equal(item.Attributes, props.Attributes) {
 				// Update existing item
 				item.Label = label
-				item.Secret = secret.Value
+				item.Secret = value
 				item.ContentType = secret.ContentType
 				c.service.mu.Unlock()
 				return path, dbustypes.NoObject, nil
@@ -466,7 +492,7 @@ func (c *mockCollection) CreateItem(properties map[string]dbus.Variant, secret d
 	}
 
 	// Create new item
-	path := c.service.addItem(c.collection(), label, props.Attributes, secret.Value)
+	path := c.service.addItem(c.collection(), label, props.Attributes, value)
 	return path, dbustypes.NoObject, nil
 }
 
@@ -539,7 +565,8 @@ func (i mockItems) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbustyp
 	i.service.mu.RLock()
 	defer i.service.mu.RUnlock()
 
-	if !i.service.sessions[session] {
+	codec, ok := i.service.sessions[session]
+	if !ok {
 		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(string(session))
 	}
 
@@ -552,16 +579,15 @@ func (i mockItems) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbustyp
 		return dbustypes.Secret{}, dbustypes.ErrObjectNotFound(string(path))
 	}
 
-	return dbustypes.Secret{
-		Session:     session,
-		Parameters:  nil,
-		Value:       item.Secret,
-		ContentType: item.ContentType,
-	}, nil
+	return codec.encode(session, item)
 }
 
 func (i mockItems) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus.Error {
 	path := dbustypes.PathOf(msg)
+	value, dbusErr := i.service.decode(secret)
+	if dbusErr != nil {
+		return dbusErr
+	}
 	i.service.mu.Lock()
 	defer i.service.mu.Unlock()
 
@@ -570,7 +596,7 @@ func (i mockItems) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus.Er
 		return dbustypes.ErrObjectNotFound(string(path))
 	}
 
-	item.Secret = secret.Value
+	item.Secret = value
 	item.ContentType = secret.ContentType
 	return nil
 }

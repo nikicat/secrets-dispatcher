@@ -1,10 +1,12 @@
 package approval
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -106,7 +108,7 @@ func TestCreate_GPGSign_InfoPreserved(t *testing.T) {
 
 	req, ok := mgr.GetPending(id)
 	require.True(t, ok, "request %q is not pending", id)
-	assert.Equal(t, RequestTypeGPGSign, req.Type)
+	assert.Equal(t, RequestTypeGPGSign, req.Type())
 	got, ok := req.GPGSign()
 	require.True(t, ok, "expected GPGSignInfo on pending request")
 	assert.Equal(t, info.KeyID, got.KeyID)
@@ -170,23 +172,35 @@ func TestRecordAutoApprovedGPGSign_Resolution(t *testing.T) {
 	assert.Equal(t, ResolutionAutoApproved, history[0].Resolution)
 }
 
+// A subject longer than the bound is cut at a character, not a byte, so one
+// with Cyrillic past an odd byte stays valid UTF-8 for D-Bus.
+func TestGPGSignInfoSubject_LongCyrillicLine(t *testing.T) {
+	line := "a" + strings.Repeat("ж", maxSubjectRunes)
+	got := CommitSignInfoForTest("repo", line+"\n\nbody").Summary()
+
+	require.True(t, utf8.ValidString(got), "Summary() = %q is not valid UTF-8", got)
+	subject, ok := strings.CutPrefix(got, "repo: ")
+	require.True(t, ok, "Summary() = %q", got)
+	assert.Equal(t, maxSubjectRunes, utf8.RuneCountInString(subject), "subject runes")
+}
+
 func TestHistoryEntryGPGOutput(t *testing.T) {
 	tests := []struct {
 		name       string
-		reqType    RequestType
+		payload    Payload
 		resolution Resolution
 		want       bool
 	}{
-		{"gpg_sign approved", RequestTypeGPGSign, ResolutionApproved, true},
-		{"gpg_sign auto-approved", RequestTypeGPGSign, ResolutionAutoApproved, true},
-		{"gpg_sign denied", RequestTypeGPGSign, ResolutionDenied, false},
-		{"gpg_sign cancelled", RequestTypeGPGSign, ResolutionCancelled, false},
-		{"gpg_sign expired", RequestTypeGPGSign, ResolutionExpired, false},
-		{"get_secret approved", RequestTypeGetSecret, ResolutionApproved, false},
+		{"gpg_sign approved", CommitSignInfoForTest("repo", "fix"), ResolutionApproved, true},
+		{"gpg_sign auto-approved", CommitSignInfoForTest("repo", "fix"), ResolutionAutoApproved, true},
+		{"gpg_sign denied", CommitSignInfoForTest("repo", "fix"), ResolutionDenied, false},
+		{"gpg_sign cancelled", CommitSignInfoForTest("repo", "fix"), ResolutionCancelled, false},
+		{"gpg_sign expired", CommitSignInfoForTest("repo", "fix"), ResolutionExpired, false},
+		{"get_secret approved", GetSecretPayload{}, ResolutionApproved, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := &Request{Type: tt.reqType, GPGResult: GPGResult{Signature: []byte("sig")}}
+			req := &Request{Payload: tt.payload, GPGResult: GPGResult{Signature: []byte("sig")}}
 			got := HistoryEntry{Request: req, Resolution: tt.resolution}.GPGOutput()
 			if !tt.want {
 				assert.Nil(t, got, "GPGOutput()")

@@ -78,10 +78,10 @@ func TestProxyAgent_SignApproved(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sign := startSign(t, new("example.com"))
 
-		assert.Equal(t, approval.RequestTypeSSHSign, sign.req.Type)
-		require.Len(t, sign.req.Items, 1)
-		assert.Equal(t, testKeyComment, sign.req.Items[0].Label)
-		assert.Equal(t, "example.com", sign.req.Items[0].SSHDestination())
+		assert.Equal(t, approval.RequestTypeSSHSign, sign.req.Type())
+		payload := sign.req.Payload.(approval.SSHSignPayload)
+		assert.Equal(t, testKeyComment, payload.Comment)
+		assert.Equal(t, new("example.com"), payload.Destination)
 
 		require.NoError(t, sign.mgr.Approve(sign.req.ID))
 

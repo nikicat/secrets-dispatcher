@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { PendingRequest } from "./types";
+  import { autoApproveScope, secretObjects, typeLabel } from "./payload";
   import { approve, approveAndAutoApprove, deny, ApiError } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
-  import { senderDisplayName } from "./sender";
+  import { requesterText } from "./requester";
 
   interface Props {
     request: PendingRequest;
@@ -25,59 +26,11 @@
   let timeLeft = $state("");
   let copiedPath = $state<string | null>(null);
 
-  // Format sender info for display
-  function formatSenderInfo(): string {
-    const info = request.sender_info;
-    if (!info) {
-      return request.client;
-    }
-
-    const user = info.uid !== undefined ? `UID ${info.uid}` : "";
-
-    // If we have a process or unit name, show that with the user
-    const name = senderDisplayName(info);
-    if (name) {
-      return user ? `${name} (${user})` : name;
-    }
-
-    // Fall back to the user with PID
-    if (info.pid && user) {
-      return `${user} (PID ${info.pid})`;
-    }
-
-    // Fall back to just PID
-    if (info.pid) {
-      return `PID ${info.pid}`;
-    }
-
-    // Fall back to client name
-    return request.client;
-  }
-
-  function commitSubject(msg: string): string {
-    return msg.split("\n")[0];
-  }
-
   function commitBody(msg: string): string {
     const lines = msg.split("\n");
     if (lines.length <= 1) return "";
     const body = lines.slice(1).join("\n").replace(/^\n/, "");
     return body.trimEnd();
-  }
-
-  function typeBadgeLabel(type: string): string {
-    switch (type) {
-      case "gpg_sign":
-        return "GPG Sign";
-      case "search":
-        return "Search";
-      case "delete":
-        return "Delete";
-      case "write":
-        return "Write";
-      default:
-        return "Secret";
-    }
   }
 
   async function copyToClipboard(path: string) {
@@ -166,30 +119,25 @@
     <div class="card-title">
       <div class="card-identity">
         <span class="type-badge type-badge--{request.type}">
-          {typeBadgeLabel(request.type)}
+          {typeLabel(request.type)}
         </span>
         <span class="request-id" title={request.id}
           >{request.id.slice(0, 8)}</span
         >
         <span class="session-id">
-          {#if request.type === "gpg_sign" && request.gpg_sign_info}
-            PID {request.sender_info.pid} · {request.gpg_sign_info.repo_name}
-          {:else if request.sender_info?.pid}
-            PID {request.sender_info.pid}
+          {#if request.type === "gpg_sign"}
+            PID {request.requester.pid} · {request.data.repo_name}
+          {:else if request.requester.pid}
+            PID {request.requester.pid}
           {/if}
         </span>
       </div>
       <span class="item-summary">
-        {#if request.type === "gpg_sign" && request.gpg_sign_info}
-          {commitSubject(request.gpg_sign_info.commit_msg)}
-        {:else}
-          {request.items.map((i) => i.label || i.path).join(", ") ||
-            "Secret request"}
-        {/if}
+        {request.summary}
       </span>
       <ProcessChain
-        chain={request.sender_info?.process_chain ?? []}
-        fallbackText={formatSenderInfo()}
+        chain={request.requester.process_chain ?? []}
+        fallbackText={requesterText(request.requester)}
       />
     </div>
     <span class="expires">Expires: {timeLeft}</span>
@@ -198,10 +146,10 @@
   {#if request.type === "search"}
     <div class="search-criteria">
       <h4>Search Criteria</h4>
-      {#if request.search_attributes && Object.keys(request.search_attributes).length > 0}
+      {#if Object.keys(request.data.attributes ?? {}).length > 0}
         <table class="attributes-table">
           <tbody>
-            {#each Object.entries(request.search_attributes) as [key, value]}
+            {#each Object.entries(request.data.attributes ?? {}) as [key, value]}
               <tr>
                 <td class="attr-key">{key}</td>
                 <td class="attr-value">{value}</td>
@@ -213,73 +161,8 @@
         <p class="no-criteria">No search criteria specified</p>
       {/if}
     </div>
-    <div class="items">
-      <h4>Matching Items ({request.items.length})</h4>
-      {#if request.items.length === 0}
-        <p class="no-items">No matching items found</p>
-      {:else}
-        {#each request.items as item}
-          <div class="item-card">
-            <div class="item-header">
-              <span class="item-label">{item.label || "Unnamed"}</span>
-              <button
-                class="copy-btn"
-                onclick={() => copyToClipboard(item.path)}
-                title="Copy item path"
-              >
-                {#if copiedPath === item.path}
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
-                {:else}
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"
-                    ></rect>
-                    <path
-                      d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
-                    ></path>
-                  </svg>
-                {/if}
-              </button>
-            </div>
-            {#if item.attributes && Object.keys(item.attributes).length > 0}
-              <table class="attributes-table">
-                <tbody>
-                  {#each Object.entries(item.attributes) as [key, value]}
-                    <tr>
-                      <td class="attr-key">{key}</td>
-                      <td class="attr-value">{value}</td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            {/if}
-          </div>
-        {/each}
-      {/if}
-    </div>
-  {:else if request.type === "gpg_sign" && request.gpg_sign_info}
-    {@const info = request.gpg_sign_info}
+  {:else if request.type === "gpg_sign"}
+    {@const info = request.data}
     {@const signerLabel =
       info.kind === "tag"
         ? "Tagger"
@@ -352,6 +235,30 @@
         {/if}
       </details>
     </div>
+  {:else if request.type === "ssh_sign"}
+    <div class="items">
+      <h4>Key to Sign With</h4>
+      <table class="attributes-table">
+        <tbody>
+          <tr>
+            <td class="attr-key">key</td>
+            <td class="attr-value"
+              >{request.data.comment || request.data.fingerprint}</td
+            >
+          </tr>
+          <tr>
+            <td class="attr-key">fingerprint</td>
+            <td class="attr-value">{request.data.fingerprint}</td>
+          </tr>
+          {#if request.data.destination}
+            <tr>
+              <td class="attr-key">host</td>
+              <td class="attr-value">{request.data.destination}</td>
+            </tr>
+          {/if}
+        </tbody>
+      </table>
+    </div>
   {:else}
     <div class="items">
       <h4>
@@ -361,7 +268,7 @@
             ? "Items to Write"
             : "Requested Secrets"}
       </h4>
-      {#each request.items as item}
+      {#each secretObjects(request) as item}
         <div class="item-card">
           <div class="item-header">
             <span class="item-label">{item.label || "Unnamed"}</span>
@@ -437,7 +344,7 @@
         Approve
       {/if}
     </button>
-    {#if request.auto_approve_scope}
+    {#if autoApproveScope(request)}
       <button
         class="btn-approve-auto"
         onclick={handleApproveAndAutoApprove}

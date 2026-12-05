@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
@@ -61,7 +60,8 @@ type TrustRule struct {
 	Process *ProcessMatcher `yaml:"process,omitempty" json:"process,omitempty"`
 	Secret  *SecretMatcher  `yaml:"secret,omitempty" json:"secret,omitempty"`
 	// Matched against the attributes that a search request searches for. A
-	// rule that sets it matches no other type of request.
+	// rule that sets it matches no other type of request, and Validate refuses
+	// it beside another type or beside Secret.
 	SearchAttributes map[string]Glob `yaml:"search_attributes,omitempty" json:"search_attributes,omitempty"`
 }
 
@@ -84,7 +84,7 @@ func (r *TrustRule) ClientGlob() Glob {
 
 // Checks whether the request satisfies every matcher that r sets (ADR 0005).
 func (r *TrustRule) matches(info RequestInfo) bool {
-	if len(r.RequestTypes) > 0 && !slices.Contains(r.RequestTypes, info.Type) {
+	if len(r.RequestTypes) > 0 && !slices.Contains(r.RequestTypes, info.Type()) {
 		return false
 	}
 	if !r.ClientGlob().Matches(string(info.SenderInfo.Client)) {
@@ -93,16 +93,7 @@ func (r *TrustRule) matches(info RequestInfo) bool {
 	if r.Process != nil && !r.Process.matches(info.SenderInfo) {
 		return false
 	}
-	if r.Secret != nil && !r.Secret.matches(info.Items, r.Action) {
-		return false
-	}
-	if len(r.SearchAttributes) > 0 {
-		search, ok := info.Search()
-		if !ok || !attributesMatch(r.SearchAttributes, search.Attributes) {
-			return false
-		}
-	}
-	return true
+	return info.Payload.matchedBy(r)
 }
 
 // The request types a trust rule may name. Signing requests go through
@@ -115,9 +106,29 @@ var ruleRequestTypes = []RequestType{
 	RequestTypeUnlock,
 }
 
+// The request types whose objects a secret matcher reads.
+var secretRequestTypes = []RequestType{
+	RequestTypeGetSecret,
+	RequestTypeDelete,
+	RequestTypeWrite,
+	RequestTypeUnlock,
+}
+
 // Errors when r names a request type that no trust rule may name, or one that
-// its action does not support, or when an attribute map holds an empty glob.
+// its action or its secret or search_attributes matcher does not fit, or when
+// an attribute map holds an empty glob.
 func (r TrustRule) Validate() error {
+	if r.Secret != nil && len(r.SearchAttributes) > 0 {
+		return errors.New("secret and search_attributes match no request together")
+	}
+	for _, rt := range r.RequestTypes {
+		if r.Secret != nil && !slices.Contains(secretRequestTypes, rt) {
+			return fmt.Errorf("secret matches no %q request", rt)
+		}
+		if len(r.SearchAttributes) > 0 && rt != RequestTypeSearch {
+			return fmt.Errorf("search_attributes matches no %q request", rt)
+		}
+	}
 	if r.Secret != nil {
 		if err := noEmptyGlob(r.Secret.Attributes); err != nil {
 			return fmt.Errorf("secret.attributes: %w", err)
@@ -193,7 +204,7 @@ func (s TrustedSigner) Validate() error {
 	return nil
 }
 
-func (s TrustedSigner) matches(chain []procutil.Process, repoName RepoName, details ObjectDetails) bool {
+func (s TrustedSigner) matches(chain []procutil.Process, repoName RepoName, signed SignedPayload) bool {
 	if !slices.ContainsFunc(chain, func(p procutil.Process) bool {
 		exe, ok := p.ExePath()
 		return ok && exe == s.ExePath
@@ -206,10 +217,7 @@ func (s TrustedSigner) matches(chain []procutil.Process, repoName RepoName, deta
 	if s.FilePrefix == "" {
 		return true
 	}
-	files, ok := details.changedFiles()
-	return ok && !slices.ContainsFunc(files, func(f string) bool {
-		return !strings.HasPrefix(f, s.FilePrefix)
-	})
+	return signed.stagedUnder(s.FilePrefix)
 }
 
 // What a matching trust rule does with a request (ADR 0005).
@@ -309,7 +317,8 @@ func (pm *ProcessMatcher) matches(senderInfo SenderInfo) bool {
 }
 
 // Selects requests by the secret items they name. An omitted field constrains
-// nothing, and the fields that are set must all match (ADR 0005).
+// nothing, and the fields that are set must all match (ADR 0005). A rule that
+// sets it matches only get_secret, delete, write and unlock requests.
 type SecretMatcher struct {
 	// Matches the name of the collection that the item is in, with an alias
 	// resolved (ARCHITECTURE.md, "How a request is decided").
@@ -322,19 +331,19 @@ type SecretMatcher struct {
 // Checks whether the items are in the scope that the given action needs
 // (ADR 0005). An empty matcher matches any items, and any other matcher never
 // matches an empty list.
-func (sm *SecretMatcher) matches(items []ItemInfo, action RuleAction) bool {
+func (sm *SecretMatcher) matches(items SecretObjects, action RuleAction) bool {
 	if sm.Collection.IsZero() && sm.Label.IsZero() && len(sm.Attributes) == 0 {
 		return true
 	}
 	if action.Restrictive() {
 		return slices.ContainsFunc(items, sm.matchesItem)
 	}
-	return len(items) > 0 && !slices.ContainsFunc(items, func(it ItemInfo) bool {
+	return len(items) > 0 && !slices.ContainsFunc(items, func(it SecretObject) bool {
 		return !sm.matchesItem(it)
 	})
 }
 
-func (sm *SecretMatcher) matchesItem(item ItemInfo) bool {
+func (sm *SecretMatcher) matchesItem(item SecretObject) bool {
 	if !sm.Collection.IsZero() && (item.Collection == nil || !sm.Collection.Matches(string(*item.Collection))) {
 		return false
 	}

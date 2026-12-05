@@ -1,7 +1,6 @@
 package notification
 
 import (
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -10,7 +9,7 @@ import (
 )
 
 type persistentNotifier interface {
-	NotifyPersistent(summary, body, icon string) (NotificationID, error)
+	NotifyPersistent(title, body, icon string) (NotificationID, error)
 	Close(id NotificationID) error
 }
 
@@ -24,10 +23,10 @@ func NewSlowUpstreamNotifier(notifier persistentNotifier) *SlowUpstreamNotifier 
 }
 
 func (s *SlowUpstreamNotifier) NotifySlowUpstream(req approval.RequestInfo) func() {
-	summary := slowUpstreamSummary(req.Type)
+	title := slowUpstreamTitle(req.Payload)
 	body := formatSlowUpstreamBody(req)
 
-	id, err := s.notifier.NotifyPersistent(summary, body, "dialog-password")
+	id, err := s.notifier.NotifyPersistent(title, body, "dialog-password")
 	if err != nil {
 		slog.Debug("failed to send slow upstream notification", "error", err)
 		return func() {}
@@ -40,8 +39,13 @@ func (s *SlowUpstreamNotifier) NotifySlowUpstream(req approval.RequestInfo) func
 	}
 }
 
-func slowUpstreamSummary(reqType approval.RequestType) string {
-	switch reqType {
+// Returns the notification title for a slow call made for a request with the
+// given payload, or for a call that serves no request when it is nil.
+func slowUpstreamTitle(payload approval.Payload) string {
+	if payload == nil {
+		return "Waiting for keyring unlock"
+	}
+	switch payload.Type() {
 	case approval.RequestTypeGPGSign:
 		return "Signing commit"
 	case approval.RequestTypeSSHSign:
@@ -55,26 +59,17 @@ func slowUpstreamSummary(reqType approval.RequestType) string {
 	}
 }
 
-// Returns the escaped display labels of the given items, with their count when
-// there are several.
-func itemsLine(items []approval.ItemInfo) string {
-	labels := make([]string, len(items))
-	for i, item := range items {
-		labels[i] = escapeMarkup(item.DisplayLabel())
-	}
-	line := strings.Join(labels, ", ")
-	if len(items) > 1 {
-		line += fmt.Sprintf(" (%d items)", len(items))
-	}
-	return line
-}
-
 // Returns the markup body of a slow upstream notification for the given
-// request. It names the request's items and its sender's process chain, with
-// every value escaped (ADR 0007).
+// request, which has no payload for a call that serves no request. It names
+// what the request is about and its sender's process chain, with every value
+// escaped (ADR 0007).
 func formatSlowUpstreamBody(req approval.RequestInfo) string {
+	var summary string
+	if req.Payload != nil {
+		summary = escapeMarkup(req.Payload.Summary())
+	}
 	lines := []string{
-		itemsLine(req.Items),
+		summary,
 		formatProcessChain(req.SenderInfo.ProcessChain, false),
 	}
 	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n")

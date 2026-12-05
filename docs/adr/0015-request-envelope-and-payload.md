@@ -33,8 +33,11 @@ request's type.**
   is written to the API. Only Secret Service objects are cached
   ([ADR 0004](0004-per-request-approval.md)).
 - **A trust rule matches each kind through that kind's matcher**
-  ([ADR 0005](0005-trust-rules-on-the-process-chain.md)), so no rule holds a
-  field that a kind ignores.
+  ([ADR 0005](0005-trust-rules-on-the-process-chain.md)). The rule YAML keeps
+  `secret` and `search_attributes`, and each kind's matcher reads only its own.
+  A rule is refused at load when its `request_types` name a kind its `secret`
+  or `search_attributes` does not fit, or when it sets both. (Amended
+  2026-11-28: this bullet said no rule holds a field that a kind ignores.)
 
 ## Consequences
 
@@ -42,5 +45,8 @@ request's type.**
   built.
 - A new kind, such as the HTTP proxy's, adds a payload and its matcher without
   changing the envelope.
-- The API, the CLI and the web UI carry the payload by kind, instead of fields
-  that only some types fill.
+- The API carries the payload by kind, as a request's `data`, instead of fields
+  that only some types fill. Frontends read it only for custom handling of a
+  kind ([ADR 0016](0016-approval-request-model-for-frontends.md)). (Amended
+  2026-12-05: this bullet said the CLI and the web UI carry the payload by kind
+  too.)

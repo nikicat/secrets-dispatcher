@@ -1,35 +1,12 @@
 ---
 status: todo
-tags: [refactor, api, web]
+tags: [refactor, api]
 ---
-# The commit subject is derived three times, and api has pass-throughs
+# api has pass-throughs and docs that narrate
 
 ## Goal
 Done when each item below is fixed as its "Fix" says.
 
-- `internal/approval/gpgsign.go` (GPGSignInfo.RequestInfo),
-  `internal/api/gpgsign.go` signLogAttrs (misplaced rule).
-  approval.GPGSignInfo.RequestInfo derives a commit's subject from the message
-  (first line, cut at 60 bytes) for the item label, notification/desktop.go
-  commitSubject derives the first line again, and api's signLogAttrs derives
-  it a third time for the gpg-sign log lines. The cut at byte 60 can split a
-  multi-byte UTF-8 rune, and the label goes to a desktop notification over
-  D-Bus, which requires valid UTF-8 strings.
-  Fix: approval.GPGSignInfo.Subject() returns the first line of the signed
-  message. Shortening for display cuts at a rune boundary. RequestInfo,
-  notification and signLogAttrs call it.
-- `internal/approval/gpgsign.go` (GPGSignInfo.RequestInfo),
-  `internal/notification/desktop.go` (commitSubject),
-  `internal/cli/format.go` (commitSubject and commitBody),
-  `web/src/lib/RequestCard.svelte` (commitSubject),
-  `web/src/lib/HistoryEntry.svelte` (historyItemsSummary) (repeated
-  derivation). A commit's subject (first line of the message) is derived in
-  approval, notification, cli and twice in web. b3-8 reports the Go copies in
-  approval and notification. cli cannot import approval, and the TS copies
-  cannot call Go.
-  Fix: As b3-8 (approval.GPGSignInfo.Subject()) for the Go copies in the
-  daemon. The API then sends the subject (and the body, for cli's
-  writeSignMessage), so that the cli and web copies go too.
 - `internal/api/websocket.go:468-476` (pass-through). OnClientConnected and
   OnClientDisconnected (proxy.ClientObserver) each only call
   BroadcastClientConnected and BroadcastClientDisconnected. The Broadcast

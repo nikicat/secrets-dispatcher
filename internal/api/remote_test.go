@@ -75,7 +75,7 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 	req := rh.waitPending(t)
 	assert.Equal(t, approval.ClientName("remote:nb-home"), req.SenderInfo.Client)
 	assert.Empty(t, req.SenderInfo.ProcessChain, "a remote request has no local process chain")
-	assert.Equal(t, "fix: remote", requireGPGSign(t, req).Signed().Message, "display stays bound to the signed bytes")
+	assert.Equal(t, "fix: remote", requireGPGSign(t, req).Signed().Subject(), "display stays bound to the signed bytes")
 	require.NoError(t, rh.h.resolver.Approve(req.ID))
 
 	out := <-result

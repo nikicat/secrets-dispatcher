@@ -90,7 +90,7 @@ func TestPostSigningRequest_Success(t *testing.T) {
 	assert.Equal(t, "application/json", gotContentType)
 	assert.Equal(t, testToken, gotAuth, "Bearer token")
 	assert.NotContains(t, rawBody, "client", "the daemon names the client by its socket")
-	assert.Equal(t, testCommitMessage, gotBody.GPGSignInfo.Signed().Message)
+	assert.Equal(t, testCommitMessage, gotBody.GPGSignInfo.Signed().(approval.SignedCommit).Message)
 }
 
 func TestPostSigningRequest_ServerError(t *testing.T) {

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os/exec"
-	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
@@ -94,12 +93,11 @@ func decodeSignRequest(w http.ResponseWriter, r *http.Request) (*approval.GPGSig
 // Returns the log attributes that name a gpg_sign request's repo, invoker and
 // commit subject, as a group that log handlers inline.
 func signLogAttrs(sign *approval.GPGSignInfo, sender approval.SenderInfo) slog.Attr {
-	subject, _, _ := strings.Cut(sign.Signed().Message, "\n")
 	return slog.GroupAttrs("",
 		slog.String("repo", string(sign.RepoName)),
 		slog.String("process", sender.InvokerName),
 		slog.Uint64("pid", uint64(sender.PID)),
-		slog.String("commit", subject),
+		slog.String("commit", sign.Signed().Subject()),
 	)
 }
 

@@ -4,6 +4,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/godbus/dbus/v5"
+
 	"github.com/nikicat/secrets-dispatcher/internal/expiryset"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -40,30 +42,28 @@ type approvalCacheKey struct {
 	client   ClientName
 	claim    claimGen
 	sender   sender.UniqueName
-	itemPath string
+	itemPath dbus.ObjectPath
 }
 
 // Returns the cache key for an approval of the item at the given path for this
 // sender. Reports false when the sender has no unique bus name, since another
 // process could then reuse the approval (ADR 0004).
-func (s SenderInfo) cacheKey(itemPath string) (approvalCacheKey, bool) {
+func (s SenderInfo) cacheKey(itemPath dbus.ObjectPath) (approvalCacheKey, bool) {
 	if s.Sender == nil {
 		return approvalCacheKey{}, false
 	}
 	return approvalCacheKey{s.Client, s.claim, *s.Sender, itemPath}, true
 }
 
-// Checks whether every item of the given request was recently approved for the
-// same sender. A request with no items, or of a type that is not cacheable, is
-// never answered from the cache.
-func (c *approvalCache) covers(info RequestInfo) bool {
-	if c.window == 0 || !info.Type.cacheable() || len(info.Items) == 0 {
+// Checks whether the sender recently had every one of the given paths approved.
+func (c *approvalCache) covers(s SenderInfo, paths []dbus.ObjectPath) bool {
+	if c.window == 0 || len(paths) == 0 {
 		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, item := range info.Items {
-		key, ok := info.SenderInfo.cacheKey(item.Path)
+	for _, p := range paths {
+		key, ok := s.cacheKey(p)
 		if !ok || !c.entries.Has(key) {
 			return false
 		}
@@ -71,21 +71,17 @@ func (c *approvalCache) covers(info RequestInfo) bool {
 	return true
 }
 
-func (c *approvalCache) put(s SenderInfo, itemPath string) {
+// Records an approval of each of the given paths for the sender.
+func (c *approvalCache) record(s SenderInfo, paths ...dbus.ObjectPath) {
 	if c.window == 0 {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if key, ok := s.cacheKey(itemPath); ok {
-		c.entries.Put(key, time.Now().Add(c.window))
-	}
-}
-
-// Caches the approval of each of the request's items for its sender.
-func (c *approvalCache) putRequest(req *Request) {
-	for _, item := range req.Items {
-		c.put(req.SenderInfo, item.Path)
+	for _, p := range paths {
+		if key, ok := s.cacheKey(p); ok {
+			c.entries.Put(key, time.Now().Add(c.window))
+		}
 	}
 }
 

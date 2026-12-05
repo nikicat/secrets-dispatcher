@@ -70,10 +70,9 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 	if dbusErr != nil {
 		return nil, dbusErr
 	}
-	paths := infos.paths()
+	paths := infos.Paths()
 
-	info := approval.RequestInfo{Items: infos, Session: session, Type: approval.RequestTypeGetSecret}
-	upstreamCall, err := caller.requireApproval(info)
+	upstreamCall, err := caller.requireRead(approval.GetSecretPayload{Objects: infos})
 	if err != nil {
 		s.logger.LogGetSecrets(caller.ctx, paths, logging.ResultDenied, err)
 		return nil, dbustypes.ErrAccessDenied(err.Error())
@@ -93,10 +92,11 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 	}
 
 	for path, secret := range secrets {
-		encoded, err := s.sessions.ForClient(session, secret)
-		if err != nil {
+		encoded, ok := s.sessions.ForClient(session, secret)
+		if !ok {
+			err := dbustypes.ErrSessionNotFound(string(session))
 			s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, err)
-			return nil, sessionSecretError(session, err)
+			return nil, err
 		}
 		secrets[path] = encoded
 	}
@@ -113,9 +113,9 @@ func (s *Service) Unlock(msg dbus.Message, objects []dbus.ObjectPath) ([]dbus.Ob
 	if dbusErr != nil {
 		return nil, dbustypes.NoObject, dbusErr
 	}
-	paths := infos.paths()
+	paths := infos.Paths()
 
-	upstreamCall, err := caller.passthrough(approval.RequestInfo{Items: infos, Type: approval.RequestTypeUnlock})
+	upstreamCall, err := caller.passthrough(approval.RequestInfo{Payload: approval.UnlockPayload{Objects: infos}})
 	if err != nil {
 		return nil, dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
 	}
@@ -260,12 +260,7 @@ const serviceIntrospection = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS O
   </interface>
 </node>`
 
-// Returns the request to search for items with the given attributes. The
-// request has one item, labelled with the attributes.
+// Returns the request to search for items with the given attributes.
 func searchRequest(attributes dbustypes.Attributes) approval.RequestInfo {
-	return approval.RequestInfo{
-		Items:   []approval.ItemInfo{{Label: attributes.String()}},
-		Type:    approval.RequestTypeSearch,
-		Payload: approval.SearchPayload{Attributes: attributes},
-	}
+	return approval.RequestInfo{Payload: approval.SearchPayload{Attributes: attributes}}
 }

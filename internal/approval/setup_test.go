@@ -22,7 +22,7 @@ func newObservedManager(cfg ManagerConfig) (*Manager, *testObserver) {
 
 // Returns a get-secret request for one item.
 func getSecretRequest() RequestInfo {
-	return RequestInfo{Items: []ItemInfo{{Path: "/test/item"}}, Session: "/session/1", Type: RequestTypeGetSecret}
+	return RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{{Path: "/test/item"}}}}
 }
 
 // Returns a sender known only by its unique bus name.
@@ -47,11 +47,19 @@ type approvalCall struct {
 }
 
 // Calls RequireApproval in a new goroutine.
+// Requires approval of info as the proxy does: a read goes through RequireRead.
+func requireAsProxy(ctx context.Context, mgr *Manager, info RequestInfo) (bool, error) {
+	if read, ok := info.Payload.(GetSecretPayload); ok {
+		return mgr.RequireRead(ctx, info.SenderInfo, read)
+	}
+	return mgr.RequireApproval(ctx, info)
+}
+
 func startApproval(ctx context.Context, mgr *Manager, info RequestInfo) *approvalCall {
 	c := &approvalCall{done: make(chan struct{})}
 	go func() {
 		defer close(c.done)
-		c.prompted, c.err = mgr.RequireApproval(ctx, info)
+		c.prompted, c.err = requireAsProxy(ctx, mgr, info)
 	}()
 	return c
 }

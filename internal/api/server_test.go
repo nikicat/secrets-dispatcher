@@ -52,7 +52,7 @@ func TestServer_Integration(t *testing.T) {
 
 	// Test full approval flow
 	t.Run("approval flow", func(t *testing.T) {
-		started := startPending(t, mgr, approval.ItemInfo{Path: "/test/item"})
+		started := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 
 		pending, err := apiclient.GetJSON[PendingListResponse](t.Context(), client, "/api/v1/pending")
 		require.NoError(t, err)

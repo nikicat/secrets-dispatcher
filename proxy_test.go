@@ -463,7 +463,7 @@ func TestProxyItemDeleteNoAutoApprove(t *testing.T) {
 
 	// Should see a new pending request
 	req := ap.events.pending(t)
-	assert.Equal(t, approval.RequestTypeDelete, req.Type)
+	assert.Equal(t, approval.RequestTypeDelete, req.Type())
 
 	require.NoError(t, ap.mgr.Approve(req.ID), "approve Delete")
 	assert.NoError(t, awaitCall(t, deleted).Err, "Delete returned error after approval")
@@ -565,7 +565,32 @@ func TestProxySetSecretIgnoresChromeDummy(t *testing.T) {
 	assert.Equal(t, "old", string(secrets[itemPath].Value), "backend value")
 }
 
-// Any algorithm other than "plain" and the DH one is rejected.
+// The proxy opens the backend session with the client's own algorithm, so a DH
+// client's secrets stay encrypted for the whole way and the proxy holds no key.
+func TestProxyDHSessionReachesBackend(t *testing.T) {
+	env := newTestEnv(t)
+	mock, remoteConn := env.startProxy(approval.NewDisabledManager())
+
+	openDHSession(t, remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath))
+	assert.Equal(t, 1, mock.EncryptedSessions())
+}
+
+// A backend that refuses DH refuses it to the client too, which can then fall
+// back to plain as it would with that backend directly.
+func TestProxyPassesDHRefusalThrough(t *testing.T) {
+	env := newTestEnv(t)
+	mock, remoteConn := env.startProxy(approval.NewDisabledManager())
+	mock.RefuseDH()
+
+	kp, err := dhcrypto.GenerateKeyPair()
+	require.NoError(t, err)
+	call := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath).Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, dbustypes.AlgorithmDH, dbus.MakeVariant(kp.Public))
+	var dbusErr dbus.Error
+	require.ErrorAs(t, call.Err, &dbusErr)
+	assert.Equal(t, string(dbustypes.NotSupported), dbusErr.Name)
+}
+
+// Any algorithm the backend lacks is rejected, as the backend rejects it.
 func TestProxyRejectsUnsupportedAlgorithm(t *testing.T) {
 	env := newTestEnv(t)
 
@@ -600,9 +625,9 @@ func openDHSession(t *testing.T, serviceObj dbus.BusObject) (*dhcrypto.Session, 
 	return session, sessionPath
 }
 
-// Secrets read over a dh-ietf1024-sha256-aes128-cbc-pkcs7 session arrive
-// encrypted and decrypt to the stored plaintext, and secrets written over one
-// reach the plain upstream backend decrypted.
+// A dh-ietf1024-sha256-aes128-cbc-pkcs7 session passes through to the backend
+// (ADR 0001): secrets read over it arrive encrypted and decrypt to the stored
+// plaintext, and secrets written over it reach the backend, which decrypts them.
 func TestProxyDHSession(t *testing.T) {
 	env := newTestEnv(t)
 
@@ -653,8 +678,8 @@ func TestProxyDHSession(t *testing.T) {
 		}
 	})
 
-	// CreateItem over a DH session: the proxy decrypts before storing upstream,
-	// so the value can be read back as plaintext over a plain session.
+	// CreateItem over a DH session: the backend decrypts before storing, so the
+	// value can be read back as plaintext over a plain session.
 	t.Run("CreateItemEncrypted", func(t *testing.T) {
 		session, sessionPath := openDHSession(t, serviceObj)
 
@@ -674,8 +699,7 @@ func TestProxyDHSession(t *testing.T) {
 		}
 		newItem := requireCreatedItem(t, collObj.Call(dbustypes.CollectionInterface.Member("CreateItem"), 0, properties, secret, true))
 
-		// Read it back over a *plain* session: the backend must hold plaintext,
-		// proving the proxy decrypted the DH-encrypted write before forwarding.
+		// Read it back over a *plain* session: the backend must hold plaintext.
 		plainSession := openPlainSession(t, serviceObj)
 
 		itemObj := remoteConn.Object(dbustypes.BusName, newItem)
@@ -755,10 +779,8 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 			call := func() *dbus.Call { return tc.call(ap.client, item, session) }
 			done := startCall(call)
 			req := ap.events.pending(t)
-			assert.Equal(t, tc.typ, req.Type)
-			if assert.Len(t, req.Items, 1) {
-				assert.Equal(t, tc.label, req.Items[0].Label)
-			}
+			assert.Equal(t, tc.typ, req.Type())
+			assert.Equal(t, tc.label, req.Payload.Summary())
 			if assert.NotNil(t, req.SenderInfo.Sender) {
 				assert.Equal(t, ap.client.Names()[0], string(*req.SenderInfo.Sender))
 			}
@@ -816,7 +838,7 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 		t.Helper()
 		history := ap.mgr.History()
 		require.NotEmpty(t, history)
-		require.Equal(t, typ, history[0].Request.Type)
+		require.Equal(t, typ, history[0].Request.Type())
 		require.Equal(t, res, history[0].Resolution)
 		require.Zero(t, ap.mgr.PendingCount(), "requests pending")
 	}
@@ -897,8 +919,7 @@ func TestAliasMovedDuringPrompt(t *testing.T) {
 		return ap.client.Object(dbustypes.BusName, testutil.DefaultAliasPath).Call(dbustypes.CollectionInterface.Member("CreateItem"), 0, props, secret, false)
 	})
 	req := ap.events.pending(t)
-	require.Len(t, req.Items, 1)
-	require.Equal(t, dbustypes.CollectionName("default"), *req.Items[0].Collection)
+	require.Equal(t, dbustypes.CollectionName("default"), *req.Payload.(approval.WritePayload).Object.Collection)
 
 	moved := service.Call(dbustypes.ServiceInterface.Member("SetAlias"), 0, "default", dbustypes.CollectionRef{Name: "login"}.Path())
 	require.NoError(t, moved.Err, "SetAlias")

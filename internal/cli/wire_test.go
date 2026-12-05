@@ -11,7 +11,6 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/api"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -33,82 +32,34 @@ var (
 	wireResolved = wireCreated.Add(time.Minute)
 )
 
-// Returns an api.RequestRecord with every field set, and the cli.RequestRecord
-// that a decode of it must give.
-func wireRecords(sign *approval.GPGSignInfo, want *GPGSignInfo) (api.RequestRecord, RequestRecord) {
-	uid := procutil.UID(1000)
-	senderInfo := sender.Info{
+// Checks that each field cli declares decodes from the daemon's encoding of a
+// request, for each variant of requester.
+func TestAPIWire(t *testing.T) {
+	sign, err := approval.NewGPGSignInfo(approval.SignedObject("tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\nfix: thing\n"), "repo", "KEY", approval.ListedFiles{"a.go"})
+	require.NoError(t, err)
+	data, err := json.Marshal(sign)
+	require.NoError(t, err)
+	info := sender.Info{
 		Sender:      new(sender.UniqueName(":1.42")),
 		PID:         42,
-		UID:         &uid,
+		UID:         new(procutil.UID(1000)),
 		InvokerName: "git",
 		SystemdUnit: "app.service",
 	}
-	items := []api.ItemInfo{{
-		Path:       "/org/freedesktop/secrets/collection/login/1",
-		Label:      "pw",
-		Attributes: map[string]string{"service": "ssh"},
-		Collection: new(dbustypes.CollectionName("login")),
-	}}
-	return api.RequestRecord{
-		ID:               "req-1",
-		Client:           "local",
-		Items:            items,
-		Session:          "/org/freedesktop/secrets/session/s1",
-		CreatedAt:        wireCreated,
-		Type:             approval.RequestTypeGPGSign,
-		SearchAttributes: map[string]string{"service": "ssh"},
-		SenderInfo:       senderInfo,
-		GPGSignInfo:      sign,
-		AutoApproveScope: &approval.AutoApproveScope{InvokerExe: "/usr/bin/git", RequestType: approval.RequestTypeGPGSign},
-	}, RequestRecord{
-		ID:               "req-1",
-		Client:           "local",
-		Items:            []ItemInfo{{Path: items[0].Path, Label: items[0].Label, Attributes: items[0].Attributes, Collection: items[0].Collection}},
-		Session:          "/org/freedesktop/secrets/session/s1",
-		CreatedAt:        wireCreated,
-		Type:             "gpg_sign",
-		SearchAttributes: map[string]string{"service": "ssh"},
-		GPGSignInfo:      want,
-		SenderInfo:       senderInfo,
-	}
-}
+	scope := approval.AutoApproveScope{InvokerExe: "/usr/bin/git", RequestType: approval.RequestTypeGPGSign, Payload: approval.GPGSignScope{}}
+	choices := []approval.Choice{approval.ApproveChoice(), approval.AutoApproveChoice(scope), approval.DenyChoice()}
 
-// Checks that each field cli declares decodes from the daemon's encoding of a
-// request, for each kind of signed object.
-func TestAPIWire(t *testing.T) {
-	kinds := []struct {
-		name   string
-		object approval.SignedObject
-		staged approval.ListedFiles
-		want   *GPGSignInfo
-	}{
-		{
-			name:   "commit",
-			object: approval.SignedObject("tree 0\nparent abc\nauthor Alice <a@x>\ncommitter Bob <b@x>\n\nfix: thing\n"),
-			staged: approval.ListedFiles{"a.go"},
-			want: &GPGSignInfo{
-				RepoName: "repo", Kind: "commit", CommitMsg: "fix: thing", Author: "Alice <a@x>",
-				Committer: "Bob <b@x>", KeyID: "KEY", ChangedFiles: []string{"a.go"}, ParentHash: "abc",
-			},
-		},
-		{
-			name:   "tag",
-			object: approval.SignedObject("object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"),
-			want:   &GPGSignInfo{RepoName: "repo", Kind: "tag", CommitMsg: "v1", Author: "Alice <a@x>", KeyID: "KEY", TagName: "v1.0", Target: "def"},
-		},
-		{
-			name:   "push",
-			object: approval.SignedObject("certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n0 1 refs/heads/main\n"),
-			want:   &GPGSignInfo{RepoName: "repo", Kind: "push", CommitMsg: "0 1 refs/heads/main", Author: "Alice <a@x>", KeyID: "KEY", Pushee: "https://x/r.git"},
-		},
-	}
-	for _, k := range kinds {
-		t.Run(k.name, func(t *testing.T) {
-			sign, err := approval.NewGPGSignInfo(k.object, "repo", "KEY", k.staged)
-			require.NoError(t, err)
-			apiRecord, want := wireRecords(sign, k.want)
-
+	for _, client := range []approval.ClientName{approval.ClientLocal, approval.ClientSSHAgent, "remote:laptop"} {
+		requester := approval.SenderInfo{Info: info, Client: client}.Requester()
+		apiRecord := api.RequestRecord{
+			ID: "req-1", CreatedAt: wireCreated, Type: approval.RequestTypeGPGSign, Requester: requester,
+			Summary: sign.Summary(), Description: sign.Description(), Data: sign, Choices: choices,
+		}
+		want := RequestRecord{
+			ID: "req-1", CreatedAt: wireCreated, Type: "gpg_sign", Requester: requester,
+			Summary: sign.Summary(), Description: sign.Description(), Data: data, Choices: choices,
+		}
+		t.Run(string(client), func(t *testing.T) {
 			t.Run("pending", func(t *testing.T) {
 				got := decodeAsCLI[PendingResponse](t, api.PendingListResponse{
 					Requests: []api.PendingRequest{{RequestRecord: apiRecord, ExpiresAt: wireExpires}},

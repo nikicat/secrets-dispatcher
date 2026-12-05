@@ -19,10 +19,11 @@ func TestSignedObject_Parse(t *testing.T) {
 			"feat: add files\n")
 		p, err := SignedObject(data).Parse()
 		require.NoError(t, err)
-		assert.Equal(t, SignedPayload{
-			Message: "feat: add files",
-			Signer:  "Alice <alice@example.com> 1771936651 +0200",
-			Details: CommitDetails{Committer: "Bob <bob@example.com> 1771936651 +0200", ParentHash: "aaa111"},
+		assert.Equal(t, SignedCommit{
+			Message:    "feat: add files",
+			Author:     "Alice <alice@example.com> 1771936651 +0200",
+			Committer:  "Bob <bob@example.com> 1771936651 +0200",
+			ParentHash: "aaa111",
 		}, p)
 	})
 
@@ -38,25 +39,25 @@ func TestSignedObject_Parse(t *testing.T) {
 	t.Run("root commit has no parent", func(t *testing.T) {
 		p, err := SignedObject(commit("", "feat: add files\n")).Parse()
 		require.NoError(t, err)
-		assert.Equal(t, CommitDetails{Committer: "Alice <alice@example.com> 1771936651 +0200"}, p.Details)
+		assert.Empty(t, p.(SignedCommit).ParentHash)
 	})
 
 	t.Run("merge commit shows its first parent", func(t *testing.T) {
 		p, err := SignedObject(commit("parent aaa111bbb222\nparent ccc333ddd444\n", "Merge branch 'feature'\n")).Parse()
 		require.NoError(t, err)
-		assert.Equal(t, CommitDetails{Committer: "Alice <alice@example.com> 1771936651 +0200", ParentHash: "aaa111bbb222"}, p.Details)
+		assert.Equal(t, ObjectHash("aaa111bbb222"), p.(SignedCommit).ParentHash)
 	})
 
 	t.Run("commit with empty message", func(t *testing.T) {
 		p, err := SignedObject(commit("", "")).Parse()
 		require.NoError(t, err)
-		assert.Empty(t, p.Message)
+		assert.Empty(t, p.(SignedCommit).Message)
 	})
 
 	t.Run("multi-line message keeps its lines", func(t *testing.T) {
 		p, err := SignedObject(commit("", "feat: big feature\n\nThis is a longer description.\nSpanning multiple lines.\n")).Parse()
 		require.NoError(t, err)
-		assert.Equal(t, "feat: big feature\n\nThis is a longer description.\nSpanning multiple lines.", p.Message)
+		assert.Equal(t, "feat: big feature\n\nThis is a longer description.\nSpanning multiple lines.", p.(SignedCommit).Message)
 	})
 
 	t.Run("annotated tag", func(t *testing.T) {
@@ -70,11 +71,12 @@ func TestSignedObject_Parse(t *testing.T) {
 			"Highlights here.\n")
 		p, err := SignedObject(data).Parse()
 		require.NoError(t, err)
-		assert.Equal(t, SignedPayload{
+		assert.Equal(t, SignedTag{
 			Message: "Release 1.0.0\n\nHighlights here.",
-			Signer:  "Nikolay Bryskin <x@example.com> 1784499962 +0000",
-			Details: TagDetails{Name: "v1.0.0", Target: "1111111111111111111111111111111111111111"},
-		}, p, "tagger is the signer")
+			Tagger:  "Nikolay Bryskin <x@example.com> 1784499962 +0000",
+			Name:    "v1.0.0",
+			Target:  "1111111111111111111111111111111111111111",
+		}, p)
 	})
 
 	t.Run("signed push certificate", func(t *testing.T) {
@@ -86,11 +88,17 @@ func TestSignedObject_Parse(t *testing.T) {
 			"aaaa1111 bbbb2222 refs/heads/master\n")
 		p, err := SignedObject(data).Parse()
 		require.NoError(t, err)
-		assert.Equal(t, SignedPayload{
-			Message: "aaaa1111 bbbb2222 refs/heads/master",
-			Signer:  "Nikolay Bryskin <x@example.com> 1784499962 +0000",
-			Details: PushDetails{Pushee: "git@github.com:nikicat/secrets-dispatcher.git"},
-		}, p, "pusher is the signer and ref-update lines are the message")
+		assert.Equal(t, SignedPush{
+			Pusher:     "Nikolay Bryskin <x@example.com> 1784499962 +0000",
+			Pushee:     "git@github.com:nikicat/secrets-dispatcher.git",
+			RefUpdates: "aaaa1111 bbbb2222 refs/heads/master",
+		}, p)
+	})
+
+	t.Run("a repeated header shows its first value, as git reads it", func(t *testing.T) {
+		p, err := SignedObject("tree 0\nauthor Alice <a@x>\nauthor Mallory <m@x>\ncommitter Alice <a@x>\n\nfix\n").Parse()
+		require.NoError(t, err)
+		assert.Equal(t, "Alice <a@x>", p.(SignedCommit).Author)
 	})
 
 	t.Run("other bytes are refused", func(t *testing.T) {

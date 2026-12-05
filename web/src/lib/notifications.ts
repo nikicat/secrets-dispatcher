@@ -1,5 +1,6 @@
 import type { PendingRequest } from "./types";
-import { senderDisplayName } from "./sender";
+import { typeLabel } from "./payload";
+import { requesterText } from "./requester";
 
 /**
  * Browser notification service for approval requests.
@@ -60,8 +61,7 @@ export function showRequestNotification(request: PendingRequest): void {
     return;
   }
 
-  const title =
-    request.type === "gpg_sign" ? "Commit Signing Request" : "Secret Request";
+  const title = `${typeLabel(request.type)} request`;
   const body = formatBody(request);
 
   // Use window.Notification to ensure we use the (potentially mocked) global
@@ -80,33 +80,7 @@ export function showRequestNotification(request: PendingRequest): void {
   };
 }
 
+// Returns the request's short description, then who asks.
 function formatBody(request: PendingRequest): string {
-  const parts: string[] = [];
-
-  parts.push(`Client: ${request.client}`);
-
-  const name = request.sender_info && senderDisplayName(request.sender_info);
-  if (name) {
-    parts.push(`Process: ${name}`);
-  } else if (request.sender_info?.pid) {
-    parts.push(`PID: ${request.sender_info.pid}`);
-  }
-
-  if (request.type === "gpg_sign" && request.gpg_sign_info) {
-    parts.push(`Repo: ${request.gpg_sign_info.repo_name}`);
-    parts.push(request.gpg_sign_info.commit_msg.split("\n")[0]);
-    return parts.join("\n");
-  }
-
-  if (request.type === "get_secret") {
-    if (request.items.length === 1) {
-      parts.push(`Secret: ${request.items[0].label || request.items[0].path}`);
-    } else {
-      parts.push(`Secrets: ${request.items.length} items`);
-    }
-  } else {
-    parts.push("Type: search");
-  }
-
-  return parts.join("\n");
+  return `${request.summary}\nFrom: ${requesterText(request.requester)}`;
 }

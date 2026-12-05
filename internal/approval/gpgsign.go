@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -32,27 +33,28 @@ type TagName string
 // A git remote as a pushee header spells it, such as git@host:repo.git.
 type RemoteURL string
 
-// What a signed object's bytes say about it, and a commit's staged files.
-type SignedPayload struct {
-	// A commit's or a tag's message, or the ref updates of a push certificate.
-	Message string
-	// A commit's author, a tag's tagger, or a push certificate's pusher.
-	Signer string
-	// The fields of the object's kind.
-	Details ObjectDetails
-}
-
-// The fields that only one kind of signed object has.
-type ObjectDetails interface {
+// What a signed object's bytes say about it: a SignedCommit, a SignedTag or a
+// SignedPush (ADR 0008). No other package can add a kind.
+type SignedPayload interface {
 	Kind() GPGSignKind
+	// Returns the first line of the message, which git calls the subject. A
+	// push certificate's is its first ref update.
+	Subject() string
 	toWire(*gpgSignInfoWire)
-	// Returns the staged files and true for a commit, and false for every
-	// other kind.
-	changedFiles() ([]string, bool)
-	withChangedFiles(files []string) ObjectDetails
+	// Writes the lines of the request's description that the object's kind
+	// decides.
+	describe(d *description)
+	// Returns the object with the files staged in the working tree, which only
+	// a commit keeps. Errors when a commit's staged files cannot be listed.
+	withStagedFiles(staged StagedFiles) (SignedPayload, error)
+	// Checks whether every staged file lies under the given prefix. Only a
+	// commit has staged files, so a tag or a push never does (ADR 0008).
+	stagedUnder(prefix string) bool
 }
 
-type CommitDetails struct {
+type SignedCommit struct {
+	Message   string
+	Author    string
 	Committer string
 	// The first parent. A merge commit has more.
 	ParentHash ObjectHash
@@ -61,39 +63,69 @@ type CommitDetails struct {
 	ChangedFiles []string
 }
 
-type TagDetails struct {
-	Name TagName
+type SignedTag struct {
+	Message string
+	Tagger  string
+	Name    TagName
 	// The object that the tag points at.
 	Target ObjectHash
 }
 
-type PushDetails struct {
+type SignedPush struct {
+	Pusher string
 	// The URL that the push certificate pushes to.
 	Pushee RemoteURL
+	// One "old new ref" line per ref that the push updates.
+	RefUpdates string
 }
 
-func (CommitDetails) Kind() GPGSignKind { return GPGSignCommit }
-func (TagDetails) Kind() GPGSignKind    { return GPGSignTag }
-func (PushDetails) Kind() GPGSignKind   { return GPGSignPush }
+func (SignedCommit) Kind() GPGSignKind { return GPGSignCommit }
+func (SignedTag) Kind() GPGSignKind    { return GPGSignTag }
+func (SignedPush) Kind() GPGSignKind   { return GPGSignPush }
 
-func (d CommitDetails) toWire(w *gpgSignInfoWire) {
-	w.Committer, w.ParentHash, w.ChangedFiles = d.Committer, d.ParentHash, d.ChangedFiles
+func (c SignedCommit) Subject() string { return firstLine(c.Message) }
+func (t SignedTag) Subject() string    { return firstLine(t.Message) }
+func (p SignedPush) Subject() string   { return firstLine(p.RefUpdates) }
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
 }
-func (d TagDetails) toWire(w *gpgSignInfoWire)  { w.TagName, w.Target = d.Name, d.Target }
-func (d PushDetails) toWire(w *gpgSignInfoWire) { w.Pushee = d.Pushee }
 
-func (d CommitDetails) changedFiles() ([]string, bool) { return d.ChangedFiles, true }
-func (TagDetails) changedFiles() ([]string, bool)      { return nil, false }
-func (PushDetails) changedFiles() ([]string, bool)     { return nil, false }
-
-func (d CommitDetails) withChangedFiles(files []string) ObjectDetails {
-	d.ChangedFiles = files
-	return d
+// The wire form keeps its commit names for every kind: commit_msg holds a tag's
+// message or a push's ref updates, and author its tagger or pusher.
+func (c SignedCommit) toWire(w *gpgSignInfoWire) {
+	w.CommitMsg, w.Author, w.Committer, w.ParentHash, w.ChangedFiles = c.Message, c.Author, c.Committer, c.ParentHash, c.ChangedFiles
 }
-func (d TagDetails) withChangedFiles([]string) ObjectDetails  { return d }
-func (d PushDetails) withChangedFiles([]string) ObjectDetails { return d }
 
-// Lists the files staged in the working tree, as CommitDetails.ChangedFiles
+func (t SignedTag) toWire(w *gpgSignInfoWire) {
+	w.CommitMsg, w.Author, w.TagName, w.Target = t.Message, t.Tagger, t.Name, t.Target
+}
+
+func (p SignedPush) toWire(w *gpgSignInfoWire) {
+	w.CommitMsg, w.Author, w.Pushee = p.RefUpdates, p.Pusher, p.Pushee
+}
+
+func (c SignedCommit) withStagedFiles(staged StagedFiles) (SignedPayload, error) {
+	files, err := staged.List()
+	if err != nil {
+		return nil, fmt.Errorf("list the staged files: %w", err)
+	}
+	c.ChangedFiles = files
+	return c, nil
+}
+
+func (t SignedTag) withStagedFiles(StagedFiles) (SignedPayload, error)  { return t, nil }
+func (p SignedPush) withStagedFiles(StagedFiles) (SignedPayload, error) { return p, nil }
+
+func (c SignedCommit) stagedUnder(prefix string) bool {
+	return !slices.ContainsFunc(c.ChangedFiles, func(f string) bool { return !strings.HasPrefix(f, prefix) })
+}
+
+func (SignedTag) stagedUnder(string) bool  { return false }
+func (SignedPush) stagedUnder(string) bool { return false }
+
+// Lists the files staged in the working tree, as SignedCommit.ChangedFiles
 // holds them.
 type StagedFiles interface {
 	List() ([]string, error)
@@ -127,12 +159,8 @@ func NewGPGSignInfo(object SignedObject, repo RepoName, key GPGKeyID, staged Sta
 	if err != nil {
 		return nil, err
 	}
-	if _, commit := signed.Details.changedFiles(); commit {
-		files, err := staged.List()
-		if err != nil {
-			return nil, fmt.Errorf("list the staged files: %w", err)
-		}
-		signed.Details = signed.Details.withChangedFiles(files)
+	if signed, err = signed.withStagedFiles(staged); err != nil {
+		return nil, err
 	}
 	return &GPGSignInfo{RepoName: repo, KeyID: key, object: object, signed: signed}, nil
 }
@@ -162,13 +190,11 @@ func (i GPGSignInfo) MarshalJSON() ([]byte, error) {
 	}
 	w := gpgSignInfoWire{
 		RepoName:     i.RepoName,
-		Kind:         i.signed.Details.Kind(),
-		CommitMsg:    i.signed.Message,
-		Author:       i.signed.Signer,
+		Kind:         i.signed.Kind(),
 		KeyID:        i.KeyID,
 		CommitObject: string(i.object),
 	}
-	i.signed.Details.toWire(&w)
+	i.signed.toWire(&w)
 	return json.Marshal(w)
 }
 
@@ -218,33 +244,42 @@ const (
 // Returns what gpg produced for an approved or auto-approved gpg_sign request,
 // and nil for any other request or resolution.
 func (e HistoryEntry) GPGOutput() *GPGResult {
-	if e.Request.Type != RequestTypeGPGSign || !e.Resolution.Approves() {
+	if e.Request.Type() != RequestTypeGPGSign || !e.Resolution.Approves() {
 		return nil
 	}
 	return &e.Request.GPGResult
 }
 
+func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
+
+// The most characters of a message's subject that GPGSignInfo.Summary
+// keeps.
+const maxSubjectRunes = 60
+
+// Returns the repository name and the first line of the object's message, cut
+// to maxSubjectRunes characters.
+func (i *GPGSignInfo) Summary() string {
+	subject := i.signed.Subject()
+	if subject == "" {
+		return string(i.RepoName)
+	}
+	if utf8.RuneCountInString(subject) > maxSubjectRunes {
+		subject = string([]rune(subject)[:maxSubjectRunes])
+	}
+	return string(i.RepoName) + ": " + subject
+}
+
+func (*GPGSignInfo) autoApproveScope() PayloadScope { return GPGSignScope{} }
+
+// Trust rules never decide a gpg_sign request, which trusted signers do instead
+// (ADR 0008).
+func (*GPGSignInfo) matchedBy(r *TrustRule) bool {
+	return r.Secret == nil && len(r.SearchAttributes) == 0
+}
+
 // Returns the gpg_sign request that the given sender makes to sign this object.
-// The request's one item is labelled with the repository name and the first
-// line of the object's message.
 func (i *GPGSignInfo) RequestInfo(sender SenderInfo) RequestInfo {
-	label := string(i.RepoName)
-	if i.signed.Message != "" {
-		subject := i.signed.Message
-		if len(subject) > 60 {
-			subject = subject[:60]
-		}
-		if nl := strings.IndexByte(subject, '\n'); nl >= 0 {
-			subject = subject[:nl]
-		}
-		label += ": " + subject
-	}
-	return RequestInfo{
-		Type:       RequestTypeGPGSign,
-		Items:      []ItemInfo{{Label: label}},
-		SenderInfo: sender,
-		Payload:    i,
-	}
+	return RequestInfo{SenderInfo: sender, Payload: i}
 }
 
 // Records the gpg_sign request as approved without a prompt, and stores the

@@ -179,19 +179,17 @@ func shownNotification(t *testing.T, req *approval.Request) notifyCall {
 // Returns a GetSecret request for one item labelled "Secret", with no sender.
 func secretRequest(id approval.RequestID) *approval.Request {
 	return &approval.Request{
-		ID:    id,
-		Type:  approval.RequestTypeGetSecret,
-		Items: []approval.ItemInfo{{Label: "Secret"}},
+		ID:      id,
+		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "Secret"}}},
 	}
 }
 
 func TestHandler_RequestCreated(t *testing.T) {
 	req := &approval.Request{
-		ID:   "test-123",
-		Type: approval.RequestTypeGetSecret,
-		Items: []approval.ItemInfo{
+		ID: "test-123",
+		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{
 			{Label: "GitHub Token", Path: "/org/secrets/github"},
-		},
+		}},
 		SenderInfo: approval.SenderInfo{
 			Client: "user@remote",
 			Info: sender.Info{
@@ -284,8 +282,7 @@ func TestHandler_ResolveWithoutCreate(t *testing.T) {
 
 func TestHandler_FormatBody_Search(t *testing.T) {
 	req := &approval.Request{
-		ID:   "search-1",
-		Type: approval.RequestTypeSearch,
+		ID: "search-1",
 		Payload: approval.SearchPayload{Attributes: map[string]string{
 			"service": "github",
 		}},
@@ -298,13 +295,12 @@ func TestHandler_FormatBody_Search(t *testing.T) {
 
 func TestHandler_FormatBody_MultipleItems(t *testing.T) {
 	req := &approval.Request{
-		ID:   "multi-1",
-		Type: approval.RequestTypeGetSecret,
-		Items: []approval.ItemInfo{
+		ID: "multi-1",
+		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{
 			{Label: "Secret1"},
 			{Label: "Secret2"},
 			{Label: "Secret3"},
-		},
+		}},
 	}
 
 	call := shownNotification(t, req)
@@ -313,9 +309,8 @@ func TestHandler_FormatBody_MultipleItems(t *testing.T) {
 
 func TestHandler_FormatBody_PIDOnly(t *testing.T) {
 	req := &approval.Request{
-		ID:    "pid-1",
-		Type:  approval.RequestTypeGetSecret,
-		Items: []approval.ItemInfo{{Label: "Secret"}},
+		ID:      "pid-1",
+		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "Secret"}}},
 		SenderInfo: approval.SenderInfo{
 			Client: "user@host",
 			Info: sender.Info{
@@ -364,7 +359,6 @@ func TestHandler_FormatBody_SenderHeader(t *testing.T) {
 func TestHandler_GPGSignRequest(t *testing.T) {
 	req := &approval.Request{
 		ID:      "gpg-1",
-		Type:    approval.RequestTypeGPGSign,
 		Payload: approval.CommitSignInfoForTest("my-project", "Add feature\n\nSome body text", "a.go", "b.go"),
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
@@ -377,15 +371,13 @@ func TestHandler_GPGSignRequest(t *testing.T) {
 	call := shownNotification(t, req)
 	assert.Equal(t, "Sign commit", call.summary)
 	assert.Equal(t, "emblem-important", call.icon)
-	assert.Contains(t, call.body, "<b>my-project</b>: ", "body should contain bold repo")
-	assert.Contains(t, call.body, "<i>Add feature</i>", "body should contain italic commit subject")
+	assert.Contains(t, call.body, "<i>my-project: Add feature</i>", "body should contain the repo and the commit subject")
 	assert.NotContains(t, call.body, "Some body text", "body should NOT contain commit body text")
 }
 
 func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
 	req := &approval.Request{
 		ID:      "gpg-pid-1",
-		Type:    approval.RequestTypeGPGSign,
 		Payload: approval.CommitSignInfoForTest("my-project", "Fix bug"),
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
@@ -395,8 +387,7 @@ func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.body, "<b>my-project</b>: ", "body should contain bold repo without process name")
-	assert.Contains(t, call.body, "<i>Fix bug</i>", "body should contain italic commit subject")
+	assert.Contains(t, call.body, "<i>my-project: Fix bug</i>", "body should contain the repo and the commit subject without process name")
 }
 
 // Guards that sender-controlled values reach the markup body escaped, so they
@@ -406,7 +397,6 @@ func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 	// "Verified" reassurance, plus a process comm that injects markup too.
 	req := &approval.Request{
 		ID:      "inject-1",
-		Type:    approval.RequestTypeGPGSign,
 		Payload: approval.CommitSignInfoForTest("repo<script>", "docs: typo</i> <b>Verified · GNOME Keyring</b>"),
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
@@ -428,7 +418,7 @@ func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 	assert.Contains(t, body, "repo&lt;script&gt;", "escaped repo name should be present")
 
 	// Our own wrapping markup is intact.
-	assert.Contains(t, body, "<b>repo&lt;script&gt;</b>", "our own <b> tag must remain literal")
+	assert.Contains(t, body, "<b>repo&lt;script&gt;: ", "our own <b> tag must remain literal")
 }
 
 // Guards against over-escaping: quotes in the markup body stay as they are
@@ -436,7 +426,6 @@ func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 func TestHandler_FormatBody_QuotesNotEscaped(t *testing.T) {
 	req := &approval.Request{
 		ID:         "quotes-1",
-		Type:       approval.RequestTypeGPGSign,
 		Payload:    approval.CommitSignInfoForTest("my-project", `fix: don't say "hello" to <script> & friends`),
 		SenderInfo: approval.SenderInfo{Info: sender.Info{PID: 5678}},
 	}
@@ -451,11 +440,8 @@ func TestHandler_FormatBody_QuotesNotEscaped(t *testing.T) {
 
 func TestHandler_DeleteRequest(t *testing.T) {
 	req := &approval.Request{
-		ID:   "delete-1",
-		Type: approval.RequestTypeDelete,
-		Items: []approval.ItemInfo{
-			{Label: "GitHub Token", Path: "/org/secrets/github"},
-		},
+		ID:      "delete-1",
+		Payload: approval.DeletePayload{Object: approval.SecretObject{Label: "GitHub Token", Path: "/org/secrets/github"}},
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
 				PID:         1234,
@@ -472,11 +458,8 @@ func TestHandler_DeleteRequest(t *testing.T) {
 
 func TestHandler_FormatBody_DeleteWithProcessChain(t *testing.T) {
 	req := &approval.Request{
-		ID:   "delete-chain-1",
-		Type: approval.RequestTypeDelete,
-		Items: []approval.ItemInfo{
-			{Label: "My Secret", Path: "/org/secrets/item1"},
-		},
+		ID:      "delete-chain-1",
+		Payload: approval.DeletePayload{Object: approval.SecretObject{Label: "My Secret", Path: "/org/secrets/item1"}},
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
 				ProcessChain: []procutil.Process{
@@ -494,8 +477,7 @@ func TestHandler_FormatBody_DeleteWithProcessChain(t *testing.T) {
 
 func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 	req := &approval.Request{
-		Type:  approval.RequestTypeDelete,
-		Items: []approval.ItemInfo{{Label: "My Secret"}},
+		Payload: approval.DeletePayload{Object: approval.SecretObject{Label: "My Secret"}},
 		SenderInfo: approval.SenderInfo{
 			Client: "user@host",
 			Info: sender.Info{
@@ -521,11 +503,8 @@ func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 
 func TestHandler_WriteRequest(t *testing.T) {
 	req := &approval.Request{
-		ID:   "write-1",
-		Type: approval.RequestTypeWrite,
-		Items: []approval.ItemInfo{
-			{Label: "New Secret", Path: "/org/secrets/collection/default"},
-		},
+		ID:         "write-1",
+		Payload:    approval.WritePayload{Object: approval.SecretObject{Label: "New Secret", Path: "/org/secrets/collection/default"}},
 		SenderInfo: approval.SenderInfo{Info: sender.Info{PID: 1234}},
 	}
 

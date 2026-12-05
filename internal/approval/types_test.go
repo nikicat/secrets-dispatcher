@@ -96,40 +96,89 @@ func TestValidateRejectsNullAttributeGlob(t *testing.T) {
 	assert.ErrorIs(t, r.Validate(), errEmptyGlob)
 }
 
-func TestRequestInfo_PayloadFollowsType(t *testing.T) {
+func TestRequestInfo_TypeFromPayload(t *testing.T) {
 	sign := CommitSignInfoForTest("repo", "fix")
 	attrs := dbustypes.Attributes{"service": "gh"}
 
-	got, ok := RequestInfo{Type: RequestTypeGPGSign, Payload: sign}.GPGSign()
+	signReq := RequestInfo{Payload: sign}
+	assert.Equal(t, RequestTypeGPGSign, signReq.Type())
+	got, ok := signReq.GPGSign()
 	assert.True(t, ok)
 	assert.Same(t, sign, got)
-	_, ok = RequestInfo{Type: RequestTypeGetSecret, Payload: sign}.GPGSign()
+	_, ok = signReq.Search()
 	assert.False(t, ok)
-	_, ok = RequestInfo{Type: RequestTypeGPGSign, Payload: (*GPGSignInfo)(nil)}.GPGSign()
+	_, ok = RequestInfo{Payload: (*GPGSignInfo)(nil)}.GPGSign()
 	assert.False(t, ok)
 
-	search, ok := RequestInfo{Type: RequestTypeSearch, Payload: SearchPayload{attrs}}.Search()
+	searchReq := RequestInfo{Payload: SearchPayload{attrs}}
+	assert.Equal(t, RequestTypeSearch, searchReq.Type())
+	search, ok := searchReq.Search()
 	assert.True(t, ok)
 	assert.Equal(t, attrs, search.Attributes)
-	_, ok = RequestInfo{Type: RequestTypeGPGSign, Payload: SearchPayload{attrs}}.Search()
+	_, ok = searchReq.GPGSign()
 	assert.False(t, ok)
+}
+
+// A search names no item, so a secret matcher has nothing to match, even one
+// that a missing attribute would satisfy.
+func TestTrustRuleSecretMatchesNoSearch(t *testing.T) {
+	r := TrustRule{Action: RuleDeny, Secret: &SecretMatcher{Attributes: map[string]Glob{"service": MustGlob("*")}}}
+	assert.False(t, r.matches(RequestInfo{Payload: SearchPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}}))
 }
 
 func TestTrustRuleSearchAttributesMatchOnlySearch(t *testing.T) {
 	r := TrustRule{Action: RuleApprove, SearchAttributes: map[string]Glob{"service": MustGlob("*")}}
 	local := SenderInfo{Client: ClientLocal}
 
-	assert.True(t, r.matches(RequestInfo{Type: RequestTypeSearch, Payload: SearchPayload{map[string]string{"service": "gh"}}, SenderInfo: local}))
-	assert.True(t, r.matches(RequestInfo{Type: RequestTypeSearch, Payload: SearchPayload{}, SenderInfo: local}), "a missing attribute reads as empty")
+	assert.True(t, r.matches(RequestInfo{Payload: SearchPayload{map[string]string{"service": "gh"}}, SenderInfo: local}))
+	assert.True(t, r.matches(RequestInfo{Payload: SearchPayload{}, SenderInfo: local}), "a missing attribute reads as empty")
 	for _, rt := range []RequestType{RequestTypeGetSecret, RequestTypeDelete, RequestTypeWrite, RequestTypeUnlock} {
-		assert.False(t, r.matches(RequestInfo{Type: rt, SenderInfo: local}), rt)
+		assert.False(t, r.matches(RequestInfo{Payload: PayloadForTest(rt), SenderInfo: local}), rt)
 	}
 }
 
-// A collection glob matches only items that lie in a collection, so a "*"
-// does not reach an ssh_sign key.
+// A collection glob matches only objects that lie in a collection, so a "*"
+// does not reach a path that names none.
 func TestSecretMatcherCollectionNeedsCollection(t *testing.T) {
 	sm := &SecretMatcher{Collection: MustGlob("*")}
 	assert.True(t, sm.matchesItem(ItemInCollectionForTest("login", "1")))
-	assert.False(t, sm.matchesItem(SSHSignItem("SHA256:abc", "me@host", nil)))
+	assert.False(t, sm.matchesItem(SecretObject{Path: "/org/freedesktop/secrets"}))
+}
+
+// An ssh_sign request names no Secret Service object, so a rule with a secret
+// matcher never matches it, while one with only a process matcher does.
+func TestTrustRuleSecretMatchesNoSSHSign(t *testing.T) {
+	local := SenderInfo{Client: ClientLocal}
+	sign := RequestInfo{Payload: SSHSignPayload{Fingerprint: "SHA256:abc"}, SenderInfo: local}
+	withSecret := TrustRule{Action: RuleDeny, Secret: &SecretMatcher{Attributes: map[string]Glob{"fingerprint": MustGlob("*")}}}
+	assert.False(t, withSecret.matches(sign))
+	assert.True(t, (&TrustRule{Action: RuleDeny}).matches(sign))
+}
+
+// A rule is refused at load when one of its request types is a kind its secret
+// or search_attributes matcher does not fit (ADR 0015).
+func TestTrustRuleValidate_MatcherFitsTypes(t *testing.T) {
+	secret := &SecretMatcher{Collection: MustGlob("login")}
+	search := map[string]Glob{"service": MustGlob("gh")}
+	for _, tc := range []struct {
+		name string
+		rule TrustRule
+		ok   bool
+	}{
+		{"secret for get_secret", TrustRule{RequestTypes: []RequestType{RequestTypeGetSecret, RequestTypeWrite}, Secret: secret}, true},
+		{"secret for any type", TrustRule{Secret: secret}, true},
+		{"secret for search", TrustRule{RequestTypes: []RequestType{RequestTypeGetSecret, RequestTypeSearch}, Secret: secret}, false},
+		{"search_attributes for search", TrustRule{RequestTypes: []RequestType{RequestTypeSearch}, SearchAttributes: search}, true},
+		{"search_attributes for get_secret", TrustRule{RequestTypes: []RequestType{RequestTypeGetSecret}, SearchAttributes: search}, false},
+		{"both", TrustRule{Secret: secret, SearchAttributes: search}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.rule.Validate()
+			if tc.ok {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
 }

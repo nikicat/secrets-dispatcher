@@ -42,12 +42,13 @@ journalctl --user -u secrets-dispatcher.service --since today --no-pager | tail 
 ```
 
 From the evidence, extract:
-- `sender_info.process_chain[].exe` — **full executable path** (preferred for rules)
-- `sender_info.process_chain[].name` — comm name (CAUTION: truncated to 15 chars by Linux)
-- `sender_info.unit_name` — systemd unit if applicable
+- `request.requester.process_chain[].exe` — **full executable path** (preferred for rules)
+- `request.requester.process_chain[].name` — comm name (CAUTION: truncated to 15 chars by Linux)
+- `request.requester.systemd_unit` — systemd unit if applicable
+- `request.requester.type` — `process`, `ssh_agent`, or `remote` (then `request.requester.name` is the client name)
 - `request.type` — what request types the process makes
-- `request.search_attributes` — search patterns used
-- `request.items[].attributes` — secret attributes accessed
+- `request.data.attributes` — search patterns used (search requests)
+- `request.data.objects[].attributes` — secret attributes accessed (`request.data.object` for write and delete)
 
 ## Step 3: Present Findings
 

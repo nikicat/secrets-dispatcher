@@ -103,8 +103,8 @@ func TestTrackerDisconnectedClientRequestNotPending(t *testing.T) {
 	// Start RequireApproval in a goroutine (it should return quickly)
 	done := make(chan error, 1)
 	go func() {
-		items := []approval.ItemInfo{{Path: "/test/item", Label: "Test"}}
-		_, err := approvalMgr.RequireApproval(ctx, approval.RequestInfo{Items: items, Session: "session", Type: approval.RequestTypeGetSecret})
+		items := approval.SecretObjects{{Path: "/test/item", Label: "Test"}}
+		_, err := approvalMgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}})
 		done <- err
 	}()
 

@@ -180,7 +180,7 @@ test.describe("Trust Rules WebSocket", () => {
           invoker_name: "temp-invoker",
           invoker_exe: "/usr/bin/temp-invoker",
           request_type: "get_secret",
-          collection: "default",
+          data: { collection: "default" },
           expires_at: expiresAt,
         },
       ],

@@ -39,7 +39,7 @@ func callTaking(d time.Duration) func() *dbus.Call {
 
 func TestWithSlowNotify_FastCall(t *testing.T) {
 	notifier := &mockNotifier{}
-	ctx := RequestCall(approval.RequestInfo{Items: []approval.ItemInfo{{Label: "test-secret"}}})
+	ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}})
 
 	call := WithSlowNotify(SlowUpstream{Notifier: notifier, Threshold: 100 * time.Millisecond}, ctx, instantCall)
 
@@ -51,17 +51,15 @@ func TestWithSlowNotify_FastCall(t *testing.T) {
 func TestWithSlowNotify_SlowCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		notifier := &mockNotifier{}
-		ctx := RequestCall(approval.RequestInfo{Type: approval.RequestTypeGetSecret, Items: []approval.ItemInfo{{Label: "my-password"}}, SenderInfo: approval.SenderInfo{Info: sender.Info{PID: 1234}}})
+		ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{PID: 1234}}})
 
 		call := WithSlowNotify(SlowUpstream{Notifier: notifier, Threshold: 50 * time.Millisecond}, ctx, callTaking(150*time.Millisecond))
 
 		require.NotNil(t, call)
 		assert.Equal(t, 1, notifier.notifyCalls, "notify calls for slow call")
 		assert.Equal(t, 1, notifier.dismissCalls, "dismiss calls after slow call completes")
-		if assert.Len(t, notifier.lastRequest.Items, 1) {
-			assert.Equal(t, "my-password", notifier.lastRequest.Items[0].Label)
-		}
-		assert.Equal(t, approval.RequestTypeGetSecret, notifier.lastRequest.Type)
+		assert.Equal(t, "my-password", notifier.lastRequest.Payload.Summary())
+		assert.Equal(t, approval.RequestTypeGetSecret, notifier.lastRequest.Type())
 		assert.Equal(t, procutil.PID(1234), notifier.lastRequest.SenderInfo.PID)
 	})
 }

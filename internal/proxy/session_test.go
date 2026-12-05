@@ -15,16 +15,16 @@ import (
 )
 
 // A session that closes while its call waits on the backend must not get its
-// secret back in plain text.
+// secret back.
 func TestSessionManagerRefusesUnknownSession(t *testing.T) {
 	m := NewSessionManager(nil)
 	closed := dbustypes.SessionPath(1)
 
-	_, err := m.ForClient(closed, dbustypes.Secret{Value: []byte("hunter2")})
-	require.ErrorIs(t, err, errUnknownSession)
+	_, ok := m.ForClient(closed, dbustypes.Secret{Value: []byte("hunter2")})
+	require.False(t, ok)
 
-	_, err = m.ForUpstream(dbustypes.Secret{Session: closed, Value: []byte("hunter2")})
-	assert.ErrorIs(t, err, errUnknownSession)
+	_, ok = m.ForUpstream(dbustypes.Secret{Session: closed, Value: []byte("hunter2")})
+	assert.False(t, ok)
 }
 
 // A backend session whose Close answers only once the test has ended.
@@ -54,7 +54,7 @@ func TestSessionManagerCloseAllGivesUpOnStalledBackend(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		m := NewSessionManager(proxyConn)
-		m.sessions[dbustypes.SessionPath(1)] = sessionEntry{upstream: upstream, codec: plainSession{}}
+		m.sessions[dbustypes.SessionPath(1)] = upstream
 		ctx, cancel := context.WithTimeout(t.Context(), closeTimeout)
 		defer cancel()
 

@@ -58,6 +58,12 @@ func (d RuntimeDir) ClientsDownstream() BusConfig {
 	return BusConfig{Bus: Sockets{Dir: d.ClientSockets()}}
 }
 
+// Returns the topology that serves remote clients from the session bus: what a
+// remote install sets up, and what an unset upstream or downstream defaults to.
+func (d RuntimeDir) RemoteTopology() TopologyConfig {
+	return TopologyConfig{Upstream: SessionUpstream(), Downstream: []BusConfig{d.ClientsDownstream()}}
+}
+
 // Returns the signing socket the daemon serves for the named remote (ADR 0011).
 func (d RuntimeDir) RemoteSocket(name RemoteName) unixsock.Path {
 	return d.dir().Sub(remoteSocketsName).Socket(string(name))

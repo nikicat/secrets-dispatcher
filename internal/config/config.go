@@ -57,7 +57,6 @@ func (cfg *Config) WithDefaults() (*Settings, error) {
 
 func (s ServeConfig) withDefaults() (ServeSettings, error) {
 	out := ServeSettings{
-		TopologyConfig:          s.TopologyConfig.clone(),
 		LogLevel:                s.LogLevel.OrDefault(),
 		LogFormat:               s.LogFormat.OrDefault(),
 		Timeout:                 cmp.Or(s.Timeout, Duration(DefaultTimeout)),
@@ -75,16 +74,14 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		Rules:                   approval.WithDefaultActions(s.Rules),
 		Remotes:                 s.Remotes,
 	}
-	if out.Upstream.Bus == nil {
-		out.Upstream = SessionUpstream()
-	}
-	if len(out.Downstream) == 0 {
-		dir, err := runtimeDirFor("serve.downstream")
-		if err != nil {
+	var rd RuntimeDir
+	if len(s.Downstream) == 0 {
+		var err error
+		if rd, err = runtimeDirFor("serve.downstream"); err != nil {
 			return ServeSettings{}, err
 		}
-		out.Downstream = []BusConfig{dir.ClientsDownstream()}
 	}
+	out.TopologyConfig = s.TopologyConfig.WithDefaults(rd)
 	return out, nil
 }
 
@@ -207,8 +204,18 @@ func (t TopologyConfig) validate() error {
 	return nil
 }
 
-func (t TopologyConfig) clone() TopologyConfig {
-	t.Downstream = slices.Clone(t.Downstream)
+// Returns t with an unset upstream or downstream taken from
+// rd.RemoteTopology(). rd is read only when t has no downstream.
+func (t TopologyConfig) WithDefaults(rd RuntimeDir) TopologyConfig {
+	remote := rd.RemoteTopology()
+	if t.Upstream.Bus == nil {
+		t.Upstream = remote.Upstream
+	}
+	if len(t.Downstream) == 0 {
+		t.Downstream = remote.Downstream
+	} else {
+		t.Downstream = slices.Clone(t.Downstream)
+	}
 	return t
 }
 

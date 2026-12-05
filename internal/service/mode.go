@@ -44,12 +44,14 @@ func resolveMode(m *Mode, t config.TopologyConfig, rd config.RuntimeDir) (Mode, 
 	return installedMode(t, rd)
 }
 
-// Returns the mode whose topology serves what t serves, and DefaultMode when t
-// serves nothing. Errors when no mode's topology serves it.
+// Returns the mode whose topology serves what t serves once its defaults are
+// filled in, and DefaultMode when t is unset, as on a first install. Errors
+// when no mode's topology serves it.
 func installedMode(t config.TopologyConfig, rd config.RuntimeDir) (Mode, error) {
-	if len(t.Downstream) == 0 {
+	if t.Upstream.Bus == nil && len(t.Downstream) == 0 {
 		return DefaultMode, nil
 	}
+	t = t.WithDefaults(rd)
 	for _, m := range Modes.Values() {
 		served, err := m.served(rd)
 		if err != nil {

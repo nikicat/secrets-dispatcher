@@ -30,7 +30,7 @@ type topology interface {
 type remote struct{}
 
 func (remote) serve(rd config.RuntimeDir) config.TopologyConfig {
-	return config.TopologyConfig{Upstream: config.SessionUpstream(), Downstream: []config.BusConfig{rd.ClientsDownstream()}}
+	return rd.RemoteTopology()
 }
 
 func (remote) units(execStart systemd.Command) (unitFiles, error) {

@@ -10,6 +10,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/api"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/poll"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
@@ -97,30 +98,23 @@ func (d *downstreams) Subscribe(obs proxy.ClientObserver) {
 // Returns what serves each downstream.
 func (d *downstreams) Runners() []runner { return slices.Clone(d.runners) }
 
+// How long the session-bus downstream waits before it reconnects.
+var sessionBusBackoff = poll.Backoff{Min: time.Second, Max: 30 * time.Second}
+
 // Serves the session bus through claim until ctx ends, and reconnects with
 // backoff each time the proxy stops.
 func runSessionBus(ctx context.Context, claim proxy.Claim) error {
-	const maxBackoff = 30 * time.Second
-	backoff := time.Second
-	for {
+	return sessionBusBackoff.Retry(ctx, func(reset func()) error {
 		p, err := claim.Dial(config.SessionBus{}.Connect)
-		if err == nil {
-			backoff = time.Second
-			err = p.Run(ctx)
-			p.Close()
+		if err != nil {
+			return err
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		slog.Warn("session bus downstream disconnected, reconnecting",
-			"error", err, "after", backoff)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(backoff):
-		}
-		backoff = min(backoff*2, maxBackoff)
-	}
+		defer p.Close()
+		reset()
+		return p.Run(ctx)
+	}, func(err error, delay time.Duration) {
+		slog.Warn("session bus downstream disconnected, reconnecting", "error", err, "after", delay)
+	})
 }
 
 // Lists one client that stays for the life of serve.

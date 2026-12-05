@@ -29,6 +29,14 @@ func TestInstalledModeOfFirstInstall(t *testing.T) {
 	assert.Equal(t, DefaultMode, got)
 }
 
+// A config that sets the upstream and leaves the downstream to its default
+// serves what a remote install sets up.
+func TestInstalledModeFillsDefaults(t *testing.T) {
+	got, err := installedMode(config.TopologyConfig{Upstream: config.SessionUpstream()}, config.RuntimeDir(fakeRuntimeDir))
+	require.NoError(t, err)
+	assert.Equal(t, ModeRemote, got)
+}
+
 func TestInstalledModeRefusesATopologyOfNoMode(t *testing.T) {
 	served := config.TopologyConfig{Downstream: []config.BusConfig{{Bus: config.Socket{Path: "/tmp/bus.sock"}}}}
 	_, err := installedMode(served, config.RuntimeDir(fakeRuntimeDir))

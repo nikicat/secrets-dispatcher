@@ -1,4 +1,5 @@
-// Package poll waits for a condition by checking it at a fixed interval.
+// Package poll waits for a condition by checking it at a fixed interval, and
+// retries work with backoff.
 package poll
 
 import (

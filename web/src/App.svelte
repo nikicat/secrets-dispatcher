@@ -70,6 +70,11 @@
   // Tick counter for auto-approve rule timer display (increments every second)
   let tick = $state(0);
 
+  // Where a client connects: its socket, or the session bus.
+  function clientAddress(client: ClientInfo): string {
+    return client.transport === "socket" ? client.socket_path : "session bus";
+  }
+
   function cancelPendingNotification(id: string) {
     const timer = pendingNotifications.get(id);
     if (timer !== undefined) {
@@ -166,13 +171,13 @@
         requests = requests.filter((r) => r.id !== id);
       },
       onClientConnected: (client) => {
-        // Add client if not already present
-        if (!clients.some((c) => c.socket_path === client.socket_path)) {
+        // Add client if not already present. A client's name is unique.
+        if (!clients.some((c) => c.name === client.name)) {
           clients = [...clients, client];
         }
       },
       onClientDisconnected: (client) => {
-        clients = clients.filter((c) => c.socket_path !== client.socket_path);
+        clients = clients.filter((c) => c.name !== client.name);
       },
       onHistoryEntry: (entry) => {
         // Prepend new entry to history (newest first)
@@ -450,7 +455,7 @@
             {#each clients as client}
               <li>
                 <span class="client-name">{client.name}</span>
-                <span class="client-socket">{client.socket_path}</span>
+                <span class="client-socket">{clientAddress(client)}</span>
               </li>
             {/each}
           </ul>

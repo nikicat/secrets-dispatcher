@@ -14,9 +14,31 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
+// How a client reaches the dispatcher.
+type Transport string
+
+const (
+	TransportSessionBus Transport = "session_bus"
+	TransportSocket     Transport = "socket"
+)
+
+// A client and how it reaches the dispatcher. Build it with SessionBusClient
+// or SocketClient.
 type ClientInfo struct {
-	Name       approval.ClientName `json:"name"`
-	SocketPath unixsock.Path       `json:"socket_path"`
+	Name      approval.ClientName `json:"name"`
+	Transport Transport           `json:"transport"`
+	// The socket the client connects to. Empty on the session bus.
+	SocketPath unixsock.Path `json:"socket_path,omitempty"`
+}
+
+// Returns the client that reaches the dispatcher on the session bus.
+func SessionBusClient(name approval.ClientName) ClientInfo {
+	return ClientInfo{Name: name, Transport: TransportSessionBus}
+}
+
+// Returns the client that connects to the socket at path.
+func SocketClient(name approval.ClientName, path unixsock.Path) ClientInfo {
+	return ClientInfo{Name: name, Transport: TransportSocket, SocketPath: path}
 }
 
 type ClientObserver interface {
@@ -135,10 +157,7 @@ func (m *Manager) Clients() []ClientInfo {
 	proxies := m.proxies.snapshot()
 	clients := make([]ClientInfo, 0, len(proxies))
 	for path, inst := range proxies {
-		clients = append(clients, ClientInfo{
-			Name:       inst.proxy.claim.Name,
-			SocketPath: path,
-		})
+		clients = append(clients, SocketClient(inst.proxy.claim.Name, path))
 	}
 	return clients
 }
@@ -249,7 +268,7 @@ func (m *Manager) startProxy(ctx context.Context, socketPath unixsock.Path) {
 		"socket", socketPath,
 		"client", clientName)
 
-	m.notifyConnected(ClientInfo{Name: clientName, SocketPath: socketPath})
+	m.notifyConnected(SocketClient(clientName, socketPath))
 	go m.serve(proxyCtx, socketPath, inst)
 }
 
@@ -271,7 +290,7 @@ func (m *Manager) serve(ctx context.Context, socketPath unixsock.Path, inst *pro
 		"socket", socketPath,
 		"client", p.claim.Name)
 
-	m.notifyDisconnected(ClientInfo{Name: p.claim.Name, SocketPath: socketPath})
+	m.notifyDisconnected(SocketClient(p.claim.Name, socketPath))
 	inst.claim.Release()
 	// Last, so that stopProxy still finds the entry, and waits on done, until the name is free.
 	m.proxies.remove(socketPath)

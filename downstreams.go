@@ -12,7 +12,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/poll"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
-	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
 // Serves until ctx ends.
@@ -53,7 +52,7 @@ func (d *downstreams) SessionBus() error {
 	if err != nil {
 		return err
 	}
-	d.providers = append(d.providers, &staticProvider{info: proxy.ClientInfo{Name: approval.ClientLocal, SocketPath: unixsock.Path(config.BusSessionBus)}})
+	d.providers = append(d.providers, &staticProvider{info: proxy.SessionBusClient(approval.ClientLocal)})
 	d.runners = append(d.runners, func(ctx context.Context) error { return runSessionBus(ctx, claim) })
 	return nil
 }
@@ -67,7 +66,7 @@ func (d *downstreams) Socket(s config.Socket) error {
 	if err != nil {
 		return err
 	}
-	d.providers = append(d.providers, &staticProvider{info: proxy.ClientInfo{Name: client, SocketPath: s.Path}})
+	d.providers = append(d.providers, &staticProvider{info: proxy.SocketClient(client, s.Path)})
 	d.runners = append(d.runners, func(ctx context.Context) error {
 		p, err := claim.Dial(s.Connect)
 		if err != nil {

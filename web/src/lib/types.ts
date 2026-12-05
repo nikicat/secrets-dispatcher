@@ -174,10 +174,10 @@ export type PendingRequest = RequestRecord & {
   expires_at: Timestamp;
 };
 
-export interface ClientInfo {
-  name: ClientName;
-  socket_path: Path;
-}
+/** A client and how it reaches the dispatcher. */
+export type ClientInfo = { name: ClientName } & (
+  { transport: "session_bus" } | { transport: "socket"; socket_path: Path }
+);
 
 export interface StatusResponse {
   running: boolean;

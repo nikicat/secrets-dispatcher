@@ -73,7 +73,7 @@ test.describe("WebSocket API Integration", () => {
     expect(status.clients).toEqual([
       {
         name: "local",
-        socket_path: "session_bus",
+        transport: "session_bus",
       },
     ]);
 

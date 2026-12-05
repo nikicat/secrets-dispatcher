@@ -33,7 +33,7 @@ func (m *mockClientProvider) Clients() []proxy.ClientInfo {
 
 // Returns a provider that reports one client.
 func oneClient(name approval.ClientName, socketPath unixsock.Path) *mockClientProvider {
-	return &mockClientProvider{clients: []proxy.ClientInfo{{Name: name, SocketPath: socketPath}}}
+	return &mockClientProvider{clients: []proxy.ClientInfo{proxy.SocketClient(name, socketPath)}}
 }
 
 // A WSHandler served over HTTP for the length of one test, and the deadline
@@ -150,8 +150,8 @@ func TestWSHandler_Origin(t *testing.T) {
 func TestWSHandler_Snapshot(t *testing.T) {
 	provider := &mockClientProvider{
 		clients: []proxy.ClientInfo{
-			{Name: "client1", SocketPath: "/socket1"},
-			{Name: "client2", SocketPath: "/socket2"},
+			proxy.SocketClient("client1", "/socket1"),
+			proxy.SocketClient("client2", "/socket2"),
 		},
 	}
 	f := newWSFixtureWith(t, approval.NewManagerForTest(approval.ManagerConfig{}), provider)
@@ -254,7 +254,7 @@ func TestWSHandler_BroadcastClient(t *testing.T) {
 	conn := f.dial()
 	f.read(conn, wsmsg.Snapshot)
 
-	client := proxy.ClientInfo{Name: "new-client", SocketPath: "/new/socket"}
+	client := proxy.SocketClient("new-client", "/new/socket")
 	f.handler.OnClientConnected(client)
 
 	msg := readMsg[clientConnectedMsg](f, conn)
@@ -356,7 +356,7 @@ func TestWSHandler_MultipleConnections(t *testing.T) {
 		conns = append(conns, conn)
 	}
 
-	f.handler.OnClientConnected(proxy.ClientInfo{Name: "broadcast-client", SocketPath: "/broadcast"})
+	f.handler.OnClientConnected(proxy.SocketClient("broadcast-client", "/broadcast"))
 
 	// All connections should receive the message
 	for _, conn := range conns {

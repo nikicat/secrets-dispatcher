@@ -38,7 +38,7 @@ func TestWSMessage_JSON(t *testing.T) {
 	pending := approval.Pending{Request: goldenRequest(), ExpiresAt: goldenTime.Add(time.Minute)}
 	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Resolution: approval.ResolutionApproved, ResolvedAt: goldenTime})
 	rule := approval.AutoApproveRule{ID: "rule-1", InvokerName: "gh", InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeGetSecret, Payload: approval.SecretScope{Collection: approval.OnlyCollection("default")}, ExpiresAt: goldenTime}
-	client := proxy.ClientInfo{Name: "laptop", SocketPath: "/run/laptop.sock"}
+	client := proxy.SocketClient("laptop", "/run/laptop.sock")
 	signed := goldenRequest()
 	signed.Payload = approval.CommitSignInfoForTest("repo", "fix")
 	signed.GPGResult = approval.GPGResult{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED")}
@@ -50,7 +50,7 @@ func TestWSMessage_JSON(t *testing.T) {
 		pendingJSON = recordJSON + `,"expires_at":"2026-11-21T12:01:00Z"}`
 		entryJSON   = `{"request":` + recordJSON + `},"resolution":"approved","resolved_at":"2026-11-21T12:00:00Z"}`
 		ruleJSON    = `{"id":"rule-1","invoker_name":"gh","invoker_exe":"/usr/bin/gh","request_type":"get_secret","data":{"collection":"default"},"expires_at":"2026-11-21T12:00:00Z"}`
-		clientJSON  = `{"name":"laptop","socket_path":"/run/laptop.sock"}`
+		clientJSON  = `{"name":"laptop","transport":"socket","socket_path":"/run/laptop.sock"}`
 	)
 	tests := []struct {
 		name string

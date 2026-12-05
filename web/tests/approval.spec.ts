@@ -64,7 +64,7 @@ test.describe("Approval Flow", () => {
     expect(status.clients).toEqual([
       {
         name: "local",
-        socket_path: "session_bus",
+        transport: "session_bus",
       },
     ]);
     expect(status.pending_count).toBe(0);

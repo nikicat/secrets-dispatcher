@@ -15,7 +15,7 @@ func TestBatchGetSecrets_AutoApproveDoesNotCoverForeignItem(t *testing.T) {
 	sender := LocalSenderForTest("someapp", "/usr/bin/someapp")
 
 	// The user auto-approved a read scoped to the "public" collection.
-	mustAddRule(t, mgr, &Request{
+	mgr.AddRuleForTest(&Request{
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("public", "x")}},
 		SenderInfo: sender,
 	})

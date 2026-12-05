@@ -205,10 +205,7 @@ func (s TrustedSigner) Validate() error {
 }
 
 func (s TrustedSigner) matches(chain []procutil.Process, repoName RepoName, signed SignedPayload) bool {
-	if !slices.ContainsFunc(chain, func(p procutil.Process) bool {
-		exe, ok := p.ExePath()
-		return ok && exe == s.ExePath
-	}) {
+	if !chainHasExe(chain, func(exe procutil.Path) bool { return exe == s.ExePath }) {
 		return false
 	}
 	if s.RepoName != "" && repoName != s.RepoName {
@@ -218,6 +215,15 @@ func (s TrustedSigner) matches(chain []procutil.Process, repoName RepoName, sign
 		return true
 	}
 	return signed.stagedUnder(s.FilePrefix)
+}
+
+// Reports whether some process in the chain has an executable that satisfies
+// the given predicate.
+func chainHasExe(chain []procutil.Process, match func(procutil.Path) bool) bool {
+	return slices.ContainsFunc(chain, func(p procutil.Process) bool {
+		exe, ok := p.ExePath()
+		return ok && match(exe)
+	})
 }
 
 // What a matching trust rule does with a request (ADR 0005).
@@ -288,10 +294,7 @@ func (pm *ProcessMatcher) matches(senderInfo SenderInfo) bool {
 	}
 
 	chain := senderInfo.ProcessChain
-	if !pm.Exe.IsZero() && !slices.ContainsFunc(chain, func(p procutil.Process) bool {
-		exe, ok := p.ExePath()
-		return ok && pm.Exe.Matches(string(exe))
-	}) {
+	if !pm.Exe.IsZero() && !chainHasExe(chain, func(exe procutil.Path) bool { return pm.Exe.Matches(string(exe)) }) {
 		return false
 	}
 	if !pm.Name.IsZero() && !slices.ContainsFunc(chain, func(p procutil.Process) bool {

@@ -24,13 +24,6 @@ func mustScope(t *testing.T, req *Request) AutoApproveScope {
 	return scope
 }
 
-// Adds an auto-approve rule made from the given request and returns its ID,
-// failing the test as mustScope does.
-func mustAddRule(t *testing.T, mgr *Manager, req *Request) AutoApproveRuleID {
-	t.Helper()
-	return mgr.AddAutoApproveRule(mustScope(t, req), req.SenderInfo.InvokerName)
-}
-
 func TestRequestAutoApproveScope_RefusesRequestWithoutExe(t *testing.T) {
 	req := &Request{
 		ID:         "remote-1",
@@ -102,7 +95,7 @@ func TestAutoApproveRule_MatchesRetry(t *testing.T) {
 		Payload:    WritePayload{Object: item},
 		SenderInfo: ghSender,
 	}
-	mustAddRule(t, mgr, req)
+	mgr.AddRuleForTest(req)
 
 	// A retry with the same invoker, type, collection and attributes matches.
 	retry := ItemInCollectionForTest("default", "i99")
@@ -115,7 +108,7 @@ func TestAutoApproveRule_MatchesRetry(t *testing.T) {
 }
 
 // A process that sets its comm to a trusted app's name but runs another binary
-// is not auto-approved, since rules match on the exe (ADR 0005).
+// is not auto-approved.
 func TestAutoApproveRule_CommSpoofDoesNotMatch(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -136,7 +129,7 @@ func TestAutoApproveRule_CommSpoofDoesNotMatch(t *testing.T) {
 			mgr := NewManagerForTest(ManagerConfig{})
 			genuine := RequestInfo{Payload: tt.payload, SenderInfo: LocalSenderForTest(tt.comm, tt.exe)}
 			// The user chose "always allow" for the real binary.
-			mustAddRule(t, mgr, &Request{RequestInfo: genuine})
+			mgr.AddRuleForTest(&Request{RequestInfo: genuine})
 
 			// Malware sets its comm to the trusted name but runs /tmp/malware.
 			spoofed := genuine
@@ -158,7 +151,7 @@ func TestAutoApproveRule_DifferentInvokerNoMatch(t *testing.T) {
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 		SenderInfo: ghSender,
 	}
-	mustAddRule(t, mgr, req)
+	mgr.AddRuleForTest(req)
 
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
@@ -176,7 +169,7 @@ func TestAutoApproveRule_Expiry(t *testing.T) {
 			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 			SenderInfo: ghSender,
 		}
-		mustAddRule(t, mgr, req)
+		mgr.AddRuleForTest(req)
 
 		time.Sleep(60 * time.Millisecond)
 
@@ -200,7 +193,7 @@ func TestAutoApproveRule_IntegrationWithRequireApproval(t *testing.T) {
 		Payload:    GetSecretPayload{Objects: SecretObjects{item}},
 		SenderInfo: ghSender,
 	}
-	mustAddRule(t, mgr, req)
+	mgr.AddRuleForTest(req)
 
 	retry := ItemInCollectionForTest("default", "i99")
 	retry.Attributes = item.Attributes
@@ -219,7 +212,7 @@ func TestAutoApproveRule_ListAndRemove(t *testing.T) {
 		Payload:    GetSecretPayload{},
 		SenderInfo: ghSender,
 	}
-	ruleID := mustAddRule(t, mgr, req)
+	ruleID := mgr.AddRuleForTest(req)
 
 	require.Len(t, mgr.ListAutoApproveRules(), 1)
 
@@ -238,7 +231,7 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 		Payload:    GetSecretPayload{Objects: SecretObjects{item}},
 		SenderInfo: ghSender,
 	}
-	mustAddRule(t, mgr, req)
+	mgr.AddRuleForTest(req)
 
 	// A request with more attributes than the rule names still matches.
 	superset := ItemInCollectionForTest("default", "i2")
@@ -267,7 +260,7 @@ func TestAutoApproveRule_AttributeValuesAreLiteral(t *testing.T) {
 	}
 	covers := func(made, asked string) bool {
 		mgr := NewManagerForTest(ManagerConfig{})
-		mustAddRule(t, mgr, &Request{
+		mgr.AddRuleForTest(&Request{
 			ID:         "req-1",
 			Payload:    GetSecretPayload{Objects: SecretObjects{serviceItem(made)}},
 			SenderInfo: ghSender,
@@ -297,14 +290,14 @@ func TestAutoApproveRule_DedupRefreshesExpiry(t *testing.T) {
 			SenderInfo: ghSender,
 		}
 
-		id1 := mustAddRule(t, mgr, req)
+		id1 := mgr.AddRuleForTest(req)
 
 		rules := mgr.ListAutoApproveRules()
 		require.Len(t, rules, 1)
 		expiry1 := rules[0].ExpiresAt
 
 		time.Sleep(10 * time.Millisecond)
-		id2 := mustAddRule(t, mgr, req)
+		id2 := mgr.AddRuleForTest(req)
 
 		assert.Equal(t, id1, id2, "expected same rule ID")
 
@@ -332,8 +325,8 @@ func TestAutoApproveRule_DifferentAttributesNotDeduped(t *testing.T) {
 		SenderInfo: ghSender,
 	}
 
-	id1 := mustAddRule(t, mgr, req1)
-	id2 := mustAddRule(t, mgr, req2)
+	id1 := mgr.AddRuleForTest(req1)
+	id2 := mgr.AddRuleForTest(req2)
 
 	assert.NotEqual(t, id1, id2, "expected different rule IDs for different attributes")
 	assert.Len(t, mgr.ListAutoApproveRules(), 2)
@@ -418,7 +411,7 @@ func TestAutoApproveRule_SearchCoversSameAttributes(t *testing.T) {
 	search := func(attrs dbustypes.Attributes) RequestInfo {
 		return RequestInfo{Payload: SearchPayload{Attributes: attrs}, SenderInfo: ghSender}
 	}
-	mustAddRule(t, mgr, &Request{RequestInfo: search(dbustypes.Attributes{"service": "gh"})})
+	mgr.AddRuleForTest(&Request{RequestInfo: search(dbustypes.Attributes{"service": "gh"})})
 
 	_, ok := mgr.CheckAutoApproveRules(search(dbustypes.Attributes{"service": "gh"}))
 	assert.True(t, ok, "the same search")
@@ -435,7 +428,7 @@ func TestAutoApproveRule_SSHSignCoversKeyAndHost(t *testing.T) {
 	sign := func(fingerprint string, host *string) RequestInfo {
 		return RequestInfo{Payload: SSHSignPayload{Fingerprint: fingerprint, Destination: host}, SenderInfo: ghSender}
 	}
-	mustAddRule(t, mgr, &Request{RequestInfo: sign("SHA256:a", new("github.com"))})
+	mgr.AddRuleForTest(&Request{RequestInfo: sign("SHA256:a", new("github.com"))})
 
 	_, ok := mgr.CheckAutoApproveRules(sign("SHA256:a", new("github.com")))
 	assert.True(t, ok, "the same key and host")

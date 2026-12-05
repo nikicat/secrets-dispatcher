@@ -212,9 +212,8 @@ func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) approval.
 	return f.res
 }
 
-// Guards the fail-closed half of the comm-spoofing fix: a gpg_sign auto-approve
-// rule keys on the invoker's exe, so a caller whose exe cannot be resolved
-// stays pending. The podman E2E suite covers a matching exe.
+// A gpg_sign request whose invoker's exe cannot be resolved stays pending, even
+// under a gpg_sign rule. The podman E2E suite covers a matching exe.
 func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
@@ -223,9 +222,7 @@ func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 		Status:    []byte("[GNUPG:] SIG_CREATED D"),
 	}}
 
-	// A rule with no invoker exe must never match, because exe is the sole
-	// identity and an empty exe fails closed. No request can produce such a
-	// rule, so the test writes one by hand.
+	// No request can produce a rule with no exe, so the test writes one by hand.
 	mgr.AddAutoApproveRule(approval.AutoApproveScope{RequestType: approval.RequestTypeGPGSign}, "")
 
 	rr := postGPGSign(t, handlers, validGPGSignBody)

@@ -75,13 +75,6 @@ func testHandlers(t *testing.T, mgr *approval.Manager) *Handlers {
 	return NewHandlers(ServerConfig{Resolver: NewResolver(mgr, proxy.SlowUpstream{}), Auth: auth}, oneClient(testClient, testSocket))
 }
 
-func mustAddRule(t *testing.T, mgr *approval.Manager, req *approval.Request) approval.AutoApproveRuleID {
-	t.Helper()
-	scope, err := req.AutoApproveScope()
-	require.NoError(t, err)
-	return mgr.AddAutoApproveRule(scope, req.SenderInfo.InvokerName)
-}
-
 // A get_secret request that a test started and that its manager holds pending.
 type pendingRequest struct {
 	ID   approval.RequestID

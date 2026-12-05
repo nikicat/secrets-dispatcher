@@ -93,3 +93,13 @@ func (e HistoryEntry) WithGPGOutputForTest(res GPGResult) HistoryEntry {
 	e.gpgResult = res
 	return e
 }
+
+// Adds an auto-approve rule made from the given request and returns its ID.
+// Panics when the request cannot earn a rule.
+func (m *Manager) AddRuleForTest(req *Request) AutoApproveRuleID {
+	scope, err := req.AutoApproveScope()
+	if err != nil {
+		panic(err)
+	}
+	return m.AddAutoApproveRule(scope, req.SenderInfo.InvokerName)
+}

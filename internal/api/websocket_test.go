@@ -303,7 +303,7 @@ func TestWSHandler_SnapshotIncludesAutoApproveRules(t *testing.T) {
 	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
 	// Add a rule before connecting
-	mustAddRule(t, f.mgr, ghSecretRequest())
+	f.mgr.AddRuleForTest(ghSecretRequest())
 
 	msg := readMsg[snapshotMsg](f, f.dial())
 
@@ -321,7 +321,7 @@ func TestWSHandler_AutoApproveRuleAdded(t *testing.T) {
 	get := req.Payload.(approval.GetSecretPayload)
 	get.Objects[0].Attributes = map[string]string{"service": "gh:github.com"}
 	req.Payload = get
-	mustAddRule(t, f.mgr, req)
+	f.mgr.AddRuleForTest(req)
 
 	msg := readMsg[autoApproveRuleAddedMsg](f, conn)
 
@@ -336,7 +336,7 @@ func TestWSHandler_AutoApproveRuleRemoved(t *testing.T) {
 	conn := f.dial()
 	f.read(conn, wsmsg.Snapshot)
 
-	ruleID := mustAddRule(t, f.mgr, ghSecretRequest())
+	ruleID := f.mgr.AddRuleForTest(ghSecretRequest())
 	f.read(conn, wsmsg.AutoApproveRuleAdded)
 
 	require.NoError(t, f.mgr.RemoveAutoApproveRule(ruleID), "remove rule")

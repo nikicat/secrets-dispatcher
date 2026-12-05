@@ -1317,7 +1317,7 @@ func TestRequireApproval_AutoApproved_TrustRule(t *testing.T) {
 
 func TestRequireApproval_AutoApproved_AutoApproveRule(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
-	mustAddRule(t, mgr, &Request{
+	mgr.AddRuleForTest(&Request{
 		ID:         "r1",
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 		SenderInfo: ghSender,

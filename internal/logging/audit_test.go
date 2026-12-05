@@ -2,7 +2,6 @@ package logging
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -29,21 +28,20 @@ func recordingLogger(t *testing.T) (*Logger, func() map[string]any) {
 
 func TestLogCreateItem(t *testing.T) {
 	l, record := recordingLogger(t)
-	ctx := context.Background()
 
-	l.LogItemCreated(ctx, "/col", "/col/i1")
+	l.LogItemCreated("/col", "/col/i1")
 	assert.Equal(t, map[string]any{
 		"level": "INFO", "msg": "dbus_call", "client": "c", "method": "Collection.CreateItem",
 		"result": "ok", "collection": "/col", "item": "/col/i1",
 	}, record())
 
-	l.LogCreateItem(ctx, "/col", ResultIgnored, nil)
+	l.LogCreateItem("/col", ResultIgnored, nil)
 	assert.Equal(t, map[string]any{
 		"level": "INFO", "msg": "dbus_call", "client": "c", "method": "Collection.CreateItem",
 		"result": "ignored", "collection": "/col",
 	}, record())
 
-	l.LogCreateItem(ctx, "/col", ResultDenied, errors.New("no"))
+	l.LogCreateItem("/col", ResultDenied, errors.New("no"))
 	assert.Equal(t, map[string]any{
 		"level": "INFO", "msg": "dbus_call", "client": "c", "method": "Collection.CreateItem",
 		"result": "denied", "collection": "/col", "error": "no",

@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"context"
 	"errors"
 
 	"github.com/godbus/dbus/v5"
@@ -39,7 +38,7 @@ func (i *ItemHandler) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Error) {
 	info := approval.RequestInfo{Payload: approval.DeletePayload{Object: caller.itemInfo(obj)}}
 	upstreamCall, err := caller.requireApproval(info)
 	if err != nil {
-		i.logger.LogItemDelete(caller.ctx, obj.Path, logging.ResultDenied, err)
+		i.logger.LogItemDelete(obj.Path, logging.ResultDenied, err)
 		return dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
 	}
 
@@ -49,7 +48,7 @@ func (i *ItemHandler) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Error) {
 		return dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
 
-	i.logger.LogItemDelete(context.Background(), obj.Path, logging.ResultOK, nil)
+	i.logger.LogItemDelete(obj.Path, logging.ResultOK, nil)
 
 	return prompt, nil
 }
@@ -69,31 +68,31 @@ func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (dbus
 
 	upstreamCall, err := caller.requireRead(approval.GetSecretPayload{Objects: approval.SecretObjects{caller.itemInfo(obj)}})
 	if err != nil {
-		i.logger.LogItemGetSecret(caller.ctx, obj.Path, logging.ResultDenied, err)
+		i.logger.LogItemGetSecret(obj.Path, logging.ResultDenied, err)
 		return dbustypes.Secret{}, dbustypes.ErrAccessDenied(err.Error())
 	}
 
 	upstreamSession, ok := i.sessions.UpstreamSession(session)
 	if !ok {
-		i.logger.LogItemGetSecret(context.Background(), obj.Path, logging.ResultError, dbustypes.ErrSessionNotFound(session))
+		i.logger.LogItemGetSecret(obj.Path, logging.ResultError, dbustypes.ErrSessionNotFound(session))
 		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(session)
 	}
 
 	call := i.callUpstream(upstreamCall, obj.Path, dbustypes.ItemInterface.Member("GetSecret"), upstreamSession)
 	var secret dbustypes.Secret
 	if err := call.Store(&secret); err != nil {
-		i.logger.LogItemGetSecret(context.Background(), obj.Path, logging.ResultError, err)
+		i.logger.LogItemGetSecret(obj.Path, logging.ResultError, err)
 		return dbustypes.Secret{}, dbustypes.ErrFailed(err)
 	}
 
 	encoded, ok := i.sessions.ForClient(session, secret)
 	if !ok {
 		err := dbustypes.ErrSessionNotFound(session)
-		i.logger.LogItemGetSecret(context.Background(), obj.Path, logging.ResultError, err)
+		i.logger.LogItemGetSecret(obj.Path, logging.ResultError, err)
 		return dbustypes.Secret{}, err
 	}
 
-	i.logger.LogItemGetSecret(context.Background(), obj.Path, logging.ResultOK, nil)
+	i.logger.LogItemGetSecret(obj.Path, logging.ResultOK, nil)
 	return encoded, nil
 }
 
@@ -114,17 +113,17 @@ func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus
 	upstreamCall, err := caller.requireApproval(info)
 	if err != nil {
 		if errors.Is(err, approval.ErrIgnored) {
-			i.logger.LogItemSetSecret(caller.ctx, obj.Path, logging.ResultIgnored, nil)
+			i.logger.LogItemSetSecret(obj.Path, logging.ResultIgnored, nil)
 			return nil
 		}
-		i.logger.LogItemSetSecret(caller.ctx, obj.Path, logging.ResultDenied, err)
+		i.logger.LogItemSetSecret(obj.Path, logging.ResultDenied, err)
 		return dbustypes.ErrAccessDenied(err.Error())
 	}
 
 	upstreamSecret, ok := i.sessions.ForUpstream(secret)
 	if !ok {
 		err := dbustypes.ErrSessionNotFound(secret.Session)
-		i.logger.LogItemSetSecret(caller.ctx, obj.Path, logging.ResultError, err)
+		i.logger.LogItemSetSecret(obj.Path, logging.ResultError, err)
 		return err
 	}
 
@@ -133,7 +132,7 @@ func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) *dbus
 		return dbustypes.ErrFailed(call.Err)
 	}
 
-	i.logger.LogItemSetSecret(context.Background(), obj.Path, logging.ResultOK, nil)
+	i.logger.LogItemSetSecret(obj.Path, logging.ResultOK, nil)
 
 	return nil
 }

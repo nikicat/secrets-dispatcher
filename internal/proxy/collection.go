@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"context"
 	"errors"
 
 	"github.com/godbus/dbus/v5"
@@ -54,7 +53,7 @@ func (c *CollectionHandler) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Err
 	info := approval.RequestInfo{Payload: approval.DeletePayload{Object: caller.collectionInfo(obj)}}
 	upstreamCall, err := caller.requireApproval(info)
 	if err != nil {
-		c.logger.LogCollectionDelete(caller.ctx, obj.Path, logging.ResultDenied, err)
+		c.logger.LogCollectionDelete(obj.Path, logging.ResultDenied, err)
 		return dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
 	}
 
@@ -64,7 +63,7 @@ func (c *CollectionHandler) Delete(msg dbus.Message) (dbus.ObjectPath, *dbus.Err
 		return dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
 
-	c.logger.LogCollectionDelete(context.Background(), obj.Path, logging.ResultOK, nil)
+	c.logger.LogCollectionDelete(obj.Path, logging.ResultOK, nil)
 
 	return prompt, nil
 }
@@ -88,7 +87,7 @@ func (c *CollectionHandler) SearchItems(msg dbus.Message, attributes map[string]
 		return nil, dbustypes.ErrFailed(err)
 	}
 
-	c.logger.LogCollectionSearchItems(context.Background(), obj.path, attributes, len(results), logging.ResultOK, nil)
+	c.logger.LogCollectionSearchItems(obj.path, attributes, len(results), logging.ResultOK, nil)
 
 	return results, nil
 }
@@ -108,25 +107,25 @@ func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]d
 
 	itemInfo, err := obj.WithProperties(properties)
 	if err != nil {
-		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultError, err)
+		c.logger.LogCreateItem(obj.Path, logging.ResultError, err)
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.AsDBusError(err)
 	}
 
 	info := approval.RequestInfo{Payload: approval.WritePayload{Object: itemInfo}}
 	upstreamCall, err := caller.requireApproval(info)
 	if errors.Is(err, approval.ErrIgnored) {
-		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultIgnored, nil)
+		c.logger.LogCreateItem(obj.Path, logging.ResultIgnored, nil)
 		return dbustypes.NoObject, dbustypes.NoObject, nil
 	}
 	if err != nil {
-		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultDenied, err)
+		c.logger.LogCreateItem(obj.Path, logging.ResultDenied, err)
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.ErrAccessDenied(err.Error())
 	}
 
 	upstreamSecret, ok := c.sessions.ForUpstream(secret)
 	if !ok {
 		err := dbustypes.ErrSessionNotFound(secret.Session)
-		c.logger.LogCreateItem(caller.ctx, obj.Path, logging.ResultError, err)
+		c.logger.LogCreateItem(obj.Path, logging.ResultError, err)
 		return dbustypes.NoObject, dbustypes.NoObject, err
 	}
 
@@ -139,7 +138,7 @@ func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]d
 	// Cache the new item path so immediate read-back (e.g., gh verification) is auto-approved.
 	c.approval.CacheItemForSender(caller.sender, item)
 
-	c.logger.LogItemCreated(context.Background(), obj.Path, item)
+	c.logger.LogItemCreated(obj.Path, item)
 
 	return item, prompt, nil
 }

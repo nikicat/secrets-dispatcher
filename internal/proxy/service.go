@@ -1,8 +1,6 @@
 package proxy
 
 import (
-	"context"
-
 	"github.com/godbus/dbus/v5"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -31,11 +29,11 @@ func (serviceObject) object(_ dbus.Message, iface dbustypes.Interface) (dbus.Obj
 func (s *Service) OpenSession(algorithm string, input dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
 	output, sessionPath, err := s.sessions.CreateSession(algorithm, input)
 	if err != nil {
-		s.logger.LogOpenSession(context.Background(), algorithm, "", logging.ResultError, err)
+		s.logger.LogOpenSession(algorithm, "", logging.ResultError, err)
 		return dbus.Variant{}, dbustypes.NoObject, dbustypes.AsDBusError(err)
 	}
 
-	s.logger.LogOpenSession(context.Background(), algorithm, sessionPath, logging.ResultOK, nil)
+	s.logger.LogOpenSession(algorithm, sessionPath, logging.ResultOK, nil)
 	return output, sessionPath, nil
 }
 
@@ -50,11 +48,11 @@ func (s *Service) SearchItems(msg dbus.Message, attributes map[string]string) ([
 	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("SearchItems"), attributes)
 	var unlocked, locked []dbus.ObjectPath
 	if err := call.Store(&unlocked, &locked); err != nil {
-		s.logger.LogSearchItems(context.Background(), attributes, 0, 0, logging.ResultError, err)
+		s.logger.LogSearchItems(attributes, 0, 0, logging.ResultError, err)
 		return nil, nil, dbustypes.ErrFailed(err)
 	}
 
-	s.logger.LogSearchItems(context.Background(), attributes, len(unlocked), len(locked), logging.ResultOK, nil)
+	s.logger.LogSearchItems(attributes, len(unlocked), len(locked), logging.ResultOK, nil)
 	return unlocked, locked, nil
 }
 
@@ -74,20 +72,20 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 
 	upstreamCall, err := caller.requireRead(approval.GetSecretPayload{Objects: infos})
 	if err != nil {
-		s.logger.LogGetSecrets(caller.ctx, paths, logging.ResultDenied, err)
+		s.logger.LogGetSecrets(paths, logging.ResultDenied, err)
 		return nil, dbustypes.ErrAccessDenied(err.Error())
 	}
 
 	upstreamSession, ok := s.sessions.UpstreamSession(session)
 	if !ok {
-		s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, dbustypes.ErrSessionNotFound(session))
+		s.logger.LogGetSecrets(paths, logging.ResultError, dbustypes.ErrSessionNotFound(session))
 		return nil, dbustypes.ErrSessionNotFound(session)
 	}
 
 	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("GetSecrets"), paths, upstreamSession)
 	var secrets map[dbus.ObjectPath]dbustypes.Secret
 	if err := call.Store(&secrets); err != nil {
-		s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, err)
+		s.logger.LogGetSecrets(paths, logging.ResultError, err)
 		return nil, dbustypes.ErrFailed(err)
 	}
 
@@ -95,13 +93,13 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 		encoded, ok := s.sessions.ForClient(session, secret)
 		if !ok {
 			err := dbustypes.ErrSessionNotFound(session)
-			s.logger.LogGetSecrets(context.Background(), paths, logging.ResultError, err)
+			s.logger.LogGetSecrets(paths, logging.ResultError, err)
 			return nil, err
 		}
 		secrets[path] = encoded
 	}
 
-	s.logger.LogGetSecrets(context.Background(), paths, logging.ResultOK, nil)
+	s.logger.LogGetSecrets(paths, logging.ResultOK, nil)
 	return secrets, nil
 }
 
@@ -124,11 +122,11 @@ func (s *Service) Unlock(msg dbus.Message, objects []dbus.ObjectPath) ([]dbus.Ob
 	var unlocked []dbus.ObjectPath
 	var prompt dbus.ObjectPath
 	if err := call.Store(&unlocked, &prompt); err != nil {
-		s.logger.LogUnlock(context.Background(), paths, 0, logging.ResultError, err)
+		s.logger.LogUnlock(paths, 0, logging.ResultError, err)
 		return nil, dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
 
-	s.logger.LogUnlock(context.Background(), paths, len(unlocked), logging.ResultOK, nil)
+	s.logger.LogUnlock(paths, len(unlocked), logging.ResultOK, nil)
 	return unlocked, prompt, nil
 }
 
@@ -151,11 +149,11 @@ func (s *Service) ReadAlias(msg dbus.Message, name string) (dbus.ObjectPath, *db
 	call := s.callUpstream(s.callContext(msg), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("ReadAlias"), name)
 	var collection dbus.ObjectPath
 	if err := call.Store(&collection); err != nil {
-		s.logger.LogReadAlias(context.Background(), name, "", logging.ResultError, err)
+		s.logger.LogReadAlias(name, "", logging.ResultError, err)
 		return dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
 
-	s.logger.LogReadAlias(context.Background(), name, collection, logging.ResultOK, nil)
+	s.logger.LogReadAlias(name, collection, logging.ResultOK, nil)
 	return collection, nil
 }
 

@@ -29,11 +29,7 @@ const validGPGSignBody = `{
 // Posts the given body to the gpg-sign request handler and returns its response.
 func postGPGSign(t *testing.T, h *Handlers, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/gpg-sign/request", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	h.HandleGPGSignRequest(rr, req)
-	return rr
+	return serve(h, http.MethodPost, "/api/v1/gpg-sign/request", strings.NewReader(body))
 }
 
 // Returns the signing context of the given request, failing the test when it
@@ -105,10 +101,7 @@ func TestHandleGPGSignRequest_OversizedLineRejected(t *testing.T) {
 func TestHandleGPGSignRequest_WrongMethod(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/gpg-sign/request", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodGet, "/api/v1/gpg-sign/request", nil)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
@@ -120,9 +113,7 @@ func TestHandleGPGSignRequest_KeyIDVisibleInPendingList(t *testing.T) {
 
 	requireStatus(t, rr, http.StatusOK)
 
-	pendingReq := httptest.NewRequest(http.MethodGet, "/api/v1/pending", nil)
-	pendingRR := httptest.NewRecorder()
-	serveAPI(handlers, pendingRR, pendingReq)
+	pendingRR := serve(handlers, http.MethodGet, "/api/v1/pending", nil)
 
 	resp := decodeResponse[PendingListResponse](t, pendingRR, http.StatusOK)
 	require.Len(t, resp.Requests, 1)

@@ -115,25 +115,29 @@ func TestGenerateLoginURL(t *testing.T) {
 	assert.NoError(t, err, "token from login URL")
 }
 
-func TestLoadAuth(t *testing.T) {
+// NewAuth stores its token, and a later NewAuth or LoadAuth on the same state
+// directory reuses it, so a JWT from one validates with the others.
+func TestAuthPersistsToken(t *testing.T) {
 	dir := config.StateDir(t.TempDir())
 
-	// Create initial auth
-	auth1, err := NewAuth(dir)
-	require.NoError(t, err, "NewAuth")
+	auth, err := NewAuth(dir)
+	require.NoError(t, err)
+	stored, err := dir.ReadToken()
+	require.NoError(t, err)
+	require.Equal(t, auth.Token(), stored, "NewAuth persists its token")
 
-	// Load auth from same directory
-	auth2, err := LoadAuth(dir)
-	require.NoError(t, err, "LoadAuth")
+	again, err := NewAuth(dir)
+	require.NoError(t, err)
+	assert.Equal(t, auth.Token(), again.Token(), "a second NewAuth")
 
-	assert.Equal(t, auth1.token, auth2.token, "loaded token")
+	loaded, err := LoadAuth(dir)
+	require.NoError(t, err)
+	assert.Equal(t, auth.Token(), loaded.Token(), "LoadAuth")
 
-	// Generate token with auth1, validate with auth2
-	token, err := auth1.GenerateJWT()
-	require.NoError(t, err, "GenerateJWT")
-
-	_, err = auth2.ValidateJWT(token)
-	assert.NoError(t, err, "loaded auth")
+	token, err := auth.GenerateJWT()
+	require.NoError(t, err)
+	_, err = loaded.ValidateJWT(token)
+	assert.NoError(t, err, "a JWT validates with the loaded auth")
 }
 
 func TestLoadAuthNotExists(t *testing.T) {

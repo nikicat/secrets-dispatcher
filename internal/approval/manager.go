@@ -221,8 +221,8 @@ type AutoApproveRuleID string
 // A temporary rule that auto-approves requests like one the user approved
 // (ADR 0004). InvokerName is for display only.
 type AutoApproveRule struct {
-	ID          AutoApproveRuleID `json:"id"`
-	InvokerName string            `json:"invoker_name"`
+	ID          AutoApproveRuleID    `json:"id"`
+	InvokerName procutil.ProcessName `json:"invoker_name"`
 	AutoApproveScope
 	ExpiresAt time.Time `json:"expires_at"`
 }
@@ -285,9 +285,9 @@ func (s AutoApproveScope) Equal(o AutoApproveScope) bool {
 // otherwise take the whole decode and drop the rule's own fields.
 func (r *AutoApproveRule) UnmarshalJSON(data []byte) error {
 	var own struct {
-		ID          AutoApproveRuleID `json:"id"`
-		InvokerName string            `json:"invoker_name"`
-		ExpiresAt   time.Time         `json:"expires_at"`
+		ID          AutoApproveRuleID    `json:"id"`
+		InvokerName procutil.ProcessName `json:"invoker_name"`
+		ExpiresAt   time.Time            `json:"expires_at"`
 	}
 	if err := json.Unmarshal(data, &own); err != nil {
 		return err
@@ -299,7 +299,7 @@ func (r *AutoApproveRule) UnmarshalJSON(data []byte) error {
 func (r AutoApproveRule) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.Any("rule_id", r.ID),
-		slog.String("invoker", r.InvokerName),
+		slog.String("invoker", string(r.InvokerName)),
 		slog.Any("type", r.RequestType),
 		slog.Any("scope", r.Payload),
 		slog.Time("expires_at", r.ExpiresAt),
@@ -509,6 +509,7 @@ func (m *Manager) AddHistoryEntry(entry HistoryEntry) {
 // Blocks until the user decides, unless a rule decides first (ADR 0004).
 // Reports whether the user approved at a prompt. Errors with
 // ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the context's error.
+// History and the observers may learn of the end only after it returns.
 func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (prompted bool, err error) {
 	if m.disabled {
 		return false, nil
@@ -738,7 +739,7 @@ func (m *Manager) AutoApproveDuration() time.Duration {
 // Adds a rule with the given scope for the duration that
 // Manager.AutoApproveDuration returns, and returns its ID. When a rule with that
 // scope exists, extends that rule's expiry instead and returns its ID.
-func (m *Manager) AddAutoApproveRule(scope AutoApproveScope, invokerName string) AutoApproveRuleID {
+func (m *Manager) AddAutoApproveRule(scope AutoApproveScope, invokerName procutil.ProcessName) AutoApproveRuleID {
 	expiresAt := time.Now().Add(m.AutoApproveDuration())
 
 	var rule AutoApproveRule

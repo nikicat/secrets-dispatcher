@@ -602,7 +602,7 @@ func escapeMarkup(s string) string {
 func formatProcessChain(chain []procutil.Process, showPIDs bool) string {
 	names := make([]string, len(chain))
 	for i, p := range chain {
-		names[i] = escapeMarkup(p.Name)
+		names[i] = escapeMarkup(string(p.Name))
 		if showPIDs {
 			names[i] += fmt.Sprintf("[%d]", p.PID)
 		}

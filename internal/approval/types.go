@@ -295,7 +295,7 @@ func (pm *ProcessMatcher) matches(senderInfo SenderInfo) bool {
 		return false
 	}
 	if !pm.Name.IsZero() && !slices.ContainsFunc(chain, func(p procutil.Process) bool {
-		return pm.Name.Matches(p.Name)
+		return pm.Name.Matches(string(p.Name))
 	}) {
 		return false
 	}

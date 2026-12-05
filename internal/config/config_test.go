@@ -378,16 +378,16 @@ func TestResolveValidates(t *testing.T) {
 			name: "valid remotes",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				Remotes:        []RemoteConfig{{Name: "nb-home"}, {Name: "ci-2"}},
+				Remotes:        []RemoteConfig{{Name: "alice-laptop"}, {Name: "ci-2"}},
 			}},
 		},
 		{
 			name: "duplicate remote",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				Remotes:        []RemoteConfig{{Name: "nb-home"}, {Name: "nb-home"}},
+				Remotes:        []RemoteConfig{{Name: "alice-laptop"}, {Name: "alice-laptop"}},
 			}},
-			wantErr: `remotes[1]: duplicate name "nb-home"`,
+			wantErr: `remotes[1]: duplicate name "alice-laptop"`,
 		},
 		{
 			name: "socket upstream missing path",

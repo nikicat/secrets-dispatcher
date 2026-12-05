@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -120,32 +121,14 @@ func TestCreate_GPGSign_Concurrent(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	const n = 5
-	var (
-		mu  sync.Mutex
-		ids []RequestID
-		wg  sync.WaitGroup
-	)
-
-	wg.Add(n)
-	for range n {
-		go func() {
-			defer wg.Done()
-			id := mgr.Create(sampleGPGSignRequest())
-			mu.Lock()
-			ids = append(ids, id)
-			mu.Unlock()
-		}()
+	ids := make([]RequestID, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { ids[i] = mgr.Create(sampleGPGSignRequest()) })
 	}
 	wg.Wait()
 
-	require.Len(t, ids, n)
-
-	// All IDs must be unique.
-	seen := make(map[RequestID]bool)
-	for _, id := range ids {
-		assert.False(t, seen[id], "duplicate request ID: %q", id)
-		seen[id] = true
-	}
+	assert.Len(t, slices.Compact(slices.Sorted(slices.Values(ids))), n, "distinct IDs")
 
 	assert.Equal(t, n, mgr.PendingCount(), "pending requests")
 }
@@ -163,10 +146,8 @@ func TestRecordAutoApprovedGPGSign_Resolution(t *testing.T) {
 	require.NotNil(t, ev, "expected an auto-approved end, got events: %v", events)
 	assert.Equal(t, id, ev.Request.ID, "event request ID")
 
-	// Must NOT appear in pending.
 	assert.Zero(t, mgr.PendingCount(), "pending requests")
 
-	// History should record auto_approved resolution.
 	history := mgr.History()
 	require.Len(t, history, 1)
 	assert.Equal(t, ResolutionAutoApproved, history[0].Resolution)

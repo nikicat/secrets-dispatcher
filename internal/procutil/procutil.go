@@ -14,13 +14,13 @@ import (
 )
 
 // The process names that the walk to the user-facing invoker skips.
-var shells = map[string]bool{
+var shells = map[ProcessName]bool{
 	"sh": true, "bash": true, "zsh": true, "fish": true,
 	"dash": true, "csh": true, "tcsh": true, "ksh": true,
 }
 
 // Reports whether comm names a known shell.
-func IsShell(comm string) bool {
+func IsShell(comm ProcessName) bool {
 	return shells[comm]
 }
 
@@ -36,12 +36,12 @@ func (p PID) proc(name string) string { return "/proc/" + p.String() + "/" + nam
 func (p PID) Signal(sig syscall.Signal) error { return syscall.Kill(int(p), sig) }
 
 // Returns the process name from /proc/<pid>/comm, or "" when it is unreadable.
-func (p PID) Comm() string {
+func (p PID) Comm() ProcessName {
 	data, err := os.ReadFile(p.proc("comm"))
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(data))
+	return ProcessName(strings.TrimSpace(string(data)))
 }
 
 // Returns the fields of /proc/<pid>/stat after the comm: state, ppid, pgrp,
@@ -81,6 +81,10 @@ func (p PID) IsSessionLeader() bool {
 	return sid == p
 }
 
+// A process's name as /proc/<pid>/comm gives it, which the process can set for
+// itself.
+type ProcessName string
+
 // An absolute file path, such as a process's executable or working directory.
 type Path string
 
@@ -114,12 +118,11 @@ func SelfExe() (Path, error) {
 
 // One process of a chain, as /proc describes it.
 type Process struct {
-	// The process name, from /proc/<pid>/comm.
-	Name string   `json:"name"`
-	PID  PID      `json:"pid"`
-	Exe  *Path    `json:"exe,omitempty"`
-	Args []string `json:"args,omitempty"`
-	CWD  *Path    `json:"cwd,omitempty"`
+	Name ProcessName `json:"name"`
+	PID  PID         `json:"pid"`
+	Exe  *Path       `json:"exe,omitempty"`
+	Args []string    `json:"args,omitempty"`
+	CWD  *Path       `json:"cwd,omitempty"`
 }
 
 // Returns the process's executable, as PID.Exe reads it.
@@ -138,7 +141,7 @@ func (p Process) CWDPath() (Path, bool) {
 	return *p.CWD, true
 }
 
-func (p PID) entry(comm string) Process {
+func (p PID) entry(comm ProcessName) Process {
 	proc := Process{Name: comm, PID: p, Args: p.Cmdline()}
 	if exe, ok := p.Exe(); ok {
 		proc.Exe = &exe
@@ -312,8 +315,7 @@ func stripUser(s string) string {
 // The user-facing process behind a request. It is the nearest process, from
 // the caller up, that is not a shell.
 type Invoker struct {
-	// The process name, from /proc/<pid>/comm.
-	Name string
+	Name ProcessName
 	PID  PID
 }
 

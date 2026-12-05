@@ -21,20 +21,15 @@ import (
 
 // A Notifier that records its calls.
 type mockNotifier struct {
-	mu        sync.Mutex
-	nextID    NotificationID
-	notified  []Message
-	closed    []NotificationID
-	notifyErr error
-	closeErr  error
+	mu       sync.Mutex
+	nextID   NotificationID
+	notified []Message
+	closed   []NotificationID
 }
 
 func (m *mockNotifier) Notify(msg Message) (NotificationID, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.notifyErr != nil {
-		return 0, m.notifyErr
-	}
 	m.nextID++
 	m.notified = append(m.notified, msg)
 	return m.nextID, nil
@@ -43,9 +38,6 @@ func (m *mockNotifier) Notify(msg Message) (NotificationID, error) {
 func (m *mockNotifier) Close(id NotificationID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closeErr != nil {
-		return m.closeErr
-	}
 	m.closed = append(m.closed, id)
 	return nil
 }

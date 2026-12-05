@@ -17,7 +17,7 @@ import (
 // Pending-request timeout long enough that no test request expires on its own.
 const remoteTimeout = 5 * time.Second
 
-// A server with remote "nb-home" open on a real socket, signing with a fake gpg.
+// A server with remote "alice-laptop" open on a real socket, signing with a fake gpg.
 type remoteHarness struct {
 	mgr    *approval.Manager
 	h      *Handlers
@@ -43,7 +43,7 @@ func newRemoteHarnessExpiring(t *testing.T, timeout time.Duration) *remoteHarnes
 	h.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGResult{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}}
 	server := &Server{handlers: h, httpServer: &http.Server{}}
 	require.NoError(t, server.ServeAPISocket(config.RuntimeDir(t.TempDir())))
-	rs, err := server.ServeRemote("nb-home")
+	rs, err := server.ServeRemote("alice-laptop")
 	require.NoError(t, err)
 	t.Cleanup(func() { server.Shutdown(context.Background()) }) //nolint:errcheck
 	return &remoteHarness{mgr: mgr, h: h, server: server, remote: rs}
@@ -63,9 +63,7 @@ func (rh *remoteHarness) signAsync(t *testing.T, ctx context.Context) <-chan rem
 
 func (rh *remoteHarness) waitPending(t *testing.T) *approval.Request {
 	t.Helper()
-	var pending []approval.Pending
-	require.Eventually(t, func() bool { pending = rh.mgr.Pending(); return len(pending) == 1 }, 2*time.Second, 10*time.Millisecond)
-	return pending[0].Request
+	return waitPending(t, rh.mgr).Request
 }
 
 func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
@@ -73,7 +71,7 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 	result := rh.signAsync(t, context.Background())
 
 	req := rh.waitPending(t)
-	assert.Equal(t, approval.ClientName("remote:nb-home"), req.SenderInfo.Client)
+	assert.Equal(t, approval.ClientName("remote:alice-laptop"), req.SenderInfo.Client)
 	assert.Empty(t, req.SenderInfo.ProcessChain, "a remote request has no local process chain")
 	assert.Equal(t, "fix: remote", requireGPGSign(t, req).Signed().Subject(), "display stays bound to the signed bytes")
 	require.NoError(t, rh.h.resolver.Approve(req.ID))
@@ -138,7 +136,7 @@ func TestRemoteSign_ShutdownKeepsItsDeadline(t *testing.T) {
 }
 
 func TestServeRemote_NeedsAPISocket(t *testing.T) {
-	_, err := (&Server{}).ServeRemote("nb-home")
+	_, err := (&Server{}).ServeRemote("alice-laptop")
 	assert.Error(t, err)
 }
 

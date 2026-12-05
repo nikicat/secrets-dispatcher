@@ -16,6 +16,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 	"github.com/nikicat/secrets-dispatcher/internal/wsmsg"
@@ -307,7 +308,7 @@ func TestWSHandler_SnapshotIncludesAutoApproveRules(t *testing.T) {
 	msg := readMsg[snapshotMsg](f, f.dial())
 
 	require.Len(t, msg.AutoApproveRules, 1)
-	assert.Equal(t, "gh", msg.AutoApproveRules[0].InvokerName)
+	assert.Equal(t, procutil.ProcessName("gh"), msg.AutoApproveRules[0].InvokerName)
 	assert.Equal(t, approval.RequestTypeGetSecret, msg.AutoApproveRules[0].RequestType)
 }
 
@@ -324,7 +325,7 @@ func TestWSHandler_AutoApproveRuleAdded(t *testing.T) {
 
 	msg := readMsg[autoApproveRuleAddedMsg](f, conn)
 
-	assert.Equal(t, "gh", msg.AutoApproveRule.InvokerName)
+	assert.Equal(t, procutil.ProcessName("gh"), msg.AutoApproveRule.InvokerName)
 	assert.Equal(t, approval.RequestTypeGetSecret, msg.AutoApproveRule.RequestType)
 	assert.Equal(t, approval.SecretScope{Collection: approval.OnlyCollection("default"), Attributes: map[string]string{"service": "gh:github.com"}}, msg.AutoApproveRule.Payload)
 	assert.NotEmpty(t, msg.AutoApproveRule.ID, "rule ID")

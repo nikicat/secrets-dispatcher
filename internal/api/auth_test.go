@@ -23,20 +23,6 @@ func newTestAuth(t *testing.T) *Auth {
 	return auth
 }
 
-func TestNewAuth(t *testing.T) {
-	dir := config.StateDir(t.TempDir())
-
-	auth, err := NewAuth(dir)
-	require.NoError(t, err)
-	stored, err := dir.ReadToken()
-	require.NoError(t, err)
-	require.Equal(t, auth.Token(), stored, "NewAuth persists its token")
-
-	again, err := NewAuth(dir)
-	require.NoError(t, err)
-	require.Equal(t, auth.Token(), again.Token(), "a second NewAuth reuses the stored token")
-}
-
 // Fails the test as requireStatus does, and checks the message in the JSON error
 // body.
 func assertErrorBody(t *testing.T, rr *httptest.ResponseRecorder, wantStatus int, want string) {

@@ -24,7 +24,7 @@ type Info struct {
 	UID *procutil.UID `json:"uid,omitempty"`
 	// The invoker's process name, which any process can set for itself. Empty
 	// when /proc has no chain for the caller.
-	InvokerName string `json:"invoker_name"`
+	InvokerName procutil.ProcessName `json:"invoker_name"`
 	// The caller's unit as systemd reports it. Unlike a process name, the
 	// caller cannot choose it.
 	SystemdUnit systemd.Unit `json:"systemd_unit,omitempty"`
@@ -37,7 +37,7 @@ type Info struct {
 // systemd unit.
 func (i Info) DisplayName() string {
 	if i.InvokerName != "" {
-		return i.InvokerName
+		return string(i.InvokerName)
 	}
 	return string(i.SystemdUnit)
 }

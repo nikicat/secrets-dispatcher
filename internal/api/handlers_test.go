@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,12 +53,19 @@ func decodeResponse[T any](t *testing.T, rr *httptest.ResponseRecorder, wantStat
 	return body
 }
 
-// Serves req through the routes that handlers register, as the server does
-// behind its auth.
-func serveAPI(handlers *Handlers, rr *httptest.ResponseRecorder, req *http.Request) {
+// Serves a request with the given method, path and JSON body through the routes
+// that handlers register, as the server does behind its auth, and returns the
+// response.
+func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, body)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	mux := http.NewServeMux()
 	handlers.register(mux)
+	rr := httptest.NewRecorder()
 	mux.ServeHTTP(rr, req)
+	return rr
 }
 
 // testHandlers creates handlers with a test auth for use in tests.
@@ -103,23 +111,24 @@ func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.
 func startPending(t *testing.T, mgr *approval.Manager, items ...approval.SecretObject) pendingRequest {
 	t.Helper()
 	done := startRequest(t.Context(), mgr, items...)
-	var id approval.RequestID
+	return pendingRequest{ID: waitPending(t, mgr).ID, done: done}
+}
+
+// Returns the one request that mgr holds pending, once it does.
+func waitPending(t *testing.T, mgr *approval.Manager) approval.Pending {
+	t.Helper()
+	var pending []approval.Pending
 	require.Eventually(t, func() bool {
-		if reqs := mgr.Pending(); len(reqs) > 0 {
-			id = reqs[0].ID
-		}
-		return id != ""
-	}, time.Second, 10*time.Millisecond, "request did not appear")
-	return pendingRequest{ID: id, done: done}
+		pending = mgr.Pending()
+		return len(pending) == 1
+	}, 2*time.Second, 10*time.Millisecond, "request did not go pending")
+	return pending[0]
 }
 
 func TestHandleStatus(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodGet, "/api/v1/status", nil)
 
 	resp := decodeResponse[StatusResponse](t, rr, http.StatusOK)
 
@@ -133,10 +142,7 @@ func TestHandleStatus(t *testing.T) {
 func TestHandleStatus_WrongMethod(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/status", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodPost, "/api/v1/status", nil)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
@@ -144,10 +150,7 @@ func TestHandleStatus_WrongMethod(t *testing.T) {
 func TestHandlePendingList_Empty(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodGet, "/api/v1/pending", nil)
 
 	resp := decodeResponse[PendingListResponse](t, rr, http.StatusOK)
 
@@ -160,10 +163,7 @@ func TestHandlePendingList_WithRequests(t *testing.T) {
 
 	startPending(t, mgr, approval.SecretObject{Path: "/test/item1"}, approval.SecretObject{Path: "/test/item2"})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodGet, "/api/v1/pending", nil)
 
 	resp := decodeResponse[PendingListResponse](t, rr, http.StatusOK)
 
@@ -181,10 +181,7 @@ func TestHandleApprove_Success(t *testing.T) {
 
 	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/approve", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/approve", nil)
 
 	resp := decodeResponse[ActionResponse](t, rr, http.StatusOK)
 
@@ -196,10 +193,7 @@ func TestHandleApprove_Success(t *testing.T) {
 func TestHandleApprove_NotFound(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/nonexistent-id/approve", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodPost, "/api/v1/pending/nonexistent-id/approve", nil)
 
 	assertErrorBody(t, rr, http.StatusNotFound, "request not found or expired")
 }
@@ -207,10 +201,7 @@ func TestHandleApprove_NotFound(t *testing.T) {
 func TestHandleApprove_WrongMethod(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending/some-id/approve", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodGet, "/api/v1/pending/some-id/approve", nil)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
@@ -221,10 +212,7 @@ func TestHandleDeny_Success(t *testing.T) {
 
 	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/deny", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/deny", nil)
 
 	resp := decodeResponse[ActionResponse](t, rr, http.StatusOK)
 
@@ -239,10 +227,7 @@ func TestHandleCancel_Success(t *testing.T) {
 
 	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/cancel", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/cancel", nil)
 
 	resp := decodeResponse[ActionResponse](t, rr, http.StatusOK)
 
@@ -252,10 +237,7 @@ func TestHandleCancel_Success(t *testing.T) {
 func TestHandleCancel_NotFound(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/nonexistent-id/cancel", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodPost, "/api/v1/pending/nonexistent-id/cancel", nil)
 
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 }
@@ -263,10 +245,7 @@ func TestHandleCancel_NotFound(t *testing.T) {
 func TestHandleCancel_WrongMethod(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending/some-id/cancel", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodGet, "/api/v1/pending/some-id/cancel", nil)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
@@ -274,10 +253,7 @@ func TestHandleCancel_WrongMethod(t *testing.T) {
 func TestHandleLog_Empty(t *testing.T) {
 	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/log", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodGet, "/api/v1/log", nil)
 
 	resp := decodeResponse[HistoryResponse](t, rr, http.StatusOK)
 
@@ -290,14 +266,10 @@ func TestHandleLog_WithHistory(t *testing.T) {
 
 	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item", Label: "Test Item"})
 
-	// Approve the request
 	require.NoError(t, mgr.Approve(pending.ID))
 	require.NoError(t, pending.wait(t))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/log", nil)
-	rr := httptest.NewRecorder()
-
-	serveAPI(handlers, rr, req)
+	rr := serve(handlers, http.MethodGet, "/api/v1/log", nil)
 
 	resp := decodeResponse[HistoryResponse](t, rr, http.StatusOK)
 

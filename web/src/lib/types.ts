@@ -16,6 +16,10 @@ export type AutoApproveRuleID = string;
 // The name of the client that a request came through (approval.ClientName).
 export type ClientName = string;
 
+// A process's name as /proc/<pid>/comm gives it, which the process can set for
+// itself (procutil.ProcessName).
+export type ProcessName = string;
+
 // A process ID (procutil.PID).
 export type PID = number;
 
@@ -58,7 +62,7 @@ export interface SecretObject {
 }
 
 export interface ProcessInfo {
-  name: string;
+  name: ProcessName;
   pid: PID;
   exe?: Path;
   args?: string[];
@@ -73,7 +77,7 @@ export interface SenderInfo {
   uid?: UID;
   // The invoker's process name, empty without a /proc chain. It is for display
   // only, since the process can choose it.
-  invoker_name: string;
+  invoker_name: ProcessName;
   // The systemd unit of the process, which the process cannot choose.
   systemd_unit?: SystemdUnit;
   process_chain?: ProcessInfo[];
@@ -247,7 +251,7 @@ export type AutoApproveScope = { invoker_exe: Path } & (
 
 export type AutoApproveRule = AutoApproveScope & {
   id: AutoApproveRuleID;
-  invoker_name: string;
+  invoker_name: ProcessName;
   expires_at: Timestamp;
 };
 

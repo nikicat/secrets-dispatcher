@@ -232,7 +232,7 @@ func (d *details) sender(info sender.Info) {
 	}
 	fmt.Fprintln(d, "Chain:")
 	for _, p := range info.ProcessChain {
-		exe := p.Name
+		exe := string(p.Name)
 		if path, ok := p.ExePath(); ok {
 			exe = string(path)
 		}

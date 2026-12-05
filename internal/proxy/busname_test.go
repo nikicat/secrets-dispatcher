@@ -34,7 +34,7 @@ func TestProxyTakesBusNameWhenHolderLeaves(t *testing.T) {
 	require.Eventually(t, func() bool {
 		got, err := busDaemon{observer}.nameOwner(dbustypes.BusName)
 		return err == nil && got == uniqueName(p.conn.frontConn)
-	}, 5*time.Second, 50*time.Millisecond)
+	}, testutil.BusWait, 50*time.Millisecond)
 }
 
 func TestProxyFailsWhenSessionBusNameIsHeld(t *testing.T) {

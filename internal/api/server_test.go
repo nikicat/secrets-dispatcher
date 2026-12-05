@@ -40,7 +40,6 @@ func TestServer_Integration(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	})
 
-	// Test with valid auth
 	t.Run("valid auth works", func(t *testing.T) {
 		status, err := apiclient.GetJSON[StatusResponse](t.Context(), client, "/api/v1/status")
 		require.NoError(t, err)
@@ -73,7 +72,7 @@ func TestServer_ShutdownLogsNoError(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, server.Start())
 	require.NoError(t, server.ServeAPISocket(config.RuntimeDir(t.TempDir())))
-	_, err = server.ServeRemote("nb-home")
+	_, err = server.ServeRemote("alice-laptop")
 	require.NoError(t, err)
 
 	require.NoError(t, server.Shutdown(context.Background()))

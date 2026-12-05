@@ -15,6 +15,5 @@ func TestBuildVersionNonEmpty(t *testing.T) {
 }
 
 func TestBuildVersionConsistent(t *testing.T) {
-	// Multiple calls should return same value
 	assert.Equal(t, computeVersion(), computeVersion())
 }

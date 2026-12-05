@@ -43,7 +43,7 @@ func TestSlowUpstreamTitle(t *testing.T) {
 }
 
 func TestFormatSlowUpstreamBody(t *testing.T) {
-	chain := func(names ...string) approval.SenderInfo {
+	chain := func(names ...procutil.ProcessName) approval.SenderInfo {
 		procs := make([]procutil.Process, len(names))
 		for i, name := range names {
 			procs[i] = procutil.Process{Name: name, PID: procutil.PID(1000 + i)}

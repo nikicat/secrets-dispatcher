@@ -723,11 +723,16 @@ func TestManager_EventOrder_CancelledContext(t *testing.T) {
 	}
 }
 
+// Returns the item that Chrome writes to probe whether the keyring is unlocked.
+func chromeDummyItem() SecretObject {
+	item := ItemInCollectionForTest("default", "123")
+	item.Label = "Chrome Safe Storage"
+	item.Attributes = map[string]string{"xdg:schema": chromeDummySchema}
+	return item
+}
+
 func TestDropsChromeDummyWrite(t *testing.T) {
-	chromeItem := ItemInCollectionForTest("default", "123")
-	chromeItem.Label = "Chrome Safe Storage"
-	chromeItem.Attributes = map[string]string{"xdg:schema": chromeDummySchema}
-	chromeItems := SecretObjects{chromeItem}
+	chromeItems := SecretObjects{chromeDummyItem()}
 	normalItem := ItemInCollectionForTest("default", "456")
 	normalItem.Label = "My Secret"
 	normalItem.Attributes = map[string]string{"xdg:schema": "org.gnome.keyring.Note"}
@@ -754,12 +759,7 @@ func TestDropsChromeDummyWrite(t *testing.T) {
 func TestRequireApproval_ChromeDummyWriteIgnored(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{IgnoreChromeDummy: true})
 
-	item := ItemInCollectionForTest("default", "123")
-	item.Label = "Chrome Safe Storage"
-	item.Attributes = map[string]string{"xdg:schema": chromeDummySchema}
-	items := SecretObjects{item}
-
-	prompted, err := mgr.RequireApproval(t.Context(), RequestInfo{Payload: WritePayload{Object: items[0]}, SenderInfo: SenderInfo{Client: "test-client"}})
+	prompted, err := mgr.RequireApproval(t.Context(), RequestInfo{Payload: WritePayload{Object: chromeDummyItem()}, SenderInfo: SenderInfo{Client: "test-client"}})
 	require.ErrorIs(t, err, ErrIgnored)
 	assert.False(t, prompted)
 
@@ -892,36 +892,36 @@ func TestCheckTrustRules(t *testing.T) {
 	rules := []TrustRule{
 		{
 			Name:         "approve-gh-search",
-			Action:       "approve",
-			RequestTypes: []RequestType{"search"},
+			Action:       RuleApprove,
+			RequestTypes: []RequestType{RequestTypeSearch},
 			Process:      &ProcessMatcher{Name: MustGlob("gh")},
 		},
 		{
 			Name:         "ignore-chrome-write",
-			Action:       "ignore",
-			RequestTypes: []RequestType{"write"},
+			Action:       RuleIgnore,
+			RequestTypes: []RequestType{RequestTypeWrite},
 			Process:      &ProcessMatcher{Exe: MustGlob("/opt/google/chrome/chrome")},
 			Secret:       &SecretMatcher{Collection: MustGlob("default")},
 		},
 		{
 			Name:    "approve-all-from-unit",
-			Action:  "approve",
+			Action:  RuleApprove,
 			Process: &ProcessMatcher{Unit: MustGlob("gopass-*")},
 		},
 		{
 			Name:   "approve-by-label",
-			Action: "approve",
+			Action: RuleApprove,
 			Secret: &SecretMatcher{Label: MustGlob("GitHub*")},
 		},
 		{
 			Name:             "approve-search-attrs",
-			Action:           "approve",
-			RequestTypes:     []RequestType{"search"},
+			Action:           RuleApprove,
+			RequestTypes:     []RequestType{RequestTypeSearch},
 			SearchAttributes: map[string]Glob{"xdg:schema": MustGlob("org.gnome.keyring.Note")},
 		},
 		{
 			Name:   "approve-by-attributes",
-			Action: "approve",
+			Action: RuleApprove,
 			Secret: &SecretMatcher{
 				Attributes: map[string]Glob{"xdg:schema": MustGlob("org.gnome.keyring.NetworkPassword")},
 			},
@@ -1027,7 +1027,7 @@ func TestCheckTrustRules(t *testing.T) {
 		m := NewManagerForTest(ManagerConfig{
 			TrustRules: []TrustRule{{
 				Name:   "approve-glob-attrs",
-				Action: "approve",
+				Action: RuleApprove,
 				Secret: &SecretMatcher{
 					Attributes: map[string]Glob{"username": MustGlob("kubelogin/tokencache/*")},
 				},
@@ -1133,8 +1133,8 @@ func TestTrustRules_RequireApproval_Approve(t *testing.T) {
 		TrustRules: []TrustRule{
 			{
 				Name:         "approve-gh",
-				Action:       "approve",
-				RequestTypes: []RequestType{"search"},
+				Action:       RuleApprove,
+				RequestTypes: []RequestType{RequestTypeSearch},
 				Process:      &ProcessMatcher{Name: MustGlob("gh")},
 			},
 		},
@@ -1156,18 +1156,15 @@ func TestTrustRules_RequireApproval_Ignore(t *testing.T) {
 		TrustRules: []TrustRule{
 			{
 				Name:         "ignore-chrome",
-				Action:       "ignore",
-				RequestTypes: []RequestType{"write"},
+				Action:       RuleIgnore,
+				RequestTypes: []RequestType{RequestTypeWrite},
 				Secret:       &SecretMatcher{Attributes: map[string]Glob{"xdg:schema": MustGlob(chromeDummySchema)}},
 			},
 		},
 	})
 
-	item := ItemInCollectionForTest("default", "1")
-	item.Attributes = map[string]string{"xdg:schema": chromeDummySchema}
-	items := SecretObjects{item}
 	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
-		Payload:    WritePayload{Object: items[0]},
+		Payload:    WritePayload{Object: chromeDummyItem()},
 		SenderInfo: SenderInfo{Client: ClientLocal},
 	})
 	require.ErrorIs(t, err, ErrIgnored)
@@ -1182,7 +1179,7 @@ func TestTrustRules_RequireApproval_Deny(t *testing.T) {
 		TrustRules: []TrustRule{
 			{
 				Name:    "deny-epiphany",
-				Action:  "deny",
+				Action:  RuleDeny,
 				Process: &ProcessMatcher{Name: MustGlob("epiphany-search")},
 			},
 		},
@@ -1206,7 +1203,7 @@ func TestTrustRules_RequireApproval_NoMatch(t *testing.T) {
 			TrustRules: []TrustRule{
 				{
 					Name:         "approve-gh",
-					RequestTypes: []RequestType{"search"},
+					RequestTypes: []RequestType{RequestTypeSearch},
 					Process:      &ProcessMatcher{Name: MustGlob("gh")},
 				},
 			},
@@ -1246,7 +1243,7 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 			TrustRules: []TrustRule{
 				{
 					Name:         "vscode-cwd",
-					RequestTypes: []RequestType{"get_secret"},
+					RequestTypes: []RequestType{RequestTypeGetSecret},
 					Process: &ProcessMatcher{
 						CWD: MustGlob("/usr/lib/visual-studio-code-electron"),
 					},
@@ -1305,7 +1302,7 @@ func TestRequireApproval_AutoApproved_TrustRule(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{
 		TrustRules: []TrustRule{{
 			Name:         "test",
-			RequestTypes: []RequestType{"get_secret"},
+			RequestTypes: []RequestType{RequestTypeGetSecret},
 			Process:      &ProcessMatcher{Name: MustGlob("gh")},
 		}},
 	})
@@ -1499,7 +1496,6 @@ func TestManager_RequireApproval_ExpiryEndsRequestOnce(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrTimeout)
 		assert.Zero(t, mgr.PendingCount())
-		// The expiry records the entry after it wakes RequireApproval.
 		synctest.Wait()
 		assert.Equal(t, []Resolution{ResolutionExpired}, historyResolutions(mgr))
 	})

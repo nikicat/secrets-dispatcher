@@ -15,7 +15,7 @@ func TestLookupRuntimeDir(t *testing.T) {
 		{"APISocket", string(dir.APISocket()), "/run/user/1000/secrets-dispatcher/api.sock"},
 		{"SSHAgentSocket", string(dir.SSHAgentSocket()), "/run/user/1000/secrets-dispatcher/ssh-agent.sock"},
 		{"ClientSockets", dir.ClientSockets().String(), "/run/user/1000/secrets-dispatcher/sockets"},
-		{"RemoteSocket", string(dir.RemoteSocket("nb-home")), "/run/user/1000/secrets-dispatcher/remote/nb-home.sock"},
+		{"RemoteSocket", string(dir.RemoteSocket("alice-laptop")), "/run/user/1000/secrets-dispatcher/remote/alice-laptop.sock"},
 		{"BackendBusSocket", string(dir.BackendBusSocket()), "/run/user/1000/secrets-dispatcher/backend-bus.sock"},
 		{"TrialConfig", dir.TrialConfig().String(), "/run/user/1000/secrets-dispatcher/try-config.yaml"},
 	} {

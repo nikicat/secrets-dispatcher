@@ -95,7 +95,7 @@ func decodeSignRequest(w http.ResponseWriter, r *http.Request) (*approval.GPGSig
 func signLogAttrs(sign *approval.GPGSignInfo, sender approval.SenderInfo) slog.Attr {
 	return slog.GroupAttrs("",
 		slog.String("repo", string(sign.RepoName)),
-		slog.String("process", sender.InvokerName),
+		slog.String("process", string(sender.InvokerName)),
 		slog.Uint64("pid", uint64(sender.PID)),
 		slog.String("commit", sign.Signed().Subject()),
 	)

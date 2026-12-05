@@ -35,11 +35,11 @@ func TestParent_InvalidPID(t *testing.T) {
 }
 
 func TestIsShell(t *testing.T) {
-	for _, name := range []string{"sh", "bash", "zsh", "fish", "dash", "csh", "tcsh", "ksh"} {
-		assert.True(t, IsShell(name), name)
+	for _, name := range []ProcessName{"sh", "bash", "zsh", "fish", "dash", "csh", "tcsh", "ksh"} {
+		assert.True(t, IsShell(name), string(name))
 	}
-	for _, name := range []string{"chrome", "firefox", "git", "code", ""} {
-		assert.False(t, IsShell(name), name)
+	for _, name := range []ProcessName{"chrome", "firefox", "git", "code", ""} {
+		assert.False(t, IsShell(name), string(name))
 	}
 }
 

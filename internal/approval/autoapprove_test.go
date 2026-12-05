@@ -120,7 +120,7 @@ func TestAutoApproveRule_CommSpoofDoesNotMatch(t *testing.T) {
 	tests := []struct {
 		name    string
 		payload Payload
-		comm    string
+		comm    procutil.ProcessName
 		exe     procutil.Path
 	}{
 		{
@@ -242,7 +242,7 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 
 	// A request with more attributes than the rule names still matches.
 	superset := ItemInCollectionForTest("default", "i2")
-	superset.Attributes = map[string]string{"service": "gh:github.com", "user": "nb"}
+	superset.Attributes = map[string]string{"service": "gh:github.com", "user": "alice"}
 	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{superset}},
 		SenderInfo: ghSender,

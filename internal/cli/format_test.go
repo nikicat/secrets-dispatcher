@@ -23,7 +23,7 @@ func render(t *testing.T, format func(*Formatter) error) string {
 
 // Returns the requester that the given client makes of a process with the
 // given invoker name, PID and UID.
-func requesterForTest(client approval.ClientName, name string, pid procutil.PID, uid procutil.UID) approval.Requester {
+func requesterForTest(client approval.ClientName, name procutil.ProcessName, pid procutil.PID, uid procutil.UID) approval.Requester {
 	return approval.SenderInfo{Client: client, Info: sender.Info{InvokerName: name, PID: pid, UID: &uid}}.Requester()
 }
 

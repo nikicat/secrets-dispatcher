@@ -21,14 +21,11 @@ import (
 func TestCancelSigningRequest_Success(t *testing.T) {
 	var gotPath string
 	var gotMethod string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotMethod = r.Method
 		json.NewEncoder(w).Encode(map[string]string{"status": "cancelled"})
-	}))
-	defer srv.Close()
-
-	client := newTestClient(srv)
+	})
 
 	err := client.CancelSigningRequest(context.Background(), "test-request-id")
 	require.NoError(t, err)
@@ -38,13 +35,10 @@ func TestCancelSigningRequest_Success(t *testing.T) {
 }
 
 func TestCancelSigningRequest_NotFound(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		json.NewEncoder(w).Encode(map[string]string{"error": "not found"})
-	}))
-	defer srv.Close()
-
-	client := newTestClient(srv)
+	})
 
 	err := client.CancelSigningRequest(context.Background(), "nonexistent-id")
 	assert.Error(t, err, "404 response")
@@ -52,8 +46,11 @@ func TestCancelSigningRequest_NotFound(t *testing.T) {
 
 const testToken config.AuthToken = "test-token"
 
-// Returns a DaemonClient of the given httptest server.
-func newTestClient(srv *httptest.Server) *DaemonClient {
+// Returns a DaemonClient of a test server that serves handler until the test
+// ends.
+func newTestClient(t *testing.T, handler http.HandlerFunc) *DaemonClient {
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
 	return &DaemonClient{api: apiclient.New(apiclient.BaseURL(srv.URL), testToken, srv.Client())}
 }
 
@@ -69,7 +66,7 @@ func TestPostSigningRequest_Success(t *testing.T) {
 	var rawBody map[string]json.RawMessage
 	var gotBody SignRequest
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotMethod = r.Method
 		gotContentType = r.Header.Get("Content-Type")
@@ -78,10 +75,7 @@ func TestPostSigningRequest_Success(t *testing.T) {
 		json.Unmarshal(body, &rawBody)
 		json.Unmarshal(body, &gotBody)
 		json.NewEncoder(w).Encode(SignResponse{RequestID: "req-abc-123"})
-	}))
-	defer srv.Close()
-
-	client := newTestClient(srv)
+	})
 	reqID, err := client.PostSigningRequest(context.Background(), testSignInfo())
 	require.NoError(t, err)
 	assert.Equal(t, approval.RequestID("req-abc-123"), reqID)
@@ -94,32 +88,25 @@ func TestPostSigningRequest_Success(t *testing.T) {
 }
 
 func TestPostSigningRequest_ServerError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(srv)
+	})
 	_, err := client.PostSigningRequest(context.Background(), testSignInfo())
 	assert.ErrorContains(t, err, "500")
 }
 
 func TestPostSigningRequest_EmptyRequestID(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"request_id": ""})
-	}))
-	defer srv.Close()
-
-	client := newTestClient(srv)
+	})
 	_, err := client.PostSigningRequest(context.Background(), testSignInfo())
 	assert.ErrorContains(t, err, "empty request_id")
 }
 
-// wsTestServer creates an httptest server that upgrades to WebSocket
-// and sends the provided JSON messages, then closes.
-func wsTestServer(t *testing.T, messages []any) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// Returns a handler that upgrades to a WebSocket, sends the given messages as
+// JSON and closes it.
+func wsSender(t *testing.T, messages []any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if !assert.NoError(t, err, "websocket accept") {
 			return
@@ -136,7 +123,7 @@ func wsTestServer(t *testing.T, messages []any) *httptest.Server {
 			}
 		}
 		conn.Close(websocket.StatusNormalClosure, "done")
-	}))
+	}
 }
 
 // A daemon WebSocket message as the WaitForResolution tests send it.
@@ -151,9 +138,7 @@ const testRequestID = "req"
 // Returns how the request testRequestID ends when the WebSocket sends msgs.
 func waitForTestResolution(t *testing.T, ctx context.Context, msgs ...any) (SignOutcome, error) {
 	t.Helper()
-	srv := wsTestServer(t, msgs)
-	defer srv.Close()
-	conn, err := newTestClient(srv).DialWebSocket(t.Context())
+	conn, err := newTestClient(t, wsSender(t, msgs)).DialWebSocket(t.Context())
 	require.NoError(t, err)
 	defer conn.CloseNow()
 	return WaitForResolution(ctx, conn, testRequestID)

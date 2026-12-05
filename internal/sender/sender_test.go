@@ -13,7 +13,7 @@ import (
 
 // The web UI and the CLI read every field by these names.
 func TestInfoWireFormat(t *testing.T) {
-	exe, cwd := procutil.Path("/usr/bin/gh"), procutil.Path("/home/nb")
+	exe, cwd := procutil.Path("/usr/bin/gh"), procutil.Path("/home/alice")
 	info := Info{
 		Sender:      new(UniqueName(":1.42")),
 		PID:         4242,
@@ -28,7 +28,7 @@ func TestInfoWireFormat(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"sender":":1.42","pid":4242,"uid":1000,"invoker_name":"gh",
 		"systemd_unit":"app-gh.scope",
-		"process_chain":[{"name":"gh","pid":4242,"exe":"/usr/bin/gh","args":["gh","auth"],"cwd":"/home/nb"}]}`, string(data))
+		"process_chain":[{"name":"gh","pid":4242,"exe":"/usr/bin/gh","args":["gh","auth"],"cwd":"/home/alice"}]}`, string(data))
 
 	var back Info
 	require.NoError(t, json.Unmarshal(data, &back))

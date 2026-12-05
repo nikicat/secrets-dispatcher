@@ -12,8 +12,8 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
-// notifyArgs records one org.freedesktop.Notifications.Notify call as the
-// server saw it on the wire.
+// One org.freedesktop.Notifications.Notify call as the server saw it on the
+// wire.
 type notifyArgs struct {
 	AppName       string
 	ReplacesID    uint32
@@ -25,8 +25,7 @@ type notifyArgs struct {
 	ExpireTimeout int32
 }
 
-// stubNotificationServer owns org.freedesktop.Notifications on a private bus
-// and records Notify calls — the in-package version of the fast-tier stub.
+// Owns org.freedesktop.Notifications on a private bus and records Notify calls.
 type stubNotificationServer struct {
 	conn   *dbus.Conn
 	mu     sync.Mutex

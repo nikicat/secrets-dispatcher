@@ -7,34 +7,55 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
 // Stands in for gnome-shell's prompter on the front bus, recording the calls
 // that the bridge forwards to it.
 type mockShellPrompter struct {
+	conn    *dbus.Conn
 	begin   chan promptCall
 	perform chan promptCall
 	stop    chan promptCall
 }
 
+// Returns gnome-shell's prompter, exported and owning SystemPrompter on the bus
+// at frontAddr until the test ends.
+func startMockShellPrompter(t *testing.T, frontAddr string) *mockShellPrompter {
+	t.Helper()
+	conn, err := dbus.Connect(frontAddr)
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+	shell := &mockShellPrompter{
+		conn:    conn,
+		begin:   make(chan promptCall, 1),
+		perform: make(chan promptCall, 1),
+		stop:    make(chan promptCall, 1),
+	}
+	require.NoError(t, conn.Export(shell, systemPrompterPath, string(prompterInterface)))
+	claimTestName(t, conn, systemPrompterName)
+	return shell
+}
+
 type promptCall struct {
 	callback dbus.ObjectPath
-	sender   string // unique name that made the call (the bridge's front conn)
+	// The connection that made the call: the bridge's front connection.
+	sender sender.UniqueName
 }
 
 func (m *mockShellPrompter) BeginPrompting(msg dbus.Message, callback dbus.ObjectPath) *dbus.Error {
-	m.begin <- promptCall{callback, string(senderOf(msg))}
+	m.begin <- promptCall{callback, senderOf(msg)}
 	return nil
 }
 
 func (m *mockShellPrompter) PerformPrompt(msg dbus.Message, callback dbus.ObjectPath, promptType string, properties map[string]dbus.Variant, exchange string) *dbus.Error {
-	m.perform <- promptCall{callback, string(senderOf(msg))}
+	m.perform <- promptCall{callback, senderOf(msg)}
 	return nil
 }
 
 func (m *mockShellPrompter) StopPrompting(msg dbus.Message, callback dbus.ObjectPath) *dbus.Error {
-	m.stop <- promptCall{callback, string(senderOf(msg))}
+	m.stop <- promptCall{callback, senderOf(msg)}
 	return nil
 }
 
@@ -62,16 +83,7 @@ func TestPrompterBridge(t *testing.T) {
 	frontAddr, backendAddr := testutil.StartDBusDaemon(t), testutil.StartDBusDaemon(t)
 
 	// gnome-shell's prompter on the front bus, present before the proxy starts.
-	shellConn, err := dbus.Connect(frontAddr)
-	require.NoError(t, err)
-	t.Cleanup(func() { shellConn.Close() })
-	shell := &mockShellPrompter{
-		begin:   make(chan promptCall, 1),
-		perform: make(chan promptCall, 1),
-		stop:    make(chan promptCall, 1),
-	}
-	require.NoError(t, shellConn.Export(shell, systemPrompterPath, string(prompterInterface)))
-	claimTestName(t, shellConn, systemPrompterName)
+	shell := startMockShellPrompter(t, frontAddr)
 
 	// The proxy (and thus the bridge) between the two buses.
 	p := startSessionBusTestProxy(t, frontAddr, backendAddr)
@@ -96,7 +108,7 @@ func TestPrompterBridge(t *testing.T) {
 	// shell -> (bridge) -> keyring: PromptReady on the callback the bridge
 	// exported on the front bus (addressed to the bridge's front conn, the
 	// sender of BeginPrompting).
-	bridgeFront := shellConn.Object(begin.sender, callbackPath)
+	bridgeFront := shell.conn.Object(string(begin.sender), callbackPath)
 	require.NoError(t, bridgeFront.Call(prompterCallbackInterface.Member("PromptReady"), 0, "", map[string]dbus.Variant{}, "exchange-a").Err)
 	assert.Equal(t, "", recvReply(t, cb.ready), "empty ready reply must reach the keyring callback")
 
@@ -132,16 +144,7 @@ func TestPrompterBridgeClaimsBackendBeforePrompter(t *testing.T) {
 		"bridge must claim the backend name at startup, before a front prompter exists")
 
 	// gnome-shell's prompter appears on the front bus (as after a relogin).
-	shellConn, err := dbus.Connect(frontAddr)
-	require.NoError(t, err)
-	t.Cleanup(func() { shellConn.Close() })
-	shell := &mockShellPrompter{
-		begin:   make(chan promptCall, 1),
-		perform: make(chan promptCall, 1),
-		stop:    make(chan promptCall, 1),
-	}
-	require.NoError(t, shellConn.Export(shell, systemPrompterPath, string(prompterInterface)))
-	claimTestName(t, shellConn, systemPrompterName)
+	shell := startMockShellPrompter(t, frontAddr)
 
 	// Forwarding must work end-to-end once the front prompter is up — resolved
 	// by name at call time, no re-arming needed.

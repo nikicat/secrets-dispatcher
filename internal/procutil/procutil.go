@@ -346,3 +346,6 @@ func (p PID) Invoker() (Invoker, bool) {
 	// All ancestors are shells; return the original pid.
 	return Invoker{Name: comm, PID: p}, true
 }
+
+// A PID above Linux's PID_MAX_LIMIT (4194304), so no process has it. For tests.
+const AbsentPIDForTest PID = 1 << 30

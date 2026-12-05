@@ -15,8 +15,7 @@ import (
 
 var self = PID(os.Getpid())
 
-// Above Linux's PID_MAX_LIMIT, so no process has it.
-const absent PID = 1 << 30
+const absent = AbsentPIDForTest
 
 func TestComm_Self(t *testing.T) {
 	assert.NotEmpty(t, self.Comm())

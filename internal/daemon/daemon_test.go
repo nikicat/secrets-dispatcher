@@ -18,14 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// policyConfigTemplate is the dbus-daemon config for integration tests.
-// It mirrors the system bus default-deny policy and punches holes for the
-// current user (identified by numeric UID) to own and call the dispatcher.
-//
-// The full default policy block must be present — without receive_type allows
-// the daemon's method_return replies to the bus are rejected (Pitfall 1).
-//
-// Args: the bus address, uid (numeric string)
+// A system-bus-like config that denies by default and lets one UID own and
+// call the dispatcher. Its default block must stay whole: without the
+// receive_type allows, the bus rejects the daemon's method replies. Takes the
+// bus address and the UID.
 const policyConfigTemplate = `<?xml version="1.0"?>
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -79,8 +75,7 @@ func waitForName(t *testing.T, addr, name string) {
 	}, testutil.BusWait, 100*time.Millisecond, "bus name %q not registered in time", name)
 }
 
-// TestDaemon_RegistersAndServesStubs is the main integration test:
-// starts a daemon against a private bus and verifies Ping + GetVersion work.
+// A daemon on a private bus answers Ping and GetVersion.
 func TestDaemon_RegistersAndServesStubs(t *testing.T) {
 	addr := startDBusDaemonWithPolicy(t)
 
@@ -104,12 +99,10 @@ func TestDaemon_RegistersAndServesStubs(t *testing.T) {
 
 	obj := client.Object(BusName, ObjectPath)
 
-	// Verify Ping.
 	var pong string
 	require.NoError(t, obj.Call(Interface.Member("Ping"), 0).Store(&pong), "Ping")
 	assert.Equal(t, "pong", pong)
 
-	// Verify GetVersion.
 	var version string
 	require.NoError(t, obj.Call(Interface.Member("GetVersion"), 0).Store(&version), "GetVersion")
 	assert.Equal(t, "1.2.3-test", version)
@@ -120,8 +113,7 @@ func TestDaemon_RegistersAndServesStubs(t *testing.T) {
 	assert.NoError(t, testutil.Recv(t, errCh, testutil.BusWait, "daemon did not stop after context cancel"), "Run() returned error")
 }
 
-// TestDaemon_NameAlreadyTaken verifies Run() returns an error when the bus
-// name is already owned by another connection.
+// Run errors when another connection owns the bus name.
 func TestDaemon_NameAlreadyTaken(t *testing.T) {
 	addr := startDBusDaemonWithPolicy(t)
 
@@ -142,8 +134,7 @@ func TestDaemon_NameAlreadyTaken(t *testing.T) {
 	require.Error(t, err, "Run() succeeded but expected an error for name-already-taken")
 }
 
-// TestDaemon_Introspectable verifies that the introspection XML mentions Ping
-// and GetVersion, confirming org.freedesktop.DBus.Introspectable is exported.
+// The introspection XML names Ping and GetVersion.
 func TestDaemon_Introspectable(t *testing.T) {
 	addr := startDBusDaemonWithPolicy(t)
 
@@ -170,14 +161,14 @@ func TestDaemon_Introspectable(t *testing.T) {
 	assert.Contains(t, xml, "GetVersion")
 }
 
-// TestSdNotify_NoSocket verifies SdNotify is a silent no-op when NOTIFY_SOCKET is unset.
+// SdNotify does nothing when NOTIFY_SOCKET is unset.
 func TestSdNotify_NoSocket(t *testing.T) {
 	t.Setenv("NOTIFY_SOCKET", "")
 	// Must not panic or error.
 	SdNotify("READY=1")
 }
 
-// TestSdNotify_WithSocket verifies SdNotify sends the state string to the socket.
+// SdNotify sends the state string to the socket.
 func TestSdNotify_WithSocket(t *testing.T) {
 	tmpDir := t.TempDir()
 	sockPath := filepath.Join(tmpDir, "notify.sock")

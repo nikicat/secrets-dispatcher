@@ -727,7 +727,7 @@ func TestManager_EventOrder_CancelledContext(t *testing.T) {
 func chromeDummyItem() SecretObject {
 	item := ItemInCollectionForTest("default", "123")
 	item.Label = "Chrome Safe Storage"
-	item.Attributes = map[string]string{"xdg:schema": chromeDummySchema}
+	item.Attributes = map[string]string{"xdg:schema": ChromeDummySchema}
 	return item
 }
 
@@ -1158,7 +1158,7 @@ func TestTrustRules_RequireApproval_Ignore(t *testing.T) {
 				Name:         "ignore-chrome",
 				Action:       RuleIgnore,
 				RequestTypes: []RequestType{RequestTypeWrite},
-				Secret:       &SecretMatcher{Attributes: map[string]Glob{"xdg:schema": MustGlob(chromeDummySchema)}},
+				Secret:       &SecretMatcher{Attributes: map[string]Glob{"xdg:schema": MustGlob(ChromeDummySchema)}},
 			},
 		},
 	})
@@ -1389,7 +1389,7 @@ func TestPassthrough_DenyRule(t *testing.T) {
 
 	err := mgr.Passthrough(RequestInfo{Payload: UnlockPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}})
 	require.ErrorIs(t, err, ErrDeniedByRule)
-	assert.EqualError(t, err, "access denied by trust rule: no-unlock")
+	assert.EqualError(t, err, DeniedByRuleForTest("no-unlock"))
 	assert.Equal(t, ResolutionDenied, mgr.History()[0].Resolution)
 
 	require.NoError(t, mgr.Passthrough(RequestInfo{Payload: SearchPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}}))

@@ -34,7 +34,6 @@ func TestInstallRemoteWritesProxyUnit(t *testing.T) {
 
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeRemote)}))
 
-	// Proxy unit should exist.
 	content, err := dir.UnitFile(proxyServiceUnit).Read()
 	require.NoError(t, err, "read proxy unit")
 	assert.Contains(t, content, "ExecStart=")
@@ -104,7 +103,7 @@ func TestInstallCustomConfigPath(t *testing.T) {
 
 	// ExecStart should reference the custom path.
 	unit := dir.UnitFile(proxyServiceUnit)
-	content, _ := unit.Read()
+	content := readFile(t, unit.File)
 	assert.Contains(t, content, "--config "+customConfig, "ExecStart should reference custom config path")
 }
 
@@ -124,21 +123,21 @@ func TestInstallLocalWritesAllUnits(t *testing.T) {
 	}
 
 	// Socket unit.
-	content, _ := dir.UnitFile(busSocketUnit).Read()
+	content := readFile(t, dir.UnitFile(busSocketUnit).File)
 	assert.Contains(t, content, "ListenStream=%t/secrets-dispatcher/backend-bus.sock", "socket unit wrong ListenStream")
 	assert.Contains(t, content, "WantedBy=sockets.target", "socket unit missing WantedBy=sockets.target")
 
 	// Bus service.
-	content, _ = dir.UnitFile(busServiceUnit).Read()
+	content = readFile(t, dir.UnitFile(busServiceUnit).File)
 	assert.Contains(t, content, "/usr/bin/dbus-daemon --session --nofork --nopidfile --address=systemd:", "bus service wrong ExecStart")
 
 	// Backend service.
-	content, _ = dir.UnitFile(backendServiceUnit).Read()
+	content = readFile(t, dir.UnitFile(backendServiceUnit).File)
 	assert.Contains(t, content, "ExecStart=/usr/bin/gopass-secret service --bus-address", "backend service wrong ExecStart")
 	assert.Contains(t, content, "Requires=secrets-dispatcher-bus.socket", "backend service missing Requires")
 
 	// Proxy service (local variant).
-	content, _ = dir.UnitFile(proxyServiceUnit).Read()
+	content = readFile(t, dir.UnitFile(proxyServiceUnit).File)
 	assert.Contains(t, content, "serve --config", "proxy service missing 'serve --config'")
 	assert.Contains(t, content, "Requires=secrets-dispatcher-backend.service", "proxy service missing Requires=backend")
 }
@@ -263,7 +262,6 @@ func TestInstallPreservesExistingConfig(t *testing.T) {
 	}
 	require.NoError(t, defaultConfigFile(t).Save(&initial))
 
-	// Install in local mode.
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal)}))
 
 	cfg := installedConfig(t)
@@ -284,12 +282,11 @@ func TestInstallSwitchLocalToRemoteRemovesStaleUnits(t *testing.T) {
 
 	units := mockUnits(t)
 
-	// Pre-create all 4 unit files (simulating previous local install).
+	// As a previous local install left them.
 	for _, name := range allUnitNames {
-		dir.UnitFile(name).Write("previous")
+		require.NoError(t, dir.UnitFile(name).Write("previous"))
 	}
 
-	// Switch to remote.
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeRemote)}))
 
 	// Only proxy unit should remain.
@@ -325,7 +322,7 @@ func TestInstallLocalAutoDetectsBackend(t *testing.T) {
 
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal)}))
 
-	content, _ := dir.UnitFile(backendServiceUnit).Read()
+	content := readFile(t, dir.UnitFile(backendServiceUnit).File)
 	assert.Contains(t, content, "ExecStart=/opt/bin/gopass-secret service", "should use auto-detected backend path")
 }
 
@@ -338,7 +335,7 @@ func TestInstallLocalBackendCommand(t *testing.T) {
 
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal), Backend: &Backend{backendCommand("/custom/backend")}}))
 
-	content, _ := dir.UnitFile(backendServiceUnit).Read()
+	content := readFile(t, dir.UnitFile(backendServiceUnit).File)
 	assert.Contains(t, content, "ExecStart=/custom/backend", "should use explicit backend path")
 }
 
@@ -424,7 +421,7 @@ func TestUninstall(t *testing.T) {
 
 	// Create a single unit file (remote mode).
 	unit := dir.UnitFile(proxyServiceUnit)
-	unit.Write("fake")
+	require.NoError(t, unit.Write("fake"))
 
 	units := mockUnits(t)
 
@@ -444,7 +441,7 @@ func TestUninstallAllUnits(t *testing.T) {
 	dir := tempLayout(t).unitDir
 
 	for _, name := range allUnitNames {
-		dir.UnitFile(name).Write("fake")
+		require.NoError(t, dir.UnitFile(name).Write("fake"))
 	}
 
 	mockUnits(t)

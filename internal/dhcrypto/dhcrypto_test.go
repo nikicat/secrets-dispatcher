@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// mustHex decodes a hex string or fails the test.
 func mustHex(t *testing.T, s string) []byte {
 	t.Helper()
 	b, err := hex.DecodeString(s)
@@ -18,8 +17,8 @@ func mustHex(t *testing.T, s string) []byte {
 	return b
 }
 
-// keyPairFromHex builds a KeyPair from a fixed private exponent (hex). Used to
-// reproduce deterministic golden vectors.
+// Returns the key pair of a fixed private exponent, given in hex, so a golden
+// vector comes out the same each run.
 func keyPairFromHex(t *testing.T, privHex string) *KeyPair {
 	t.Helper()
 	priv, ok := new(big.Int).SetString(privHex, 16)
@@ -27,10 +26,8 @@ func keyPairFromHex(t *testing.T, privHex string) *KeyPair {
 	return newKeyPair(priv)
 }
 
-// TestGoldenVector pins the DH public keys and the derived AES key against an
-// independent reference implementation (Python: native bigint modexp + a
-// hand-rolled HKDF-SHA256). A mismatch here means the proxy would fail to
-// interoperate with real Secret Service clients (libsecret, secretstorage).
+// Pins the public keys and the AES key to an independent reference, so the
+// proxy keeps working with libsecret and secretstorage clients.
 func TestGoldenVector(t *testing.T) {
 	const (
 		clientPrivHex = "fedcba987654321fedcba9876543210abcdef0123456789abcdef0123456789a"
@@ -75,9 +72,6 @@ func sessionPair(t *testing.T) (enc, dec *Session) {
 	return enc, dec
 }
 
-// TestKeyAgreement checks that two freshly generated key pairs derive the same
-// session key from each other's public keys, and that the public keys are the
-// full modulus length.
 func TestKeyAgreement(t *testing.T) {
 	a, err := GenerateKeyPair()
 	require.NoError(t, err, "GenerateKeyPair a")
@@ -94,8 +88,8 @@ func TestKeyAgreement(t *testing.T) {
 	assert.Len(t, sa.key, aesKeyLen)
 }
 
-// TestEncryptDecryptRoundTrip exercises encryption across a range of plaintext
-// lengths, including empty and block-aligned inputs (full padding block).
+// Round-trips plaintexts of many lengths, including empty and block-aligned
+// ones, which take a full padding block.
 func TestEncryptDecryptRoundTrip(t *testing.T) {
 	enc, dec := sessionPair(t)
 
@@ -124,8 +118,8 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 	}
 }
 
-// TestEncryptFreshIV verifies each Encrypt call uses a fresh IV, so encrypting
-// the same plaintext twice yields different ciphertexts.
+// Encrypting the same plaintext twice gives different ciphertexts, as each
+// call takes a fresh IV.
 func TestEncryptFreshIV(t *testing.T) {
 	s, _ := sessionPair(t)
 	pt := []byte("repeat me")

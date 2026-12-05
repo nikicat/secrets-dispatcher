@@ -26,7 +26,7 @@ func newTestClient(t *testing.T, token config.AuthToken, handler http.HandlerFun
 
 func TestClient_Pending(t *testing.T) {
 	requests := []PendingEntry{
-		{Request: RequestRecord{ID: "req-123", Summary: "Secret1", CreatedAt: time.Now(), Type: "get_secret"}, ExpiresAt: time.Now().Add(5 * time.Minute)},
+		{Request: RequestRecord{ID: "req-123", Summary: "Secret1", CreatedAt: time.Now(), Type: approval.RequestTypeGetSecret}, ExpiresAt: time.Now().Add(5 * time.Minute)},
 	}
 
 	const token config.AuthToken = "test-token"
@@ -47,7 +47,7 @@ func TestClient_Pending(t *testing.T) {
 func TestClient_History(t *testing.T) {
 	entries := []HistoryEntry{
 		{
-			Request:    RequestRecord{ID: "req-456", Type: "get_secret"},
+			Request:    RequestRecord{ID: "req-456", Type: approval.RequestTypeGetSecret},
 			Resolution: approval.ResolutionApproved,
 			ResolvedAt: time.Now(),
 		},
@@ -79,7 +79,7 @@ func (p pendingAPI) client(t *testing.T) *Client {
 		case r.URL.Path == "/api/v1/pending":
 			requests := make([]PendingEntry, len(p.ids))
 			for i, id := range p.ids {
-				requests[i].Request = RequestRecord{ID: id, Type: "get_secret"}
+				requests[i].Request = RequestRecord{ID: id, Type: approval.RequestTypeGetSecret}
 			}
 			json.NewEncoder(w).Encode(PendingResponse{Requests: requests})
 		case p.decision != nil && r.URL.Path == "/api/v1/pending/"+string(p.resolved)+"/"+string(p.decision.action()):
@@ -133,8 +133,8 @@ func TestClient_PartialID_NotFound(t *testing.T) {
 
 func TestClient_Find_Pending(t *testing.T) {
 	requests := []PendingEntry{
-		{Request: RequestRecord{ID: "req-111", Type: "get_secret"}},
-		{Request: RequestRecord{ID: "req-222", Type: "get_secret", Summary: "two"}},
+		{Request: RequestRecord{ID: "req-111", Type: approval.RequestTypeGetSecret}},
+		{Request: RequestRecord{ID: "req-222", Type: approval.RequestTypeGetSecret, Summary: "two"}},
 	}
 
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +162,7 @@ func TestClient_Find_History(t *testing.T) {
 			json.NewEncoder(w).Encode(PendingResponse{})
 		case "/api/v1/log":
 			json.NewEncoder(w).Encode(HistoryResponse{Entries: []HistoryEntry{
-				{Request: RequestRecord{ID: "old-req", Type: "get_secret", Summary: "old"}, Resolution: approval.ResolutionApproved, ResolvedAt: resolvedAt},
+				{Request: RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Summary: "old"}, Resolution: approval.ResolutionApproved, ResolvedAt: resolvedAt},
 			}})
 		}
 	})

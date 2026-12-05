@@ -873,12 +873,12 @@ func (m *Manager) ListTrustRules() []TrustRule {
 }
 
 // The xdg:schema that Chrome uses for its dummy keyring-unlock probes.
-const chromeDummySchema = "_chrome_dummy_schema_for_unlocking"
+const ChromeDummySchema = "_chrome_dummy_schema_for_unlocking"
 
 // Checks whether the manager drops the request as a Chrome dummy secret write.
 func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 	write, ok := info.Payload.(WritePayload)
-	return ok && m.ignoreChromeDummy && write.Object.Attributes["xdg:schema"] == chromeDummySchema
+	return ok && m.ignoreChromeDummy && write.Object.Attributes["xdg:schema"] == ChromeDummySchema
 }
 
 // Records a request that is served without a prompt, as a matching trust rule
@@ -899,9 +899,14 @@ func (m *Manager) settleByRule(rule TrustRule, info RequestInfo) error {
 	res, err := rule.Action.outcome()
 	m.record(res, info)
 	if err != nil {
-		return fmt.Errorf("%w: %s", err, rule.Name)
+		return ruleError(err, rule.Name)
 	}
 	return nil
+}
+
+// Returns err wrapped with the name of the rule that caused it.
+func ruleError(err error, rule string) error {
+	return fmt.Errorf("%w: %s", err, rule)
 }
 
 // Records in History a request that was settled without waiting for the user,

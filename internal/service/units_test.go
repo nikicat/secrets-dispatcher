@@ -15,7 +15,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
-// One call on the unit manager; unit is empty for opReload.
+// One call on the unit manager.
 type unitCall struct {
 	op   unitOp
 	unit systemd.Unit

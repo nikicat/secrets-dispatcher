@@ -20,9 +20,8 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
-// Swaps every system seam for the test: root, the test's companion user
-// (1001:1001) as an existing user, an in-memory directory tree that holds only "/",
-// a fake Debian session stack, and no-ops for everything else. Returns the tree.
+// Fakes a root host with an existing companion user (1001:1001) and an empty
+// directory tree, and returns the tree.
 func fakeSystem(t *testing.T) fakeDirs {
 	t.Helper()
 	dirs := fakeDirs{}
@@ -81,8 +80,8 @@ session	required	pam_unix.so
 # end of pam-auth-update config
 `
 
-// Makes a stack file holding content the only session stack for the test,
-// and returns its path.
+// Writes the given content to a stack file, makes it the only session stack
+// for the test, and returns its path.
 func fakeSessionStack(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "common-session")
@@ -121,15 +120,7 @@ func TestProvision_CreatesUser(t *testing.T) {
 		addedShell = shell
 		return nil
 	})
-	// First lookup: not found (triggers creation). Second lookup: returns created user.
-	callCount := 0
-	testutil.Swap(t, &userLookupFunc, func(username string) (*user.User, error) {
-		callCount++
-		if callCount == 1 {
-			return nil, user.UnknownUserError(username)
-		}
-		return &user.User{Username: username, Uid: "1001", Gid: "1001"}, nil
-	})
+	testutil.Swap(t, &userLookupFunc, lookupCreatedOnSecondCall("1001", "1001"))
 
 	cfg := Config{DesktopUser: testDesktopUser}
 	require.NoError(t, Provision(cfg))
@@ -137,9 +128,6 @@ func TestProvision_CreatesUser(t *testing.T) {
 	assert.Equal(t, testCompanionUser, addedUser, "userAdd username")
 	assert.Equal(t, testCompanionHome, addedHome, "userAdd homeDir")
 	assert.Equal(t, "/usr/sbin/nologin", addedShell, "userAdd shell")
-	// Verify --system flag is NOT in the command (it's the real defaultUserAdd that would use it; test stub just records args)
-	// The real check is that we're NOT passing --system in defaultUserAdd; since the function signature
-	// does not include a "system bool" param, this is architecturally guaranteed.
 }
 
 func TestProvision_SkipsExistingUser(t *testing.T) {
@@ -157,9 +145,21 @@ func TestProvision_SkipsExistingUser(t *testing.T) {
 	assert.False(t, userAddCalled, "userAddFunc should NOT be called when user already exists (idempotent)")
 }
 
-// mockLookupAlwaysFound returns a userLookupFunc that always succeeds.
 func mockLookupAlwaysFound(username, uid, gid string) func(string) (*user.User, error) {
 	return func(name string) (*user.User, error) {
+		return &user.User{Username: username, Uid: uid, Gid: gid}, nil
+	}
+}
+
+// Returns a user lookup that finds no user at first, so Provision creates it,
+// and finds it with the given IDs from then on.
+func lookupCreatedOnSecondCall(uid, gid string) func(string) (*user.User, error) {
+	created := false
+	return func(username string) (*user.User, error) {
+		if !created {
+			created = true
+			return nil, user.UnknownUserError(username)
+		}
 		return &user.User{Username: username, Uid: uid, Gid: gid}, nil
 	}
 }
@@ -305,14 +305,7 @@ func TestProvision_CompanionNameOverride(t *testing.T) {
 	fakeSystem(t)
 
 	var addedUser string
-	callCount := 0
-	testutil.Swap(t, &userLookupFunc, func(username string) (*user.User, error) {
-		callCount++
-		if callCount == 1 {
-			return nil, user.UnknownUserError(username)
-		}
-		return &user.User{Username: username, Uid: "1001", Gid: "1001"}, nil
-	})
+	testutil.Swap(t, &userLookupFunc, lookupCreatedOnSecondCall("1001", "1001"))
 	testutil.Swap(t, &userAddFunc, func(username, homeDir, shell string) error {
 		addedUser = username
 		return nil

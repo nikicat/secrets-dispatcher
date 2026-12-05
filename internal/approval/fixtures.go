@@ -82,3 +82,8 @@ func NewManagerForTest(cfg ManagerConfig) *Manager {
 	cfg.HistoryMax = cmp.Or(cfg.HistoryMax, 100)
 	return NewManager(cfg)
 }
+
+// Returns the message of the error that a deny rule with the given name gives.
+func DeniedByRuleForTest(rule string) string {
+	return ruleError(ErrDeniedByRule, rule).Error()
+}

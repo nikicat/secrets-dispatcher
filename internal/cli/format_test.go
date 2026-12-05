@@ -31,7 +31,7 @@ func requesterForTest(client approval.ClientName, name procutil.ProcessName, pid
 func TestFormatTables_Layout(t *testing.T) {
 	req := RequestRecord{
 		ID:        "0123456789abcdef",
-		Type:      "get_secret",
+		Type:      approval.RequestTypeGetSecret,
 		Requester: requesterForTest(approval.ClientLocal, "a-process-name-longer-than-twenty", 4242, 1000),
 		Summary:   "a label that is longer than the summary column",
 	}
@@ -45,7 +45,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		pending)
 
 	history := render(t, func(f *Formatter) error {
-		return f.FormatHistory([]HistoryEntry{{Request: RequestRecord{ID: "abc", Type: "get_secret"}, Resolution: "auto_approved", ResolvedAt: time.Now().Add(time.Hour)}})
+		return f.FormatHistory([]HistoryEntry{{Request: RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, Resolution: approval.ResolutionAutoApproved, ResolvedAt: time.Now().Add(time.Hour)}})
 	})
 	assert.Equal(t, ""+
 		"ID        REQUESTER                 PID    UID  TYPE          RESULT      SUMMARY               RESOLVED\n"+
@@ -55,7 +55,7 @@ func TestFormatTables_Layout(t *testing.T) {
 
 	cyrillic := RequestRecord{
 		ID:        "abc",
-		Type:      "get_secret",
+		Type:      approval.RequestTypeGetSecret,
 		Requester: requesterForTest("клиент-с-длинным-именем", "", 4242, 1000),
 		Summary:   "пароль от почты на работе и дома",
 	}
@@ -74,7 +74,7 @@ func TestFormatTables_Layout(t *testing.T) {
 func TestFormatEntry_PendingLayout(t *testing.T) {
 	entry := PendingEntry{
 		Request: RequestRecord{
-			ID: "abc", Type: "get_secret",
+			ID: "abc", Type: approval.RequestTypeGetSecret,
 			CreatedAt: time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC),
 			Requester: approval.SenderInfo{Client: approval.ClientLocal, Info: sender.Info{
 				Sender: new(sender.UniqueName(":1.42")), PID: 1234, SystemdUnit: "myapp.service",

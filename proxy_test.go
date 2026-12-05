@@ -43,7 +43,8 @@ func (e *testEnv) remoteConn() *dbus.Conn {
 	return conn
 }
 
-// Connects p to the remote bus as its front and the local bus as its backend.
+// Connects the given proxy to the remote bus as its front and the local bus as
+// its backend.
 func (e *testEnv) connectProxy(p *proxy.Proxy) error {
 	backendConn, err := dbus.Connect(e.localAddr)
 	if err != nil {
@@ -116,7 +117,8 @@ func (e *testEnv) startApprovalProxy(cfg approval.ManagerConfig) approvalProxy {
 	return approvalProxy{mgr: mgr, events: events, mock: mock, client: client}
 }
 
-// Opens a plain (unencrypted) session through serviceObj and returns its path.
+// Opens a plain (unencrypted) session through the given service object and
+// returns its path.
 func openPlainSession(t *testing.T, serviceObj dbus.BusObject) dbus.ObjectPath {
 	t.Helper()
 
@@ -207,7 +209,6 @@ func TestProxyBasicOperations(t *testing.T) {
 	// Add a test item
 	mock.AddItem("Test Secret", map[string]string{"test-attr": "test-value"}, []byte("test-secret"))
 
-	// Test: Get Collections property
 	t.Run("GetCollections", func(t *testing.T) {
 		obj := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath)
 		variant, err := obj.GetProperty(dbustypes.ServiceInterface.Member("Collections"))
@@ -219,7 +220,6 @@ func TestProxyBasicOperations(t *testing.T) {
 		t.Logf("Collections: %v", collections)
 	})
 
-	// Test: ReadAlias
 	t.Run("ReadAlias", func(t *testing.T) {
 		obj := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath)
 		call := obj.Call(dbustypes.ServiceInterface.Member("ReadAlias"), 0, "default")
@@ -231,7 +231,6 @@ func TestProxyBasicOperations(t *testing.T) {
 		t.Logf("Default collection: %s", collection)
 	})
 
-	// Test: SearchItems
 	t.Run("SearchItems", func(t *testing.T) {
 		obj := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath)
 		call := obj.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"test-attr": "test-value"})
@@ -243,7 +242,6 @@ func TestProxyBasicOperations(t *testing.T) {
 		t.Logf("Found items: unlocked=%v, locked=%v", unlocked, locked)
 	})
 
-	// Test: OpenSession + GetSecrets
 	t.Run("OpenSessionAndGetSecrets", func(t *testing.T) {
 		obj := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath)
 
@@ -274,7 +272,6 @@ func TestProxyBasicOperations(t *testing.T) {
 		}
 	})
 
-	// Test: Unlock (should passthrough)
 	t.Run("Unlock", func(t *testing.T) {
 		obj := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath)
 		call := obj.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath})
@@ -294,7 +291,6 @@ func TestProxyItemOperations(t *testing.T) {
 
 	itemPath := mock.AddItem("My Secret", map[string]string{"app": "test-app"}, []byte("secret-value"))
 
-	// Test: Item.GetSecret
 	t.Run("ItemGetSecret", func(t *testing.T) {
 		serviceObj := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath)
 		sessionPath := openPlainSession(t, serviceObj)
@@ -311,7 +307,6 @@ func TestProxyItemOperations(t *testing.T) {
 		t.Logf("Got secret: %q", secret.Value)
 	})
 
-	// Test: Item properties
 	t.Run("ItemProperties", func(t *testing.T) {
 		itemObj := remoteConn.Object(dbustypes.BusName, itemPath)
 
@@ -330,7 +325,6 @@ func TestProxyCollectionOperations(t *testing.T) {
 
 	_, remoteConn := env.startProxy(approval.NewDisabledManager())
 
-	// Test: Collection.CreateItem
 	t.Run("CollectionCreateItem", func(t *testing.T) {
 		serviceObj := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath)
 		sessionPath := openPlainSession(t, serviceObj)
@@ -362,7 +356,6 @@ func TestProxyCollectionOperations(t *testing.T) {
 		assert.Equal(t, "new-secret", string(retrievedSecret.Value))
 	})
 
-	// Test: Collection.SearchItems
 	t.Run("CollectionSearchItems", func(t *testing.T) {
 		collObj := remoteConn.Object(dbustypes.BusName, testutil.DefaultCollectionPath)
 		call := collObj.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, map[string]string{"new-attr": "new-value"})
@@ -385,7 +378,7 @@ func TestProxyAliasPathOperations(t *testing.T) {
 
 	mock.AddItem("Existing Secret", map[string]string{"app": "test"}, []byte("existing-value"))
 
-	// Test: CreateItem via alias path (this is what secret-tool store does)
+	// secret-tool store creates its item through the alias path.
 	t.Run("CreateItemViaAlias", func(t *testing.T) {
 		serviceObj := remoteConn.Object(dbustypes.BusName, dbustypes.ServicePath)
 		sessionPath := openPlainSession(t, serviceObj)
@@ -407,7 +400,6 @@ func TestProxyAliasPathOperations(t *testing.T) {
 		t.Logf("Created item via alias: %s", itemPath)
 	})
 
-	// Test: SearchItems via alias path
 	t.Run("SearchItemsViaAlias", func(t *testing.T) {
 		collObj := remoteConn.Object(dbustypes.BusName, testutil.DefaultAliasPath)
 		call := collObj.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, map[string]string{"app": "test"})
@@ -420,7 +412,6 @@ func TestProxyAliasPathOperations(t *testing.T) {
 		t.Logf("Search results via alias: %v", results)
 	})
 
-	// Test: Properties via alias path
 	t.Run("GetPropertiesViaAlias", func(t *testing.T) {
 		collObj := remoteConn.Object(dbustypes.BusName, testutil.DefaultAliasPath)
 
@@ -505,7 +496,7 @@ func TestProxyCreateItemIgnoresChromeDummy(t *testing.T) {
 	properties := dbustypes.ItemProperties{
 		Label: "Chrome Safe Storage",
 		Attributes: map[string]string{
-			"xdg:schema": "_chrome_dummy_schema_for_unlocking",
+			"xdg:schema": approval.ChromeDummySchema,
 		},
 	}.Variants()
 	secret := dbustypes.Secret{
@@ -542,7 +533,7 @@ func TestProxySetSecretIgnoresChromeDummy(t *testing.T) {
 	env := newTestEnv(t)
 
 	ap := env.startApprovalProxy(approval.ManagerConfig{IgnoreChromeDummy: true})
-	itemPath := ap.mock.AddItem("Chrome Safe Storage", map[string]string{"xdg:schema": "_chrome_dummy_schema_for_unlocking"}, []byte("old"))
+	itemPath := ap.mock.AddItem("Chrome Safe Storage", map[string]string{"xdg:schema": approval.ChromeDummySchema}, []byte("old"))
 
 	serviceObj := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath)
 	sessionPath := openPlainSession(t, serviceObj)
@@ -845,15 +836,15 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 
 	denied := map[string]string{"xdg:schema": deniedSchema}
 	t.Run("ServiceSearchDenied", func(t *testing.T) {
-		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, denied), "access denied by trust rule: deny-search")
+		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
 		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
 	})
 	t.Run("CollectionSearchDenied", func(t *testing.T) {
-		requireDenied(t, coll.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, denied), "access denied by trust rule: deny-search")
+		requireDenied(t, coll.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
 		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
 	})
 	t.Run("UnlockDenied", func(t *testing.T) {
-		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath}), "access denied by trust rule: deny-unlock")
+		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath}), approval.DeniedByRuleForTest("deny-unlock"))
 		requireLatest(t, approval.RequestTypeUnlock, approval.ResolutionDenied)
 	})
 	t.Run("SearchAllowed", func(t *testing.T) {
@@ -882,7 +873,7 @@ func TestTrustRulesSeeAliasedCollection(t *testing.T) {
 		props := dbustypes.ItemProperties{Label: "token"}.Variants()
 		secret := dbustypes.Secret{Session: session, Value: []byte("s"), ContentType: "text/plain"}
 		call := ap.client.Object(dbustypes.BusName, testutil.DefaultAliasPath).Call(dbustypes.CollectionInterface.Member("CreateItem"), 0, props, secret, false)
-		require.Equal(t, []any{"access denied by trust rule: deny-login"}, requireDBusError(t, call.Err, dbustypes.AccessDenied).Body)
+		require.Equal(t, []any{approval.DeniedByRuleForTest("deny-login")}, requireDBusError(t, call.Err, dbustypes.AccessDenied).Body)
 	})
 	t.Run("GetSecretsWithAliasItem", func(t *testing.T) {
 		item := ap.mock.AddItem("token", nil, []byte("s"))

@@ -152,10 +152,12 @@ func main() {
 	}
 	defer notifier.Stop()
 
-	id, err := notifier.Notify("Secret access requested (notifprobe)",
-		"production-path notification: must survive untouched",
-		"dialog-password",
-		[]notification.Button{{Key: "approve", Label: "Approve"}, {Key: "deny", Label: "Deny"}})
+	id, err := notifier.Notify(notification.Message{
+		Summary: "Secret access requested (notifprobe)",
+		Body:    "production-path notification: must survive untouched",
+		Icon:    "dialog-password",
+		Buttons: []notification.Button{{Key: "approve", Label: "Approve"}, {Key: "deny", Label: "Deny"}},
+	})
 	if err != nil {
 		die("Notify: %v", err)
 	}

@@ -546,7 +546,12 @@ func (c serveCmd) Run(ctx context.Context) error {
 	resolver := api.NewResolver(approvalMgr, slowUpstream)
 	notificationDelay := time.Duration(settings.Serve.NotificationDelay)
 	if desktopNotifier != nil {
-		notifHandler = notification.NewHandler(desktopNotifier, resolver, settings.Listen, settings.Serve.ShowPIDs, approvalMgr.AutoApproveDuration(), notificationDelay)
+		notifHandler = notification.NewHandler(desktopNotifier, resolver, notification.HandlerConfig{
+			ListenAddr:          settings.Listen,
+			ShowPIDs:            settings.Serve.ShowPIDs,
+			AutoApproveDuration: approvalMgr.AutoApproveDuration(),
+			NotificationDelay:   notificationDelay,
+		})
 		approvalMgr.Subscribe(notifHandler)
 	}
 

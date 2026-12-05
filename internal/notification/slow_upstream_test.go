@@ -15,7 +15,7 @@ func TestSlowUpstreamNotifier_NotifiesAndDismisses(t *testing.T) {
 
 	dismiss := n.NotifySlowUpstream(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-secret", Path: "/test/item"}}}})
 
-	assert.Equal(t, notifyCall{summary: "Waiting for keyring unlock", body: "my-secret", icon: "dialog-password"}, mock.onlyNotify(t))
+	assert.Equal(t, Message{Summary: "Waiting for keyring unlock", Body: "my-secret", Icon: "dialog-password"}, mock.onlyNotify(t))
 
 	dismiss()
 

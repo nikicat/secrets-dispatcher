@@ -24,6 +24,16 @@ const (
 	notifyDest                          = "org.freedesktop.Notifications"
 	notifyPath                          = "/org/freedesktop/Notifications"
 	notifyInterface dbustypes.Interface = "org.freedesktop.Notifications"
+
+	signalActionInvoked      = "ActionInvoked"
+	signalNotificationClosed = "NotificationClosed"
+)
+
+// Approvals stay until they are closed (ADR 0007): critical urgency keeps them
+// on GNOME, and an expire timeout of 0 keeps them on dunst, mako and KDE.
+const (
+	urgencyCritical byte  = 2
+	expireNever     int32 = 0
 )
 
 // The capacity of a notifier's signal, action and closed channels.
@@ -32,8 +42,16 @@ const signalBuffer = 16
 // The ID a notification server assigns to a notification it shows.
 type NotificationID uint32
 
+// A notification to show.
+type Message struct {
+	Summary string
+	Body    string
+	Icon    string
+	Buttons []Button
+}
+
 type Notifier interface {
-	Notify(summary, body, icon string, buttons []Button) (NotificationID, error)
+	Notify(m Message) (NotificationID, error)
 	Close(id NotificationID) error
 }
 
@@ -75,8 +93,18 @@ type Action struct {
 // these only to the sending connection (ADR 0007).
 type Closed struct {
 	NotificationID NotificationID
-	Reason         uint32 // 1=expired, 2=dismissed by user, 3=CloseNotification, 4=undefined
+	Reason         CloseReason
 }
+
+// Why a notification closed, as the freedesktop notification spec numbers it.
+type CloseReason uint32
+
+const (
+	CloseExpired   CloseReason = 1
+	CloseDismissed CloseReason = 2
+	CloseByCall    CloseReason = 3
+	CloseUndefined CloseReason = 4
+)
 
 // A Notifier on a private session bus connection. A call that finds the
 // connection dropped reconnects and retries once.
@@ -108,27 +136,22 @@ func NewDBusNotifier() (*DBusNotifier, error) {
 	return n, nil
 }
 
-// Opens a private session bus connection and subscribes to ActionInvoked
-// signals. Must be called with n.mu held (or during construction).
+// Opens a private session-bus connection that delivers ActionInvoked and
+// NotificationClosed signals. The caller holds n.mu.
 func (n *DBusNotifier) connect() error {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return fmt.Errorf("connect to session bus: %w", err)
 	}
 
-	if err := conn.AddMatchSignal(
-		dbus.WithMatchInterface(string(notifyInterface)),
-		dbus.WithMatchMember("ActionInvoked"),
-	); err != nil {
-		conn.Close()
-		return fmt.Errorf("subscribe to ActionInvoked: %w", err)
-	}
-	if err := conn.AddMatchSignal(
-		dbus.WithMatchInterface(string(notifyInterface)),
-		dbus.WithMatchMember("NotificationClosed"),
-	); err != nil {
-		conn.Close()
-		return fmt.Errorf("subscribe to NotificationClosed: %w", err)
+	for _, member := range []string{signalActionInvoked, signalNotificationClosed} {
+		if err := conn.AddMatchSignal(
+			dbus.WithMatchInterface(string(notifyInterface)),
+			dbus.WithMatchMember(member),
+		); err != nil {
+			conn.Close()
+			return fmt.Errorf("subscribe to %s: %w", member, err)
+		}
 	}
 
 	conn.Signal(n.signals)
@@ -136,9 +159,7 @@ func (n *DBusNotifier) connect() error {
 	return nil
 }
 
-// Replaces the dead connection, with a fresh signals channel and processSignals
-// goroutine (the old one exits when godbus closes its channel via Terminate).
-// Must be called with n.mu held.
+// Replaces the connection with a new one. The caller holds n.mu.
 func (n *DBusNotifier) reconnect() error {
 	if n.conn != nil {
 		n.conn.Close()
@@ -183,93 +204,83 @@ func (n *DBusNotifier) processSignals(ch <-chan *dbus.Signal) {
 			if !ok {
 				return // channel closed (connection died)
 			}
-			if len(sig.Body) != 2 {
-				continue
-			}
-			// The sends below must never block: this goroutine is the sole
-			// reader of the godbus signal channel, so blocking here stops ALL
-			// further ActionInvoked/NotificationClosed delivery for the life of
-			// the connection. A wedged loop silently kills every approval button
-			// (requests then hang until the client times out). Drop with a log
-			// instead — a full buffer means a downstream consumer stalled, and
-			// keeping the loop alive is more important than any single event.
 			switch sig.Name {
-			case notifyInterface.Member("ActionInvoked"):
-				id, ok1 := sig.Body[0].(uint32)
-				key, ok2 := sig.Body[1].(string)
-				if !ok1 || !ok2 {
+			case notifyInterface.Member(signalActionInvoked):
+				var a Action
+				if dbus.Store(sig.Body, &a.NotificationID, &a.ActionKey) != nil {
 					continue
 				}
-				select {
-				case n.actions <- Action{NotificationID: NotificationID(id), ActionKey: actionKey(key)}:
-				case <-n.done:
-					return
-				default:
-					slog.Warn("dropped notification action: buffer full", "notification_id", id, "action", key)
+				if !offer(n.actions, a, n.done) {
+					slog.Warn("dropped notification action: buffer full", "notification_id", a.NotificationID, "action", a.ActionKey)
 				}
-			case notifyInterface.Member("NotificationClosed"):
-				id, ok1 := sig.Body[0].(uint32)
-				reason, ok2 := sig.Body[1].(uint32)
-				if !ok1 || !ok2 {
+			case notifyInterface.Member(signalNotificationClosed):
+				var c Closed
+				if dbus.Store(sig.Body, &c.NotificationID, &c.Reason) != nil {
 					continue
 				}
-				// Drop when full: nothing may block this loop on a reader that
-				// never drains the channel.
-				select {
-				case n.closed <- Closed{NotificationID: NotificationID(id), Reason: reason}:
-				case <-n.done:
-					return
-				default:
-				}
+				offer(n.closed, c, n.done)
 			}
 		}
 	}
 }
 
-// Sends a desktop notification with optional action buttons.
-//
-// expire_timeout must be 0 (never expire): spec-honoring daemons (dunst,
-// mako, KDE) close a -1 ("server default") notification after their default
-// timeout — the user would have to race the banner to approve anything.
-// gnome-shell ignores the field entirely; there it is critical
-// urgency + no transient hint that keep the notification alive (GNOME 46
-// sources, docs/adr/0007-approval-surfaces.md). Approvals are closed
-// explicitly via Close when resolved.
-func (n *DBusNotifier) Notify(summary, body, icon string, buttons []Button) (NotificationID, error) {
+// Sends v on ch unless ch is full or done is closed, and reports whether it
+// was sent. Never blocks: processSignals is the only reader of godbus's signal
+// channel, so a blocked send would stop every later signal, and with it every
+// approval button.
+func offer[T any](ch chan<- T, v T, done <-chan struct{}) bool {
+	select {
+	case ch <- v:
+		return true
+	case <-done:
+	default:
+	}
+	return false
+}
+
+// Runs op, and once more after reconnecting when op finds the connection
+// closed.
+func (n *DBusNotifier) retryOnClosed(op func() error) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-
-	id, err := n.doNotifyFull(summary, body, icon, buttons, 2, 0) // critical, never expire
-	if err != nil && errors.Is(err, dbus.ErrClosed) {
+	err := op()
+	if errors.Is(err, dbus.ErrClosed) {
 		if reconnErr := n.reconnect(); reconnErr != nil {
-			return 0, fmt.Errorf("notify call: %w (reconnect failed: %v)", err, reconnErr)
+			return fmt.Errorf("%w (reconnect failed: %v)", err, reconnErr)
 		}
-		id, err = n.doNotifyFull(summary, body, icon, buttons, 2, 0)
+		err = op()
 	}
+	return err
+}
+
+// Sends a notification that stays until it is closed (ADR 0007).
+func (n *DBusNotifier) Notify(m Message) (NotificationID, error) {
+	var id NotificationID
+	err := n.retryOnClosed(func() (err error) {
+		id, err = n.notify(m)
+		return err
+	})
 	return id, err
 }
 
-func (n *DBusNotifier) doNotifyFull(summary, body, icon string, buttons []Button, urgency byte, expireTimeout int32) (NotificationID, error) {
+func (n *DBusNotifier) notify(m Message) (NotificationID, error) {
 	// The freedesktop notification spec takes actions as a flat list of
 	// alternating key, label pairs.
-	actions := make([]string, 0, 2*len(buttons))
-	for _, b := range buttons {
+	actions := make([]string, 0, 2*len(m.Buttons))
+	for _, b := range m.Buttons {
 		actions = append(actions, string(b.Key), b.Label)
 	}
-	obj := n.conn.Object(notifyDest, notifyPath)
-	call := obj.Call(
+	call := n.conn.Object(notifyDest, notifyPath).Call(
 		notifyInterface.Member("Notify"),
 		0,
 		"secrets-dispatcher", // app_name
 		uint32(0),            // replaces_id (0 = new notification)
-		icon,                 // app_icon
-		summary,
-		body,
+		m.Icon,
+		m.Summary,
+		m.Body,
 		actions,
-		map[string]dbus.Variant{
-			"urgency": dbus.MakeVariant(urgency),
-		},
-		expireTimeout,
+		map[string]dbus.Variant{"urgency": dbus.MakeVariant(urgencyCritical)},
+		expireNever,
 	)
 	if call.Err != nil {
 		return 0, fmt.Errorf("notify call: %w", call.Err)
@@ -282,43 +293,14 @@ func (n *DBusNotifier) doNotifyFull(summary, body, icon string, buttons []Button
 	return NotificationID(id), nil
 }
 
-// Sends a critical notification that never auto-expires.
-// Dismiss it with Close (CloseNotification).
-func (n *DBusNotifier) NotifyPersistent(summary, body, icon string) (NotificationID, error) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	id, err := n.doNotifyFull(summary, body, icon, nil, 2, 0) // critical, never expire
-	if err != nil && errors.Is(err, dbus.ErrClosed) {
-		if reconnErr := n.reconnect(); reconnErr != nil {
-			return 0, fmt.Errorf("notify call: %w (reconnect failed: %v)", err, reconnErr)
-		}
-		id, err = n.doNotifyFull(summary, body, icon, nil, 2, 0)
-	}
-	return id, err
-}
-
 func (n *DBusNotifier) Close(id NotificationID) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	err := n.doClose(id)
-	if err != nil && errors.Is(err, dbus.ErrClosed) {
-		if reconnErr := n.reconnect(); reconnErr != nil {
-			return fmt.Errorf("close notification: %w (reconnect failed: %v)", err, reconnErr)
+	return n.retryOnClosed(func() error {
+		call := n.conn.Object(notifyDest, notifyPath).Call(notifyInterface.Member("CloseNotification"), 0, uint32(id))
+		if call.Err != nil {
+			return fmt.Errorf("close notification: %w", call.Err)
 		}
-		err = n.doClose(id)
-	}
-	return err
-}
-
-func (n *DBusNotifier) doClose(id NotificationID) error {
-	obj := n.conn.Object(notifyDest, notifyPath)
-	call := obj.Call(notifyInterface.Member("CloseNotification"), 0, uint32(id))
-	if call.Err != nil {
-		return fmt.Errorf("close notification: %w", call.Err)
-	}
-	return nil
+		return nil
+	})
 }
 
 // The desktop notification surface for approving requests (ADR 0007).
@@ -335,20 +317,41 @@ type Handler struct {
 	notificationDelay time.Duration
 	openURL           func(string) error
 
-	mu            sync.Mutex
-	notifications map[approval.RequestID]NotificationID
-	requests      map[NotificationID]approval.RequestID
-	pending       *delaygroup.Group[approval.RequestID] // notifications waiting for the grace period
-
-	// Recently cancelled requests, kept 5 minutes for auto-approve lookup.
-	cancelledRequests map[approval.RequestID]cancelledEntry
+	mu      sync.Mutex
+	shown   shownNotifications
+	pending *delaygroup.Group[approval.RequestID] // notifications waiting for the grace period
 }
 
 var _ approval.Observer = (*Handler)(nil)
 
-type cancelledEntry struct {
-	request   *approval.Request
-	expiresAt time.Time
+// The notification shown for each request, and the request of each
+// notification.
+type shownNotifications struct {
+	notifications map[approval.RequestID]NotificationID
+	requests      map[NotificationID]approval.RequestID
+}
+
+func (s shownNotifications) track(req approval.RequestID, id NotificationID) {
+	s.notifications[req] = id
+	s.requests[id] = req
+}
+
+func (s shownNotifications) forgetRequest(req approval.RequestID) (NotificationID, bool) {
+	id, ok := s.notifications[req]
+	if ok {
+		delete(s.notifications, req)
+		delete(s.requests, id)
+	}
+	return id, ok
+}
+
+func (s shownNotifications) forgetNotification(id NotificationID) (approval.RequestID, bool) {
+	req, ok := s.requests[id]
+	if ok {
+		delete(s.requests, id)
+		delete(s.notifications, req)
+	}
+	return req, ok
 }
 
 // Opens url in the user's browser with xdg-open, without waiting for it to exit.
@@ -362,21 +365,32 @@ func OpenURL(url string) error {
 	return nil
 }
 
-// Returns a handler that shows a request's notification only once the given
-// notification delay has passed, so a request that ends sooner shows none.
-func NewHandler(notifier Notifier, approver Approver, listenAddr config.ListenAddr, showPIDs bool, autoApproveDuration, notificationDelay time.Duration) *Handler {
+type HandlerConfig struct {
+	// The web UI that a click on a notification opens.
+	ListenAddr config.ListenAddr
+	// Each process of a chain shows its PID.
+	ShowPIDs bool
+	// How long an "Approve 2m" rule lasts.
+	AutoApproveDuration time.Duration
+	// A request's notification shows only once this has passed, so a request
+	// that ends sooner shows none.
+	NotificationDelay time.Duration
+}
+
+func NewHandler(notifier Notifier, approver Approver, cfg HandlerConfig) *Handler {
 	return &Handler{
 		notifier:          notifier,
 		approver:          approver,
-		listenAddr:        listenAddr,
-		showPIDs:          showPIDs,
-		autoApproveLabel:  formatDurationShort(autoApproveDuration),
-		notificationDelay: notificationDelay,
+		listenAddr:        cfg.ListenAddr,
+		showPIDs:          cfg.ShowPIDs,
+		autoApproveLabel:  formatDurationShort(cfg.AutoApproveDuration),
+		notificationDelay: cfg.NotificationDelay,
 		openURL:           OpenURL,
-		notifications:     make(map[approval.RequestID]NotificationID),
-		requests:          make(map[NotificationID]approval.RequestID),
-		pending:           delaygroup.New[approval.RequestID](),
-		cancelledRequests: make(map[approval.RequestID]cancelledEntry),
+		shown: shownNotifications{
+			notifications: make(map[approval.RequestID]NotificationID),
+			requests:      make(map[NotificationID]approval.RequestID),
+		},
+		pending: delaygroup.New[approval.RequestID](),
 	}
 }
 
@@ -397,15 +411,10 @@ func (h *Handler) ListenActions(ctx context.Context, actions <-chan Action) {
 }
 
 func (h *Handler) handleAction(action Action) {
+	// Forgotten before resolving: the click already dismissed it, and a Close
+	// would make the server send a duplicate ActionInvoked.
 	h.mu.Lock()
-	reqID, ok := h.requests[action.NotificationID]
-	if ok {
-		// The click already dismissed the notification, so forget it before
-		// resolving: a Close from handleResolved would make the server send a
-		// duplicate ActionInvoked.
-		delete(h.requests, action.NotificationID)
-		delete(h.notifications, reqID)
-	}
+	reqID, ok := h.shown.forgetNotification(action.NotificationID)
 	h.mu.Unlock()
 
 	if !ok {
@@ -464,8 +473,9 @@ func (h *Handler) RequestEnded(entry approval.HistoryEntry) {
 	h.handleResolved(entry.Request.ID)
 }
 
-func (h *Handler) notificationMeta(req *approval.Request) (title, icon string) {
-	switch req.Type() {
+// Returns the title and the icon of a request's notification.
+func notificationMeta(t approval.RequestType) (title, icon string) {
+	switch t {
 	case approval.RequestTypeGPGSign:
 		return "Sign commit", "emblem-important"
 	case approval.RequestTypeSearch:
@@ -506,17 +516,15 @@ func (h *Handler) approvalButtons(req *approval.Request) []Button {
 }
 
 func (h *Handler) sendNotification(req *approval.Request) {
-	title, icon := h.notificationMeta(req)
-	body := h.formatBody(req)
-	id, err := h.notifier.Notify(title, body, icon, h.approvalButtons(req))
+	title, icon := notificationMeta(req.Type())
+	id, err := h.notifier.Notify(Message{Summary: title, Body: h.formatBody(req), Icon: icon, Buttons: h.approvalButtons(req)})
 	if err != nil {
 		slog.Error("failed to send notification", "error", err, "request_id", req.ID)
 		return
 	}
 
 	h.mu.Lock()
-	h.notifications[req.ID] = id
-	h.requests[id] = req.ID
+	h.shown.track(req.ID, id)
 	h.mu.Unlock()
 
 	slog.Debug("sent desktop notification", "request_id", req.ID, "notification_id", id)
@@ -528,59 +536,31 @@ func (h *Handler) handleCancelled(req *approval.Request) {
 		return // no notification was shown, skip the follow-up too
 	}
 
-	// Close the original approval notification
-	h.mu.Lock()
-	notifID, ok := h.notifications[req.ID]
-	if ok {
-		delete(h.notifications, req.ID)
-		delete(h.requests, notifID)
-	}
-	h.mu.Unlock()
-
-	if ok {
-		if err := h.notifier.Close(notifID); err != nil {
-			slog.Debug("failed to close notification", "error", err, "notification_id", notifID)
-		}
-	}
+	h.closeFor(req.ID)
 
 	// The follow-up only offers an auto-approve rule.
 	if !req.AutoApprovable() {
 		return
 	}
 
-	// Store the cancelled request for auto-approve lookup
-	h.mu.Lock()
-	h.cancelledRequests[req.ID] = cancelledEntry{
-		request:   req,
-		expiresAt: time.Now().Add(5 * time.Minute),
-	}
-	// Clean expired entries
-	now := time.Now()
-	for id, entry := range h.cancelledRequests {
-		if entry.expiresAt.Before(now) {
-			delete(h.cancelledRequests, id)
-		}
-	}
-	h.mu.Unlock()
-
 	// Send a follow-up "Auto-approve?" notification
 	invoker := req.SenderInfo.InvokerName
 	if invoker == "" {
 		invoker = "client"
 	}
-	summary := fmt.Sprintf("%s timed out", invoker)
-	body := fmt.Sprintf("Auto-approve similar requests for %s?", h.autoApproveLabel)
-	buttons := []Button{{actionAutoApprove, "Auto-approve"}, {actionDismiss, "Dismiss"}}
-
-	newID, err := h.notifier.Notify(summary, body, "dialog-question", buttons)
+	newID, err := h.notifier.Notify(Message{
+		Summary: fmt.Sprintf("%s timed out", invoker),
+		Body:    fmt.Sprintf("Auto-approve similar requests for %s?", h.autoApproveLabel),
+		Icon:    "dialog-question",
+		Buttons: []Button{{actionAutoApprove, "Auto-approve"}, {actionDismiss, "Dismiss"}},
+	})
 	if err != nil {
 		slog.Error("failed to send auto-approve notification", "error", err, "request_id", req.ID)
 		return
 	}
 
 	h.mu.Lock()
-	h.notifications[req.ID] = newID
-	h.requests[newID] = req.ID
+	h.shown.track(req.ID, newID)
 	h.mu.Unlock()
 
 	slog.Debug("sent auto-approve notification", "request_id", req.ID, "notification_id", newID)
@@ -590,24 +570,21 @@ func (h *Handler) handleResolved(requestID approval.RequestID) {
 	if h.pending.Cancel(requestID) {
 		return
 	}
+	h.closeFor(requestID)
+}
 
+// Closes the notification shown for the request, if any.
+func (h *Handler) closeFor(requestID approval.RequestID) {
 	h.mu.Lock()
-	notifID, ok := h.notifications[requestID]
-	if ok {
-		delete(h.notifications, requestID)
-		delete(h.requests, notifID)
-	}
+	notifID, ok := h.shown.forgetRequest(requestID)
 	h.mu.Unlock()
-
 	if !ok {
 		return
 	}
-
 	if err := h.notifier.Close(notifID); err != nil {
 		slog.Debug("failed to close notification", "error", err, "notification_id", notifID)
 		return
 	}
-
 	slog.Debug("closed desktop notification", "request_id", requestID, "notification_id", notifID)
 }
 
@@ -651,8 +628,6 @@ func (h *Handler) formatBody(req *approval.Request) string {
 	var b strings.Builder
 
 	// Every value that a client controls is escaped (ADR 0007).
-	esc := escapeMarkup
-
 	writeChain := func(chain []procutil.Process) {
 		if len(chain) > 0 {
 			b.WriteByte('\n')
@@ -664,13 +639,13 @@ func (h *Handler) formatBody(req *approval.Request) string {
 	summary := req.Payload.Summary()
 	if len(chain) > 0 {
 		if summary != "" {
-			fmt.Fprintf(&b, "<b>%s</b>", esc(summary))
+			fmt.Fprintf(&b, "<b>%s</b>", escapeMarkup(summary))
 		}
 		writeChain(chain)
 	} else {
 		b.WriteString(senderHeader(req.SenderInfo))
 		if summary != "" {
-			fmt.Fprintf(&b, "<i>%s</i>", esc(summary))
+			fmt.Fprintf(&b, "<i>%s</i>", escapeMarkup(summary))
 		}
 	}
 

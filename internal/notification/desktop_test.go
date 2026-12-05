@@ -23,32 +23,21 @@ import (
 type mockNotifier struct {
 	mu        sync.Mutex
 	nextID    NotificationID
-	notified  []notifyCall
+	notified  []Message
 	closed    []NotificationID
 	notifyErr error
 	closeErr  error
 }
 
-type notifyCall struct {
-	summary string
-	body    string
-	icon    string
-	buttons []Button
-}
-
-func (m *mockNotifier) Notify(summary, body, icon string, buttons []Button) (NotificationID, error) {
+func (m *mockNotifier) Notify(msg Message) (NotificationID, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.notifyErr != nil {
 		return 0, m.notifyErr
 	}
 	m.nextID++
-	m.notified = append(m.notified, notifyCall{summary, body, icon, buttons})
+	m.notified = append(m.notified, msg)
 	return m.nextID, nil
-}
-
-func (m *mockNotifier) NotifyPersistent(summary, body, icon string) (NotificationID, error) {
-	return m.Notify(summary, body, icon, nil)
 }
 
 func (m *mockNotifier) Close(id NotificationID) error {
@@ -74,7 +63,7 @@ func (m *mockNotifier) closeCount() int {
 }
 
 // Returns the one Notify call made, and fails the test unless exactly one was.
-func (m *mockNotifier) onlyNotify(t *testing.T) notifyCall {
+func (m *mockNotifier) onlyNotify(t *testing.T) Message {
 	t.Helper()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -139,7 +128,7 @@ func passDelay() {
 func newTestHandlerWithDelay(delay time.Duration) (*Handler, *mockNotifier, *mockApprover) {
 	mock := &mockNotifier{}
 	approver := &mockApprover{}
-	h := NewHandler(mock, approver, "127.0.0.1:8484", false, 2*time.Minute, delay)
+	h := NewHandler(mock, approver, HandlerConfig{ListenAddr: "127.0.0.1:8484", AutoApproveDuration: 2 * time.Minute, NotificationDelay: delay})
 	return h, mock, approver
 }
 
@@ -157,19 +146,19 @@ func runAction(h *Handler, requestID approval.RequestID, key actionKey) {
 func notificationOf(h *Handler, requestID approval.RequestID) (NotificationID, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	nID, ok := h.notifications[requestID]
+	nID, ok := h.shown.notifications[requestID]
 	return nID, ok
 }
 
 func requestOf(h *Handler, nID NotificationID) (approval.RequestID, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	reqID, ok := h.requests[nID]
+	reqID, ok := h.shown.requests[nID]
 	return reqID, ok
 }
 
 // Returns the one notification that a new handler shows for the given request.
-func shownNotification(t *testing.T, req *approval.Request) notifyCall {
+func shownNotification(t *testing.T, req *approval.Request) Message {
 	t.Helper()
 	h, mock, _ := newTestHandler()
 	h.RequestCreated(approval.Pending{Request: req})
@@ -200,9 +189,9 @@ func TestHandler_RequestCreated(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Secret requested", call.summary)
-	assert.Contains(t, call.body, "<b>ssh-agent.service</b>@user@remote[1234]", "body should contain proc@client[pid] header")
-	assert.Contains(t, call.body, "<i>GitHub Token</i>", "body should contain italic secret label")
+	assert.Equal(t, "Secret requested", call.Summary)
+	assert.Contains(t, call.Body, "<b>ssh-agent.service</b>@user@remote[1234]", "body should contain proc@client[pid] header")
+	assert.Contains(t, call.Body, "<i>GitHub Token</i>", "body should contain italic secret label")
 }
 
 // Checks that the notification offers "Approve 2m" only for a request that
@@ -223,7 +212,7 @@ func TestHandler_RequestCreated_Actions(t *testing.T) {
 			req := secretRequest("test-actions")
 			req.SenderInfo = tt.sender
 
-			assert.Equal(t, tt.wantButtons, shownNotification(t, req).buttons)
+			assert.Equal(t, tt.wantButtons, shownNotification(t, req).Buttons)
 		})
 	}
 }
@@ -289,8 +278,8 @@ func TestHandler_FormatBody_Search(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Secrets searched", call.summary)
-	assert.Contains(t, call.body, "<i>service=github</i>", "body should contain italic search attributes")
+	assert.Equal(t, "Secrets searched", call.Summary)
+	assert.Contains(t, call.Body, "<i>service=github</i>", "body should contain italic search attributes")
 }
 
 func TestHandler_FormatBody_MultipleItems(t *testing.T) {
@@ -304,7 +293,7 @@ func TestHandler_FormatBody_MultipleItems(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.body, "<i>3 items</i>", "body should show italic item count")
+	assert.Contains(t, call.Body, "<i>3 items</i>", "body should show italic item count")
 }
 
 func TestHandler_FormatBody_PIDOnly(t *testing.T) {
@@ -321,7 +310,7 @@ func TestHandler_FormatBody_PIDOnly(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.body, "<b>user@host</b>[5678]", "body should show client[pid]")
+	assert.Contains(t, call.Body, "<b>user@host</b>[5678]", "body should show client[pid]")
 }
 
 func TestHandler_FormatBody_SenderHeader(t *testing.T) {
@@ -369,10 +358,10 @@ func TestHandler_GPGSignRequest(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Sign commit", call.summary)
-	assert.Equal(t, "emblem-important", call.icon)
-	assert.Contains(t, call.body, "<i>my-project: Add feature</i>", "body should contain the repo and the commit subject")
-	assert.NotContains(t, call.body, "Some body text", "body should NOT contain commit body text")
+	assert.Equal(t, "Sign commit", call.Summary)
+	assert.Equal(t, "emblem-important", call.Icon)
+	assert.Contains(t, call.Body, "<i>my-project: Add feature</i>", "body should contain the repo and the commit subject")
+	assert.NotContains(t, call.Body, "Some body text", "body should NOT contain commit body text")
 }
 
 func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
@@ -387,7 +376,7 @@ func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.body, "<i>my-project: Fix bug</i>", "body should contain the repo and the commit subject without process name")
+	assert.Contains(t, call.Body, "<i>my-project: Fix bug</i>", "body should contain the repo and the commit subject without process name")
 }
 
 // Guards that sender-controlled values reach the markup body escaped, so they
@@ -405,7 +394,7 @@ func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 		},
 	}
 
-	body := shownNotification(t, req).body
+	body := shownNotification(t, req).Body
 
 	// No raw attacker-supplied tags survive.
 	assert.NotContains(t, body, "<b>Verified", "injected bold reassurance must be escaped")
@@ -430,7 +419,7 @@ func TestHandler_FormatBody_QuotesNotEscaped(t *testing.T) {
 		SenderInfo: approval.SenderInfo{Info: sender.Info{PID: 5678}},
 	}
 
-	body := shownNotification(t, req).body
+	body := shownNotification(t, req).Body
 
 	assert.Contains(t, body, `don't say "hello"`, "quotes must pass through verbatim")
 	assert.NotContains(t, body, "&#39;", "apostrophe must not be numerically escaped")
@@ -451,9 +440,9 @@ func TestHandler_DeleteRequest(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Deletion requested", call.summary)
-	assert.Equal(t, "dialog-warning", call.icon)
-	assert.Contains(t, call.body, "GitHub Token", "body should contain item label")
+	assert.Equal(t, "Deletion requested", call.Summary)
+	assert.Equal(t, "dialog-warning", call.Icon)
+	assert.Contains(t, call.Body, "GitHub Token", "body should contain item label")
 }
 
 func TestHandler_FormatBody_DeleteWithProcessChain(t *testing.T) {
@@ -471,8 +460,8 @@ func TestHandler_FormatBody_DeleteWithProcessChain(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.body, "<b>My Secret</b>", "body should contain bold item label")
-	assert.Contains(t, call.body, "secret-tool", "body should contain process chain")
+	assert.Contains(t, call.Body, "<b>My Secret</b>", "body should contain bold item label")
+	assert.Contains(t, call.Body, "secret-tool", "body should contain process chain")
 }
 
 func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
@@ -496,7 +485,7 @@ func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 		{false, "<b>My Secret</b>\na&lt;b ← secret-tool"},
 		{true, "<b>My Secret</b>\na&lt;b[100] ← secret-tool[200]"},
 	} {
-		h := NewHandler(&mockNotifier{}, &mockApprover{}, "127.0.0.1:8484", tt.showPIDs, 2*time.Minute, 0)
+		h := NewHandler(&mockNotifier{}, &mockApprover{}, HandlerConfig{ListenAddr: "127.0.0.1:8484", ShowPIDs: tt.showPIDs, AutoApproveDuration: 2 * time.Minute})
 		assert.Equal(t, tt.want, h.formatBody(req), "showPIDs=%v", tt.showPIDs)
 	}
 }
@@ -509,15 +498,15 @@ func TestHandler_WriteRequest(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Secret write requested", call.summary)
-	assert.Equal(t, "dialog-warning", call.icon)
-	assert.Contains(t, call.body, "New Secret", "body should contain item label")
+	assert.Equal(t, "Secret write requested", call.Summary)
+	assert.Equal(t, "dialog-warning", call.Icon)
+	assert.Contains(t, call.Body, "New Secret", "body should contain item label")
 }
 
 func TestHandler_GetSecretIcon(t *testing.T) {
 	call := shownNotification(t, secretRequest("secret-icon-1"))
-	assert.Equal(t, "Secret requested", call.summary)
-	assert.Equal(t, "dialog-password", call.icon)
+	assert.Equal(t, "Secret requested", call.Summary)
+	assert.Equal(t, "dialog-password", call.Icon)
 }
 
 func TestHandler_ListenActions_Approve(t *testing.T) {
@@ -674,31 +663,10 @@ func useTestSessionBus(t *testing.T) {
 // Returns a DBusNotifier connected to a private test bus.
 func newTestDBusNotifier(t *testing.T) *DBusNotifier {
 	t.Helper()
-
 	useTestSessionBus(t)
-
-	conn, err := dbus.ConnectSessionBus()
-	require.NoError(t, err, "connect to test bus")
-
-	n := &DBusNotifier{
-		conn:    conn,
-		signals: make(chan *dbus.Signal, signalBuffer),
-		actions: make(chan Action, signalBuffer),
-		done:    make(chan struct{}),
-	}
-
-	err = conn.AddMatchSignal(
-		dbus.WithMatchInterface(string(notifyInterface)),
-		dbus.WithMatchMember("ActionInvoked"),
-	)
-	if err != nil {
-		conn.Close()
-	}
-	require.NoError(t, err, "subscribe to ActionInvoked")
-
-	conn.Signal(n.signals)
-	go n.processSignals(n.signals)
-	t.Cleanup(func() { n.Stop() })
+	n, err := NewDBusNotifier()
+	require.NoError(t, err)
+	t.Cleanup(n.Stop)
 	return n
 }
 
@@ -710,7 +678,7 @@ func TestDBusNotifier_NotifyReconnectsOnClosedConn(t *testing.T) {
 
 	// Notify should reconnect. It will fail because there's no notification
 	// daemon on the test bus, but it must NOT fail with ErrClosed.
-	_, err := n.Notify("test", "after reconnect", "", nil)
+	_, err := n.Notify(Message{Summary: "test", Body: "after reconnect"})
 	assert.NotErrorIs(t, err, dbus.ErrClosed, "Notify should have reconnected")
 }
 

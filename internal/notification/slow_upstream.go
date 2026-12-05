@@ -8,25 +8,17 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
-type persistentNotifier interface {
-	NotifyPersistent(title, body, icon string) (NotificationID, error)
-	Close(id NotificationID) error
-}
-
 // Shows proxy.UpstreamNotifier's notifications on the desktop.
 type SlowUpstreamNotifier struct {
-	notifier persistentNotifier
+	notifier Notifier
 }
 
-func NewSlowUpstreamNotifier(notifier persistentNotifier) *SlowUpstreamNotifier {
+func NewSlowUpstreamNotifier(notifier Notifier) *SlowUpstreamNotifier {
 	return &SlowUpstreamNotifier{notifier: notifier}
 }
 
 func (s *SlowUpstreamNotifier) NotifySlowUpstream(req approval.RequestInfo) func() {
-	title := slowUpstreamTitle(req.Payload)
-	body := formatSlowUpstreamBody(req)
-
-	id, err := s.notifier.NotifyPersistent(title, body, "dialog-password")
+	id, err := s.notifier.Notify(Message{Summary: slowUpstreamTitle(req.Payload), Body: formatSlowUpstreamBody(req), Icon: "dialog-password"})
 	if err != nil {
 		slog.Debug("failed to send slow upstream notification", "error", err)
 		return func() {}

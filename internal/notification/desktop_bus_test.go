@@ -49,7 +49,7 @@ func (s *stubNotificationServer) Notify(appName string, replacesID uint32, icon,
 func (s *stubNotificationServer) CloseNotification(id uint32) *dbus.Error {
 	// Real servers direct NotificationClosed at the sending connection; on a
 	// plain dbus-daemon a broadcast reaches it the same way.
-	_ = s.conn.Emit(notifyPath, notifyInterface.Member("NotificationClosed"), id, uint32(3))
+	_ = s.conn.Emit(notifyPath, notifyInterface.Member(signalNotificationClosed), id, uint32(3))
 	return nil
 }
 
@@ -86,7 +86,7 @@ func TestNotifySendsNeverExpiringCritical(t *testing.T) {
 	defer n.Stop()
 
 	buttons := []Button{{"approve", "Approve"}, {"deny", "Deny"}}
-	id, err := n.Notify("Secret requested", "body text", "dialog-password", buttons)
+	id, err := n.Notify(Message{Summary: "Secret requested", Body: "body text", Icon: "dialog-password", Buttons: buttons})
 	require.NoError(t, err)
 	assert.NotZero(t, id)
 
@@ -98,22 +98,6 @@ func TestNotifySendsNeverExpiringCritical(t *testing.T) {
 	assert.Equal(t, []string{"approve", "Approve", "deny", "Deny"}, got.Actions)
 	assert.Equal(t, "secrets-dispatcher", got.AppName)
 	assert.Equal(t, "Secret requested", got.Summary)
-}
-
-func TestNotifyPersistentSendsNeverExpiringCritical(t *testing.T) {
-	stub := newNotificationBus(t)
-
-	n, err := NewDBusNotifier()
-	require.NoError(t, err)
-	defer n.Stop()
-
-	_, err = n.NotifyPersistent("Upstream slow", "body", "dialog-password")
-	require.NoError(t, err)
-
-	got := stub.last(t)
-	assert.Equal(t, int32(0), got.ExpireTimeout)
-	assert.Equal(t, dbus.MakeVariant(byte(2)), got.Hints["urgency"])
-	assert.Empty(t, got.Actions)
 }
 
 // TestActionDeliverySurvivesUndrainedClosedBuffer reproduces the wedge that
@@ -137,12 +121,12 @@ func TestActionDeliverySurvivesUndrainedClosedBuffer(t *testing.T) {
 	// a blocking closed-send would have parked processSignals for good. We never
 	// read ClosedEvents(), mirroring production where nothing consumes it.
 	for i := range 64 {
-		require.NoError(t, stub.conn.Emit(notifyPath, notifyInterface.Member("NotificationClosed"), uint32(i), uint32(2)))
+		require.NoError(t, stub.conn.Emit(notifyPath, notifyInterface.Member(signalNotificationClosed), uint32(i), uint32(2)))
 	}
 	// Give the (possibly wedged) loop a moment to process the flood.
 	time.Sleep(200 * time.Millisecond)
 
-	require.NoError(t, stub.conn.Emit(notifyPath, notifyInterface.Member("ActionInvoked"), uint32(999), "approve"))
+	require.NoError(t, stub.conn.Emit(notifyPath, notifyInterface.Member(signalActionInvoked), uint32(999), "approve"))
 
 	a := testutil.Recv(t, n.Actions(), testutil.BusWait, "ActionInvoked was not delivered — processSignals wedged on the undrained closed buffer")
 	assert.Equal(t, NotificationID(999), a.NotificationID)
@@ -156,11 +140,11 @@ func TestClosedEventsDeliversNotificationClosed(t *testing.T) {
 	require.NoError(t, err)
 	defer n.Stop()
 
-	id, err := n.Notify("to be closed", "body", "", nil)
+	id, err := n.Notify(Message{Summary: "to be closed", Body: "body"})
 	require.NoError(t, err)
 	require.NoError(t, n.Close(id))
 
 	c := testutil.Recv(t, n.ClosedEvents(), testutil.BusWait, "no Closed event")
 	assert.Equal(t, id, c.NotificationID)
-	assert.Equal(t, uint32(3), c.Reason)
+	assert.Equal(t, CloseByCall, c.Reason)
 }

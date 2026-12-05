@@ -75,11 +75,12 @@ func CommitSignRequestForTest(sender SenderInfo, repo RepoName, staged ...RepoPa
 }
 
 // Returns a manager made from the given config. Unless the config sets its
-// own, requests wait 5 minutes, so none expires mid-test, and History keeps
-// 100 entries.
+// own, requests wait 5 minutes, so none expires mid-test, History keeps 100
+// entries, and rules last DefaultAutoApproveDuration.
 func NewManagerForTest(cfg ManagerConfig) *Manager {
 	cfg.Timeout = cmp.Or(cfg.Timeout, 5*time.Minute)
 	cfg.HistoryMax = cmp.Or(cfg.HistoryMax, 100)
+	cfg.AutoApproveDuration = cmp.Or(cfg.AutoApproveDuration, DefaultAutoApproveDuration)
 	return NewManager(cfg)
 }
 

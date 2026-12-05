@@ -313,7 +313,7 @@ export interface WSSnapshotMessage {
   auto_approve_rules: AutoApproveRule[];
   trusted_signers: TrustedSigner[];
   trust_rules: TrustRule[];
-  auto_approve_duration_seconds?: number;
+  auto_approve_duration_seconds: number;
   notification_delay_ms?: number;
 }
 

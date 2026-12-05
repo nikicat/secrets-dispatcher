@@ -160,7 +160,7 @@ export class ApprovalWebSocket {
           msg.auto_approve_rules ?? [],
           msg.trusted_signers ?? [],
           msg.trust_rules ?? [],
-          msg.auto_approve_duration_seconds ?? 120,
+          msg.auto_approve_duration_seconds,
           msg.notification_delay_ms ?? 0,
         );
         break;

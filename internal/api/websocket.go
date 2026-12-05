@@ -69,7 +69,7 @@ type snapshotMsg struct {
 	AutoApproveRules           []approval.AutoApproveRule `json:"auto_approve_rules"`
 	TrustedSigners             []approval.TrustedSigner   `json:"trusted_signers"`
 	TrustRules                 []TrustRule                `json:"trust_rules"`
-	AutoApproveDurationSeconds int                        `json:"auto_approve_duration_seconds,omitempty"`
+	AutoApproveDurationSeconds int                        `json:"auto_approve_duration_seconds"`
 	NotificationDelayMS        int                        `json:"notification_delay_ms,omitempty"`
 }
 

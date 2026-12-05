@@ -59,8 +59,8 @@
   let focusRequestId = $state<string | null>(null);
   let focusRequestGone = $state(false); // true when the focused request was cancelled/expired
 
-  // Auto-approve duration from server config (seconds)
-  let autoApproveDurationSeconds = $state(120);
+  // Auto-approve duration from the snapshot (seconds); no request shows before it
+  let autoApproveDurationSeconds = $state(0);
 
   // Notification delay from server config
   let notificationDelayMS = $state(0);

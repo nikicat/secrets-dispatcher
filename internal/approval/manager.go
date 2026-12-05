@@ -2,7 +2,6 @@
 package approval
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -90,8 +89,7 @@ type ManagerConfig struct {
 	// How long the user's approval of an item also approves later requests from
 	// the same sender for that item. Zero turns this off.
 	ApprovalWindow time.Duration
-	// How long an auto-approve rule lasts after it is added. Zero means
-	// DefaultAutoApproveDuration.
+	// How long an auto-approve rule lasts after it is added.
 	AutoApproveDuration time.Duration
 	TrustedSigners      []TrustedSigner
 	// True if the manager drops Chrome's dummy secret writes without asking. False
@@ -108,7 +106,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 		observers:           make(map[Observer]struct{}),
 		historyMax:          cfg.HistoryMax,
 		cache:               approvalCache{window: cfg.ApprovalWindow},
-		autoApproveDuration: cmp.Or(cfg.AutoApproveDuration, DefaultAutoApproveDuration),
+		autoApproveDuration: cfg.AutoApproveDuration,
 		trustedSigners:      cfg.TrustedSigners,
 		ignoreChromeDummy:   cfg.IgnoreChromeDummy,
 		trustRules:          cfg.TrustRules,

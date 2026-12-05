@@ -111,7 +111,7 @@ type checksByName map[string]CheckResult
 func byName(results []CheckResult) checksByName {
 	checks := make(checksByName, len(results))
 	for _, r := range results {
-		checks[r.Name] = r
+		checks[r.checkName()] = r
 	}
 	return checks
 }
@@ -119,7 +119,7 @@ func byName(results []CheckResult) checksByName {
 func (c checksByName) pass(t *testing.T, name string) {
 	t.Helper()
 	if r, ok := c[name]; assert.True(t, ok, "no check %q", name) {
-		assert.True(t, r.Pass, "check %q failed: %s", name, r.Message)
+		assert.True(t, r.Passed(), "%s", r)
 	}
 }
 
@@ -127,8 +127,9 @@ func (c checksByName) pass(t *testing.T, name string) {
 func (c checksByName) fail(t *testing.T, name string) {
 	t.Helper()
 	if r, ok := c[name]; assert.True(t, ok, "no check %q", name) {
-		assert.False(t, r.Pass, "check %q passed: %s", name, r.Message)
-		assert.NotEmpty(t, r.Message, "check %q failed without a fix hint", name)
+		if assert.IsType(t, CheckFailed{}, r) {
+			assert.NotEmpty(t, r.(CheckFailed).Fix, "check %q failed without a fix hint", name)
+		}
 	}
 }
 
@@ -141,24 +142,24 @@ func TestCheckPAMConfig(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, content, 0644))
 
 	r := cfg.checkPAMConfig(path)
-	assert.True(t, r.Pass, "checkPAMConfig() failed on the provisioned file: %s", r.Message)
-	assert.False(t, other.checkPAMConfig(path).Pass, "checkPAMConfig() passed a file written for another companion user")
+	assert.True(t, r.Passed(), "%s", r)
+	assert.False(t, other.checkPAMConfig(path).Passed(), "checkPAMConfig() passed a file written for another companion user")
 	stale := "session optional pam_exec.so quiet /usr/bin/systemctl start --no-block secrets-dispatcher-companion@%u.service\n"
 	require.NoError(t, os.WriteFile(path, []byte(stale), 0644))
-	assert.False(t, cfg.checkPAMConfig(path).Pass, "checkPAMConfig() passed a stale PAM config")
+	assert.False(t, cfg.checkPAMConfig(path).Passed(), "checkPAMConfig() passed a stale PAM config")
 	logoutToo := "session optional pam_exec.so quiet /usr/bin/systemctl --user --machine=" + testCompanionUser + "@ start --no-block " + string(daemonUnit) + "\n"
 	require.NoError(t, os.WriteFile(path, []byte(logoutToo), 0644))
-	assert.False(t, cfg.checkPAMConfig(path).Pass, "checkPAMConfig() passed a hook that also runs at logout")
-	assert.False(t, cfg.checkPAMConfig(filepath.Join(t.TempDir(), "missing")).Pass, "checkPAMConfig() passed a missing file")
+	assert.False(t, cfg.checkPAMConfig(path).Passed(), "checkPAMConfig() passed a hook that also runs at logout")
+	assert.False(t, cfg.checkPAMConfig(filepath.Join(t.TempDir(), "missing")).Passed(), "checkPAMConfig() passed a missing file")
 }
 
 func TestCheckPAMInclude(t *testing.T) {
 	cfg := Config{DesktopUser: testDesktopUser}
 	path := fakeSessionStack(t, debianCommonSession)
-	assert.False(t, cfg.checkPAMInclude().Pass, "checkPAMInclude() passed a stack without the include line")
+	assert.False(t, cfg.checkPAMInclude().Passed(), "checkPAMInclude() passed a stack without the include line")
 	require.NoError(t, os.WriteFile(path, []byte(debianCommonSession+pamIncludeLine+"\n"), 0644))
 	r := cfg.checkPAMInclude()
-	assert.True(t, r.Pass, "checkPAMInclude() failed on a stack with the include line: %s", r.Message)
+	assert.True(t, r.Passed(), "%s", r)
 	testutil.Swap(t, &sessionStacks, []string{filepath.Join(t.TempDir(), "missing")})
-	assert.False(t, cfg.checkPAMInclude().Pass, "checkPAMInclude() passed without a session stack")
+	assert.False(t, cfg.checkPAMInclude().Passed(), "checkPAMInclude() passed without a session stack")
 }

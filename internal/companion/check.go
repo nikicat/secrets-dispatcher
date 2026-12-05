@@ -8,110 +8,77 @@ import (
 	"slices"
 )
 
-// The outcome of one deployment check.
-type CheckResult struct {
-	Name    string // Short human-readable check name
-	Pass    bool
-	Message string // On failure: actionable fix hint. On pass: brief confirmation.
+// The outcome of one deployment check: a CheckPassed or a CheckFailed.
+type CheckResult interface {
+	// Returns the result as one report line, such as "[PASS] name: message".
+	String() string
+	Passed() bool
+	checkName() string
 }
 
-// Returns the result as one report line, such as "[PASS] name: message".
-func (r CheckResult) String() string {
-	status := "[PASS]"
-	if !r.Pass {
-		status = "[FAIL]"
-	}
-	return fmt.Sprintf("%s %s: %s", status, r.Name, r.Message)
-}
+// A check that passed, with a short confirmation of what it found.
+type CheckPassed struct{ Name, Confirmation string }
+
+// A check that failed, with a hint that fixes it.
+type CheckFailed struct{ Name, Fix string }
+
+func (r CheckPassed) String() string    { return fmt.Sprintf("[PASS] %s: %s", r.Name, r.Confirmation) }
+func (r CheckFailed) String() string    { return fmt.Sprintf("[FAIL] %s: %s", r.Name, r.Fix) }
+func (CheckPassed) Passed() bool        { return true }
+func (CheckFailed) Passed() bool        { return false }
+func (r CheckPassed) checkName() string { return r.Name }
+func (r CheckFailed) checkName() string { return r.Name }
 
 // Checks whether every result passed.
 func AllPass(results []CheckResult) bool {
-	return !slices.ContainsFunc(results, func(r CheckResult) bool { return !r.Pass })
+	return !slices.ContainsFunc(results, func(r CheckResult) bool { return !r.Passed() })
 }
 
 // Returns one result for each check of the companion user's deployment. The
 // checks only read, so they need no root.
 func Check(cfg Config) []CheckResult {
 	cfg.defaults()
-
 	companionUser := cfg.companionUsername()
-
-	var results []CheckResult
-
-	// 1. Companion user exists.
 	acct, userErr := lookupAccount(companionUser)
 	c := companion{account: acct, home: cfg.homeDir()}
 	home := c.home.Dir()
-	results = append(results, checkResult("companion user exists", userErr == nil,
-		fmt.Sprintf("user %q found (uid=%d)", companionUser, c.uid),
-		cfg.provisionHint(),
-	))
-
-	// 2. Home directory exists and has correct permissions.
-	results = append(results, checkResult("home directory exists", home.isDir(),
-		fmt.Sprintf("directory %q exists", home),
-		cfg.provisionHint(),
-	))
-
 	perm, permErr := home.perm()
-	results = append(results, checkResult("home directory mode 0700", permErr == nil && perm == 0700,
-		"home directory has correct permissions (0700)",
-		fmt.Sprintf("run: sudo chmod 0700 %s", home),
-	))
-
-	// 3. Home directory owned by companion user.
 	owner, ownerErr := home.ownerUID()
-	results = append(results, checkResult("home directory owned by companion user", userErr == nil && ownerErr == nil && owner == c.uid,
-		fmt.Sprintf("home directory owned by %q", companionUser),
-		fmt.Sprintf("run: sudo chown %s:%s %s", companionUser, companionUser, home),
-	))
-
-	// 4. gopass config directory exists.
-	gopassDir := c.home.GopassDir()
-	gopassExists := gopassDir.isDir()
-	results = append(results, checkResult("gopass config directory exists", gopassExists,
-		fmt.Sprintf("directory %q exists", gopassDir),
-		cfg.provisionHint(),
-	))
-
-	// 5. GPG home directory exists.
-	gnupgDir := c.home.GnupgDir()
-	gnupgExists := gnupgDir.isDir()
-	results = append(results, checkResult("GPG home directory exists", gnupgExists,
-		fmt.Sprintf("directory %q exists", gnupgDir),
-		cfg.provisionHint(),
-	))
-
-	// 6. D-Bus policy file exists.
-	dbusPolicyExists := fileExists(dbusPolicyPath)
-	results = append(results, checkResult("D-Bus policy file exists", dbusPolicyExists,
-		fmt.Sprintf("policy file %q exists", dbusPolicyPath),
-		cfg.provisionHint(),
-	))
-
-	// 7. systemd user unit file exists.
-	unitFile := c.home.UnitDir().UnitFile(daemonUnit)
-	unitExists := unitFile.Exists()
-	results = append(results, checkResult("systemd user unit file exists", unitExists,
-		fmt.Sprintf("unit file %q exists", unitFile),
-		cfg.provisionHint(),
-	))
-
-	// 8. PAM config starts the daemon under the companion user's manager.
-	results = append(results, cfg.checkPAMConfig(pamConfigPath))
-
-	// 9. The login session stack runs the PAM config.
-	results = append(results, cfg.checkPAMInclude())
-
-	// 10. Linger enabled (indicated by presence of /var/lib/systemd/linger/{username}).
+	// systemd-logind keeps a file for each user with linger enabled.
 	lingerFile := filepath.Join("/var/lib/systemd/linger", companionUser)
-	lingerEnabled := fileExists(lingerFile)
-	results = append(results, checkResult("systemd linger enabled", lingerEnabled,
-		fmt.Sprintf("linger enabled for %q (%s exists)", companionUser, lingerFile),
-		fmt.Sprintf("run: sudo loginctl enable-linger %s", companionUser),
-	))
+	unitFile := c.home.UnitDir().UnitFile(daemonUnit)
 
-	return results
+	return []CheckResult{
+		checkResult("companion user exists", userErr == nil,
+			fmt.Sprintf("user %q found (uid=%d)", companionUser, c.uid),
+			cfg.provisionHint()),
+		cfg.checkDirExists("home directory exists", home),
+		checkResult("home directory mode 0700", permErr == nil && perm == 0700,
+			"home directory has correct permissions (0700)",
+			fmt.Sprintf("run: sudo chmod 0700 %s", home)),
+		checkResult("home directory owned by companion user", userErr == nil && ownerErr == nil && owner == c.uid,
+			fmt.Sprintf("home directory owned by %q", companionUser),
+			fmt.Sprintf("run: sudo chown %s:%s %s", companionUser, companionUser, home)),
+		cfg.checkDirExists("gopass config directory exists", c.home.GopassDir()),
+		cfg.checkDirExists("GPG home directory exists", c.home.GnupgDir()),
+		cfg.checkInstalled("D-Bus policy file exists", "policy file", dbusPolicyPath, fileExists(dbusPolicyPath)),
+		cfg.checkInstalled("systemd user unit file exists", "unit file", unitFile, unitFile.Exists()),
+		cfg.checkPAMConfig(pamConfigPath),
+		cfg.checkPAMInclude(),
+		checkResult("systemd linger enabled", fileExists(lingerFile),
+			fmt.Sprintf("linger enabled for %q (%s exists)", companionUser, lingerFile),
+			fmt.Sprintf("run: sudo loginctl enable-linger %s", companionUser)),
+	}
+}
+
+// Checks that provision created the directory dir.
+func (c Config) checkDirExists(name string, dir companionDir) CheckResult {
+	return c.checkInstalled(name, "directory", dir, dir.isDir())
+}
+
+// Checks that something provision installs at path, a what, exists.
+func (c Config) checkInstalled(name, what string, path any, exists bool) CheckResult {
+	return checkResult(name, exists, fmt.Sprintf("%s %q exists", what, path), c.provisionHint())
 }
 
 // Checks that the PAM config at path is the one provision writes for c's
@@ -120,7 +87,7 @@ func (c Config) checkPAMConfig(path string) CheckResult {
 	companionUser := c.companionUsername()
 	want, err := pamConfig(companionUser)
 	if err != nil {
-		return CheckResult{Name: "PAM config current", Message: err.Error()}
+		return CheckFailed{Name: "PAM config current", Fix: err.Error()}
 	}
 	got, readErr := os.ReadFile(path)
 	current := readErr == nil && bytes.Equal(got, want)
@@ -134,7 +101,7 @@ func (c Config) checkPAMConfig(path string) CheckResult {
 func (c Config) checkPAMInclude() CheckResult {
 	stack, err := findSessionStack()
 	if err != nil {
-		return CheckResult{Name: "PAM config included", Message: err.Error()}
+		return CheckFailed{Name: "PAM config included", Fix: err.Error()}
 	}
 	included := stack.includesHook()
 	return checkResult("PAM config included", included,
@@ -147,9 +114,9 @@ func (c Config) checkPAMInclude() CheckResult {
 // with the fix hint fixMsg otherwise.
 func checkResult(name string, ok bool, passMsg, fixMsg string) CheckResult {
 	if ok {
-		return CheckResult{Name: name, Pass: true, Message: passMsg}
+		return CheckPassed{Name: name, Confirmation: passMsg}
 	}
-	return CheckResult{Name: name, Message: fixMsg}
+	return CheckFailed{Name: name, Fix: fixMsg}
 }
 
 // Returns the fix hint for anything provision installs.

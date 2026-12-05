@@ -106,16 +106,16 @@ func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]d
 		return dbustypes.NoObject, dbustypes.NoObject, dbusErr
 	}
 
-	upstreamSecret, ok := c.sessions.ForUpstream(secret)
-	if !ok {
-		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.ErrSessionNotFound(secret.Session)
+	upstreamSecret, dbusErr := caller.sessions().ForUpstream(secret)
+	if dbusErr != nil {
+		return dbustypes.NoObject, dbustypes.NoObject, dbusErr
 	}
 	call := c.callUpstream(upstreamCall, obj.Path, dbustypes.CollectionInterface.Member("CreateItem"), properties, upstreamSecret, replace)
 	if err := call.Store(&item, &prompt); err != nil {
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
 
-	// Cache the new item path so immediate read-back (e.g., gh verification) is auto-approved.
+	// A client that reads back the item it just created is not asked again.
 	c.approval.CacheItemForSender(caller.sender, item)
 	rec.Add(slog.Any("item", item))
 	return item, prompt, nil

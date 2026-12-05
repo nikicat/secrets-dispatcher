@@ -44,7 +44,6 @@ func newSenderInfoResolverWithClient(client dbusClient) *SenderInfoResolver {
 func (r *SenderInfoResolver) Resolve(name sender.UniqueName) approval.SenderInfo {
 	info := r.claim.Sender(name)
 
-	// Get PID
 	pid, err := r.client.connectionPID(name)
 	if err != nil {
 		slog.Warn("failed to get connection PID", "sender", name, "error", err)
@@ -52,7 +51,6 @@ func (r *SenderInfoResolver) Resolve(name sender.UniqueName) approval.SenderInfo
 		info.PID = pid
 	}
 
-	// Get UID (username resolution not possible - logind is on system bus, not session bus)
 	uid, err := r.client.connectionUser(name)
 	if err != nil {
 		slog.Warn("failed to get connection UID", "sender", name, "error", err)
@@ -65,9 +63,6 @@ func (r *SenderInfoResolver) Resolve(name sender.UniqueName) approval.SenderInfo
 		return info
 	}
 
-	// Resolve the caller's real systemd unit (authoritative and non-spoofable for
-	// systemd-managed services). Stored separately from InvokerName (the spoofable
-	// comm) and consulted by the `unit` process matcher.
 	if info.PID != 0 {
 		if unit, err := r.client.unitByPID(pid); err != nil {
 			slog.Debug("failed to get unit by PID", "pid", pid, "error", err)
@@ -76,7 +71,6 @@ func (r *SenderInfoResolver) Resolve(name sender.UniqueName) approval.SenderInfo
 		}
 	}
 
-	// Resolve the user-facing invoker process via /proc.
 	if info.PID != 0 {
 		if chain := r.local.Chain(info.PID); len(chain) > 0 {
 			info.ProcessChain = chain

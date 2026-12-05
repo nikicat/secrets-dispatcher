@@ -120,17 +120,14 @@ func NewManager(socketsDir unixsock.Dir, factory Factory) (*Manager, error) {
 // Blocks until the given context ends and returns its error. Errors when the
 // sockets directory cannot be watched or read.
 func (m *Manager) Run(ctx context.Context) error {
-	// Start watching the directory
 	if err := m.watcher.Add(m.socketsDir.String()); err != nil {
 		return err
 	}
 
-	// Initial scan of existing sockets
 	if err := m.scanExistingSockets(ctx); err != nil {
 		return err
 	}
 
-	// Watch for changes
 	for {
 		select {
 		case <-ctx.Done():
@@ -172,12 +169,7 @@ func (m *Manager) Subscribe(obs ClientObserver) {
 func (m *Manager) Unsubscribe(obs ClientObserver) {
 	m.observersMu.Lock()
 	defer m.observersMu.Unlock()
-	for i, o := range m.observers {
-		if o == obs {
-			m.observers = append(m.observers[:i], m.observers[i+1:]...)
-			return
-		}
-	}
+	m.observers = slices.DeleteFunc(m.observers, func(o ClientObserver) bool { return o == obs })
 }
 
 func (m *Manager) notifyConnected(client ClientInfo) {

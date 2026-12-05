@@ -8,6 +8,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
+	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
 // The part of a handler that exists before its buses are connected.
@@ -68,13 +69,18 @@ func (h *handler) getProperty(ctx UpstreamCallContext, path dbus.ObjectPath, pro
 // The client behind one call, with its sender resolved.
 type caller struct {
 	h      *handler
+	name   sender.UniqueName
 	sender approval.SenderInfo
 }
 
 // Returns the caller of the given message.
 func (h *handler) caller(msg dbus.Message) caller {
-	return caller{h: h, sender: h.resolver.Resolve(senderOf(msg))}
+	name := senderOf(msg)
+	return caller{h: h, name: name, sender: h.resolver.Resolve(name)}
 }
+
+// Returns the sessions that the caller opened.
+func (c caller) sessions() ClientSessions { return c.h.sessions.Of(c.name) }
 
 // Returns the given upstream item with its label and attributes. Both are empty
 // when the backend gives either with the wrong type, which is logged.

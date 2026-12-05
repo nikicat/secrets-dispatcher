@@ -26,11 +26,11 @@ func (serviceObject) object(_ dbus.Message, iface dbustypes.Interface) (dbus.Obj
 }
 
 // Opens a session for transferring secrets.
-func (s *Service) OpenSession(algorithm string, input dbus.Variant) (_ dbus.Variant, _ dbus.ObjectPath, dbusErr *dbus.Error) {
+func (s *Service) OpenSession(msg dbus.Message, algorithm string, input dbus.Variant) (_ dbus.Variant, _ dbus.ObjectPath, dbusErr *dbus.Error) {
 	rec := s.logger.Call("OpenSession", slog.String("algorithm", algorithm))
 	defer func() { rec.End(dbusErr) }()
 
-	output, sessionPath, err := s.sessions.CreateSession(algorithm, input)
+	output, sessionPath, err := s.sessions.Of(senderOf(msg)).Create(algorithm, input)
 	if err != nil {
 		return dbus.Variant{}, dbustypes.NoObject, dbustypes.AsDBusError(err)
 	}
@@ -74,9 +74,9 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 		return nil, dbusErr
 	}
 
-	upstreamSession, ok := s.sessions.UpstreamSession(session)
-	if !ok {
-		return nil, dbustypes.ErrSessionNotFound(session)
+	upstreamSession, dbusErr := caller.sessions().Upstream(session)
+	if dbusErr != nil {
+		return nil, dbusErr
 	}
 	call := s.callUpstream(upstreamCall, dbustypes.ServicePath, dbustypes.ServiceInterface.Member("GetSecrets"), infos.Paths(), upstreamSession)
 	var secrets map[dbus.ObjectPath]dbustypes.Secret
@@ -84,9 +84,9 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 		return nil, dbustypes.ErrFailed(err)
 	}
 	for path, secret := range secrets {
-		encoded, ok := s.sessions.ForClient(session, secret)
-		if !ok {
-			return nil, dbustypes.ErrSessionNotFound(session)
+		encoded, dbusErr := caller.sessions().ForClient(session, secret)
+		if dbusErr != nil {
+			return nil, dbusErr
 		}
 		secrets[path] = encoded
 	}

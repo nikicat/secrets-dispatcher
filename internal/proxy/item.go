@@ -64,20 +64,16 @@ func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (_ db
 		return dbustypes.Secret{}, dbusErr
 	}
 
-	upstreamSession, ok := i.sessions.UpstreamSession(session)
-	if !ok {
-		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(session)
+	upstreamSession, dbusErr := caller.sessions().Upstream(session)
+	if dbusErr != nil {
+		return dbustypes.Secret{}, dbusErr
 	}
 	call := i.callUpstream(upstreamCall, obj.Path, dbustypes.ItemInterface.Member("GetSecret"), upstreamSession)
 	var secret dbustypes.Secret
 	if err := call.Store(&secret); err != nil {
 		return dbustypes.Secret{}, dbustypes.ErrFailed(err)
 	}
-	encoded, ok := i.sessions.ForClient(session, secret)
-	if !ok {
-		return dbustypes.Secret{}, dbustypes.ErrSessionNotFound(session)
-	}
-	return encoded, nil
+	return caller.sessions().ForClient(session, secret)
 }
 
 // Replaces the item's secret when the request is approved. An ignored write
@@ -98,9 +94,9 @@ func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) (dbus
 		return dbusErr
 	}
 
-	upstreamSecret, ok := i.sessions.ForUpstream(secret)
-	if !ok {
-		return dbustypes.ErrSessionNotFound(secret.Session)
+	upstreamSecret, dbusErr := caller.sessions().ForUpstream(secret)
+	if dbusErr != nil {
+		return dbusErr
 	}
 	call := i.callUpstream(upstreamCall, obj.Path, dbustypes.ItemInterface.Member("SetSecret"), upstreamSecret)
 	if call.Err != nil {

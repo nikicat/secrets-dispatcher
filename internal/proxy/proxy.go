@@ -64,13 +64,15 @@ type Factory struct {
 	chains       sender.ChainReader
 }
 
-// Returns a factory whose proxies serve upstream and gate requests through
-// approvalMgr. The session bus's proxy reads its callers' chains with chains.
+// Returns a factory whose proxies serve the given backend bus and gate
+// requests through the given manager. The session bus's proxy reads its
+// callers' process chains with the given reader.
 func NewFactory(upstream Connector, approvalMgr *approval.Manager, slowUpstream SlowUpstream, chains sender.ChainReader) Factory {
 	return Factory{upstream: upstream, approval: approvalMgr, slowUpstream: slowUpstream, chains: chains}
 }
 
-// Claims client for a forwarded bus. Errors when another bus holds it.
+// Claims the given client name for a forwarded bus. Errors when another bus
+// holds it.
 func (f Factory) Claim(client approval.ClientName) (Claim, error) {
 	return f.claim(client, nil)
 }
@@ -96,8 +98,8 @@ type Claim struct {
 	factory Factory
 }
 
-// Returns a proxy for the claimed client, serving the factory's upstream to the
-// bus that front opens. Errors as Proxy.Dial does.
+// Returns a proxy for the claimed client, serving the factory's backend to the
+// given front bus. Errors as Proxy.Dial does.
 func (c Claim) Dial(front Connector) (*Proxy, error) {
 	f := c.factory
 	p := New(c.claim, f.approval, Config{Local: c.local, SlowUpstream: f.slowUpstream})
@@ -265,16 +267,10 @@ func (p *Proxy) Run(ctx context.Context) error {
 		return fmt.Errorf("not connected")
 	}
 
-	frontCtx := p.conn.frontConn.Context()
-	if frontCtx == nil {
-		<-ctx.Done()
-		return ctx.Err()
-	}
-
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-frontCtx.Done():
+	case <-p.conn.frontConn.Context().Done():
 		return fmt.Errorf("front connection closed")
 	}
 }

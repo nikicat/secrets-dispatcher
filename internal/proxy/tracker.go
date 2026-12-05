@@ -39,7 +39,7 @@ func newClientTracker(conn *dbus.Conn) (*clientTracker, error) {
 		done:    make(chan struct{}),
 	}
 
-	// Subscribe to NameOwnerChanged signals to detect client disconnects
+	// NameOwnerChanged tells when a client disconnects.
 	if err := conn.AddMatchSignal(
 		dbus.WithMatchInterface(string(dbustypes.BusDaemonInterface)),
 		dbus.WithMatchMember(nameOwnerChanged),
@@ -50,7 +50,6 @@ func newClientTracker(conn *dbus.Conn) (*clientTracker, error) {
 
 	conn.Signal(t.signals)
 
-	// Start goroutine to process signals
 	go t.processSignals()
 
 	return t, nil
@@ -154,17 +153,14 @@ func (t *clientTracker) contextForSender(parent context.Context, sender sender.U
 // Stops watching and cancels all requests in flight.
 func (t *clientTracker) close() {
 	t.closeOnce.Do(func() {
-		// Signal the processSignals goroutine to stop
 		close(t.done)
-		// Unregister from receiving signals (don't close signals channel -
-		// the D-Bus library may have already closed it or will close it)
+		// Leaves t.signals open, since the D-Bus library closes it.
 		t.conn.RemoveSignal(t.signals)
 	})
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	// Cancel all pending contexts
 	for _, reqs := range t.clients {
 		for _, cancel := range reqs {
 			cancel()

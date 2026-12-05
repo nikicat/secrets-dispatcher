@@ -18,6 +18,9 @@ import (
 // An upstream SSH agent whose Sign requests go through the approval manager
 // first.
 type proxyAgent struct {
+	// The connection's context. agent.Agent's methods take none, so a sign
+	// waiting for approval ends with it.
+	ctx        context.Context
 	upstream   agent.Agent
 	approval   *approval.Manager
 	senderInfo approval.SenderInfo
@@ -30,8 +33,9 @@ type proxyAgent struct {
 	keys atomic.Pointer[[]*agent.Key]
 }
 
-func newProxyAgent(upstream agent.Agent, approvalMgr *approval.Manager, senderInfo approval.SenderInfo, destination *string, logger *slog.Logger) *proxyAgent {
+func newProxyAgent(ctx context.Context, upstream agent.Agent, approvalMgr *approval.Manager, senderInfo approval.SenderInfo, destination *string, logger *slog.Logger) *proxyAgent {
 	p := &proxyAgent{
+		ctx:         ctx,
 		upstream:    upstream,
 		approval:    approvalMgr,
 		senderInfo:  senderInfo,
@@ -66,7 +70,7 @@ func (p *proxyAgent) signWithApproval(key ssh.PublicKey, data []byte, flags agen
 	p.logger.Info("sign request received", "key", sign.Summary(), "fingerprint", fingerprint, "invoker", p.senderInfo.InvokerName)
 
 	info := approval.RequestInfo{Payload: sign, SenderInfo: p.senderInfo}
-	if _, err := p.approval.RequireApproval(context.TODO(), info); err != nil {
+	if _, err := p.approval.RequireApproval(p.ctx, info); err != nil {
 		p.logger.Info("sign request denied", "fingerprint", fingerprint, "error", err)
 		return nil, fmt.Errorf("sign request denied: %w", err)
 	}

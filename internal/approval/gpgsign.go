@@ -348,9 +348,26 @@ func (*GPGSignInfo) matchedBy(r *TrustRule) bool {
 	return r.Secret == nil && len(r.SearchAttributes) == 0
 }
 
-// Returns the gpg_sign request that the given sender makes to sign this object.
-func (i *GPGSignInfo) RequestInfo(sender SenderInfo) RequestInfo {
-	return RequestInfo{SenderInfo: sender, Payload: i}
+// A gpg_sign request: the object to sign and the sender that asks.
+type GPGSignRequest struct {
+	Sign   *GPGSignInfo
+	Sender SenderInfo
+}
+
+// Returns the request as the Manager takes it.
+func (r GPGSignRequest) Info() RequestInfo {
+	return RequestInfo{SenderInfo: r.Sender, Payload: r.Sign}
+}
+
+// Returns the log attributes that name the request's repo, invoker and
+// subject, as a group that log handlers inline.
+func (r GPGSignRequest) LogAttrs() slog.Attr {
+	return slog.GroupAttrs("",
+		slog.String("repo", string(r.Sign.RepoName)),
+		slog.String("process", string(r.Sender.InvokerName)),
+		slog.Uint64("pid", uint64(r.Sender.PID)),
+		slog.String("commit", r.Sign.Signed().Subject()),
+	)
 }
 
 // Records the gpg_sign request as approved without a prompt, and stores the

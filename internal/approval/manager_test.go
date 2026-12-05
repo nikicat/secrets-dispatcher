@@ -830,12 +830,12 @@ func TestCheckTrustedSigner(t *testing.T) {
 		m := NewManagerForTest(ManagerConfig{
 			TrustedSigners: []TrustedSigner{{ExePath: nvimExe, FilePrefix: "secret-service/"}},
 		})
-		assert.False(t, m.CheckTrustedSigner(SignInfoForTest("any", testTagObject, "secret-service/x").RequestInfo(viaHelper)))
-		assert.False(t, m.CheckTrustedSigner(SignInfoForTest("any", testPushObject, "secret-service/x").RequestInfo(viaHelper)))
+		assert.False(t, m.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("any", testTagObject, "secret-service/x"), Sender: viaHelper}.Info()))
+		assert.False(t, m.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("any", testPushObject, "secret-service/x"), Sender: viaHelper}.Info()))
 	})
 
 	t.Run("no file prefix matches a tag", func(t *testing.T) {
-		assert.True(t, mgr.CheckTrustedSigner(SignInfoForTest("my-repo", testTagObject).RequestInfo(viaHelper)))
+		assert.True(t, mgr.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("my-repo", testTagObject), Sender: viaHelper}.Info()))
 	})
 }
 

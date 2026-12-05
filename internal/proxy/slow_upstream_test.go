@@ -65,13 +65,13 @@ func TestWithSlowNotify_SlowCall(t *testing.T) {
 }
 
 func TestWithSlowNotify_NilNotifier(t *testing.T) {
-	call := WithSlowNotify(SlowUpstream{Threshold: 50 * time.Millisecond}, UpstreamCallContext{}, instantCall)
+	call := WithSlowNotify(SlowUpstream{Threshold: 50 * time.Millisecond}, RequestCall(approval.RequestInfo{}), instantCall)
 	require.NotNil(t, call, "call with nil notifier")
 }
 
 func TestWithSlowNotify_ZeroThreshold(t *testing.T) {
 	notifier := &mockNotifier{}
-	call := WithSlowNotify(SlowUpstream{Notifier: notifier}, UpstreamCallContext{}, instantCall)
+	call := WithSlowNotify(SlowUpstream{Notifier: notifier}, RequestCall(approval.RequestInfo{}), instantCall)
 	require.NotNil(t, call, "call with zero threshold")
 	assert.Equal(t, 0, notifier.notifyCalls, "notify calls with zero threshold")
 }

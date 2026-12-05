@@ -71,7 +71,7 @@ func CommitSignInfoForTest(repo RepoName, message string, staged ...string) *GPG
 // Returns a gpg_sign request from the given sender to sign a commit in the
 // given repo, with the given files staged.
 func CommitSignRequestForTest(sender SenderInfo, repo RepoName, staged ...string) RequestInfo {
-	return CommitSignInfoForTest(repo, "fix", staged...).RequestInfo(sender)
+	return GPGSignRequest{Sign: CommitSignInfoForTest(repo, "fix", staged...), Sender: sender}.Info()
 }
 
 // Returns a manager made from the given config. Unless the config sets its

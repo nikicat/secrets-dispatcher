@@ -6,34 +6,56 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
-// What a slow upstream notification shows about one upstream call.
-type UpstreamCallContext struct {
-	request       approval.RequestInfo
-	resolveSender func() approval.SenderInfo
-	prompted      bool
+// What a slow upstream notification shows about one upstream call: a
+// requestCall or a senderCall.
+type UpstreamCallContext interface {
+	// Returns the request to show. Called only once the notification fires.
+	shown() approval.RequestInfo
+	// Reports whether the user approved the call's request at a prompt just
+	// before it, so that its slowness is no surprise.
+	prompted() bool
 }
+
+// An upstream call made for an approval request.
+type requestCall struct {
+	info        approval.RequestInfo
+	wasPrompted bool
+}
+
+func (c requestCall) shown() approval.RequestInfo { return c.info }
+func (c requestCall) prompted() bool              { return c.wasPrompted }
+
+// An upstream call that serves no approval request, shown by its sender.
+type senderCall struct {
+	resolve func() approval.SenderInfo
+}
+
+func (c senderCall) shown() approval.RequestInfo {
+	return approval.RequestInfo{SenderInfo: c.resolve()}
+}
+func (senderCall) prompted() bool { return false }
 
 // Returns the context of an upstream call made for info that no prompt gated.
 func RequestCall(info approval.RequestInfo) UpstreamCallContext {
-	return UpstreamCallContext{request: info}
+	return requestCall{info: info}
 }
 
 // Returns the context of an upstream call made for info after the user
 // approved info at a prompt.
 func PromptedCall(info approval.RequestInfo) UpstreamCallContext {
-	return UpstreamCallContext{request: info, prompted: true}
+	return requestCall{info: info, wasPrompted: true}
 }
 
 // Returns the context of an upstream call that serves no approval request.
 // resolve is called only if the call's slow upstream notification fires.
 func SenderCall(resolve func() approval.SenderInfo) UpstreamCallContext {
-	return UpstreamCallContext{resolveSender: resolve}
+	return senderCall{resolve}
 }
 
 // Returns the context of an upstream call that serves no approval request, made
 // for a caller whose SenderInfo is already resolved.
 func ResolvedSenderCall(sender approval.SenderInfo) UpstreamCallContext {
-	return RequestCall(approval.RequestInfo{SenderInfo: sender})
+	return senderCall{func() approval.SenderInfo { return sender }}
 }
 
 // Shows the user which caller and request a slow upstream call serves. A slow
@@ -57,7 +79,7 @@ type SlowUpstream struct {
 // Reports whether a call made for ctx gets a notification once it outlasts
 // Threshold.
 func (s SlowUpstream) reports(ctx UpstreamCallContext) bool {
-	return s.Notifier != nil && s.Threshold > 0 && (s.Always || !ctx.prompted)
+	return s.Notifier != nil && s.Threshold > 0 && (s.Always || !ctx.prompted())
 }
 
 // Returns fn's result. Shows a notification through slow.Notifier while fn
@@ -80,11 +102,7 @@ func WithSlowNotify[T any](slow SlowUpstream, ctx UpstreamCallContext, fn func()
 	case result := <-done:
 		return result
 	case <-timer.C:
-		req := ctx.request
-		if ctx.resolveSender != nil {
-			req.SenderInfo = ctx.resolveSender()
-		}
-		dismiss := slow.Notifier.NotifySlowUpstream(req)
+		dismiss := slow.Notifier.NotifySlowUpstream(ctx.shown())
 		result := <-done
 		dismiss()
 		return result

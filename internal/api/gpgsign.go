@@ -58,19 +58,19 @@ func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	request := sign.RequestInfo(resolvePeerInfo(r.Context(), h.chains))
+	req := approval.GPGSignRequest{Sign: sign, Sender: resolvePeerInfo(r.Context(), h.chains)}
 
-	if h.resolver.Manager.CheckTrustedSigner(request) {
-		h.signAndRecordAutoApproved(w, sign, request, "trusted signer")
+	if h.resolver.Manager.CheckTrustedSigner(req.Info()) {
+		h.signAndRecordAutoApproved(w, req, "trusted signer")
 		return
 	}
-	if rule, ok := h.resolver.Manager.CheckAutoApproveRules(request); ok {
-		h.signAndRecordAutoApproved(w, sign, request, fmt.Sprintf("auto-approve rule %s", rule.ID))
+	if rule, ok := h.resolver.Manager.CheckAutoApproveRules(req.Info()); ok {
+		h.signAndRecordAutoApproved(w, req, fmt.Sprintf("auto-approve rule %s", rule.ID))
 		return
 	}
 
-	id := h.resolver.Manager.Create(request)
-	slog.Info("gpg sign request created", "request_id", id, signLogAttrs(sign, request.SenderInfo))
+	id := h.resolver.Manager.Create(req.Info())
+	slog.Info("gpg sign request created", "request_id", id, req.LogAttrs())
 	writeJSON(w, gpgsign.SignResponse{RequestID: id})
 }
 
@@ -88,26 +88,15 @@ func decodeSignRequest(w http.ResponseWriter, r *http.Request) (*approval.GPGSig
 	return body.GPGSignInfo, true
 }
 
-// Returns the log attributes that name a gpg_sign request's repo, invoker and
-// commit subject, as a group that log handlers inline.
-func signLogAttrs(sign *approval.GPGSignInfo, sender approval.SenderInfo) slog.Attr {
-	return slog.GroupAttrs("",
-		slog.String("repo", string(sign.RepoName)),
-		slog.String("process", string(sender.InvokerName)),
-		slog.Uint64("pid", uint64(sender.PID)),
-		slog.String("commit", sign.Signed().Subject()),
-	)
-}
-
 // Signs the given request without a prompt, records it as auto-approved with
 // what gpg produced, failure included, and responds with its ID.
-func (h *Handlers) signAndRecordAutoApproved(w http.ResponseWriter, sign *approval.GPGSignInfo, request approval.RequestInfo, reason string) {
-	res := h.resolver.signGPG(sign, proxy.RequestCall(request))
+func (h *Handlers) signAndRecordAutoApproved(w http.ResponseWriter, req approval.GPGSignRequest, reason string) {
+	res := h.resolver.signGPG(req.Sign, proxy.RequestCall(req.Info()))
 	if !res.Succeeded() {
-		slog.Error("auto-approved gpg failed", "reason", reason, "gpg", res, signLogAttrs(sign, request.SenderInfo))
+		slog.Error("auto-approved gpg failed", "reason", reason, "gpg", res, req.LogAttrs())
 	}
 
-	id := h.resolver.Manager.RecordAutoApprovedGPGSign(request, res)
-	slog.Info("gpg sign auto-approved", "request_id", id, "reason", reason, signLogAttrs(sign, request.SenderInfo))
+	id := h.resolver.Manager.RecordAutoApprovedGPGSign(req.Info(), res)
+	slog.Info("gpg sign auto-approved", "request_id", id, "reason", reason, req.LogAttrs())
 	writeJSON(w, gpgsign.SignResponse{RequestID: id})
 }

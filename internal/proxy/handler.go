@@ -176,7 +176,7 @@ func (c caller) called(set pathSet[secretPath], msg dbus.Message) (approval.Secr
 func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, *dbus.Error) {
 	info.SenderInfo = c.sender
 	if err := c.h.approval.Passthrough(info); err != nil {
-		return UpstreamCallContext{}, dbustypes.ErrAccessDenied(err.Error())
+		return nil, dbustypes.ErrAccessDenied(err.Error())
 	}
 	return RequestCall(info), nil
 }
@@ -223,7 +223,7 @@ func (c approvalCaller) requireWrite(item approval.SecretObject, rec *logging.Ca
 	prompted, err := c.h.approval.RequireApproval(c.ctx, info)
 	if errors.Is(err, approval.ErrIgnored) {
 		rec.Ignore()
-		return UpstreamCallContext{}, false, nil
+		return nil, false, nil
 	}
 	call, dbusErr = upstreamCallFor(info, prompted, err)
 	return call, dbusErr == nil, dbusErr
@@ -233,7 +233,7 @@ func (c approvalCaller) requireWrite(item approval.SecretObject, rec *logging.Ca
 // Errors with AccessDenied when err refused the request.
 func upstreamCallFor(info approval.RequestInfo, prompted bool, err error) (UpstreamCallContext, *dbus.Error) {
 	if err != nil {
-		return UpstreamCallContext{}, dbustypes.ErrAccessDenied(err.Error())
+		return nil, dbustypes.ErrAccessDenied(err.Error())
 	}
 	if prompted {
 		return PromptedCall(info), nil

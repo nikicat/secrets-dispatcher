@@ -11,8 +11,8 @@ task, not here.
 
 ## State
 The 2026-11-22 batch fixed every other entry. Left: b4-15 and b9-13 wait on
-the user (body bound; reasons for the passthrough and Chrome-dummy rules),
-r1-17 waits on 9pz0t; the rest are redesigns.
+the user (body bound; reasons for the passthrough and Chrome-dummy rules);
+the rest are redesigns.
 
 ### approval
 
@@ -28,18 +28,6 @@ r1-17 waits on 9pz0t; the rest are redesigns.
   (TestHandleGPGSignRequest_OversizedLineRejected) go. This changes
   behaviour: a long line is then accepted. Decide first whether the API should
   bound the request body instead, since nothing else limits it. (b4-15)
-- `internal/api/gpgsign.go` signAndRecordAutoApproved and signLogAttrs,
-  `internal/api/resolver.go` Resolver.approveGPGSign (data clump).
-  signAndRecordAutoApproved(w, sign, request, reason) and approveGPGSign(req,
-  sign) each take a gpg_sign request and its own payload as two parameters
-  (sign is the request's Payload), so the pair can disagree. signLogAttrs(sign,
-  sender) carries the other half of the same pair. This shape was chosen to
-  avoid `sign, _ := request.GPGSign()`.
-  Fix: A typed gpg_sign request in approval, for example
-  GPGSignRequest{*GPGSignInfo; SenderInfo} with RequestInfo() and LogAttrs()
-  methods, that the handlers build once and pass alone. Do it after 9pz0t,
-  which derives Type from Payload. (r1-17)
-
 ### sender
 
 - `internal/sender/sender.go` Info, `internal/proxy/senderinfo.go`
@@ -71,19 +59,6 @@ r1-17 waits on 9pz0t; the rest are redesigns.
   Fix: Record both decisions in ADR 0004 (or a new ADR), then link the
   passthrough and Chrome-dummy docs to them. The reasons have to come from the
   user. (b9-13)
-- `internal/proxy/slow_upstream.go` UpstreamCallContext, RequestCall,
-  PromptedCall, SenderCall and ResolvedSenderCall (algebraic blindness).
-  UpstreamCallContext holds three shapes in one struct: a request call, a
-  prompted request call (prompted true) and a sender-only call whose sender is
-  resolved lazily (resolveSender set, request empty). ResolvedSenderCall fakes
-  a fourth as a RequestInfo that holds only a sender, although its doc says
-  the call serves no approval request. WithSlowNotify branches on
-  resolveSender != nil.
-  Fix: An interface with named implementations (a request call that knows
-  whether it was prompted, and a sender call with a lazy or resolved sender),
-  each returning the RequestInfo to show and whether SlowUpstream reports it.
-  (rc2-d-15)
-
 Found by the 2026-11-21 23:24 unsmell run (b1-12, b1-13, b2-15, b2-16, b2-17,
 b2-18, x-15, rc3-a-14, b4-22, b4-23, b4-25, b7-8, rc2-c-6, x-2, s1-8, s1-1,
 s1-10, b5-15, x-12, rc3-b-7, b4-15, r1-17, rc3-d-20, b6-8, b8-16, b8-17, b8-19,

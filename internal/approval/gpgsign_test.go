@@ -113,8 +113,7 @@ func TestCreate_GPGSign_InfoPreserved(t *testing.T) {
 	assert.Equal(t, RequestTypeGPGSign, req.Type())
 	got, ok := req.GPGSign()
 	require.True(t, ok, "expected GPGSignInfo on pending request")
-	assert.Equal(t, info.KeyID, got.KeyID)
-	assert.Equal(t, info.RepoName, got.RepoName)
+	assert.Equal(t, info, got)
 }
 
 // Concurrent creations each get a distinct ID and all stay pending.

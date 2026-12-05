@@ -36,9 +36,9 @@ func postGPGSign(t *testing.T, h *Handlers, body string) *httptest.ResponseRecor
 // is not a gpg_sign request.
 func requireGPGSign(t *testing.T, req *approval.Request) *approval.GPGSignInfo {
 	t.Helper()
-	info, ok := req.GPGSign()
+	sign, ok := req.GPGSign()
 	require.True(t, ok, "not a gpg_sign request")
-	return info
+	return sign.Sign
 }
 
 // Returns the given object's bytes as a JSON string.

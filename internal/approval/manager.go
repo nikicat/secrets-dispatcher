@@ -81,11 +81,10 @@ type RequestInfo struct {
 // Returns the request's type, which its payload decides.
 func (info RequestInfo) Type() RequestType { return info.Payload.Type() }
 
-// Returns the signing context of a gpg_sign request, or false for any other
-// request.
-func (info RequestInfo) GPGSign() (*GPGSignInfo, bool) {
+// Returns the request as a gpg_sign request, or false for any other request.
+func (info RequestInfo) GPGSign() (GPGSignRequest, bool) {
 	sign, ok := info.Payload.(*GPGSignInfo)
-	return sign, ok && sign != nil
+	return GPGSignRequest{Sign: sign, Sender: info.SenderInfo}, ok && sign != nil
 }
 
 // Returns what a search request searches for, or false for any other request.
@@ -846,12 +845,12 @@ func (m *Manager) RemoveAutoApproveRule(id AutoApproveRuleID) error {
 // prompt. A request that did not come through the thin client never skips it,
 // since its repo name and changed files may be forged (ADR 0008).
 func (m *Manager) CheckTrustedSigner(info RequestInfo) bool {
-	sign, ok := info.GPGSign()
-	if !ok || !info.SenderInfo.PeerTrusted {
+	req, ok := info.GPGSign()
+	if !ok || !req.Sender.PeerTrusted {
 		return false
 	}
 	return slices.ContainsFunc(m.trustedSigners, func(ts TrustedSigner) bool {
-		return ts.matches(info.SenderInfo.ProcessChain, sign.RepoName, sign.Signed())
+		return ts.matches(req.Sender.ProcessChain, req.Sign.RepoName, req.Sign.Signed())
 	})
 }
 

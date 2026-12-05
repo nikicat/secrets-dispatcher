@@ -34,7 +34,7 @@ func (r *Resolver) Approve(id approval.RequestID) error {
 	}
 
 	if sign, ok := pending.GPGSign(); ok {
-		_, err := r.approveGPGSign(pending.Request, sign)
+		_, err := r.approveGPGSign(id, sign)
 		return err
 	}
 
@@ -66,7 +66,7 @@ func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID) error {
 		if err != nil {
 			return err
 		}
-		res, err := r.approveGPGSign(pending.Request, sign)
+		res, err := r.approveGPGSign(id, sign)
 		if err != nil || !res.Succeeded() {
 			return err
 		}
@@ -85,13 +85,13 @@ func (r *Resolver) signGPG(sign *approval.GPGSignInfo, call proxy.UpstreamCallCo
 	})
 }
 
-// Signs the given pending gpg_sign request with the real gpg, and approves it
-// with what the daemon got, failure included. Returns that result. Errors as
-// Manager.ApproveGPGSign does.
-func (r *Resolver) approveGPGSign(req *approval.Request, sign *approval.GPGSignInfo) (approval.GPGResult, error) {
-	res := r.signGPG(sign, proxy.PromptedCall(req.RequestInfo))
+// Signs the given gpg_sign request, pending as id, with the real gpg, and
+// approves it with what the daemon got, failure included. Returns that result.
+// Errors as Manager.ApproveGPGSign does.
+func (r *Resolver) approveGPGSign(id approval.RequestID, req approval.GPGSignRequest) (approval.GPGResult, error) {
+	res := r.signGPG(req.Sign, proxy.PromptedCall(req.Info()))
 	if !res.Succeeded() {
 		slog.Error("gpg signing failed", "gpg", res)
 	}
-	return res, r.Manager.ApproveGPGSign(req.ID, res)
+	return res, r.Manager.ApproveGPGSign(id, res)
 }

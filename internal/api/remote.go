@@ -47,9 +47,9 @@ func (rs *RemoteServer) handleSign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sender := approval.SenderInfo{Client: rs.name.Client()}
-	resolved := rs.manager.Await(r.Context(), sign.RequestInfo(sender))
+	req := approval.GPGSignRequest{Sign: sign, Sender: approval.SenderInfo{Client: rs.name.Client()}}
+	resolved := rs.manager.Await(r.Context(), req.Info())
 	slog.Info("remote gpg sign request resolved",
-		"request_id", resolved.Request.ID, "remote", rs.name, "resolution", resolved.Resolution, signLogAttrs(sign, sender))
+		"request_id", resolved.Request.ID, "remote", rs.name, "resolution", resolved.Resolution, req.LogAttrs())
 	writeJSON(w, gpgsign.OutcomeOf(resolved))
 }

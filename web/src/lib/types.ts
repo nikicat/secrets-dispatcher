@@ -1,13 +1,56 @@
+// Names for the strings and numbers of the API, after the Go types they carry.
+// They document a field; TypeScript does not tell them apart.
+
 // The name of a Secret Service collection (dbustypes.CollectionName).
 export type CollectionName = string;
 
 // A shell pattern, as Go path.Match reads it (approval.Glob).
 export type Glob = string;
 
+// The ID of a request (approval.RequestID).
+export type RequestID = string;
+
+// The ID of an auto-approve rule (approval.AutoApproveRuleID).
+export type AutoApproveRuleID = string;
+
+// The name of the client that a request came through (approval.ClientName).
+export type ClientName = string;
+
+// A process ID (procutil.PID).
+export type PID = number;
+
+// A user ID (procutil.UID).
+export type UID = number;
+
+// An absolute file path (procutil.Path).
+export type Path = string;
+
+// A D-Bus object path (dbus.ObjectPath).
+export type ObjectPath = string;
+
+// A connection's unique name on a D-Bus bus, such as ":1.42"
+// (sender.UniqueName).
+export type UniqueName = string;
+
+// A systemd unit name (systemd.Unit).
+export type SystemdUnit = string;
+
+// A time in RFC 3339 form.
+export type Timestamp = string;
+
+// The name of a git repository (approval.RepoName).
+export type RepoName = string;
+
+// A GPG key ID (approval.GPGKeyID).
+export type GPGKeyID = string;
+
+// A git object hash (approval.ObjectHash).
+export type ObjectHash = string;
+
 // One Secret Service object that a request is about: an item, or a collection
 // (Go approval.SecretObject).
 export interface SecretObject {
-  path: string;
+  path: ObjectPath;
   // Absent when the path names no collection.
   collection?: CollectionName;
   label: string;
@@ -16,23 +59,23 @@ export interface SecretObject {
 
 export interface ProcessInfo {
   name: string;
-  pid: number;
-  exe?: string;
+  pid: PID;
+  exe?: Path;
   args?: string[];
-  cwd?: string;
+  cwd?: Path;
 }
 
 export interface SenderInfo {
   // Absent when the request did not come over D-Bus.
-  sender?: string;
-  pid: number;
+  sender?: UniqueName;
+  pid: PID;
   // Absent when the bus could not report it.
-  uid?: number;
+  uid?: UID;
   // The invoker's process name, empty without a /proc chain. It is for display
   // only, since the process can choose it.
   invoker_name: string;
   // The systemd unit of the process, which the process cannot choose.
-  systemd_unit?: string;
+  systemd_unit?: SystemdUnit;
   process_chain?: ProcessInfo[];
 }
 
@@ -40,17 +83,17 @@ export interface SenderInfo {
 // author holds the author, the tagger or the pusher, and commit_msg the commit
 // message, the tag message or the pushed ref updates.
 export type GPGSignInfo = {
-  repo_name: string;
+  repo_name: RepoName;
   commit_msg: string;
   author: string;
   committer: string;
-  key_id: string;
+  key_id: GPGKeyID;
   changed_files: string[];
-  parent_hash?: string;
+  parent_hash?: ObjectHash;
 } & (
   | { kind: "commit" }
   // target is the hash of the tagged object.
-  | { kind: "tag"; tag_name?: string; target?: string }
+  | { kind: "tag"; tag_name?: string; target?: ObjectHash }
   // pushee is the URL pushed to.
   | { kind: "push"; pushee?: string }
 );
@@ -98,8 +141,8 @@ export type Choice =
 
 // What every kind of request carries (ADR 0016).
 interface RequestEnvelope {
-  id: string;
-  created_at: string;
+  id: RequestID;
+  created_at: Timestamp;
   requester: Requester;
   // One line of plain text that describes the request.
   summary: string;
@@ -124,12 +167,12 @@ export type RequestRecord = RequestEnvelope &
 export type RequestType = RequestRecord["type"];
 
 export type PendingRequest = RequestRecord & {
-  expires_at: string;
+  expires_at: Timestamp;
 };
 
 export interface ClientInfo {
-  name: string;
-  socket_path: string;
+  name: ClientName;
+  socket_path: Path;
 }
 
 export interface StatusResponse {
@@ -142,8 +185,15 @@ export interface PendingListResponse {
   requests: PendingRequest[];
 }
 
+// What an action did (api.ActionStatus).
 export interface ActionResponse {
-  status: string;
+  status:
+    | "approved"
+    | "denied"
+    | "cancelled"
+    | "created"
+    | "deleted"
+    | "authenticated";
 }
 
 export interface ErrorResponse {
@@ -164,7 +214,7 @@ export type ResolvedResult = Extract<
 export interface HistoryEntry {
   request: RequestRecord;
   resolution: Resolution;
-  resolved_at: string;
+  resolved_at: Timestamp;
 }
 
 // What of a request's data an auto-approve rule covers, by the kind of
@@ -185,7 +235,7 @@ export interface SSHSignScope {
 
 // The requests that an auto-approve rule covers: those of its type from its
 // invoker, whose data its data scope covers (Go approval.AutoApproveScope).
-export type AutoApproveScope = { invoker_exe: string } & (
+export type AutoApproveScope = { invoker_exe: Path } & (
   | {
       request_type: "get_secret" | "unlock" | "write" | "delete";
       data: SecretScope;
@@ -196,14 +246,14 @@ export type AutoApproveScope = { invoker_exe: string } & (
 );
 
 export type AutoApproveRule = AutoApproveScope & {
-  id: string;
+  id: AutoApproveRuleID;
   invoker_name: string;
-  expires_at: string;
+  expires_at: Timestamp;
 };
 
 export interface TrustedSigner {
-  exe_path: string;
-  repo_path?: string;
+  exe_path: Path;
+  repo_path?: RepoName;
   file_prefix?: string;
 }
 
@@ -266,19 +316,19 @@ export interface WSRequestCreatedMessage {
 
 export interface WSRequestResolvedMessage {
   type: "request_resolved";
-  id: string;
+  id: RequestID;
   result: ResolvedResult;
 }
 
 export interface WSRequestExpiredMessage {
   type: "request_expired";
-  id: string;
+  id: RequestID;
   result: "expired";
 }
 
 export interface WSRequestCancelledMessage {
   type: "request_cancelled";
-  id: string;
+  id: RequestID;
   result: "cancelled";
 }
 
@@ -304,5 +354,5 @@ export interface WSAutoApproveRuleAddedMessage {
 
 export interface WSAutoApproveRuleRemovedMessage {
   type: "auto_approve_rule_removed";
-  id: string;
+  id: AutoApproveRuleID;
 }

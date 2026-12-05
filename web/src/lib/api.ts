@@ -1,8 +1,10 @@
 import type {
   ActionResponse,
   AutoApproveRule,
+  AutoApproveRuleID,
   ErrorResponse,
   PendingListResponse,
+  RequestID,
   StatusResponse,
 } from "./types";
 
@@ -87,7 +89,7 @@ export async function getPending(): Promise<PendingListResponse> {
 /**
  * Approve a pending request by ID.
  */
-export async function approve(id: string): Promise<ActionResponse> {
+export async function approve(id: RequestID): Promise<ActionResponse> {
   const result = await request<ActionResponse>(`/pending/${id}/approve`, {
     method: "POST",
   });
@@ -101,7 +103,7 @@ export async function approve(id: string): Promise<ActionResponse> {
  * Approve a pending request and create an auto-approve rule for similar future requests.
  */
 export async function approveAndAutoApprove(
-  id: string,
+  id: RequestID,
 ): Promise<ActionResponse> {
   const result = await request<ActionResponse>(
     `/pending/${id}/approve-and-auto-approve`,
@@ -118,7 +120,7 @@ export async function approveAndAutoApprove(
 /**
  * Deny a pending request by ID.
  */
-export async function deny(id: string): Promise<ActionResponse> {
+export async function deny(id: RequestID): Promise<ActionResponse> {
   const result = await request<ActionResponse>(`/pending/${id}/deny`, {
     method: "POST",
   });
@@ -132,7 +134,7 @@ export async function deny(id: string): Promise<ActionResponse> {
  * Create an auto-approve rule from a cancelled request.
  */
 export async function createAutoApprove(
-  requestId: string,
+  requestId: RequestID,
 ): Promise<ActionResponse> {
   const result = await request<ActionResponse>("/auto-approve", {
     method: "POST",
@@ -159,7 +161,7 @@ export async function listAutoApproveRules(): Promise<AutoApproveRule[]> {
  * Delete an auto-approve rule by ID.
  */
 export async function deleteAutoApproveRule(
-  id: string,
+  id: AutoApproveRuleID,
 ): Promise<ActionResponse> {
   const result = await request<ActionResponse>(`/auto-approve/${id}`, {
     method: "DELETE",

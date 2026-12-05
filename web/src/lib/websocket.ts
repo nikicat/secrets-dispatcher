@@ -1,8 +1,10 @@
 import type {
   AutoApproveRule,
+  AutoApproveRuleID,
   ClientInfo,
   HistoryEntry,
   PendingRequest,
+  RequestID,
   ResolvedResult,
   TrustedSigner,
   TrustRule,
@@ -22,14 +24,14 @@ export interface ApprovalWebSocketCallbacks {
     notificationDelayMS: number,
   ) => void;
   onRequestCreated?: (request: PendingRequest) => void;
-  onRequestResolved?: (id: string, result: ResolvedResult) => void;
-  onRequestExpired?: (id: string) => void;
-  onRequestCancelled?: (id: string) => void;
+  onRequestResolved?: (id: RequestID, result: ResolvedResult) => void;
+  onRequestExpired?: (id: RequestID) => void;
+  onRequestCancelled?: (id: RequestID) => void;
   onClientConnected?: (client: ClientInfo) => void;
   onClientDisconnected?: (client: ClientInfo) => void;
   onHistoryEntry?: (entry: HistoryEntry) => void;
   onAutoApproveRuleAdded?: (rule: AutoApproveRule) => void;
-  onAutoApproveRuleRemoved?: (id: string) => void;
+  onAutoApproveRuleRemoved?: (id: AutoApproveRuleID) => void;
   onConnectionChange?: (isConnected: boolean) => void;
   onAuthError?: () => void;
   onVersionMismatch?: () => void;

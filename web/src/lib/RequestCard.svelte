@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Choice, PendingRequest } from "./types";
+  import type { Choice, PendingRequest, RequestID } from "./types";
   import { autoApproveScope, secretObjects, typeLabel } from "./payload";
   import { approve, approveAndAutoApprove, deny, ApiError } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
@@ -67,7 +67,7 @@
   // when it fails.
   async function choose(
     choice: Choice["id"],
-    call: (id: string) => Promise<unknown>,
+    call: (id: RequestID) => Promise<unknown>,
     fallback: string,
   ) {
     loading = choice;

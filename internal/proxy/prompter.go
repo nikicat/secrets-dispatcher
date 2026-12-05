@@ -105,7 +105,6 @@ func (b *prompterBridge) exportCallback(path dbus.ObjectPath, keyring sender.Uni
 	}
 	cb := &prompterCallback{
 		toKeyring: callForwarder{dst: b.backendConn, dstName: string(keyring)},
-		logger:    b.logger,
 	}
 	if err := b.frontConn.Export(cb, path, string(prompterCallbackInterface)); err != nil {
 		return err
@@ -117,10 +116,14 @@ func (b *prompterBridge) exportCallback(path dbus.ObjectPath, keyring sender.Uni
 func (b *prompterBridge) unexportCallback(path dbus.ObjectPath) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.callbacks[path] {
-		return
+	if b.callbacks[path] {
+		b.unexportLocked(path)
 	}
-	// Unexport by clearing the object; ignore the error (best-effort teardown).
+}
+
+// Unexports the given callback with b.mu held. Teardown is best-effort, so an
+// error is ignored.
+func (b *prompterBridge) unexportLocked(path dbus.ObjectPath) {
 	_ = b.frontConn.Export(nil, path, string(prompterCallbackInterface))
 	delete(b.callbacks, path)
 }
@@ -128,8 +131,7 @@ func (b *prompterBridge) unexportCallback(path dbus.ObjectPath) {
 func (b *prompterBridge) close(ctx context.Context) {
 	b.mu.Lock()
 	for path := range b.callbacks {
-		_ = b.frontConn.Export(nil, path, string(prompterCallbackInterface))
-		delete(b.callbacks, path)
+		b.unexportLocked(path)
 	}
 	b.mu.Unlock()
 	if b.active {
@@ -141,7 +143,6 @@ func (b *prompterBridge) close(ctx context.Context) {
 // gnome-shell's calls to the real callback on the backend bus.
 type prompterCallback struct {
 	toKeyring callForwarder
-	logger    *logging.Logger
 }
 
 // Relays the prompter's reply, with the exchange payload that carries the

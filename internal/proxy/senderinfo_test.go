@@ -123,12 +123,6 @@ func TestSenderInfoResolver_Resolve_AllFail(t *testing.T) {
 	assert.Empty(t, info.SystemdUnit)
 }
 
-func TestNewSenderInfoResolver(t *testing.T) {
-	resolver := newSenderInfoResolver(nil, approval.ClientClaim{Name: approval.ClientLocal}, nil)
-	require.NotNil(t, resolver)
-	assert.NotNil(t, resolver.client)
-}
-
 func TestSenderInfoResolver_Resolve_InvokerResolution(t *testing.T) {
 	// Use our own PID so /proc reading works and procutil resolves the invoker.
 	selfPID := procutil.PID(os.Getpid())

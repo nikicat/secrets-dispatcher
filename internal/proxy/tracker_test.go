@@ -62,15 +62,12 @@ func TestTrackerContextForDisconnectedClient(t *testing.T) {
 	env := newTrackerEnv(t)
 
 	client := env.connect()
-
-	// The NameOwnerChanged signal arrives before contextForSender is called.
 	env.disconnectHandled(client)
 
-	// Without the fix, this would return a context that never gets cancelled
 	ctx, release := env.tracker.contextForSender(context.Background(), uniqueName(client))
 	defer release()
 
-	requireCancelled(t, ctx, "Context was NOT cancelled for disconnected client - this is the bug!")
+	requireCancelled(t, ctx, "context of a disconnected client is not cancelled")
 }
 
 // A call that arrives after the tracker closed, while the proxy shuts down, gets
@@ -89,20 +86,13 @@ func TestTrackerContextAfterClose(t *testing.T) {
 // clientTracker.contextForSender ran is cancelled and leaves the pending list.
 func TestTrackerDisconnectedClientRequestNotPending(t *testing.T) {
 	env := newTrackerEnv(t)
-
-	// Create approval manager
 	approvalMgr := approval.NewManagerForTest(approval.ManagerConfig{})
-
 	client := env.connect()
-
-	// Disconnect the client BEFORE we start tracking
 	env.disconnectHandled(client)
 
-	// Now simulate the handler flow: contextForSender + RequireApproval
 	ctx, release := env.tracker.contextForSender(context.Background(), uniqueName(client))
 	defer release()
 
-	// Start RequireApproval in a goroutine (it should return quickly)
 	done := make(chan error, 1)
 	go func() {
 		items := approval.SecretObjects{{Path: "/test/item", Label: "Test"}}
@@ -110,11 +100,9 @@ func TestTrackerDisconnectedClientRequestNotPending(t *testing.T) {
 		done <- err
 	}()
 
-	err := testutil.Recv(t, done, testutil.BusWait, "RequireApproval did not return - request is stuck pending!")
+	err := testutil.Recv(t, done, testutil.BusWait, "RequireApproval did not return")
 	assert.ErrorIs(t, err, context.Canceled)
-
-	// Verify no pending requests remain
-	assert.Zero(t, approvalMgr.PendingCount(), "pending requests remain - this is the bug!")
+	assert.Zero(t, approvalMgr.PendingCount(), "the request is still pending")
 }
 
 // Checks that a tracked client's context is cancelled when it disconnects.
@@ -122,18 +110,12 @@ func TestTrackerContextCancelledOnDisconnect(t *testing.T) {
 	env := newTrackerEnv(t)
 
 	client := env.connect()
-
-	// Create context for the client WHILE it's still connected
 	ctx, release := env.tracker.contextForSender(context.Background(), uniqueName(client))
 	defer release()
 
-	requireNotCancelled(t, ctx, "Context should not be cancelled while client is connected")
-
-	// Now disconnect the client
+	requireNotCancelled(t, ctx, "context cancelled while the client is connected")
 	client.Close()
-	t.Log("Client disconnected")
-
-	requireCancelled(t, ctx, "Context was NOT cancelled after client disconnect")
+	requireCancelled(t, ctx, "context not cancelled after the client disconnected")
 }
 
 // Fails the test at once if the given context is already cancelled.
@@ -173,7 +155,6 @@ func TestTrackerConcurrentRequestsFromSameSender(t *testing.T) {
 
 	// Disconnecting the sender cancels everything still pending for it.
 	client.Close()
-	t.Log("Client disconnected")
 	requireCancelled(t, ctxB, "surviving request was not cancelled after sender disconnect")
 }
 

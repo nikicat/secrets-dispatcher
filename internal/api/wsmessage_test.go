@@ -62,9 +62,9 @@ func TestWSMessage_JSON(t *testing.T) {
 			msg: WSMessage{snapshotMsg{
 				Version: "v1", Requests: []PendingRequest{convertPending(pending)}, Clients: []proxy.ClientInfo{client},
 				History: []HistoryEntry{entry}, AutoApproveRules: []approval.AutoApproveRule{rule},
-				TrustedSigners: []approval.TrustedSigner{}, TrustRules: []TrustRule{
-					convertTrustRule(approval.TrustRule{Name: "approve-local", Action: approval.RuleApprove}),
-					convertTrustRule(approval.TrustRule{Action: approval.RuleDeny}),
+				TrustedSigners: []approval.TrustedSigner{}, TrustRules: []approval.TrustRule{
+					approval.TrustRuleConfig{Name: "approve-local", Action: approval.RuleApprove}.Resolve(),
+					approval.TrustRuleConfig{Action: approval.RuleDeny}.Resolve(),
 				},
 				AutoApproveDurationSeconds: 120, NotificationDelayMS: 500,
 			}},

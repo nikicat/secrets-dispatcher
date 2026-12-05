@@ -72,7 +72,7 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		IgnoreChromeDummySecret: orDefault(s.IgnoreChromeDummySecret, DefaultIgnoreChromeDummySecret),
 		UpstreamSlowThreshold:   orDefault(s.UpstreamSlowThreshold, Duration(DefaultUpstreamSlowThreshold)),
 		UpstreamSlowAlways:      orDefault(s.UpstreamSlowAlways, DefaultUpstreamSlowAlways),
-		Rules:                   approval.WithDefaultActions(s.Rules),
+		Rules:                   approval.ResolveRules(s.Rules),
 		Remotes:                 s.Remotes,
 	}
 	var rd RuntimeDir
@@ -240,9 +240,9 @@ type ServeConfig struct {
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
 	// Reports slow upstream replies for every request. By default a request
 	// that the user approved at a prompt gets no report.
-	UpstreamSlowAlways *bool                `yaml:"upstream_slow_always,omitempty"`
-	Rules              []approval.TrustRule `yaml:"rules,omitempty"`
-	Remotes            []RemoteConfig       `yaml:"remotes,omitempty"`
+	UpstreamSlowAlways *bool                      `yaml:"upstream_slow_always,omitempty"`
+	Rules              []approval.TrustRuleConfig `yaml:"rules,omitempty"`
+	Remotes            []RemoteConfig             `yaml:"remotes,omitempty"`
 }
 
 // A remote host that signs git commits through the signing socket the daemon

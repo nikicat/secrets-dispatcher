@@ -102,6 +102,7 @@ func goldenValues() []goldenValue {
 		approval.SignInfoForTest("repo", approval.SignedObject("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice <a@x> 1700000000 +0000\ncommitter Bob <b@x> 1700000001 +0000\n\nfix: thing\n"), "a.go"),
 		approval.SignInfoForTest("repo", approval.SignedObject("object 8754a964a0ce1b6c5f7a88202174955bdcd58a98\ntype commit\ntag v1.0.0\ntagger Alice <a@x> 1700000000 +0000\n\nRelease v1.0.0\n")),
 		approval.SignInfoForTest("repo", approval.SignedObject("certificate version 0.1\npusher Alice <a@x> 1700000000 +0000\npushee https://example.com/repo.git\nnonce 1700000000-abc\n\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\n")),
+		approval.HTTPRequestPayload{Method: "POST", URL: approval.HTTPURLForTest("https://slack.com/api/chat.postMessage"), Body: []byte(`{"channel":"C1","text":"hi"}`)},
 	}
 	senders := []approval.SenderInfo{local, sshAgent, remote}
 
@@ -123,24 +124,29 @@ func goldenValues() []goldenValue {
 		{InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeSearch, Payload: approval.SearchScope{Attributes: dbustypes.Attributes{"service": "github.com"}}},
 		{InvokerExe: "/usr/bin/ssh", RequestType: approval.RequestTypeSSHSign, Payload: approval.SSHSignScope{Fingerprint: "SHA256:abc", Destination: "github.com"}},
 		{InvokerExe: "/usr/bin/git", RequestType: approval.RequestTypeGPGSign, Payload: approval.GPGSignScope{}},
+		{InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeHTTP, Payload: approval.HTTPScope{Method: "GET", Host: "api.github.com", Path: "/user"}},
 	}
 	var rules []approval.AutoApproveRule
 	for i, s := range scopes {
 		rules = append(rules, approval.AutoApproveRule{ID: approval.AutoApproveRuleID(fmt.Sprintf("rule-%d", i)), InvokerName: "gh", AutoApproveScope: s, ExpiresAt: at})
 	}
 
-	trustRules := []TrustRule{
-		convertTrustRule(approval.TrustRule{
+	trustRules := []approval.TrustRule{
+		approval.TrustRuleConfig{
 			Name: "gh-token", Action: approval.RuleApprove,
 			RequestTypes: []approval.RequestType{approval.RequestTypeGetSecret},
 			Process: &approval.ProcessMatcher{
 				Exe: approval.MustGlob("/usr/bin/gh"), Name: approval.MustGlob("gh"), Args: approval.MustGlob("gh auth *"),
 				CWD: approval.MustGlob("/home/*"), Unit: approval.MustGlob("app-*.scope"),
 			},
-			Secret: &approval.SecretMatcher{Collection: approval.MustGlob("login"), Label: approval.MustGlob("Token"), Attributes: map[string]approval.Glob{"service": approval.MustGlob("github.com")}},
-		}),
-		convertTrustRule(approval.TrustRule{Action: approval.RuleIgnore, RequestTypes: []approval.RequestType{approval.RequestTypeSearch}, SearchAttributes: map[string]approval.Glob{"xdg:schema": approval.MustGlob("chrome*")}}),
-		convertTrustRule(approval.TrustRule{Action: approval.RuleDeny}),
+			Payload: &approval.SecretMatcher{Collection: approval.MustGlob("login"), Label: approval.MustGlob("Token"), Attributes: map[string]approval.Glob{"service": approval.MustGlob("github.com")}},
+		}.Resolve(),
+		approval.TrustRuleConfig{Action: approval.RuleIgnore, RequestTypes: []approval.RequestType{approval.RequestTypeSearch}, Payload: approval.SearchMatcher{"xdg:schema": approval.MustGlob("chrome*")}}.Resolve(),
+		approval.TrustRuleConfig{
+			Action: approval.RuleApprove, Client: approval.MustGlob("remote:*"), RequestTypes: []approval.RequestType{approval.RequestTypeHTTP},
+			Payload: &approval.HTTPMatcher{Method: approval.MustGlob("GET"), Host: approval.MustGlob("api.github.com"), Path: approval.MustGlob("/repos/*")},
+		}.Resolve(),
+		approval.TrustRuleConfig{Action: approval.RuleDeny}.Resolve(),
 	}
 	signers := []approval.TrustedSigner{{ExePath: "/usr/bin/deploy", RepoName: "repo", FilePrefix: "deploy/"}}
 	clients := []proxy.ClientInfo{proxy.SessionBusClient(approval.ClientLocal), proxy.SocketClient("laptop", "/run/laptop.sock")}

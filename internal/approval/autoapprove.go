@@ -61,6 +61,7 @@ var scopeDecoders = map[RequestType]func([]byte) (PayloadScope, error){
 	RequestTypeSearch:    decodeScope[SearchScope],
 	RequestTypeSSHSign:   decodeScope[SSHSignScope],
 	RequestTypeGPGSign:   decodeScope[GPGSignScope],
+	RequestTypeHTTP:      decodeScope[HTTPScope],
 }
 
 func decodeScope[S PayloadScope](data []byte) (PayloadScope, error) {

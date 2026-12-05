@@ -21,9 +21,6 @@ type Payload interface {
 	// Returns plain text, which may span several lines, that describes the
 	// request in full (ADR 0016).
 	Description() string
-	// Checks whether the matchers of r that read a request's payload match it
-	// (ADR 0005). A rule that sets a matcher this kind lacks never matches it.
-	matchedBy(r *TrustRule) bool
 	// Returns the part of an auto-approve rule made from the request that this
 	// kind decides (ADR 0004).
 	autoApproveScope() PayloadScope
@@ -89,10 +86,6 @@ func (s SecretObjects) summary() string {
 	return fmt.Sprintf("%d items", len(s))
 }
 
-func (s SecretObjects) matchedBy(r *TrustRule) bool {
-	return (r.Secret == nil || r.Secret.matches(s, r.Action)) && len(r.SearchAttributes) == 0
-}
-
 // Returns the scope of the first object's collection and attributes.
 func (s SecretObjects) autoApproveScope() PayloadScope {
 	var scope SecretScope
@@ -118,7 +111,6 @@ type GetSecretPayload struct {
 
 func (GetSecretPayload) Type() RequestType                { return RequestTypeGetSecret }
 func (p GetSecretPayload) Summary() string                { return p.Objects.summary() }
-func (p GetSecretPayload) matchedBy(r *TrustRule) bool    { return p.Objects.matchedBy(r) }
 func (p GetSecretPayload) autoApproveScope() PayloadScope { return p.Objects.autoApproveScope() }
 func (p GetSecretPayload) objects() SecretObjects         { return p.Objects }
 
@@ -129,7 +121,6 @@ type UnlockPayload struct {
 
 func (UnlockPayload) Type() RequestType                { return RequestTypeUnlock }
 func (p UnlockPayload) Summary() string                { return p.Objects.summary() }
-func (p UnlockPayload) matchedBy(r *TrustRule) bool    { return p.Objects.matchedBy(r) }
 func (p UnlockPayload) autoApproveScope() PayloadScope { return p.Objects.autoApproveScope() }
 func (p UnlockPayload) objects() SecretObjects         { return p.Objects }
 
@@ -141,7 +132,6 @@ type WritePayload struct {
 
 func (WritePayload) Type() RequestType                { return RequestTypeWrite }
 func (p WritePayload) Summary() string                { return p.Object.DisplayLabel() }
-func (p WritePayload) matchedBy(r *TrustRule) bool    { return p.objects().matchedBy(r) }
 func (p WritePayload) autoApproveScope() PayloadScope { return p.objects().autoApproveScope() }
 func (p WritePayload) objects() SecretObjects         { return SecretObjects{p.Object} }
 
@@ -153,7 +143,6 @@ type DeletePayload struct {
 
 func (DeletePayload) Type() RequestType                { return RequestTypeDelete }
 func (p DeletePayload) Summary() string                { return p.Object.DisplayLabel() }
-func (p DeletePayload) matchedBy(r *TrustRule) bool    { return p.objects().matchedBy(r) }
 func (p DeletePayload) autoApproveScope() PayloadScope { return p.objects().autoApproveScope() }
 func (p DeletePayload) objects() SecretObjects         { return SecretObjects{p.Object} }
 
@@ -197,10 +186,6 @@ func (p SearchPayload) Summary() string {
 	return p.Attributes.String()
 }
 
-func (p SearchPayload) matchedBy(r *TrustRule) bool {
-	return r.Secret == nil && attributesMatch(r.SearchAttributes, p.Attributes)
-}
-
 func (p SearchPayload) autoApproveScope() PayloadScope {
 	return SearchScope{Attributes: nonEmpty(p.Attributes)}
 }
@@ -235,10 +220,6 @@ func (p SSHSignPayload) Summary() string {
 		return key + " → " + p.Destination
 	}
 	return key
-}
-
-func (SSHSignPayload) matchedBy(r *TrustRule) bool {
-	return r.Secret == nil && len(r.SearchAttributes) == 0
 }
 
 func (p SSHSignPayload) autoApproveScope() PayloadScope {

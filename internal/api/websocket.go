@@ -68,7 +68,7 @@ type snapshotMsg struct {
 	History                    []HistoryEntry             `json:"history"`
 	AutoApproveRules           []approval.AutoApproveRule `json:"auto_approve_rules"`
 	TrustedSigners             []approval.TrustedSigner   `json:"trusted_signers"`
-	TrustRules                 []TrustRule                `json:"trust_rules"`
+	TrustRules                 []approval.TrustRule       `json:"trust_rules"`
 	AutoApproveDurationSeconds int                        `json:"auto_approve_duration_seconds"`
 	NotificationDelayMS        int                        `json:"notification_delay_ms,omitempty"`
 }
@@ -279,7 +279,7 @@ func (wsc *wsConnection) sendSnapshot() error {
 		History:                    history,
 		AutoApproveRules:           h.manager.ListAutoApproveRules(),
 		TrustedSigners:             h.manager.ListTrustedSigners(),
-		TrustRules:                 trustRules(h.manager),
+		TrustRules:                 h.manager.ListTrustRules(),
 		AutoApproveDurationSeconds: int(h.manager.AutoApproveDuration().Seconds()),
 		NotificationDelayMS:        int(h.notificationDelay.Milliseconds()),
 	}}
@@ -383,15 +383,6 @@ func historyEntries(m *approval.Manager) []HistoryEntry {
 		entries[i] = convertHistoryEntry(entry)
 	}
 	return entries
-}
-
-func trustRules(m *approval.Manager) []TrustRule {
-	rules := m.ListTrustRules()
-	out := make([]TrustRule, len(rules))
-	for i, rule := range rules {
-		out[i] = convertTrustRule(rule)
-	}
-	return out
 }
 
 // Checks whether err is expected teardown of the connection, which is not

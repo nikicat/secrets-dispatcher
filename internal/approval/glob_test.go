@@ -38,8 +38,8 @@ func TestGlobUnmarshalRejectsEmpty(t *testing.T) {
 	assert.ErrorIs(t, json.Unmarshal([]byte(`{"exe": ""}`), &m), errEmptyGlob)
 }
 
-// Pins the config and websocket shapes of a trust rule: every glob is a string,
-// and an unset glob is absent.
+// Pins the config shape of a trust rule and the websocket shape of the resolved
+// rule: every glob is a string, and an unset glob is absent.
 func TestTrustRuleRoundTrip(t *testing.T) {
 	const yamlText = `name: r
 action: deny
@@ -51,25 +51,19 @@ secret:
     label: x*
     attributes:
         service: gh*
-search_attributes:
-    user: me
 `
-	const jsonText = `{"name":"r","action":"deny","client":"socket:*","process":{"exe":"/usr/bin/*","unit":"app.service"},"secret":{"label":"x*","attributes":{"service":"gh*"}},"search_attributes":{"user":"me"}}`
+	const jsonText = `{"name":"r","action":"deny","client":"socket:*","process":{"exe":"/usr/bin/*","unit":"app.service"},"secret":{"label":"x*","attributes":{"service":"gh*"}}}`
 
-	var fromYAML TrustRule
+	var fromYAML TrustRuleConfig
 	require.NoError(t, yaml.Unmarshal([]byte(yamlText), &fromYAML))
 	out, err := yaml.Marshal(fromYAML)
 	require.NoError(t, err)
 	assert.Equal(t, yamlText, string(out))
 
-	var fromJSON TrustRule
-	require.NoError(t, json.Unmarshal([]byte(jsonText), &fromJSON))
-	assert.Equal(t, fromYAML, fromJSON)
-	out, err = json.Marshal(fromJSON)
+	out, err = json.Marshal(fromYAML.Resolve())
 	require.NoError(t, err)
-	assert.JSONEq(t, jsonText, string(out))
 	assert.Equal(t, jsonText, string(out))
 
-	assert.True(t, fromJSON.Process.Exe.Matches("/usr/bin/git"))
-	assert.False(t, fromJSON.Process.Name.Matches("git"))
+	assert.True(t, fromYAML.Process.Exe.Matches("/usr/bin/git"))
+	assert.False(t, fromYAML.Process.Name.Matches("git"))
 }

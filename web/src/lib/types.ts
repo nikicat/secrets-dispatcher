@@ -134,6 +134,13 @@ export interface SearchPayload {
   attributes?: Record<string, string>;
 }
 
+export interface HTTPRequestPayload {
+  method: string;
+  url: string;
+  // A JSON body as sent, or form fields as an object; absent for any other.
+  body?: unknown;
+}
+
 export interface SSHSignPayload {
   fingerprint: string;
   comment?: string;
@@ -177,6 +184,7 @@ export type RequestRecord = RequestEnvelope &
     | { type: "search"; data: SearchPayload }
     | { type: "ssh_sign"; data: SSHSignPayload }
     | { type: "gpg_sign"; data: GPGSignInfo }
+    | { type: "http_request"; data: HTTPRequestPayload }
   );
 
 export type RequestType = RequestRecord["type"];
@@ -248,6 +256,12 @@ export interface SSHSignScope {
   destination?: string;
 }
 
+export interface HTTPScope {
+  method: string;
+  host: string;
+  path: string;
+}
+
 // A gpg_sign rule covers every gpg_sign request from its invoker, so its scope
 // has no fields (Go approval.GPGSignScope).
 export type GPGSignScope = Record<string, never>;
@@ -262,6 +276,7 @@ export type AutoApproveScope = { invoker_exe: Path } & (
   | { request_type: "search"; data: SearchScope }
   | { request_type: "ssh_sign"; data: SSHSignScope }
   | { request_type: "gpg_sign"; data: GPGSignScope }
+  | { request_type: "http_request"; data: HTTPScope }
 );
 
 export type AutoApproveRule = AutoApproveScope & {
@@ -290,6 +305,13 @@ export interface SecretMatcher {
   attributes?: Record<string, Glob>;
 }
 
+// A type alias, not an interface, so that PropsTable takes it as attributes.
+export type HTTPMatcher = {
+  method?: Glob;
+  host?: Glob;
+  path?: Glob;
+};
+
 // What a matching trust rule does with a request (approval.RuleAction).
 export type RuleAction = "approve" | "ignore" | "deny";
 
@@ -301,6 +323,7 @@ export interface TrustRule {
   client: Glob;
   secret?: SecretMatcher;
   search_attributes?: Record<string, Glob>;
+  http?: HTTPMatcher;
 }
 
 export type WSMessage =

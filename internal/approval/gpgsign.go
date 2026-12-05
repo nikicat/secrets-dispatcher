@@ -351,12 +351,6 @@ func (i *GPGSignInfo) Summary() string {
 
 func (*GPGSignInfo) autoApproveScope() PayloadScope { return GPGSignScope{} }
 
-// Trust rules never decide a gpg_sign request, which trusted signers do instead
-// (ADR 0008).
-func (*GPGSignInfo) matchedBy(r *TrustRule) bool {
-	return r.Secret == nil && len(r.SearchAttributes) == 0
-}
-
 // A gpg_sign request: the object to sign and the sender that asks.
 type GPGSignRequest struct {
 	Sign   *GPGSignInfo

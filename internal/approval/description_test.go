@@ -56,6 +56,25 @@ func TestDescription(t *testing.T) {
 			want:    "Item: pw\nPath: /org/x",
 		},
 		{
+			name: "an HTTP request with a JSON body",
+			payload: HTTPRequestPayload{
+				Method: "POST", URL: HTTPURLForTest("https://slack.com/api/chat.postMessage"),
+				Body: []byte(`{"channel":"C1","text":"hi"}`),
+			},
+			want: "Method: POST\n" +
+				"URL: https://slack.com/api/chat.postMessage\n" +
+				"Body:\n" +
+				"  {\n" +
+				"    \"channel\": \"C1\",\n" +
+				"    \"text\": \"hi\"\n" +
+				"  }",
+		},
+		{
+			name:    "an HTTP request without a body",
+			payload: HTTPRequestPayload{Method: "GET", URL: HTTPURLForTest("https://api.github.com/user")},
+			want:    "Method: GET\nURL: https://api.github.com/user",
+		},
+		{
 			name:    "a search for attributes",
 			payload: SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}},
 			want:    "Attributes:\n  service: gh",

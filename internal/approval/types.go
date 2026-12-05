@@ -2,6 +2,8 @@
 package approval
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -47,39 +49,129 @@ func (s SenderInfo) hasLocalProcess() bool {
 	return len(s.ProcessChain) > 0 || s.SystemdUnit != ""
 }
 
-// A rule from the config file. Rules take effect on restart, and they match
-// anywhere in the caller's process chain (ADR 0005).
+// A trust rule as the manager applies it, with its defaults resolved: Action
+// and Client are always set. TrustRuleConfig.Resolve makes one. Rules take
+// effect on restart, and they match anywhere in the caller's process chain
+// (ADR 0005).
 type TrustRule struct {
-	Name         string        `yaml:"name,omitempty" json:"name,omitempty"`
-	Action       RuleAction    `yaml:"action,omitempty" json:"action,omitempty"`
-	RequestTypes []RequestType `yaml:"request_types,omitempty" json:"request_types,omitempty"`
+	Name         string
+	Action       RuleAction
+	RequestTypes []RequestType
 	// Matched against the client the request came through. The session bus
-	// is ClientLocal, and ClientFromSocket names a forwarded bus. When omitted, a
-	// deny rule matches every client and any other rule only the session bus.
-	Client  Glob            `yaml:"client,omitempty" json:"client,omitzero"`
-	Process *ProcessMatcher `yaml:"process,omitempty" json:"process,omitempty"`
-	Secret  *SecretMatcher  `yaml:"secret,omitempty" json:"secret,omitempty"`
-	// Matched against the attributes that a search request searches for. A
-	// rule that sets it matches no other type of request, and Validate refuses
-	// it beside another type or beside Secret.
-	SearchAttributes map[string]Glob `yaml:"search_attributes,omitempty" json:"search_attributes,omitempty"`
+	// is ClientLocal, and ClientFromSocket names a forwarded bus.
+	Client  Glob
+	Process *ProcessMatcher
+	// Matched against the request's payload. Nil matches every payload.
+	Payload PayloadMatcher
 }
+
+// A trust rule as the config file spells it. An empty Action means
+// RuleApprove, and an empty Client matches every client for a deny rule and
+// only the session bus for any other.
+type TrustRuleConfig TrustRule
 
 var (
 	anyClient   = MustGlob("*")
 	localClient = MustGlob(string(ClientLocal))
 )
 
-// Returns the glob a request's client must match.
-func (r *TrustRule) ClientGlob() Glob {
-	switch {
-	case !r.Client.IsZero():
-		return r.Client
-	case r.Action == RuleDeny:
-		return anyClient
-	default:
-		return localClient
+// Returns the rule with its defaults resolved.
+func (c TrustRuleConfig) Resolve() TrustRule {
+	r := TrustRule(c)
+	r.Action = cmp.Or(r.Action, RuleApprove)
+	if r.Client.IsZero() {
+		r.Client = localClient
+		if r.Action == RuleDeny {
+			r.Client = anyClient
+		}
 	}
+	return r
+}
+
+// Returns each rule with its defaults resolved.
+func ResolveRules(rules []TrustRuleConfig) []TrustRule {
+	out := make([]TrustRule, len(rules))
+	for i, c := range rules {
+		out[i] = c.Resolve()
+	}
+	return out
+}
+
+// What of a request's payload a trust rule matches: *SecretMatcher,
+// SearchMatcher or *HTTPMatcher. Each matches only the request types it
+// names.
+type PayloadMatcher interface {
+	matches(p Payload, action RuleAction) bool
+	requestTypes() []RequestType
+	// Returns the key that config and the API spell it with.
+	key() string
+	// Errors when the matcher holds an empty glob.
+	validate() error
+	// Sets the field of its key.
+	setKey(k *trustRuleKeys)
+}
+
+// A trust rule as config and the API spell it: the payload matcher under the
+// key of its kind.
+type trustRuleKeys struct {
+	Name             string          `yaml:"name,omitempty" json:"name,omitempty"`
+	Action           RuleAction      `yaml:"action,omitempty" json:"action,omitempty"`
+	RequestTypes     []RequestType   `yaml:"request_types,omitempty" json:"request_types,omitempty"`
+	Client           Glob            `yaml:"client,omitempty" json:"client,omitzero"`
+	Process          *ProcessMatcher `yaml:"process,omitempty" json:"process,omitempty"`
+	Secret           *SecretMatcher  `yaml:"secret,omitempty" json:"secret,omitempty"`
+	SearchAttributes SearchMatcher   `yaml:"search_attributes,omitempty" json:"search_attributes,omitempty"`
+	HTTP             *HTTPMatcher    `yaml:"http,omitempty" json:"http,omitempty"`
+}
+
+func (r TrustRule) keys() trustRuleKeys {
+	k := trustRuleKeys{Name: r.Name, Action: r.Action, RequestTypes: r.RequestTypes, Client: r.Client, Process: r.Process}
+	if r.Payload != nil {
+		r.Payload.setKey(&k)
+	}
+	return k
+}
+
+// Returns the rule the keys spell. Errors when they set more than one payload
+// matcher.
+func (k trustRuleKeys) rule() (TrustRule, error) {
+	r := TrustRule{Name: k.Name, Action: k.Action, RequestTypes: k.RequestTypes, Client: k.Client, Process: k.Process}
+	var set []PayloadMatcher
+	if k.Secret != nil {
+		set = append(set, k.Secret)
+	}
+	if len(k.SearchAttributes) > 0 {
+		set = append(set, k.SearchAttributes)
+	}
+	if k.HTTP != nil {
+		set = append(set, k.HTTP)
+	}
+	switch len(set) {
+	case 0:
+	case 1:
+		r.Payload = set[0]
+	default:
+		return TrustRule{}, errors.New("secret, search_attributes and http match no request together")
+	}
+	return r, nil
+}
+
+// config show --defaults writes resolved rules, and the API sends them.
+func (r TrustRule) MarshalYAML() (any, error)    { return r.keys(), nil }
+func (r TrustRule) MarshalJSON() ([]byte, error) { return json.Marshal(r.keys()) }
+
+func (c TrustRuleConfig) MarshalYAML() (any, error) { return TrustRule(c).keys(), nil }
+
+// Decodes the keys with the caller's decoder, so that it still refuses an
+// unknown key.
+func (c *TrustRuleConfig) UnmarshalYAML(unmarshal func(any) error) error {
+	var k trustRuleKeys
+	if err := unmarshal(&k); err != nil {
+		return err
+	}
+	rule, err := k.rule()
+	*c = TrustRuleConfig(rule)
+	return err
 }
 
 // Checks whether the request satisfies every matcher that r sets (ADR 0005).
@@ -87,13 +179,13 @@ func (r *TrustRule) matches(info RequestInfo) bool {
 	if len(r.RequestTypes) > 0 && !slices.Contains(r.RequestTypes, info.Type()) {
 		return false
 	}
-	if !r.ClientGlob().Matches(string(info.SenderInfo.Client)) {
+	if !r.Client.Matches(string(info.SenderInfo.Client)) {
 		return false
 	}
 	if r.Process != nil && !r.Process.matches(info.SenderInfo) {
 		return false
 	}
-	return info.Payload.matchedBy(r)
+	return r.Payload == nil || r.Payload.matches(info.Payload, r.Action)
 }
 
 // The request types a trust rule may name. Signing requests go through
@@ -104,6 +196,7 @@ var ruleRequestTypes = []RequestType{
 	RequestTypeDelete,
 	RequestTypeWrite,
 	RequestTypeUnlock,
+	RequestTypeHTTP,
 }
 
 // The request types whose objects a secret matcher reads.
@@ -115,27 +208,18 @@ var secretRequestTypes = []RequestType{
 }
 
 // Errors when r names a request type that no trust rule may name, or one that
-// its action or its secret or search_attributes matcher does not fit, or when
-// an attribute map holds an empty glob.
+// its action or its payload matcher does not fit, or when the matcher holds an
+// empty glob.
 func (r TrustRule) Validate() error {
-	if r.Secret != nil && len(r.SearchAttributes) > 0 {
-		return errors.New("secret and search_attributes match no request together")
-	}
-	for _, rt := range r.RequestTypes {
-		if r.Secret != nil && !slices.Contains(secretRequestTypes, rt) {
-			return fmt.Errorf("secret matches no %q request", rt)
+	if r.Payload != nil {
+		for _, rt := range r.RequestTypes {
+			if !slices.Contains(r.Payload.requestTypes(), rt) {
+				return fmt.Errorf("%s matches no %q request", r.Payload.key(), rt)
+			}
 		}
-		if len(r.SearchAttributes) > 0 && rt != RequestTypeSearch {
-			return fmt.Errorf("search_attributes matches no %q request", rt)
+		if err := r.Payload.validate(); err != nil {
+			return fmt.Errorf("%s: %w", r.Payload.key(), err)
 		}
-	}
-	if r.Secret != nil {
-		if err := noEmptyGlob(r.Secret.Attributes); err != nil {
-			return fmt.Errorf("secret.attributes: %w", err)
-		}
-	}
-	if err := noEmptyGlob(r.SearchAttributes); err != nil {
-		return fmt.Errorf("search_attributes: %w", err)
 	}
 	for _, rt := range r.RequestTypes {
 		if !slices.Contains(ruleRequestTypes, rt) {
@@ -164,17 +248,6 @@ func noEmptyGlob(attrs map[string]Glob) error {
 		}
 	}
 	return nil
-}
-
-// Returns a copy of rules with every empty Action set to RuleApprove.
-func WithDefaultActions(rules []TrustRule) []TrustRule {
-	out := slices.Clone(rules)
-	for i := range out {
-		if out[i].Action == "" {
-			out[i].Action = RuleApprove
-		}
-	}
-	return out
 }
 
 // The name of a repository's top-level directory, as the gpg thin client
@@ -320,8 +393,8 @@ func (pm *ProcessMatcher) matches(senderInfo SenderInfo) bool {
 }
 
 // Selects requests by the secret items they name. An omitted field constrains
-// nothing, and the fields that are set must all match (ADR 0005). A rule that
-// sets it matches only get_secret, delete, write and unlock requests.
+// nothing, and the fields that are set must all match (ADR 0005). It matches
+// only get_secret, delete, write and unlock requests.
 type SecretMatcher struct {
 	// Matches the name of the collection that the item is in, with an alias
 	// resolved (ARCHITECTURE.md, "How a request is decided").
@@ -331,10 +404,26 @@ type SecretMatcher struct {
 	Attributes map[string]Glob `yaml:"attributes,omitempty" json:"attributes,omitempty"`
 }
 
+func (sm *SecretMatcher) matches(p Payload, action RuleAction) bool {
+	sp, ok := p.(secretPayload)
+	return ok && sm.matchesObjects(sp.objects(), action)
+}
+
+func (*SecretMatcher) requestTypes() []RequestType { return secretRequestTypes }
+func (*SecretMatcher) key() string                 { return "secret" }
+func (sm *SecretMatcher) setKey(k *trustRuleKeys)  { k.Secret = sm }
+
+func (sm *SecretMatcher) validate() error {
+	if err := noEmptyGlob(sm.Attributes); err != nil {
+		return fmt.Errorf("attributes: %w", err)
+	}
+	return nil
+}
+
 // Checks whether the items are in the scope that the given action needs
 // (ADR 0005). An empty matcher matches any items, and any other matcher never
 // matches an empty list.
-func (sm *SecretMatcher) matches(items SecretObjects, action RuleAction) bool {
+func (sm *SecretMatcher) matchesObjects(items SecretObjects, action RuleAction) bool {
 	if sm.Collection.IsZero() && sm.Label.IsZero() && len(sm.Attributes) == 0 {
 		return true
 	}
@@ -355,6 +444,20 @@ func (sm *SecretMatcher) matchesItem(item SecretObject) bool {
 	}
 	return attributesMatch(sm.Attributes, item.Attributes)
 }
+
+// Selects search requests by the attributes they search for. A missing
+// attribute reads as the empty string.
+type SearchMatcher map[string]Glob
+
+func (m SearchMatcher) matches(p Payload, _ RuleAction) bool {
+	search, ok := p.(SearchPayload)
+	return ok && attributesMatch(m, search.Attributes)
+}
+
+func (SearchMatcher) requestTypes() []RequestType { return []RequestType{RequestTypeSearch} }
+func (SearchMatcher) key() string                 { return "search_attributes" }
+func (m SearchMatcher) validate() error           { return noEmptyGlob(m) }
+func (m SearchMatcher) setKey(k *trustRuleKeys)   { k.SearchAttributes = m }
 
 func attributesMatch(ruleAttrs map[string]Glob, reqAttrs dbustypes.Attributes) bool {
 	for k, v := range ruleAttrs {

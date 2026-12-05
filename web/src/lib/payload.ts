@@ -14,6 +14,7 @@ export const requestTypeLabels: Record<RequestType, string> = {
   search: "Search",
   ssh_sign: "SSH Sign",
   gpg_sign: "GPG Sign",
+  http_request: "HTTP",
 };
 
 // Returns the type's label, or the type's own name for a type that a newer
@@ -69,6 +70,8 @@ export function scopeProps(scope: AutoApproveScope): {
       return {};
     case "search":
       return { attributes: scope.data.attributes };
+    case "http_request":
+      return { attributes: { ...scope.data } };
     default:
       return scope.data;
   }

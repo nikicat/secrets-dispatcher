@@ -176,7 +176,9 @@
       {#if commitBody(info.commit_msg)}
         <details class="commit-body-toggle">
           <summary>Show full message</summary>
-          <pre class="commit-body">{commitBody(info.commit_msg)}</pre>
+          <pre class="text-block commit-body">{commitBody(
+              info.commit_msg,
+            )}</pre>
         </details>
       {/if}
 
@@ -208,6 +210,21 @@
           <div class="mono">Parent: {info.parent_hash}</div>
         {/if}
       </details>
+    </div>
+  {:else if request.type === "http_request"}
+    <div class="items">
+      <h4>Request to Send</h4>
+      {@render attributesTable({
+        method: request.data.method,
+        url: request.data.url,
+      })}
+      {#if request.data.body !== undefined}
+        <pre class="text-block http-body">{JSON.stringify(
+            request.data.body,
+            null,
+            2,
+          )}</pre>
+      {/if}
     </div>
   {:else if request.type === "ssh_sign"}
     <div class="items">
@@ -573,7 +590,7 @@
     cursor: pointer;
   }
 
-  .commit-body {
+  .text-block {
     margin-top: 8px;
     padding: 8px 12px;
     background-color: var(--color-bg);

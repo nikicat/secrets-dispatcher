@@ -439,3 +439,12 @@ func TestAutoApproveRule_SSHSignCoversKeyAndHost(t *testing.T) {
 	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", ""))
 	assert.False(t, ok, "an unknown host")
 }
+
+// A rule made from an http_request request covers the same method, host and
+// path, with any query, port or body.
+func TestHTTPScopeCoversMethodHostAndPath(t *testing.T) {
+	scope := HTTPRequestPayload{Method: "GET", URL: HTTPURLForTest("https://api.github.com/user")}.autoApproveScope()
+	assert.True(t, scope.covers(HTTPRequestPayload{Method: "GET", URL: HTTPURLForTest("https://api.github.com:443/user?x=1"), Body: []byte(`{}`)}))
+	assert.False(t, scope.covers(HTTPRequestPayload{Method: "POST", URL: HTTPURLForTest("https://api.github.com/user")}), "another method")
+	assert.False(t, scope.covers(HTTPRequestPayload{Method: "GET", URL: HTTPURLForTest("https://api.github.com/users")}), "another path")
+}

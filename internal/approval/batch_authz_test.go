@@ -40,11 +40,11 @@ func TestBatchGetSecrets_AutoApproveDoesNotCoverForeignItem(t *testing.T) {
 // A deny rule fires when any item of the batch is in its scope, even behind a
 // benign first item (ADR 0005).
 func TestBatchGetSecrets_DenyRuleFiresOnAnyItem(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{TrustRules: []TrustRule{{
-		Name:   "deny-login",
-		Action: RuleDeny,
-		Secret: &SecretMatcher{Collection: MustGlob("login")},
-	}}})
+	mgr := NewManagerForTest(ManagerConfig{TrustRules: ResolveRules([]TrustRuleConfig{{
+		Name:    "deny-login",
+		Action:  RuleDeny,
+		Payload: &SecretMatcher{Collection: MustGlob("login")},
+	}})})
 
 	batch := SecretObjects{
 		ItemInCollectionForTest("public", "x"),
@@ -58,11 +58,11 @@ func TestBatchGetSecrets_DenyRuleFiresOnAnyItem(t *testing.T) {
 // An approve rule fires only when every item of the batch is in its scope
 // (ADR 0005).
 func TestBatchGetSecrets_ApproveRuleRequiresEveryItem(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{TrustRules: []TrustRule{{
-		Name:   "approve-public",
-		Action: RuleApprove,
-		Secret: &SecretMatcher{Collection: MustGlob("public")},
-	}}})
+	mgr := NewManagerForTest(ManagerConfig{TrustRules: ResolveRules([]TrustRuleConfig{{
+		Name:    "approve-public",
+		Action:  RuleApprove,
+		Payload: &SecretMatcher{Collection: MustGlob("public")},
+	}})})
 
 	mixed := SecretObjects{
 		ItemInCollectionForTest("public", "x"),

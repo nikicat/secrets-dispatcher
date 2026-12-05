@@ -29,6 +29,7 @@ func PayloadForTest(t RequestType) Payload {
 		RequestTypeSearch:    SearchPayload{},
 		RequestTypeSSHSign:   SSHSignPayload{},
 		RequestTypeGPGSign:   &GPGSignInfo{},
+		RequestTypeHTTP:      HTTPRequestPayload{},
 	}[t]
 }
 
@@ -103,4 +104,13 @@ func (m *Manager) AddRuleForTest(req *Request) AutoApproveRuleID {
 		panic(err)
 	}
 	return m.AddAutoApproveRule(scope, req.SenderInfo.InvokerName())
+}
+
+// Returns the parsed URL. Panics when it does not parse.
+func HTTPURLForTest(s string) HTTPURL {
+	var u HTTPURL
+	if err := u.UnmarshalText([]byte(s)); err != nil {
+		panic(err)
+	}
+	return u
 }

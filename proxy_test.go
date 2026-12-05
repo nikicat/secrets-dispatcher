@@ -804,19 +804,19 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 
 	env := newTestEnv(t)
 	ap := env.startApprovalProxy(approval.ManagerConfig{
-		TrustRules: []approval.TrustRule{
+		TrustRules: approval.ResolveRules([]approval.TrustRuleConfig{
 			{
-				Name:             "deny-search",
-				Action:           approval.RuleDeny,
-				RequestTypes:     []approval.RequestType{approval.RequestTypeSearch},
-				SearchAttributes: map[string]approval.Glob{"xdg:schema": approval.MustGlob(deniedSchema)},
+				Name:         "deny-search",
+				Action:       approval.RuleDeny,
+				RequestTypes: []approval.RequestType{approval.RequestTypeSearch},
+				Payload:      approval.SearchMatcher{"xdg:schema": approval.MustGlob(deniedSchema)},
 			},
 			{
 				Name:         "deny-unlock",
 				Action:       approval.RuleDeny,
 				RequestTypes: []approval.RequestType{approval.RequestTypeUnlock},
 			},
-		},
+		}),
 	})
 	service := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath)
 	coll := ap.client.Object(dbustypes.BusName, testutil.DefaultCollectionPath)
@@ -860,10 +860,10 @@ func TestTrustRulesSeeAliasedCollection(t *testing.T) {
 	types := []approval.RequestType{approval.RequestTypeGetSecret, approval.RequestTypeWrite}
 	env := newTestEnv(t)
 	ap := env.startApprovalProxy(approval.ManagerConfig{
-		TrustRules: []approval.TrustRule{
-			{Name: "deny-login", Action: approval.RuleDeny, RequestTypes: types, Secret: &approval.SecretMatcher{Collection: approval.MustGlob("login")}},
-			{Name: "approve-default", Action: approval.RuleApprove, RequestTypes: types, Client: approval.MustGlob(string(testClient)), Secret: &approval.SecretMatcher{Collection: approval.MustGlob("default")}},
-		},
+		TrustRules: approval.ResolveRules([]approval.TrustRuleConfig{
+			{Name: "deny-login", Action: approval.RuleDeny, RequestTypes: types, Payload: &approval.SecretMatcher{Collection: approval.MustGlob("login")}},
+			{Name: "approve-default", Action: approval.RuleApprove, RequestTypes: types, Client: approval.MustGlob(string(testClient)), Payload: &approval.SecretMatcher{Collection: approval.MustGlob("default")}},
+		}),
 	})
 	ap.mock.SetAlias("default", dbustypes.CollectionRef{Name: "login"}.Path())
 	service := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath)

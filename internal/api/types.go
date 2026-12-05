@@ -79,6 +79,7 @@ var payloadDecoders = map[approval.RequestType]func([]byte) (approval.Payload, e
 	approval.RequestTypeSearch:    decodePayload[approval.SearchPayload],
 	approval.RequestTypeSSHSign:   decodePayload[approval.SSHSignPayload],
 	approval.RequestTypeGPGSign:   decodePayload[*approval.GPGSignInfo],
+	approval.RequestTypeHTTP:      decodePayload[approval.HTTPRequestPayload],
 }
 
 func decodePayload[P approval.Payload](data []byte) (approval.Payload, error) {
@@ -139,17 +140,6 @@ func (p *Pending[D]) UnmarshalJSON(data []byte) error {
 // Returns the pending request as the API sends it.
 func convertPending(p approval.Pending) PendingRequest {
 	return PendingRequest{Record: convertRequest(p.Request), ExpiresAt: p.ExpiresAt}
-}
-
-// A trust rule as the API sends it, with Client set to the glob the rule
-// matches clients with, the default included.
-type TrustRule struct {
-	approval.TrustRule
-	Client approval.Glob `json:"client"`
-}
-
-func convertTrustRule(rule approval.TrustRule) TrustRule {
-	return TrustRule{TrustRule: rule, Client: rule.ClientGlob()}
 }
 
 // The outcome that an endpoint acting on the daemon's state reports.

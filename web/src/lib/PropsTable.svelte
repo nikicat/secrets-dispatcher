@@ -3,21 +3,20 @@
     process?: string;
     client?: string;
     collection?: string;
-    attributes?: Record<string, string>;
+    // An unset value leaves its row out.
+    attributes?: Partial<Record<string, string>>;
   }
 
   let { process, client, collection, attributes }: Props = $props();
 
-  const rows = $derived([
-    ...(
-      [
-        ["process", process],
-        ["client", client],
-        ["collection", collection],
-      ] satisfies [string, string | undefined][]
-    ).filter((row): row is [string, string] => !!row[1]),
-    ...Object.entries(attributes ?? {}),
-  ]);
+  const rows = $derived(
+    [
+      ["process", process],
+      ["client", client],
+      ["collection", collection],
+      ...Object.entries(attributes ?? {}),
+    ].filter((row): row is [string, string] => row[1] !== undefined),
+  );
 </script>
 
 {#if rows.length > 0}

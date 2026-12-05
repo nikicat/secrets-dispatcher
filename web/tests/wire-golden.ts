@@ -24,7 +24,7 @@ export const status: StatusResponse = {
       "socket_path": "/run/laptop.sock"
     }
   ],
-  "pending_count": 9
+  "pending_count": 10
 };
 
 export const pendingList: PendingListResponse = {
@@ -486,6 +486,67 @@ export const pendingList: PendingListResponse = {
       "choices": [
         {
           "id": "approve"
+        },
+        {
+          "id": "deny"
+        }
+      ],
+      "expires_at": "2026-11-21T12:01:00Z"
+    },
+    {
+      "id": "req-9",
+      "created_at": "2026-11-21T12:00:00Z",
+      "type": "http_request",
+      "requester": {
+        "type": "process",
+        "name": "gh",
+        "sender": ":1.42",
+        "connection_pid": 4242,
+        "uid": 1000,
+        "invoker": {
+          "name": "gh",
+          "pid": 4242
+        },
+        "systemd_unit": "app-gh.scope",
+        "process_chain": [
+          {
+            "name": "gh",
+            "pid": 4242,
+            "exe": "/usr/bin/gh",
+            "args": [
+              "gh",
+              "auth",
+              "token"
+            ],
+            "cwd": "/home/alice"
+          }
+        ]
+      },
+      "summary": "POST slack.com/api/chat.postMessage",
+      "description": "Method: POST\nURL: https://slack.com/api/chat.postMessage\nBody:\n  {\n    \"channel\": \"C1\",\n    \"text\": \"hi\"\n  }",
+      "data": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "body": {
+          "channel": "C1",
+          "text": "hi"
+        }
+      },
+      "choices": [
+        {
+          "id": "approve"
+        },
+        {
+          "id": "auto_approve",
+          "scope": {
+            "invoker_exe": "/usr/bin/gh",
+            "request_type": "http_request",
+            "data": {
+              "method": "POST",
+              "host": "slack.com",
+              "path": "/api/chat.postMessage"
+            }
+          }
         },
         {
           "id": "deny"
@@ -965,6 +1026,67 @@ export const snapshot: WSMessage = {
       "choices": [
         {
           "id": "approve"
+        },
+        {
+          "id": "deny"
+        }
+      ],
+      "expires_at": "2026-11-21T12:01:00Z"
+    },
+    {
+      "id": "req-9",
+      "created_at": "2026-11-21T12:00:00Z",
+      "type": "http_request",
+      "requester": {
+        "type": "process",
+        "name": "gh",
+        "sender": ":1.42",
+        "connection_pid": 4242,
+        "uid": 1000,
+        "invoker": {
+          "name": "gh",
+          "pid": 4242
+        },
+        "systemd_unit": "app-gh.scope",
+        "process_chain": [
+          {
+            "name": "gh",
+            "pid": 4242,
+            "exe": "/usr/bin/gh",
+            "args": [
+              "gh",
+              "auth",
+              "token"
+            ],
+            "cwd": "/home/alice"
+          }
+        ]
+      },
+      "summary": "POST slack.com/api/chat.postMessage",
+      "description": "Method: POST\nURL: https://slack.com/api/chat.postMessage\nBody:\n  {\n    \"channel\": \"C1\",\n    \"text\": \"hi\"\n  }",
+      "data": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "body": {
+          "channel": "C1",
+          "text": "hi"
+        }
+      },
+      "choices": [
+        {
+          "id": "approve"
+        },
+        {
+          "id": "auto_approve",
+          "scope": {
+            "invoker_exe": "/usr/bin/gh",
+            "request_type": "http_request",
+            "data": {
+              "method": "POST",
+              "host": "slack.com",
+              "path": "/api/chat.postMessage"
+            }
+          }
         },
         {
           "id": "deny"
@@ -1475,6 +1597,70 @@ export const snapshot: WSMessage = {
       },
       "resolution": "approved",
       "resolved_at": "2026-11-21T12:00:00Z"
+    },
+    {
+      "request": {
+        "id": "req-9",
+        "created_at": "2026-11-21T12:00:00Z",
+        "type": "http_request",
+        "requester": {
+          "type": "process",
+          "name": "gh",
+          "sender": ":1.42",
+          "connection_pid": 4242,
+          "uid": 1000,
+          "invoker": {
+            "name": "gh",
+            "pid": 4242
+          },
+          "systemd_unit": "app-gh.scope",
+          "process_chain": [
+            {
+              "name": "gh",
+              "pid": 4242,
+              "exe": "/usr/bin/gh",
+              "args": [
+                "gh",
+                "auth",
+                "token"
+              ],
+              "cwd": "/home/alice"
+            }
+          ]
+        },
+        "summary": "POST slack.com/api/chat.postMessage",
+        "description": "Method: POST\nURL: https://slack.com/api/chat.postMessage\nBody:\n  {\n    \"channel\": \"C1\",\n    \"text\": \"hi\"\n  }",
+        "data": {
+          "method": "POST",
+          "url": "https://slack.com/api/chat.postMessage",
+          "body": {
+            "channel": "C1",
+            "text": "hi"
+          }
+        },
+        "choices": [
+          {
+            "id": "approve"
+          },
+          {
+            "id": "auto_approve",
+            "scope": {
+              "invoker_exe": "/usr/bin/gh",
+              "request_type": "http_request",
+              "data": {
+                "method": "POST",
+                "host": "slack.com",
+                "path": "/api/chat.postMessage"
+              }
+            }
+          },
+          {
+            "id": "deny"
+          }
+        ]
+      },
+      "resolution": "approved",
+      "resolved_at": "2026-11-21T12:00:00Z"
     }
   ],
   "auto_approve_rules": [
@@ -1521,6 +1707,18 @@ export const snapshot: WSMessage = {
       "request_type": "gpg_sign",
       "data": {},
       "expires_at": "2026-11-21T12:00:00Z"
+    },
+    {
+      "id": "rule-4",
+      "invoker_name": "gh",
+      "invoker_exe": "/usr/bin/gh",
+      "request_type": "http_request",
+      "data": {
+        "method": "GET",
+        "host": "api.github.com",
+        "path": "/user"
+      },
+      "expires_at": "2026-11-21T12:00:00Z"
     }
   ],
   "trusted_signers": [
@@ -1537,6 +1735,7 @@ export const snapshot: WSMessage = {
       "request_types": [
         "get_secret"
       ],
+      "client": "local",
       "process": {
         "exe": "/usr/bin/gh",
         "name": "gh",
@@ -1550,18 +1749,29 @@ export const snapshot: WSMessage = {
         "attributes": {
           "service": "github.com"
         }
-      },
-      "client": "local"
+      }
     },
     {
       "action": "ignore",
       "request_types": [
         "search"
       ],
+      "client": "local",
       "search_attributes": {
         "xdg:schema": "chrome*"
-      },
-      "client": "local"
+      }
+    },
+    {
+      "action": "approve",
+      "request_types": [
+        "http_request"
+      ],
+      "client": "remote:*",
+      "http": {
+        "method": "GET",
+        "host": "api.github.com",
+        "path": "/repos/*"
+      }
     },
     {
       "action": "deny",

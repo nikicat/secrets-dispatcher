@@ -1,7 +1,7 @@
 package approval
 
 import (
-	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,32 +44,32 @@ func TestTrustRuleValidate(t *testing.T) {
 		rule    TrustRule
 		wantErr string
 	}{
-		{name: "approve with no request types", rule: TrustRule{Action: RuleApprove}},
-		{name: "deny a search", rule: TrustRule{Action: RuleDeny, RequestTypes: []RequestType{RequestTypeSearch}}},
-		{name: "ignore a write", rule: TrustRule{Action: RuleIgnore, RequestTypes: []RequestType{RequestTypeWrite}}},
+		{name: "approve with no request types", rule: TrustRuleConfig{Action: RuleApprove}.Resolve()},
+		{name: "deny a search", rule: TrustRuleConfig{Action: RuleDeny, RequestTypes: []RequestType{RequestTypeSearch}}.Resolve()},
+		{name: "ignore a write", rule: TrustRuleConfig{Action: RuleIgnore, RequestTypes: []RequestType{RequestTypeWrite}}.Resolve()},
 		{
 			name:    "signing request type",
-			rule:    TrustRule{Action: RuleApprove, RequestTypes: []RequestType{RequestTypeGPGSign}},
+			rule:    TrustRuleConfig{Action: RuleApprove, RequestTypes: []RequestType{RequestTypeGPGSign}}.Resolve(),
 			wantErr: `invalid request_type "gpg_sign"`,
 		},
 		{
 			name:    "ignore with no request types",
-			rule:    TrustRule{Action: RuleIgnore},
+			rule:    TrustRuleConfig{Action: RuleIgnore}.Resolve(),
 			wantErr: "requires non-empty request_types",
 		},
 		{
 			name:    "ignore a non-write type",
-			rule:    TrustRule{Action: RuleIgnore, RequestTypes: []RequestType{RequestTypeWrite, RequestTypeDelete}},
+			rule:    TrustRuleConfig{Action: RuleIgnore, RequestTypes: []RequestType{RequestTypeWrite, RequestTypeDelete}}.Resolve(),
 			wantErr: `got "delete"`,
 		},
 		{
 			name:    "zero attribute glob",
-			rule:    TrustRule{Secret: &SecretMatcher{Attributes: map[string]Glob{"service": {}}}},
-			wantErr: "secret.attributes: service: empty glob; omit the key",
+			rule:    TrustRuleConfig{Payload: &SecretMatcher{Attributes: map[string]Glob{"service": {}}}}.Resolve(),
+			wantErr: "secret: attributes: service: empty glob; omit the key",
 		},
 		{
 			name:    "zero search attribute glob",
-			rule:    TrustRule{SearchAttributes: map[string]Glob{"service": {}}},
+			rule:    TrustRuleConfig{Payload: SearchMatcher{"service": {}}}.Resolve(),
 			wantErr: "search_attributes: service: empty glob; omit the key",
 		},
 	}
@@ -87,13 +87,11 @@ func TestTrustRuleValidate(t *testing.T) {
 
 // A null attribute value decodes to the zero Glob, which Validate rejects.
 func TestValidateRejectsNullAttributeGlob(t *testing.T) {
-	var r TrustRule
-	require.NoError(t, json.Unmarshal([]byte(`{"secret": {"attributes": {"service": null}}}`), &r))
-	assert.ErrorIs(t, r.Validate(), errEmptyGlob)
-
-	r = TrustRule{}
-	require.NoError(t, yaml.Unmarshal([]byte("search_attributes:\n  service:\n"), &r))
-	assert.ErrorIs(t, r.Validate(), errEmptyGlob)
+	for _, doc := range []string{"secret: {attributes: {service: null}}\n", "search_attributes:\n  service:\n"} {
+		var c TrustRuleConfig
+		require.NoError(t, yaml.Unmarshal([]byte(doc), &c))
+		assert.ErrorIs(t, c.Resolve().Validate(), errEmptyGlob, doc)
+	}
 }
 
 func TestRequestInfo_TypeFromPayload(t *testing.T) {
@@ -122,12 +120,12 @@ func TestRequestInfo_TypeFromPayload(t *testing.T) {
 // A search names no item, so a secret matcher has nothing to match, even one
 // that a missing attribute would satisfy.
 func TestTrustRuleSecretMatchesNoSearch(t *testing.T) {
-	r := TrustRule{Action: RuleDeny, Secret: &SecretMatcher{Attributes: map[string]Glob{"service": MustGlob("*")}}}
+	r := TrustRuleConfig{Action: RuleDeny, Payload: &SecretMatcher{Attributes: map[string]Glob{"service": MustGlob("*")}}}.Resolve()
 	assert.False(t, r.matches(RequestInfo{Payload: SearchPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}}))
 }
 
 func TestTrustRuleSearchAttributesMatchOnlySearch(t *testing.T) {
-	r := TrustRule{Action: RuleApprove, SearchAttributes: map[string]Glob{"service": MustGlob("*")}}
+	r := TrustRuleConfig{Action: RuleApprove, Payload: SearchMatcher{"service": MustGlob("*")}}.Resolve()
 	local := SenderInfo{Client: ClientLocal}
 
 	assert.True(t, r.matches(RequestInfo{Payload: SearchPayload{map[string]string{"service": "gh"}}, SenderInfo: local}))
@@ -150,27 +148,29 @@ func TestSecretMatcherCollectionNeedsCollection(t *testing.T) {
 func TestTrustRuleSecretMatchesNoSSHSign(t *testing.T) {
 	local := SenderInfo{Client: ClientLocal}
 	sign := RequestInfo{Payload: SSHSignPayload{Fingerprint: "SHA256:abc"}, SenderInfo: local}
-	withSecret := TrustRule{Action: RuleDeny, Secret: &SecretMatcher{Attributes: map[string]Glob{"fingerprint": MustGlob("*")}}}
+	withSecret := TrustRuleConfig{Action: RuleDeny, Payload: &SecretMatcher{Attributes: map[string]Glob{"fingerprint": MustGlob("*")}}}.Resolve()
 	assert.False(t, withSecret.matches(sign))
-	assert.True(t, (&TrustRule{Action: RuleDeny}).matches(sign))
+	deny := TrustRuleConfig{Action: RuleDeny}.Resolve()
+	assert.True(t, deny.matches(sign))
 }
 
-// A rule is refused at load when one of its request types is a kind its secret
-// or search_attributes matcher does not fit (ADR 0015).
+// A rule is refused at load when one of its request types is a kind its payload
+// matcher does not fit (ADR 0015).
 func TestTrustRuleValidate_MatcherFitsTypes(t *testing.T) {
 	secret := &SecretMatcher{Collection: MustGlob("login")}
-	search := map[string]Glob{"service": MustGlob("gh")}
+	search := SearchMatcher{"service": MustGlob("gh")}
 	for _, tc := range []struct {
 		name string
 		rule TrustRule
 		ok   bool
 	}{
-		{"secret for get_secret", TrustRule{RequestTypes: []RequestType{RequestTypeGetSecret, RequestTypeWrite}, Secret: secret}, true},
-		{"secret for any type", TrustRule{Secret: secret}, true},
-		{"secret for search", TrustRule{RequestTypes: []RequestType{RequestTypeGetSecret, RequestTypeSearch}, Secret: secret}, false},
-		{"search_attributes for search", TrustRule{RequestTypes: []RequestType{RequestTypeSearch}, SearchAttributes: search}, true},
-		{"search_attributes for get_secret", TrustRule{RequestTypes: []RequestType{RequestTypeGetSecret}, SearchAttributes: search}, false},
-		{"both", TrustRule{Secret: secret, SearchAttributes: search}, false},
+		{"secret for get_secret", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeGetSecret, RequestTypeWrite}, Payload: secret}.Resolve(), true},
+		{"secret for any type", TrustRuleConfig{Payload: secret}.Resolve(), true},
+		{"secret for search", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeGetSecret, RequestTypeSearch}, Payload: secret}.Resolve(), false},
+		{"search_attributes for search", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeSearch}, Payload: search}.Resolve(), true},
+		{"search_attributes for get_secret", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeGetSecret}, Payload: search}.Resolve(), false},
+		{"http for http_request", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeHTTP}, Payload: &HTTPMatcher{}}.Resolve(), true},
+		{"http for get_secret", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeGetSecret}, Payload: &HTTPMatcher{}}.Resolve(), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.rule.Validate()
@@ -181,4 +181,57 @@ func TestTrustRuleValidate_MatcherFitsTypes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An http matcher matches the method, the host without its port and the path,
+// and no request of another type, and no other matcher matches an HTTP
+// request.
+func TestTrustRuleHTTPMatchesOnlyHTTP(t *testing.T) {
+	remote := SenderInfo{Client: "remote:laptop"}
+	r := TrustRuleConfig{Action: RuleApprove, Client: MustGlob("remote:*"), Payload: &HTTPMatcher{
+		Method: MustGlob("GET"), Host: MustGlob("api.github.com"), Path: MustGlob("/repos/*/*"),
+	}}.Resolve()
+	req := func(method, url string) RequestInfo {
+		return RequestInfo{Payload: HTTPRequestPayload{Method: HTTPMethod(method), URL: HTTPURLForTest(url)}, SenderInfo: remote}
+	}
+
+	assert.True(t, r.matches(req("GET", "https://api.github.com:443/repos/alice/x?page=2")))
+	assert.False(t, r.matches(req("POST", "https://api.github.com/repos/alice/x")), "another method")
+	assert.False(t, r.matches(req("GET", "https://github.com/repos/alice/x")), "another host")
+	assert.False(t, r.matches(req("GET", "https://api.github.com/repos/alice/x/pulls")), "* stops at a slash")
+	assert.False(t, r.matches(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: remote}), "another type")
+
+	withSecret := TrustRuleConfig{Action: RuleDeny, Payload: &SecretMatcher{}}.Resolve()
+	assert.False(t, withSecret.matches(req("GET", "https://api.github.com/")))
+}
+
+// Config spells a rule's payload matcher under the key of its kind, takes at
+// most one, and still refuses an unknown key inside a rule.
+func TestTrustRuleYAML(t *testing.T) {
+	decode := func(doc string) (TrustRuleConfig, error) {
+		var r TrustRuleConfig
+		dec := yaml.NewDecoder(strings.NewReader(doc))
+		dec.KnownFields(true)
+		return r, dec.Decode(&r)
+	}
+
+	r, err := decode("action: approve\nhttp: {method: GET, host: api.github.com}\n")
+	require.NoError(t, err)
+	assert.Equal(t, TrustRuleConfig{Action: RuleApprove, Payload: &HTTPMatcher{Method: MustGlob("GET"), Host: MustGlob("api.github.com")}}, r)
+	out, err := yaml.Marshal(r)
+	require.NoError(t, err)
+	assert.Equal(t, "action: approve\nhttp:\n    method: GET\n    host: api.github.com\n", string(out))
+
+	_, err = decode("secret: {label: x}\nsearch_attributes: {service: gh}\n")
+	assert.ErrorContains(t, err, "together")
+	_, err = decode("action: approve\nsecrt: {label: x}\n")
+	assert.ErrorContains(t, err, "secrt")
+}
+
+// An omitted action approves, and an omitted client is every client for a deny
+// rule and the session bus for any other.
+func TestTrustRuleConfigResolve(t *testing.T) {
+	assert.Equal(t, TrustRule{Action: RuleApprove, Client: MustGlob("local")}, TrustRuleConfig{}.Resolve())
+	assert.Equal(t, TrustRule{Action: RuleDeny, Client: MustGlob("*")}, TrustRuleConfig{Action: RuleDeny}.Resolve())
+	assert.Equal(t, TrustRule{Action: RuleDeny, Client: MustGlob("remote:*")}, TrustRuleConfig{Action: RuleDeny, Client: MustGlob("remote:*")}.Resolve())
 }

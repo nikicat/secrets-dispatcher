@@ -829,6 +829,7 @@
                     collection={rule.secret?.collection ?? undefined}
                     attributes={rule.secret?.attributes ??
                       rule.search_attributes ??
+                      rule.http ??
                       undefined}
                   />
                   {#if rule.name}

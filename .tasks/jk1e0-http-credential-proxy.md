@@ -1,5 +1,6 @@
 ---
-status: todo
+status: blocked
+deps: [Tg1j87, Tmvk9e, Td9w60, Tph62g, Thzwdb]
 tags: [proxy, adr-0014]
 ---
 # PoC: an HTTP proxy that attaches GitHub and Slack tokens after approval
@@ -15,3 +16,6 @@ The proxy of ADR 0014, for two services. Done means a remote's socket serves the
 - elazarl/goproxy for the TLS interception and per-host certificates.
 - New package `internal/httpproxy`; a `http_request` request type next to `gpg_sign`; an `HTTP` matcher on `TrustRule` next to `SecretMatcher`; a renderer in the notification, web UI and CLI.
 - The CA key lives in the backend Secret Service.
+
+## State
+Umbrella. Steps: the request type and matcher (Tg1j87), then the proxy package (Tmvk9e) and the decoders (Tph62g), then serving it on remote sockets (Td9w60), then GitHub and Slack rules end to end (Thzwdb). Close after checking the Goal against all of them.

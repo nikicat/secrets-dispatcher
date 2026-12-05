@@ -39,6 +39,7 @@ func TestHistoryEntryRoundTrip(t *testing.T) {
 		{Payload: approval.SSHSignPayload{Fingerprint: "SHA256:a", Comment: "me", Destination: "host"}, SenderInfo: sender},
 		{Payload: approval.SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}}, SenderInfo: sender},
 		approval.CommitSignRequestForTest(sender, "repo", "a.go"),
+		{Payload: approval.HTTPRequestPayload{Method: "POST", URL: approval.HTTPURLForTest("https://api.github.com/graphql"), Body: []byte(`{"query":"q"}`)}, SenderInfo: sender},
 	} {
 		t.Run(string(info.Type()), func(t *testing.T) {
 			entry := approval.HistoryEntry{

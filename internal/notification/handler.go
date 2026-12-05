@@ -205,6 +205,8 @@ func notificationMeta(t approval.RequestType) (title, icon string) {
 		return "Secret write requested", "dialog-warning"
 	case approval.RequestTypeSSHSign:
 		return "SSH key requested", "dialog-password"
+	case approval.RequestTypeHTTP:
+		return "HTTP request", "network-transmit"
 	default:
 		return "Secret requested", "dialog-password"
 	}

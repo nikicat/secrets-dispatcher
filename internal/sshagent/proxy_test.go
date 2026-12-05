@@ -45,7 +45,7 @@ type pendingSign struct {
 // Starts a Sign through a proxy on a connection with the given context, whose
 // manager asks for approval, and waits in the synctest bubble until its request
 // is pending.
-func startSign(t *testing.T, ctx context.Context, destination *string) pendingSign {
+func startSign(t *testing.T, ctx context.Context, destination string) pendingSign {
 	t.Helper()
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	proxy := newProxyAgent(ctx, newUpstream(t), mgr, approval.SenderInfo{
@@ -69,7 +69,7 @@ func startSign(t *testing.T, ctx context.Context, destination *string) pendingSi
 
 func TestProxyAgent_ListPassthrough(t *testing.T) {
 	mgr := approval.NewDisabledManager()
-	proxy := newProxyAgent(t.Context(), newUpstream(t), mgr, approval.SenderInfo{}, nil, slog.Default())
+	proxy := newProxyAgent(t.Context(), newUpstream(t), mgr, approval.SenderInfo{}, "", slog.Default())
 
 	keys, err := proxy.List()
 	require.NoError(t, err)
@@ -79,12 +79,12 @@ func TestProxyAgent_ListPassthrough(t *testing.T) {
 
 func TestProxyAgent_SignApproved(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sign := startSign(t, t.Context(), new("example.com"))
+		sign := startSign(t, t.Context(), "example.com")
 
 		assert.Equal(t, approval.RequestTypeSSHSign, sign.req.Type())
 		payload := sign.req.Payload.(approval.SSHSignPayload)
 		assert.Equal(t, testKeyComment, payload.Comment)
-		assert.Equal(t, new("example.com"), payload.Destination)
+		assert.Equal(t, "example.com", payload.Destination)
 
 		require.NoError(t, sign.mgr.Approve(sign.req.ID))
 
@@ -96,7 +96,7 @@ func TestProxyAgent_SignApproved(t *testing.T) {
 
 func TestProxyAgent_SignDenied(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sign := startSign(t, t.Context(), nil)
+		sign := startSign(t, t.Context(), "")
 
 		require.NoError(t, sign.mgr.Deny(sign.req.ID))
 
@@ -111,7 +111,7 @@ func TestProxyAgent_SignDenied(t *testing.T) {
 func TestProxyAgent_SignEndsWithConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
-		sign := startSign(t, ctx, nil)
+		sign := startSign(t, ctx, "")
 
 		cancel()
 
@@ -124,7 +124,7 @@ func TestProxyAgent_SignEndsWithConnection(t *testing.T) {
 func TestProxyAgent_SignDisabledManager(t *testing.T) {
 	// With a disabled manager, sign should pass through immediately
 	mgr := approval.NewDisabledManager()
-	proxy := newProxyAgent(t.Context(), newUpstream(t), mgr, approval.SenderInfo{}, nil, slog.Default())
+	proxy := newProxyAgent(t.Context(), newUpstream(t), mgr, approval.SenderInfo{}, "", slog.Default())
 
 	keys, _ := proxy.List()
 	require.NotEmpty(t, keys, "no keys")
@@ -137,7 +137,7 @@ func TestProxyAgent_SignDisabledManager(t *testing.T) {
 func TestProxyAgent_ExtensionPassthrough(t *testing.T) {
 	upstream := agent.NewKeyring()
 	mgr := approval.NewDisabledManager()
-	proxy := newProxyAgent(t.Context(), upstream, mgr, approval.SenderInfo{}, nil, slog.Default())
+	proxy := newProxyAgent(t.Context(), upstream, mgr, approval.SenderInfo{}, "", slog.Default())
 
 	_, err := proxy.Extension("session-bind@openssh.com", []byte{})
 	assert.ErrorIs(t, err, agent.ErrExtensionUnsupported)

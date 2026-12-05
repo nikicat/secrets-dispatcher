@@ -81,8 +81,8 @@ func (p SSHSignPayload) Description() string {
 	if p.Comment != "" {
 		d.field("Comment", p.Comment)
 	}
-	if p.Destination != nil {
-		d.field("Host", *p.Destination)
+	if p.Destination != "" {
+		d.field("Host", p.Destination)
 	}
 	return d.text()
 }

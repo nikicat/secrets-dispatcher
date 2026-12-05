@@ -3,8 +3,8 @@
 package sshagent
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -24,8 +24,8 @@ type proxyAgent struct {
 	upstream   agent.Agent
 	approval   *approval.Manager
 	senderInfo approval.SenderInfo
-	// The host the client connects to; nil when it is not known.
-	destination *string
+	// The host the client connects to. Empty when unknown.
+	destination string
 	logger      *slog.Logger
 
 	// The keys of the latest List. A sign request takes its key's comment from
@@ -33,7 +33,7 @@ type proxyAgent struct {
 	keys atomic.Pointer[[]*agent.Key]
 }
 
-func newProxyAgent(ctx context.Context, upstream agent.Agent, approvalMgr *approval.Manager, senderInfo approval.SenderInfo, destination *string, logger *slog.Logger) *proxyAgent {
+func newProxyAgent(ctx context.Context, upstream agent.Agent, approvalMgr *approval.Manager, senderInfo approval.SenderInfo, destination string, logger *slog.Logger) *proxyAgent {
 	p := &proxyAgent{
 		ctx:         ctx,
 		upstream:    upstream,
@@ -84,15 +84,11 @@ func (p *proxyAgent) signWithApproval(key ssh.PublicKey, data []byte, flags agen
 	return p.upstream.Sign(key, data)
 }
 
-// Returns the comment of key, matched by its blob against the cached key
-// list.
+// Returns the comment of key in the latest List, or "" when it is not there.
 func (p *proxyAgent) findKeyComment(key ssh.PublicKey) string {
 	blob := key.Marshal()
-	h := sha256.Sum256(blob)
-
 	for _, k := range *p.keys.Load() {
-		kh := sha256.Sum256(k.Marshal())
-		if h == kh {
+		if bytes.Equal(k.Blob, blob) {
 			return k.Comment
 		}
 	}

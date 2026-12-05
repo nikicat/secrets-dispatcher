@@ -36,7 +36,7 @@ func TestHistoryEntryRoundTrip(t *testing.T) {
 		{Payload: approval.WritePayload{Object: item}, SenderInfo: sender},
 		{Payload: approval.DeletePayload{Object: item}, SenderInfo: sender},
 		{Payload: approval.UnlockPayload{Objects: approval.SecretObjects{item}}, SenderInfo: sender},
-		{Payload: approval.SSHSignPayload{Fingerprint: "SHA256:a", Comment: "me", Destination: new("host")}, SenderInfo: sender},
+		{Payload: approval.SSHSignPayload{Fingerprint: "SHA256:a", Comment: "me", Destination: "host"}, SenderInfo: sender},
 		{Payload: approval.SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}}, SenderInfo: sender},
 		approval.CommitSignRequestForTest(sender, "repo", "a.go"),
 	} {

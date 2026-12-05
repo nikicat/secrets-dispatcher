@@ -67,7 +67,7 @@ func TestDescription(t *testing.T) {
 		},
 		{
 			name:    "an SSH key with its host",
-			payload: SSHSignPayload{Fingerprint: "SHA256:a", Comment: "me@laptop", Destination: new("github.com")},
+			payload: SSHSignPayload{Fingerprint: "SHA256:a", Comment: "me@laptop", Destination: "github.com"},
 			want:    "Key: SHA256:a\nComment: me@laptop\nHost: github.com",
 		},
 		{

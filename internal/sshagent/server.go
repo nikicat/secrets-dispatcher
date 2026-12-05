@@ -73,17 +73,12 @@ func (s *Server) handleConnection(ctx context.Context, clientConn net.Conn) {
 	senderInfo := s.extractSenderInfo(clientConn)
 	senderInfo.Client = approval.ClientSSHAgent
 
-	// Resolve SSH destination from the connecting process
-	host, known := senderInfo.ConnectionPID.SSHDestination()
-	var destination *string
-	if known {
-		destination = &host
-	}
+	destination, _ := senderInfo.ConnectionPID.SSHDestination()
 
 	s.logger.Debug("new SSH agent connection",
 		"pid", senderInfo.ConnectionPID,
 		"invoker", senderInfo.InvokerName(),
-		"destination", host)
+		"destination", destination)
 
 	// Dial upstream agent
 	upstreamConn, err := s.sockets.Upstream.Dial(ctx)

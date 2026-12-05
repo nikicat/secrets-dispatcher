@@ -425,17 +425,17 @@ func TestAutoApproveRule_SearchCoversSameAttributes(t *testing.T) {
 // host.
 func TestAutoApproveRule_SSHSignCoversKeyAndHost(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
-	sign := func(fingerprint string, host *string) RequestInfo {
+	sign := func(fingerprint, host string) RequestInfo {
 		return RequestInfo{Payload: SSHSignPayload{Fingerprint: fingerprint, Destination: host}, SenderInfo: ghSender}
 	}
-	mgr.AddRuleForTest(&Request{RequestInfo: sign("SHA256:a", new("github.com"))})
+	mgr.AddRuleForTest(&Request{RequestInfo: sign("SHA256:a", "github.com")})
 
-	_, ok := mgr.CheckAutoApproveRules(sign("SHA256:a", new("github.com")))
+	_, ok := mgr.CheckAutoApproveRules(sign("SHA256:a", "github.com"))
 	assert.True(t, ok, "the same key and host")
-	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:b", new("github.com")))
+	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:b", "github.com"))
 	assert.False(t, ok, "another key")
-	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", new("evil.example")))
+	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", "evil.example"))
 	assert.False(t, ok, "another host")
-	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", nil))
+	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", ""))
 	assert.False(t, ok, "an unknown host")
 }

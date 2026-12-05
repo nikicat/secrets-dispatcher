@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"reflect"
 	"slices"
 
 	"github.com/godbus/dbus/v5"
@@ -220,8 +219,8 @@ func (s SearchScope) covers(p Payload) bool {
 type SSHSignPayload struct {
 	Fingerprint string `json:"fingerprint"`
 	Comment     string `json:"comment,omitempty"`
-	// Nil when the client did not say.
-	Destination *string `json:"destination,omitempty"`
+	// The host the client connects to. Empty when unknown.
+	Destination string `json:"destination,omitempty"`
 }
 
 func (SSHSignPayload) Type() RequestType { return RequestTypeSSHSign }
@@ -232,8 +231,8 @@ func (p SSHSignPayload) Summary() string {
 	if key == "" {
 		key = p.Fingerprint
 	}
-	if p.Destination != nil {
-		return key + " → " + *p.Destination
+	if p.Destination != "" {
+		return key + " → " + p.Destination
 	}
 	return key
 }
@@ -248,21 +247,21 @@ func (p SSHSignPayload) autoApproveScope() PayloadScope {
 
 // The signatures that an auto-approve rule covers: by its key, for its host.
 type SSHSignScope struct {
-	Fingerprint string  `json:"fingerprint"`
-	Destination *string `json:"destination,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	Destination string `json:"destination,omitempty"`
 }
 
 func (s SSHSignScope) LogValue() slog.Value {
 	attrs := []slog.Attr{slog.String("fingerprint", s.Fingerprint)}
-	if s.Destination != nil {
-		attrs = append(attrs, slog.String("destination", *s.Destination))
+	if s.Destination != "" {
+		attrs = append(attrs, slog.String("destination", s.Destination))
 	}
 	return slog.GroupValue(attrs...)
 }
 
 func (s SSHSignScope) covers(p Payload) bool {
 	sign := p.(SSHSignPayload)
-	return sign.Fingerprint == s.Fingerprint && reflect.DeepEqual(sign.Destination, s.Destination)
+	return sign.Fingerprint == s.Fingerprint && sign.Destination == s.Destination
 }
 
 // The gpg_sign requests that an auto-approve rule covers: every one from its

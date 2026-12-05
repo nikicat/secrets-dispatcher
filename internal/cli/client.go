@@ -1,4 +1,5 @@
-// Package cli provides a client for the secrets-dispatcher API.
+// Package cli lists, shows and resolves requests over the daemon's API for
+// the command line, and formats them as text or JSON.
 package cli
 
 import (

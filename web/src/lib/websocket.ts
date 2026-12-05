@@ -10,6 +10,7 @@ import type {
   TrustRule,
   WSMessage,
 } from "./types";
+import { Backoff } from "./backoff";
 
 export interface ApprovalWebSocketCallbacks {
   onSnapshot?: (
@@ -40,8 +41,7 @@ export interface ApprovalWebSocketCallbacks {
 export class ApprovalWebSocket {
   private ws: WebSocket | null = null;
   private callbacks: ApprovalWebSocketCallbacks;
-  private reconnectDelay = 1000;
-  private maxReconnectDelay = 30000;
+  private reconnectBackoff = new Backoff(1000, 30000);
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private shouldReconnect = true;
   private isConnected = false;
@@ -73,7 +73,7 @@ export class ApprovalWebSocket {
 
     this.ws.onopen = () => {
       this.isConnected = true;
-      this.reconnectDelay = 1000; // Reset on successful connection
+      this.reconnectBackoff.reset();
       this.callbacks.onConnectionChange?.(true);
     };
 
@@ -231,13 +231,7 @@ export class ApprovalWebSocket {
       if (this.shouldReconnect) {
         this.doConnect();
       }
-    }, this.reconnectDelay);
-
-    // Exponential backoff
-    this.reconnectDelay = Math.min(
-      this.reconnectDelay * 2,
-      this.maxReconnectDelay,
-    );
+    }, this.reconnectBackoff.next());
   }
 
   get connected(): boolean {

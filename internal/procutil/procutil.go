@@ -306,8 +306,8 @@ func parseSSHHost(argv []string) (string, bool) {
 
 // Returns s without its "user@" prefix.
 func stripUser(s string) string {
-	if i := strings.LastIndexByte(s, '@'); i >= 0 {
-		return s[i+1:]
+	if _, host, ok := strings.CutLast(s, "@"); ok {
+		return host
 	}
 	return s
 }

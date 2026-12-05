@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
@@ -35,9 +36,7 @@ func TestCallEnd(t *testing.T) {
 	start := func() *Call { return l.Call("Collection.CreateItem", slog.String("collection", "/col")) }
 	want := func(result string, extra map[string]any) map[string]any {
 		rec := map[string]any{"level": "INFO", "msg": "dbus_call", "client": "c", "method": "Collection.CreateItem", "result": result, "collection": "/col"}
-		for k, v := range extra {
-			rec[k] = v
-		}
+		maps.Copy(rec, extra)
 		return rec
 	}
 

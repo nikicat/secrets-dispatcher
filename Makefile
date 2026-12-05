@@ -226,10 +226,10 @@ check-go-vet:
 check-go-staticcheck:
 	go tool staticcheck -tags $(GO_TAGS) $(GO_PKGS)
 
-# gopls's own analyzers (writestring and others), which vet and staticcheck lack.
-# Fails when gopls prints a finding or exits nonzero.
+# gopls's own analyzers (writestring and others), which vet and staticcheck lack,
+# hints included. Fails when gopls prints a finding or exits nonzero.
 check-go-gopls:
-	@out=$$(GOFLAGS=-tags=$(GO_TAGS) go tool gopls check $(GO_FILES)) && [ -z "$$out" ] || { echo "$$out"; exit 1; }
+	@out=$$(GOFLAGS=-tags=$(GO_TAGS) go tool gopls check -severity=hint $(GO_FILES)) && [ -z "$$out" ] || { echo "$$out"; exit 1; }
 
 # All frontend checks (types + formatting + lint)
 check-frontend: check-frontend-fmt check-frontend-lint deps-frontend

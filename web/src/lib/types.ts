@@ -237,6 +237,10 @@ export interface SSHSignScope {
   destination?: string;
 }
 
+// A gpg_sign rule covers every gpg_sign request from its invoker, so its scope
+// has no fields (Go approval.GPGSignScope).
+export type GPGSignScope = Record<string, never>;
+
 // The requests that an auto-approve rule covers: those of its type from its
 // invoker, whose data its data scope covers (Go approval.AutoApproveScope).
 export type AutoApproveScope = { invoker_exe: Path } & (
@@ -246,7 +250,7 @@ export type AutoApproveScope = { invoker_exe: Path } & (
     }
   | { request_type: "search"; data: SearchScope }
   | { request_type: "ssh_sign"; data: SSHSignScope }
-  | { request_type: "gpg_sign"; data: Record<string, never> }
+  | { request_type: "gpg_sign"; data: GPGSignScope }
 );
 
 export type AutoApproveRule = AutoApproveScope & {

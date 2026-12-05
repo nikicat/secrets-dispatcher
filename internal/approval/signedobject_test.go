@@ -1,8 +1,6 @@
 package approval
 
 import (
-	"bufio"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -104,15 +102,6 @@ func TestSignedObject_Parse(t *testing.T) {
 	t.Run("other bytes are refused", func(t *testing.T) {
 		_, err := SignedObject("this is not a git object\n").Parse()
 		require.ErrorIs(t, err, ErrNotSignable)
-	})
-
-	t.Run("line over the bound is refused, not truncated", func(t *testing.T) {
-		data := []byte("tree 8754a964a0ce1b6c5f7a88202174955bdcd58a98\n" +
-			"\n" +
-			strings.Repeat("a", maxSignedLine+1) + "\n" +
-			"trailing line\n")
-		_, err := SignedObject(data).Parse()
-		require.ErrorIs(t, err, bufio.ErrTooLong)
 	})
 
 	t.Run("empty is refused", func(t *testing.T) {

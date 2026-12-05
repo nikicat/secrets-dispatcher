@@ -1,10 +1,8 @@
 package approval
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
-	"fmt"
 	"strings"
 )
 
@@ -16,38 +14,16 @@ type SignedObject []byte
 // approver could not be shown what they sign (ADR 0008).
 var ErrNotSignable = errors.New("signed object is not a commit, an annotated tag or a push certificate")
 
-// The longest line of a signed object that Parse reads.
-const maxSignedLine = 1 << 20
-
 // Errors with ErrNotSignable when the bytes are not a commit, an annotated tag or
-// a push certificate, and with another error when a line is longer than
-// maxSignedLine.
+// a push certificate.
 func (o SignedObject) Parse() (SignedPayload, error) {
-	scanner := bufio.NewScanner(bytes.NewReader(o))
-	scanner.Buffer(make([]byte, 0, 64*1024), maxSignedLine)
-
-	var headers, bodyLines []string
-	inBody := false
-	for scanner.Scan() {
-		line := scanner.Text()
-		if inBody {
-			bodyLines = append(bodyLines, line)
-			continue
-		}
-		if line == "" {
-			inBody = true
-			continue
-		}
-		headers = append(headers, line)
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("signed object has a line longer than %d bytes: %w", maxSignedLine, err)
-	}
-
-	if len(headers) == 0 {
+	// The headers end at the first empty line, and the message follows it.
+	head, body, _ := bytes.Cut(o, []byte("\n\n"))
+	if len(head) == 0 {
 		return nil, ErrNotSignable
 	}
-	message := strings.TrimRight(strings.Join(bodyLines, "\n"), "\n")
+	headers := strings.Split(string(head), "\n")
+	message := strings.TrimRight(string(body), "\n")
 
 	// Returns the value of the first header with the given key, as git reads
 	// a header that appears twice.

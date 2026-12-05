@@ -2,7 +2,6 @@ package approval
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -83,7 +82,6 @@ func TestGPGSignInfo_MarshalJSON_RefusesInvalidUTF8(t *testing.T) {
 func TestGPGSignInfo_UnmarshalJSON_Refuses(t *testing.T) {
 	for name, wire := range map[string]string{
 		"no commit_object": `{"kind":"commit","commit_msg":"fix"}`,
-		"oversized line":   `{"commit_object":"tree 0\n\n` + strings.Repeat("a", maxSignedLine+1) + `"}`,
 		"not a git object": `{"commit_object":"\njunk"}`,
 	} {
 		t.Run(name, func(t *testing.T) {

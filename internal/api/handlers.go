@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -144,11 +145,21 @@ func respondJSON(w http.ResponseWriter, code int, v any) error {
 	return nil
 }
 
-// Decodes the request's JSON body into the given value. When the body is not
-// valid JSON of its type, writes a 400 that names the decode error and returns
-// false.
+// The largest request body that decodeBody reads. A push certificate for many
+// refs is the largest body a client sends.
+const maxBodyBytes = 16 << 20
+
+// Decodes the request's JSON body into the given value. When the body is over
+// maxBodyBytes, writes a 413; when it is not valid JSON of its type, writes a
+// 400 that names the decode error. Returns false after either.
 func decodeBody(w http.ResponseWriter, r *http.Request, body any) bool {
-	if err := json.NewDecoder(r.Body).Decode(body); err != nil {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(body)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		writeError(w, fmt.Sprintf("request body is over %d bytes", maxBodyBytes), http.StatusRequestEntityTooLarge)
+		return false
+	case err != nil:
 		writeError(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
 		return false
 	}

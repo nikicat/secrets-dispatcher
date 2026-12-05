@@ -85,16 +85,15 @@ func TestHandleGPGSignRequest_MissingCommitObject(t *testing.T) {
 	assert.Empty(t, mgr.Pending(), "no pending request may be created")
 }
 
-// A commit object the daemon cannot parse in full is refused with 400, so the
-// prompt never shows a truncated message.
-func TestHandleGPGSignRequest_OversizedLineRejected(t *testing.T) {
+// A body over maxBodyBytes is refused with 413 before it is decoded.
+func TestHandleGPGSignRequest_OversizedBodyRejected(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
 
-	object := approval.SignedObject("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nauthor A\n\n" + strings.Repeat("a", 2<<20) + "\n")
+	object := approval.SignedObject("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nauthor A\n\n" + strings.Repeat("a", maxBodyBytes) + "\n")
 	rr := postGPGSign(t, handlers, `{"gpg_sign_info":{"repo_name":"myrepo","key_id":"ABCD1234","commit_object":`+jsonString(t, object)+`}}`)
 
-	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rr.Code)
 	assert.Empty(t, mgr.Pending(), "no pending request may be created")
 }
 

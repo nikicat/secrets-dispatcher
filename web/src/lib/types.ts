@@ -23,31 +23,37 @@ export interface ProcessInfo {
 }
 
 export interface SenderInfo {
-  sender?: string; // absent when the request did not come over D-Bus
+  // Absent when the request did not come over D-Bus.
+  sender?: string;
   pid: number;
-  uid?: number; // absent when the bus could not report it
-  invoker_name: string; // invoker process comm, empty without a /proc chain; spoofable
-  systemd_unit?: string; // real systemd unit (authoritative)
+  // Absent when the bus could not report it.
+  uid?: number;
+  // The invoker's process name, empty without a /proc chain. It is for display
+  // only, since the process can choose it.
+  invoker_name: string;
+  // The systemd unit of the process, which the process cannot choose.
+  systemd_unit?: string;
   process_chain?: ProcessInfo[];
 }
 
-export interface GPGSignInfo {
+// What a gpg_sign request signs: a commit, an annotated tag or a signed push.
+// author holds the author, the tagger or the pusher, and commit_msg the commit
+// message, the tag message or the pushed ref updates.
+export type GPGSignInfo = {
   repo_name: string;
-  // What kind of object is being signed. git routes commits, annotated tags,
-  // and signed-push certificates through the same signer. author holds the
-  // author/tagger/pusher and commit_msg holds the commit message / tag message
-  // / pushed ref-updates; the kind-specific fields below carry the rest.
-  kind: "commit" | "tag" | "push";
   commit_msg: string;
   author: string;
   committer: string;
   key_id: string;
   changed_files: string[];
   parent_hash?: string;
-  tag_name?: string; // tag only
-  target?: string; // tag only: the tagged object hash
-  pushee?: string; // push only: destination URL
-}
+} & (
+  | { kind: "commit" }
+  // target is the hash of the tagged object.
+  | { kind: "tag"; tag_name?: string; target?: string }
+  // pushee is the URL pushed to.
+  | { kind: "push"; pushee?: string }
+);
 
 // The data of each type of request (Go approval.*Payload).
 export interface GetSecretPayload {
@@ -221,14 +227,13 @@ export type RuleAction = "approve" | "ignore" | "deny";
 export interface TrustRule {
   name?: string;
   action: RuleAction;
-  request_types?: string[];
+  request_types?: RequestType[];
   process?: ProcessMatcher;
   client: Glob;
   secret?: SecretMatcher;
   search_attributes?: Record<string, Glob>;
 }
 
-// WebSocket message types
 export type WSMessage =
   | WSSnapshotMessage
   | WSRequestCreatedMessage

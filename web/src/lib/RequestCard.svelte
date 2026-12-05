@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { PendingRequest } from "./types";
+  import type { Choice, PendingRequest } from "./types";
   import { autoApproveScope, secretObjects, typeLabel } from "./payload";
   import { approve, approveAndAutoApprove, deny, ApiError } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
@@ -13,7 +13,8 @@
 
   let { request, onAction, autoApproveDurationSeconds }: Props = $props();
 
-  let loading = $state<"approve" | "approve_auto" | "deny" | null>(null);
+  // The choice whose call is running.
+  let loading = $state<Choice["id"] | null>(null);
 
   function formatDurationShort(seconds: number): string {
     const m = Math.floor(seconds / 60);
@@ -62,57 +63,38 @@
     return () => clearInterval(interval);
   });
 
-  async function handleApprove() {
-    loading = "approve";
+  // Sends the choice through call, and shows the API's message, or fallback,
+  // when it fails.
+  async function choose(
+    choice: Choice["id"],
+    call: (id: string) => Promise<unknown>,
+    fallback: string,
+  ) {
+    loading = choice;
     error = null;
     try {
-      await approve(request.id);
+      await call(request.id);
       onAction();
     } catch (e) {
-      if (e instanceof ApiError) {
-        error = e.message;
-      } else {
-        error = "Failed to approve";
-      }
-    } finally {
-      loading = null;
-    }
-  }
-
-  async function handleApproveAndAutoApprove() {
-    loading = "approve_auto";
-    error = null;
-    try {
-      await approveAndAutoApprove(request.id);
-      onAction();
-    } catch (e) {
-      if (e instanceof ApiError) {
-        error = e.message;
-      } else {
-        error = "Failed to approve";
-      }
-    } finally {
-      loading = null;
-    }
-  }
-
-  async function handleDeny() {
-    loading = "deny";
-    error = null;
-    try {
-      await deny(request.id);
-      onAction();
-    } catch (e) {
-      if (e instanceof ApiError) {
-        error = e.message;
-      } else {
-        error = "Failed to deny";
-      }
+      error = e instanceof ApiError ? e.message : fallback;
     } finally {
       loading = null;
     }
   }
 </script>
+
+{#snippet attributesTable(attributes: Record<string, string>)}
+  <table class="attributes-table">
+    <tbody>
+      {#each Object.entries(attributes) as [key, value]}
+        <tr>
+          <td class="attr-key">{key}</td>
+          <td class="attr-value">{value}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+{/snippet}
 
 <div class="card card--{request.type}">
   <div class="card-header">
@@ -147,16 +129,7 @@
     <div class="search-criteria">
       <h4>Search Criteria</h4>
       {#if Object.keys(request.data.attributes ?? {}).length > 0}
-        <table class="attributes-table">
-          <tbody>
-            {#each Object.entries(request.data.attributes ?? {}) as [key, value]}
-              <tr>
-                <td class="attr-key">{key}</td>
-                <td class="attr-value">{value}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+        {@render attributesTable(request.data.attributes ?? {})}
       {:else}
         <p class="no-criteria">No search criteria specified</p>
       {/if}
@@ -238,26 +211,11 @@
   {:else if request.type === "ssh_sign"}
     <div class="items">
       <h4>Key to Sign With</h4>
-      <table class="attributes-table">
-        <tbody>
-          <tr>
-            <td class="attr-key">key</td>
-            <td class="attr-value"
-              >{request.data.comment || request.data.fingerprint}</td
-            >
-          </tr>
-          <tr>
-            <td class="attr-key">fingerprint</td>
-            <td class="attr-value">{request.data.fingerprint}</td>
-          </tr>
-          {#if request.data.destination}
-            <tr>
-              <td class="attr-key">host</td>
-              <td class="attr-value">{request.data.destination}</td>
-            </tr>
-          {/if}
-        </tbody>
-      </table>
+      {@render attributesTable({
+        key: request.data.comment || request.data.fingerprint,
+        fingerprint: request.data.fingerprint,
+        ...(request.data.destination ? { host: request.data.destination } : {}),
+      })}
     </div>
   {:else}
     <div class="items">
@@ -312,16 +270,7 @@
             </button>
           </div>
           {#if item.attributes && Object.keys(item.attributes).length > 0}
-            <table class="attributes-table">
-              <tbody>
-                {#each Object.entries(item.attributes) as [key, value]}
-                  <tr>
-                    <td class="attr-key">{key}</td>
-                    <td class="attr-value">{value}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+            {@render attributesTable(item.attributes)}
           {/if}
         </div>
       {/each}
@@ -335,7 +284,7 @@
   <div class="actions">
     <button
       class="btn-approve"
-      onclick={handleApprove}
+      onclick={() => choose("approve", approve, "Failed to approve")}
       disabled={loading !== null}
     >
       {#if loading === "approve"}
@@ -347,20 +296,25 @@
     {#if autoApproveScope(request)}
       <button
         class="btn-approve-auto"
-        onclick={handleApproveAndAutoApprove}
+        onclick={() =>
+          choose("auto_approve", approveAndAutoApprove, "Failed to approve")}
         disabled={loading !== null}
         title="Approve and auto-approve similar requests for {formatDurationShort(
           autoApproveDurationSeconds,
         )}"
       >
-        {#if loading === "approve_auto"}
+        {#if loading === "auto_approve"}
           Approving...
         {:else}
           Approve {formatDurationShort(autoApproveDurationSeconds)}
         {/if}
       </button>
     {/if}
-    <button class="btn-deny" onclick={handleDeny} disabled={loading !== null}>
+    <button
+      class="btn-deny"
+      onclick={() => choose("deny", deny, "Failed to deny")}
+      disabled={loading !== null}
+    >
       {#if loading === "deny"}
         Denying...
       {:else}

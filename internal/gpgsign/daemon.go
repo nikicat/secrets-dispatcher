@@ -58,7 +58,7 @@ func NewDaemonClient(socketPath unixsock.Path, token config.AuthToken) *DaemonCl
 
 // Opens the daemon's event WebSocket. The caller closes it.
 func (c *DaemonClient) DialWebSocket(ctx context.Context) (*websocket.Conn, error) {
-	conn, err := c.api.DialWebSocket(ctx, "/api/v1/ws")
+	conn, err := c.api.DialWebSocket(ctx, apiclient.PathWS)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (c *DaemonClient) DialWebSocket(ctx context.Context) (*websocket.Conn, erro
 // Files the given sign info as a gpg-sign request with the daemon, and returns
 // the request's ID without waiting for its resolution, unlike SignRemote.
 func (c *DaemonClient) PostSigningRequest(ctx context.Context, info *approval.GPGSignInfo) (approval.RequestID, error) {
-	result, err := apiclient.PostJSON[SignRequest, SignResponse](ctx, c.api, "/api/v1/gpg-sign/request", SignRequest{GPGSignInfo: info})
+	result, err := apiclient.PostJSON[SignRequest, SignResponse](ctx, c.api, apiclient.PathGPGSign, SignRequest{GPGSignInfo: info})
 	if err != nil {
 		return "", err
 	}
@@ -82,7 +82,7 @@ func (c *DaemonClient) PostSigningRequest(ctx context.Context, info *approval.GP
 // Cancels the pending request with the given ID. Errors when the daemon is
 // unreachable or does not cancel it.
 func (c *DaemonClient) CancelSigningRequest(ctx context.Context, requestID approval.RequestID) error {
-	if err := c.api.PostAction(ctx, requestID, "cancel"); err != nil {
+	if err := c.api.PostAction(ctx, requestID, apiclient.ActionCancel); err != nil {
 		return fmt.Errorf("cancel signing request: %w", err)
 	}
 	return nil

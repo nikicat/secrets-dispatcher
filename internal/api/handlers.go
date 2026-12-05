@@ -2,8 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
@@ -36,13 +36,7 @@ func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
 	}
 }
 
-// HandleStatus handles GET /api/v1/status.
 func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
 	writeJSON(w, StatusResponse{
 		Running:      true,
 		Clients:      h.clientProvider.Clients(),
@@ -50,128 +44,51 @@ func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// HandlePendingList handles GET /api/v1/pending.
 func (h *Handlers) HandlePendingList(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	resp := PendingListResponse{Requests: pendingRequests(h.resolver.Manager)}
-	writeJSON(w, resp)
+	writeJSON(w, PendingListResponse{Requests: pendingRequests(h.resolver.Manager)})
 }
 
-// HandleApprove handles POST /api/v1/pending/{id}/approve.
 func (h *Handlers) HandleApprove(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	id := extractRequestID(r.URL.Path, "/api/v1/pending/", "/approve")
-	if id == "" {
-		writeError(w, "invalid request path", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.resolver.Approve(id); err != nil {
-		if err == approval.ErrNotFound {
-			writeError(w, "request not found or expired", http.StatusNotFound)
-			return
-		}
-		writeError(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	writeJSON(w, ActionResponse{Status: ActionApproved})
+	resolvePending(w, r, h.resolver.Approve, ActionApproved)
 }
 
-// HandleApproveAndAutoApprove handles POST /api/v1/pending/{id}/approve-and-auto-approve.
 func (h *Handlers) HandleApproveAndAutoApprove(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	id := extractRequestID(r.URL.Path, "/api/v1/pending/", "/approve-and-auto-approve")
-	if id == "" {
-		writeError(w, "invalid request path", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.resolver.ApproveAndAutoApprove(id); err != nil {
-		if err == approval.ErrNotFound {
-			writeError(w, "request not found or expired", http.StatusNotFound)
-			return
-		}
-		if err == approval.ErrNotAutoApprovable {
-			writeError(w, err.Error(), http.StatusUnprocessableEntity)
-			return
-		}
-		writeError(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	writeJSON(w, ActionResponse{Status: ActionApproved})
+	resolvePending(w, r, h.resolver.ApproveAndAutoApprove, ActionApproved)
 }
 
-// HandleDeny handles POST /api/v1/pending/{id}/deny.
 func (h *Handlers) HandleDeny(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	id := extractRequestID(r.URL.Path, "/api/v1/pending/", "/deny")
-	if id == "" {
-		writeError(w, "invalid request path", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.resolver.Deny(id); err != nil {
-		if err == approval.ErrNotFound {
-			writeError(w, "request not found or expired", http.StatusNotFound)
-			return
-		}
-		writeError(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	writeJSON(w, ActionResponse{Status: ActionDenied})
+	resolvePending(w, r, h.resolver.Deny, ActionDenied)
 }
 
-// HandleCancel handles POST /api/v1/pending/{id}/cancel.
 func (h *Handlers) HandleCancel(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	id := extractRequestID(r.URL.Path, "/api/v1/pending/", "/cancel")
-	if id == "" {
-		writeError(w, "invalid request path", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.resolver.Manager.Cancel(id); err != nil {
-		if err == approval.ErrNotFound {
-			writeError(w, "request not found or expired", http.StatusNotFound)
-			return
-		}
-		writeError(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	writeJSON(w, ActionResponse{Status: ActionCancelled})
+	resolvePending(w, r, h.resolver.Manager.Cancel, ActionCancelled)
 }
 
-// HandleAutoApproveList handles GET /api/v1/auto-approve.
-func (h *Handlers) HandleAutoApproveList(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
+// Runs resolve on the pending request that the path names, and writes status or
+// the error.
+func resolvePending(w http.ResponseWriter, r *http.Request, resolve func(approval.RequestID) error, status ActionStatus) {
+	if err := resolve(approval.RequestID(r.PathValue("id"))); err != nil {
+		writeResolveError(w, err, "request not found or expired")
 		return
 	}
+	writeJSON(w, ActionResponse{Status: status})
+}
 
+// Writes the response for an error of the approval manager: 404 with notFound
+// when the request or rule is gone, 422 when it cannot earn a rule, and 500
+// otherwise.
+func writeResolveError(w http.ResponseWriter, err error, notFound string) {
+	switch {
+	case errors.Is(err, approval.ErrNotFound):
+		writeError(w, notFound, http.StatusNotFound)
+	case errors.Is(err, approval.ErrNotAutoApprovable):
+		writeError(w, err.Error(), http.StatusUnprocessableEntity)
+	default:
+		writeError(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (h *Handlers) HandleAutoApproveList(w http.ResponseWriter, r *http.Request) {
 	rules := h.resolver.Manager.ListAutoApproveRules()
 	if rules == nil {
 		rules = []approval.AutoApproveRule{}
@@ -179,78 +96,31 @@ func (h *Handlers) HandleAutoApproveList(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, rules)
 }
 
-// HandleAutoApproveCreate handles POST /api/v1/auto-approve.
+// Adds a rule from the cancelled request that the body names.
 func (h *Handlers) HandleAutoApproveCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		RequestID approval.RequestID `json:"request_id"`
 	}
-	if !decodePost(w, r, &req) {
+	if !decodeBody(w, r, &req) {
 		return
 	}
-
 	if err := h.resolver.AddRuleFromCancelled(req.RequestID); err != nil {
-		if err == approval.ErrNotFound {
-			writeError(w, "cancelled request not found", http.StatusNotFound)
-			return
-		}
-		if err == approval.ErrNotAutoApprovable {
-			writeError(w, err.Error(), http.StatusUnprocessableEntity)
-			return
-		}
-		writeError(w, err.Error(), http.StatusInternalServerError)
+		writeResolveError(w, err, "cancelled request not found")
 		return
 	}
-
 	writeJSON(w, ActionResponse{Status: ActionCreated})
 }
 
-// HandleAutoApproveDelete handles DELETE /api/v1/auto-approve/{id}.
 func (h *Handlers) HandleAutoApproveDelete(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
+	if err := h.resolver.Manager.RemoveAutoApproveRule(approval.AutoApproveRuleID(r.PathValue("id"))); err != nil {
+		writeResolveError(w, err, "rule not found")
 		return
 	}
-
-	id := approval.AutoApproveRuleID(strings.TrimPrefix(r.URL.Path, "/api/v1/auto-approve/"))
-	if id == "" || strings.Contains(string(id), "/") {
-		writeError(w, "invalid rule ID", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.resolver.Manager.RemoveAutoApproveRule(id); err != nil {
-		if err == approval.ErrNotFound {
-			writeError(w, "rule not found", http.StatusNotFound)
-			return
-		}
-		writeError(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
 	writeJSON(w, ActionResponse{Status: ActionDeleted})
 }
 
-// HandleLog handles GET /api/v1/log.
 func (h *Handlers) HandleLog(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	resp := HistoryResponse{Entries: historyEntries(h.resolver.Manager)}
-	writeJSON(w, resp)
-}
-
-// extractRequestID extracts the request ID from a path like /api/v1/pending/{id}/action.
-func extractRequestID(path, prefix, suffix string) approval.RequestID {
-	if !strings.HasPrefix(path, prefix) || !strings.HasSuffix(path, suffix) {
-		return ""
-	}
-	id := path[len(prefix) : len(path)-len(suffix)]
-	// Basic validation - should be non-empty and not contain slashes
-	if id == "" || strings.Contains(id, "/") {
-		return ""
-	}
-	return approval.RequestID(id)
+	writeJSON(w, HistoryResponse{Entries: historyEntries(h.resolver.Manager)})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -276,12 +146,9 @@ func respondJSON(w http.ResponseWriter, code int, v any) error {
 	return nil
 }
 
-// Decodes a POSTed JSON body into body, or writes the error response and returns false.
-func decodePost(w http.ResponseWriter, r *http.Request, body any) bool {
-	if r.Method != http.MethodPost {
-		writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		return false
-	}
+// Decodes the request's JSON body into body, or writes the error response and
+// returns false.
+func decodeBody(w http.ResponseWriter, r *http.Request, body any) bool {
 	if err := json.NewDecoder(r.Body).Decode(body); err != nil {
 		writeError(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
 		return false
@@ -289,10 +156,10 @@ func decodePost(w http.ResponseWriter, r *http.Request, body any) bool {
 	return true
 }
 
-// HandleAuth handles POST /api/v1/auth for JWT to session cookie exchange.
+// Exchanges a JWT for a session cookie.
 func (h *Handlers) HandleAuth(w http.ResponseWriter, r *http.Request) {
 	var req AuthRequest
-	if !decodePost(w, r, &req) {
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -322,8 +189,7 @@ func (h *Handlers) HandleAuth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, ActionResponse{Status: ActionAuthenticated})
 }
 
-// HandleTestInjectHistory handles POST /api/v1/test/history for injecting test history entries.
-// Only available when test mode is enabled.
+// Adds a history entry. Answers 404 unless test mode is on.
 func (h *Handlers) HandleTestInjectHistory(w http.ResponseWriter, r *http.Request) {
 	if !h.testMode {
 		writeError(w, "not found", http.StatusNotFound)
@@ -331,7 +197,7 @@ func (h *Handlers) HandleTestInjectHistory(w http.ResponseWriter, r *http.Reques
 	}
 
 	var entry HistoryEntry
-	if !decodePost(w, r, &entry) {
+	if !decodeBody(w, r, &entry) {
 		return
 	}
 

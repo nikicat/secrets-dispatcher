@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -69,53 +69,35 @@ func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 func newRouter(handlers *Handlers, ws *WSHandler, auth *Auth) http.Handler {
 	rootMux := http.NewServeMux()
 
-	// API routes that require auth
 	apiMux := http.NewServeMux()
-	apiMux.HandleFunc("/api/v1/status", handlers.HandleStatus)
-	apiMux.HandleFunc("/api/v1/pending", handlers.HandlePendingList)
-	apiMux.HandleFunc("/api/v1/log", handlers.HandleLog)
-	apiMux.HandleFunc("/api/v1/ws", ws.HandleWS)
-	apiMux.HandleFunc("/api/v1/test/history", handlers.HandleTestInjectHistory)
-	apiMux.HandleFunc("/api/v1/gpg-sign/request", handlers.HandleGPGSignRequest)
-	apiMux.HandleFunc("/api/v1/auto-approve", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			handlers.HandleAutoApproveList(w, r)
-		case http.MethodPost:
-			handlers.HandleAutoApproveCreate(w, r)
-		default:
-			writeError(w, "method not allowed", http.StatusMethodNotAllowed)
-		}
-	})
-	apiMux.HandleFunc("/api/v1/auto-approve/", handlers.HandleAutoApproveDelete)
+	handlers.register(apiMux)
+	apiMux.HandleFunc("GET "+apiclient.PathWS, ws.HandleWS)
 
-	// Routes with path parameters need pattern matching
-	apiMux.HandleFunc("/api/v1/pending/", func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
-		switch {
-		case strings.HasSuffix(path, "/approve-and-auto-approve"):
-			handlers.HandleApproveAndAutoApprove(w, r)
-		case strings.HasSuffix(path, "/approve"):
-			handlers.HandleApprove(w, r)
-		case strings.HasSuffix(path, "/deny"):
-			handlers.HandleDeny(w, r)
-		case strings.HasSuffix(path, "/cancel"):
-			handlers.HandleCancel(w, r)
-		default:
-			writeError(w, "not found", http.StatusNotFound)
-		}
-	})
-
-	// Auth endpoint (no auth required - it's how you get auth)
-	rootMux.HandleFunc("/api/v1/auth", handlers.HandleAuth)
-
-	// All other API routes require auth
+	rootMux.HandleFunc("POST "+apiclient.PathAuth, handlers.HandleAuth)
 	rootMux.Handle("/api/", auth.Middleware(apiMux))
-
-	// Static files (no auth required)
 	rootMux.Handle("/", NewSPAHandler())
 
 	return rootMux
+}
+
+// Registers the API's routes that need auth on mux, all but the WebSocket.
+func (h *Handlers) register(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+apiclient.PathStatus, h.HandleStatus)
+	mux.HandleFunc("GET "+apiclient.PathPending, h.HandlePendingList)
+	mux.HandleFunc("GET "+apiclient.PathLog, h.HandleLog)
+	mux.HandleFunc("POST "+apiclient.PathTestHistory, h.HandleTestInjectHistory)
+	mux.HandleFunc("POST "+apiclient.PathGPGSign, h.HandleGPGSignRequest)
+	mux.HandleFunc("GET "+apiclient.PathAutoApprove, h.HandleAutoApproveList)
+	mux.HandleFunc("POST "+apiclient.PathAutoApprove, h.HandleAutoApproveCreate)
+	mux.HandleFunc("DELETE "+apiclient.PathAutoApprove+"/{id}", h.HandleAutoApproveDelete)
+	for action, handle := range map[apiclient.Action]http.HandlerFunc{
+		apiclient.ActionApprove:               h.HandleApprove,
+		apiclient.ActionApproveAndAutoApprove: h.HandleApproveAndAutoApprove,
+		apiclient.ActionDeny:                  h.HandleDeny,
+		apiclient.ActionCancel:                h.HandleCancel,
+	} {
+		mux.HandleFunc("POST "+apiclient.ActionPath("{id}", action), handle)
+	}
 }
 
 // Opens the API socket in dir and serves the API on it in the background.

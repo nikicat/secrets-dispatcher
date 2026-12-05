@@ -76,11 +76,11 @@ func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, gpgsign.SignResponse{RequestID: id})
 }
 
-// Decodes a gpg-sign request body. Errors as decodePost does, and with 400
+// Decodes a gpg-sign request body. Errors as decodeBody does, and with 400
 // when the body has no gpg_sign_info.
 func decodeSignRequest(w http.ResponseWriter, r *http.Request) (*approval.GPGSignInfo, bool) {
 	var body gpgsign.SignRequest
-	if !decodePost(w, r, &body) {
+	if !decodeBody(w, r, &body) {
 		return nil, false
 	}
 	if body.GPGSignInfo == nil {

@@ -52,6 +52,14 @@ func decodeResponse[T any](t *testing.T, rr *httptest.ResponseRecorder, wantStat
 	return body
 }
 
+// Serves req through the routes that handlers register, as the server does
+// behind its auth.
+func serveAPI(handlers *Handlers, rr *httptest.ResponseRecorder, req *http.Request) {
+	mux := http.NewServeMux()
+	handlers.register(mux)
+	mux.ServeHTTP(rr, req)
+}
+
 // testHandlers creates handlers with a test auth for use in tests.
 func testHandlers(t *testing.T, mgr *approval.Manager) *Handlers {
 	t.Helper()
@@ -111,7 +119,7 @@ func TestHandleStatus(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleStatus(rr, req)
+	serveAPI(handlers, rr, req)
 
 	resp := decodeResponse[StatusResponse](t, rr, http.StatusOK)
 
@@ -128,7 +136,7 @@ func TestHandleStatus_WrongMethod(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/status", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleStatus(rr, req)
+	serveAPI(handlers, rr, req)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
@@ -139,7 +147,7 @@ func TestHandlePendingList_Empty(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandlePendingList(rr, req)
+	serveAPI(handlers, rr, req)
 
 	resp := decodeResponse[PendingListResponse](t, rr, http.StatusOK)
 
@@ -155,7 +163,7 @@ func TestHandlePendingList_WithRequests(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandlePendingList(rr, req)
+	serveAPI(handlers, rr, req)
 
 	resp := decodeResponse[PendingListResponse](t, rr, http.StatusOK)
 
@@ -176,7 +184,7 @@ func TestHandleApprove_Success(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/approve", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleApprove(rr, req)
+	serveAPI(handlers, rr, req)
 
 	resp := decodeResponse[ActionResponse](t, rr, http.StatusOK)
 
@@ -191,7 +199,7 @@ func TestHandleApprove_NotFound(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/nonexistent-id/approve", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleApprove(rr, req)
+	serveAPI(handlers, rr, req)
 
 	assertErrorBody(t, rr, http.StatusNotFound, "request not found or expired")
 }
@@ -202,7 +210,7 @@ func TestHandleApprove_WrongMethod(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending/some-id/approve", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleApprove(rr, req)
+	serveAPI(handlers, rr, req)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
@@ -216,7 +224,7 @@ func TestHandleDeny_Success(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/deny", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleDeny(rr, req)
+	serveAPI(handlers, rr, req)
 
 	resp := decodeResponse[ActionResponse](t, rr, http.StatusOK)
 
@@ -234,7 +242,7 @@ func TestHandleCancel_Success(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/cancel", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleCancel(rr, req)
+	serveAPI(handlers, rr, req)
 
 	resp := decodeResponse[ActionResponse](t, rr, http.StatusOK)
 
@@ -247,7 +255,7 @@ func TestHandleCancel_NotFound(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/nonexistent-id/cancel", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleCancel(rr, req)
+	serveAPI(handlers, rr, req)
 
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 }
@@ -258,7 +266,7 @@ func TestHandleCancel_WrongMethod(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/pending/some-id/cancel", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleCancel(rr, req)
+	serveAPI(handlers, rr, req)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
@@ -269,7 +277,7 @@ func TestHandleLog_Empty(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/log", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleLog(rr, req)
+	serveAPI(handlers, rr, req)
 
 	resp := decodeResponse[HistoryResponse](t, rr, http.StatusOK)
 
@@ -289,7 +297,7 @@ func TestHandleLog_WithHistory(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/log", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleLog(rr, req)
+	serveAPI(handlers, rr, req)
 
 	resp := decodeResponse[HistoryResponse](t, rr, http.StatusOK)
 
@@ -299,29 +307,6 @@ func TestHandleLog_WithHistory(t *testing.T) {
 	assert.Equal(t, approval.ResolutionApproved, entry.Resolution)
 	assert.Equal(t, pending.ID, entry.Request.ID)
 	assert.Equal(t, testClient, entry.Request.Requester.SenderInfo().Client)
-}
-
-func TestExtractRequestID(t *testing.T) {
-	tests := []struct {
-		path     string
-		prefix   string
-		suffix   string
-		expected approval.RequestID
-	}{
-		{"/api/v1/pending/abc123/approve", "/api/v1/pending/", "/approve", "abc123"},
-		{"/api/v1/pending/abc123/deny", "/api/v1/pending/", "/deny", "abc123"},
-		{"/api/v1/pending/550e8400-e29b-41d4-a716-446655440000/approve", "/api/v1/pending/", "/approve", "550e8400-e29b-41d4-a716-446655440000"},
-		{"/wrong/prefix/abc123/approve", "/api/v1/pending/", "/approve", ""},
-		{"/api/v1/pending/abc123/wrong", "/api/v1/pending/", "/approve", ""},
-		{"/api/v1/pending//approve", "/api/v1/pending/", "/approve", ""},
-		{"/api/v1/pending/a/b/c/approve", "/api/v1/pending/", "/approve", ""}, // contains slash
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.path, func(t *testing.T) {
-			assert.Equal(t, tc.expected, extractRequestID(tc.path, tc.prefix, tc.suffix))
-		})
-	}
 }
 
 func TestWriteJSON(t *testing.T) {

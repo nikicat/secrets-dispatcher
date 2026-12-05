@@ -87,13 +87,13 @@ type HistoryResponse struct {
 
 // Returns every pending request.
 func (c *Client) Pending(ctx context.Context) ([]PendingEntry, error) {
-	result, err := apiclient.GetJSON[PendingResponse](ctx, c.api, "/api/v1/pending")
+	result, err := apiclient.GetJSON[PendingResponse](ctx, c.api, apiclient.PathPending)
 	return result.Requests, err
 }
 
 // Returns the resolved requests.
 func (c *Client) History(ctx context.Context) ([]HistoryEntry, error) {
-	result, err := apiclient.GetJSON[HistoryResponse](ctx, c.api, "/api/v1/log")
+	result, err := apiclient.GetJSON[HistoryResponse](ctx, c.api, apiclient.PathLog)
 	return result.Entries, err
 }
 
@@ -137,9 +137,9 @@ type Approve struct{}
 // Denies a pending request.
 type Deny struct{}
 
-func (Approve) action() apiclient.Action        { return "approve" }
+func (Approve) action() apiclient.Action        { return apiclient.ActionApprove }
 func (Approve) resolution() approval.Resolution { return approval.ResolutionApproved }
-func (Deny) action() apiclient.Action           { return "deny" }
+func (Deny) action() apiclient.Action           { return apiclient.ActionDeny }
 func (Deny) resolution() approval.Resolution    { return approval.ResolutionDenied }
 
 // Resolves the pending request that the given prefix names with the given

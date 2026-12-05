@@ -20,9 +20,33 @@ type Credential interface {
 	Authorize(h http.Header)
 }
 
-// The last segment of a pending request's route that acts on it, such as
-// "approve" or "cancel".
+// The API's routes, which the server and its clients share.
+const (
+	PathStatus      = "/api/v1/status"
+	PathPending     = "/api/v1/pending"
+	PathLog         = "/api/v1/log"
+	PathWS          = "/api/v1/ws"
+	PathAuth        = "/api/v1/auth"
+	PathGPGSign     = "/api/v1/gpg-sign/request"
+	PathAutoApprove = "/api/v1/auto-approve"
+	PathTestHistory = "/api/v1/test/history"
+)
+
+// The last segment of a pending request's route that acts on it.
 type Action string
+
+const (
+	ActionApprove               Action = "approve"
+	ActionApproveAndAutoApprove Action = "approve-and-auto-approve"
+	ActionDeny                  Action = "deny"
+	ActionCancel                Action = "cancel"
+)
+
+// Returns the path of the given action on the pending request with the given
+// ID.
+func ActionPath(id approval.RequestID, action Action) string {
+	return PathPending + "/" + string(id) + "/" + string(action)
+}
 
 // The root URL of an HTTP server, such as "http://127.0.0.1:8484", with no
 // trailing slash.
@@ -132,7 +156,7 @@ func decode[Answer any](resp *http.Response) (Answer, error) {
 // POSTs the given action on the pending request with the given ID. Errors as
 // Client.do does.
 func (c Client) PostAction(ctx context.Context, id approval.RequestID, action Action) error {
-	resp, err := c.do(ctx, http.MethodPost, "/api/v1/pending/"+string(id)+"/"+string(action), nil)
+	resp, err := c.do(ctx, http.MethodPost, ActionPath(id, action), nil)
 	if err != nil {
 		return err
 	}

@@ -108,7 +108,7 @@ func TestHandleGPGSignRequest_WrongMethod(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/gpg-sign/request", nil)
 	rr := httptest.NewRecorder()
 
-	handlers.HandleGPGSignRequest(rr, req)
+	serveAPI(handlers, rr, req)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
@@ -122,7 +122,7 @@ func TestHandleGPGSignRequest_KeyIDVisibleInPendingList(t *testing.T) {
 
 	pendingReq := httptest.NewRequest(http.MethodGet, "/api/v1/pending", nil)
 	pendingRR := httptest.NewRecorder()
-	handlers.HandlePendingList(pendingRR, pendingReq)
+	serveAPI(handlers, pendingRR, pendingReq)
 
 	resp := decodeResponse[PendingListResponse](t, pendingRR, http.StatusOK)
 	require.Len(t, resp.Requests, 1)

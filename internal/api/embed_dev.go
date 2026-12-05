@@ -4,5 +4,5 @@ package api
 
 import "embed"
 
-// WebAssets is empty in dev mode — frontend is served externally (e.g., Vite dev server).
+// Empty in dev builds, where the Vite dev server serves the frontend.
 var WebAssets embed.FS

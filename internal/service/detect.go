@@ -39,8 +39,8 @@ type Owner struct {
 // Returns the executable of a process. Replaced in tests.
 var exeOf = procutil.PID.Exe
 
-// exeToKind maps a Secret Service daemon binary name to its provider kind.
-// Exact names, deliberately: matching on globs would misclassify wrappers.
+// The provider kind of each Secret Service daemon by its binary's name. The
+// names are exact, since a glob would misclassify wrappers.
 var exeToKind = map[string]ProviderKind{
 	"gnome-keyring-daemon": ProviderGnomeKeyring,
 	"gopass-secret":        ProviderGopass, // runs `gopass-secret service`

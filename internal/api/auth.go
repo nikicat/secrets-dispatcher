@@ -60,8 +60,8 @@ func NewAuth(dir config.StateDir) (*Auth, error) {
 	return newAuth(token), nil
 }
 
-// Middleware returns an HTTP middleware that checks for valid auth.
-// Supports both Bearer token (Authorization header) and session cookie.
+// Wraps the given handler so that it serves only authenticated requests, by a
+// Bearer token or a session cookie.
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch err := a.checkRequest(r); {
@@ -116,7 +116,7 @@ func LoadAuth(dir config.StateDir) (*Auth, error) {
 	return newAuth(token), nil
 }
 
-// GenerateLoginURL creates a login URL with an embedded JWT.
+// Returns a login URL on the given address that carries a fresh JWT.
 func (a *Auth) GenerateLoginURL(addr config.ListenAddr) (string, error) {
 	jwt, err := a.GenerateJWT()
 	if err != nil {
@@ -125,7 +125,7 @@ func (a *Auth) GenerateLoginURL(addr config.ListenAddr) (string, error) {
 	return addr.LoginURL(jwt), nil
 }
 
-// ValidateSession checks if the session cookie names a live server-side session.
+// Checks whether the request's session cookie names a live server-side session.
 func (a *Auth) ValidateSession(r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil || cookie.Value == "" {

@@ -14,7 +14,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
-// Server is the HTTP API server.
+// The HTTP server of the API and the web UI.
 type Server struct {
 	httpServer *http.Server
 	handlers   *Handlers
@@ -128,7 +128,7 @@ func (s *Server) Start() error {
 	return nil
 }
 
-// Addr returns the address the server is listening on.
+// Returns the address that the server listens on.
 func (s *Server) Addr() config.ListenAddr {
 	return config.ListenAddr(s.listener.Addr().String())
 }
@@ -146,7 +146,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// WSHandler returns the WebSocket handler for broadcasting client events.
+// Returns the handler that broadcasts events to WebSocket clients.
 func (s *Server) WSHandler() *WSHandler {
 	return s.wsHandler
 }

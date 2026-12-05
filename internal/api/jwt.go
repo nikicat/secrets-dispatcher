@@ -15,7 +15,7 @@ import (
 // How long a login link from GenerateLoginURL stays valid.
 const LoginLinkLifetime = 5 * time.Minute
 
-// jwtHeader is the standard JWT header for HS256.
+// The JWT header for HS256.
 type jwtHeader struct {
 	Alg string `json:"alg"`
 	Typ string `json:"typ"`
@@ -69,8 +69,7 @@ func (a *Auth) GenerateJWT() (string, error) {
 	return signingInput + "." + signature, nil
 }
 
-// ValidateJWT validates a JWT and returns the claims if valid.
-// Returns an error if the JWT is invalid or expired.
+// Returns the claims of the given JWT. Errors when it is invalid or expired.
 func (a *Auth) ValidateJWT(tokenString string) (*jwtClaims, error) {
 	parts := strings.Split(tokenString, ".")
 	if len(parts) != 3 {
@@ -127,7 +126,7 @@ func (a *Auth) ValidateJWT(tokenString string) (*jwtClaims, error) {
 	return &claims, nil
 }
 
-// sign creates an HMAC-SHA256 signature using the auth token as the secret.
+// Returns the HMAC-SHA256 of the given data, keyed with the auth token.
 func (a *Auth) sign(data string) string {
 	h := hmac.New(sha256.New, []byte(a.token))
 	h.Write([]byte(data))

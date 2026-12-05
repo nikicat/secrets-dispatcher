@@ -6,9 +6,8 @@ import (
 	"strings"
 )
 
-// NewSPAHandler creates an HTTP handler that serves the embedded SPA.
-// It serves static files from the embedded filesystem and falls back
-// to index.html for client-side routing.
+// Returns a handler that serves the embedded web UI. A path with no file gets
+// index.html, so the UI's own routes load.
 func NewSPAHandler() http.Handler {
 	// Get the web/dist subdirectory from the embedded FS
 	distFS, err := fs.Sub(WebAssets, "web/dist")

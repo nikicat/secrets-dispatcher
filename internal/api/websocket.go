@@ -114,7 +114,7 @@ func (autoApproveRuleRemovedMsg) wsType() wsmsg.Type { return wsmsg.AutoApproveR
 func (clientConnectedMsg) wsType() wsmsg.Type        { return wsmsg.ClientConnected }
 func (clientDisconnectedMsg) wsType() wsmsg.Type     { return wsmsg.ClientDisconnected }
 
-// WSHandler handles WebSocket connections for real-time updates.
+// Serves the WebSocket connections of the web UI and broadcasts events to them.
 type WSHandler struct {
 	manager           *approval.Manager
 	clientProvider    ClientProvider
@@ -136,7 +136,7 @@ func NewWSHandler(manager *approval.Manager, clientProvider ClientProvider, auth
 	}
 }
 
-// wsConnection represents a single WebSocket connection.
+// One WebSocket connection.
 type wsConnection struct {
 	handler *WSHandler
 	conn    *websocket.Conn

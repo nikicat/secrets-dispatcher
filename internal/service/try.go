@@ -14,7 +14,7 @@ type TryOptions struct {
 	ConfigPath config.Path
 	// The private backend, as Options.Backend.
 	Backend *Backend
-	// DryRun prints the changes the trial would make, without making any.
+	// Prints the changes the trial would make, without making any.
 	DryRun bool
 	// How much of the install and the restore Try prints.
 	Narration Narration

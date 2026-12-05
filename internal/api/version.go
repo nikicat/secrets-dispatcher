@@ -7,9 +7,9 @@ import (
 	"os"
 )
 
-// BuildVersion is computed from embedded assets at init.
-// Empty string indicates dev mode (no embedded assets).
-// Can be overridden via TEST_BUILD_VERSION environment variable for testing.
+// The build's version, a hash of the embedded assets, which the web UI compares
+// to reload after an upgrade. Empty in dev builds, which embed none.
+// TEST_BUILD_VERSION overrides it for tests.
 var BuildVersion string
 
 func init() {

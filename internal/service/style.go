@@ -7,9 +7,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// colorize reports whether the milestone/trial output printed by this package
-// carries ANSI styling. It is enabled only when stdout is a real terminal,
-// NO_COLOR is unset (https://no-color.org), and TERM is not "dumb". Piped or
+// Whether the milestone and trial output of this package carries ANSI styling:
+// only when stdout is a real terminal, NO_COLOR is unset
+// (https://no-color.org), and TERM is not "dumb". Piped or
 // redirected output — CI capture, `nohup … >file`, `cmd | …`, the Tier-2 e2e
 // harness — stays plain, so greps and byte-exact snapshots are unaffected.
 //
@@ -40,9 +40,9 @@ const (
 	sgrCyan   = "36"
 )
 
-// paint wraps s in the given SGR codes when color is enabled, else returns s
-// unchanged. Callers pad/format the plain text first (widths must not count the
-// escape bytes), then hand the finished string here.
+// Wraps the given text in the given SGR codes when color is enabled, else
+// returns it unchanged. Pad the plain text first, since widths must not count
+// the escape bytes.
 func paint(s string, codes ...string) string {
 	if !colorize || len(codes) == 0 {
 		return s

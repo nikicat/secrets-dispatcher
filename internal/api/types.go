@@ -9,14 +9,14 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 )
 
-// StatusResponse is returned by GET /api/v1/status.
+// The body of GET /api/v1/status.
 type StatusResponse struct {
 	Running      bool               `json:"running"`
 	Clients      []proxy.ClientInfo `json:"clients"`
 	PendingCount int                `json:"pending_count"`
 }
 
-// PendingListResponse is returned by GET /api/v1/pending.
+// The body of GET /api/v1/pending.
 type PendingListResponse struct {
 	Requests []PendingRequest `json:"requests"`
 }
@@ -156,7 +156,7 @@ type ActionResponse struct {
 	Status ActionStatus `json:"status"`
 }
 
-// HistoryEntry represents a resolved approval request in API responses.
+// A resolved request, as the API sends it.
 type HistoryEntry struct {
 	Request    RequestRecord       `json:"request"`
 	Resolution approval.Resolution `json:"resolution"`
@@ -178,12 +178,12 @@ func (e HistoryEntry) entry() approval.HistoryEntry {
 	return approval.HistoryEntry{Request: e.Request.request(), Resolution: e.Resolution, ResolvedAt: e.ResolvedAt}
 }
 
-// HistoryResponse is returned by GET /api/v1/log.
+// The body of GET /api/v1/log.
 type HistoryResponse struct {
 	Entries []HistoryEntry `json:"entries"`
 }
 
-// AuthRequest is the request body for POST /api/v1/auth.
+// The request body of POST /api/v1/auth.
 type AuthRequest struct {
 	Token string `json:"token"`
 }

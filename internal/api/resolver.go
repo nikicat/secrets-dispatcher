@@ -7,15 +7,14 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 )
 
-// Resolver resolves approval requests, handling GPG signing when needed.
-// It implements the notification.Approver interface structurally.
+// Approves and denies requests, and runs gpg for an approved gpg_sign request.
 type Resolver struct {
 	Manager      *approval.Manager
 	GPGRunner    GPGRunner
 	SlowUpstream proxy.SlowUpstream
 }
 
-// NewResolver creates a Resolver with the default GPG runner.
+// Returns a resolver that runs the system's gpg.
 func NewResolver(manager *approval.Manager, slowUpstream proxy.SlowUpstream) *Resolver {
 	return &Resolver{
 		Manager:      manager,
@@ -24,7 +23,7 @@ func NewResolver(manager *approval.Manager, slowUpstream proxy.SlowUpstream) *Re
 	}
 }
 
-// Approves the pending request id. A gpg_sign request is approved with gpg's
+// Approves the pending request with the given ID. A gpg_sign request is approved with gpg's
 // result, failure included. Errors with approval.ErrNotFound when no request
 // with that id is pending.
 func (r *Resolver) Approve(id approval.RequestID) error {
@@ -41,7 +40,7 @@ func (r *Resolver) Approve(id approval.RequestID) error {
 	return r.Manager.Approve(id)
 }
 
-// Deny denies a pending request by ID.
+// Denies the pending request with the given ID.
 func (r *Resolver) Deny(id approval.RequestID) error {
 	return r.Manager.Deny(id)
 }

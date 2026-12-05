@@ -12,12 +12,12 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
-// ClientProvider is an interface for getting connected client information.
+// Lists the connected clients.
 type ClientProvider interface {
 	Clients() []proxy.ClientInfo
 }
 
-// Handlers provides HTTP handlers for the REST API.
+// Serves the REST API.
 type Handlers struct {
 	resolver       *Resolver
 	clientProvider ClientProvider

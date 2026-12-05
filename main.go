@@ -10,12 +10,10 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -52,11 +50,6 @@ func init() {
 	}
 }
 
-// Returns a context that SIGINT or SIGTERM cancels.
-func shutdownContext() (ctx context.Context, stop context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-}
-
 func main() {
 	if args, ok := gpgProgramArgs(os.Args[1:]); ok {
 		os.Exit(int(gpgsign.Run(args, os.Stdin)))
@@ -82,7 +75,7 @@ func run(args []string) error {
 	defer func() { stop() }()
 	if err := kctx.BindSingletonProvider(func() context.Context {
 		var ctx context.Context
-		ctx, stop = shutdownContext()
+		ctx, stop = procutil.ShutdownContext(context.Background())
 		return ctx
 	}); err != nil {
 		return err
@@ -306,7 +299,7 @@ func (c configShowCmd) Run() error {
 
 type configEditCmd struct{ configFlag }
 
-func (c configEditCmd) Run() error {
+func (c configEditCmd) Run(ctx context.Context) error {
 	source, err := c.source()
 	if err != nil {
 		return err
@@ -320,14 +313,11 @@ func (c configEditCmd) Run() error {
 	// The file may not exist yet.
 	before, _ := path.ReadFile()
 
-	editor := os.Getenv("EDITOR")
-	if editor == "" {
-		editor = os.Getenv("VISUAL")
+	editor, err := editorFromEnv()
+	if err != nil {
+		return err
 	}
-	if editor == "" {
-		return errors.New("$EDITOR is not set")
-	}
-
+	// Not tied to ctx: Ctrl-C reaches the editor itself.
 	cmd := exec.Command(editor, path.String())
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
@@ -354,18 +344,33 @@ func (c configEditCmd) Run() error {
 
 	fmt.Fprintln(os.Stderr, "config updated")
 
-	fmt.Fprint(os.Stderr, "restart secrets-dispatcher service? [y/N] ")
+	if !confirm("restart secrets-dispatcher service?") {
+		return nil
+	}
+	if err := service.RestartProxy(ctx); err != nil {
+		return fmt.Errorf("restart service: %w", err)
+	}
+	fmt.Fprintln(os.Stderr, "service restarted")
+	return nil
+}
+
+// Returns the editor that $EDITOR, or else $VISUAL, names. Errors when neither
+// is set.
+func editorFromEnv() (string, error) {
+	for _, name := range []string{"EDITOR", "VISUAL"} {
+		if editor := os.Getenv(name); editor != "" {
+			return editor, nil
+		}
+	}
+	return "", errors.New("$EDITOR is not set")
+}
+
+// Asks the user the question on stderr, and reports whether they answered y.
+func confirm(question string) bool {
+	fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
 	var answer string
 	fmt.Scanln(&answer)
-	if answer == "y" || answer == "Y" {
-		ctx, stop := shutdownContext()
-		defer stop()
-		if err := service.RestartProxy(ctx); err != nil {
-			return fmt.Errorf("restart service: %w", err)
-		}
-		fmt.Fprintln(os.Stderr, "service restarted")
-	}
-	return nil
+	return answer == "y" || answer == "Y"
 }
 
 type configValidateCmd struct{ configFlag }

@@ -3,8 +3,10 @@
 package procutil
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -89,6 +91,12 @@ func (p *Path) UnmarshalText(text []byte) error {
 	}
 	*p = Path(text)
 	return nil
+}
+
+// Returns a context that is cancelled when the process gets SIGINT or SIGTERM,
+// and stop, which stops listening for them.
+func ShutdownContext(parent context.Context) (ctx context.Context, stop context.CancelFunc) {
+	return signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 }
 
 // Returns the real path of this process's executable, with symlinks resolved.

@@ -8,13 +8,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -37,7 +36,7 @@ func (s signCall) run(c thinClient, stdin io.Reader) ExitStatus {
 		return systemError(err)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := procutil.ShutdownContext(context.Background())
 	defer stop()
 	outcome, err := c.sign(ctx, info)
 	if err != nil {

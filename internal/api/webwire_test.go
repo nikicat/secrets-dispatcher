@@ -124,7 +124,7 @@ func goldenValues() []goldenValue {
 		{InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeSearch, Payload: approval.SearchScope{Attributes: dbustypes.Attributes{"service": "github.com"}}},
 		{InvokerExe: "/usr/bin/ssh", RequestType: approval.RequestTypeSSHSign, Payload: approval.SSHSignScope{Fingerprint: "SHA256:abc", Destination: "github.com"}},
 		{InvokerExe: "/usr/bin/git", RequestType: approval.RequestTypeGPGSign, Payload: approval.GPGSignScope{}},
-		{InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeHTTP, Payload: approval.HTTPScope{Method: "GET", Host: "api.github.com", Path: "/user"}},
+		{InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeHTTP, Payload: approval.HTTPScope{Method: "GET", Host: approval.NewHTTPHost("api.github.com"), Path: "/user"}},
 	}
 	var rules []approval.AutoApproveRule
 	for i, s := range scopes {

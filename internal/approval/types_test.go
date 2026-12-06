@@ -170,6 +170,7 @@ func TestTrustRuleValidate_MatcherFitsTypes(t *testing.T) {
 		{"search_attributes for search", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeSearch}, Payload: search}.Resolve(), true},
 		{"search_attributes for get_secret", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeGetSecret}, Payload: search}.Resolve(), false},
 		{"http for http_request", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeHTTP}, Payload: &HTTPMatcher{}}.Resolve(), true},
+		{"http host with upper case", TrustRuleConfig{Payload: &HTTPMatcher{Host: MustGlob("API.github.com")}}.Resolve(), false},
 		{"http for get_secret", TrustRuleConfig{RequestTypes: []RequestType{RequestTypeGetSecret}, Payload: &HTTPMatcher{}}.Resolve(), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -196,6 +197,7 @@ func TestTrustRuleHTTPMatchesOnlyHTTP(t *testing.T) {
 	}
 
 	assert.True(t, r.matches(req("GET", "https://api.github.com:443/repos/alice/x?page=2")))
+	assert.True(t, r.matches(req("GET", "https://API.GitHub.com/repos/alice/x")), "host names are case-insensitive")
 	assert.False(t, r.matches(req("POST", "https://api.github.com/repos/alice/x")), "another method")
 	assert.False(t, r.matches(req("GET", "https://github.com/repos/alice/x")), "another host")
 	assert.False(t, r.matches(req("GET", "https://api.github.com/repos/alice/x/pulls")), "* stops at a slash")

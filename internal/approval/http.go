@@ -3,7 +3,9 @@ package approval
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"strings"
 )
 
 // The request type of a request that the HTTP credential proxy sends on
@@ -13,8 +15,14 @@ const RequestTypeHTTP RequestType = "http_request"
 // An HTTP method, such as GET.
 type HTTPMethod string
 
-// The host name of a URL, without the port.
-type HTTPHost string
+// The host name of a URL, in lowercase, since host names are case-insensitive.
+type HTTPHost struct{ name string }
+
+func NewHTTPHost(name string) HTTPHost { return HTTPHost{strings.ToLower(name)} }
+
+func (h HTTPHost) String() string                   { return h.name }
+func (h HTTPHost) MarshalText() ([]byte, error)     { return []byte(h.name), nil }
+func (h *HTTPHost) UnmarshalText(text []byte) error { *h = NewHTTPHost(string(text)); return nil }
 
 // The path of a URL, without the query.
 type HTTPPath string
@@ -34,15 +42,15 @@ func (u *HTTPURL) UnmarshalText(text []byte) error {
 	return nil
 }
 
-func (u HTTPURL) host() HTTPHost { return HTTPHost(u.Hostname()) }
-func (u HTTPURL) path() HTTPPath { return HTTPPath(u.Path) }
+func (u HTTPURL) HTTPHost() HTTPHost { return NewHTTPHost(u.Hostname()) }
+func (u HTTPURL) path() HTTPPath     { return HTTPPath(u.Path) }
 
 // What an http_request request sends: the method, the URL and the body.
 type HTTPRequestPayload struct {
 	Method HTTPMethod `json:"method"`
 	URL    HTTPURL    `json:"url"`
-	// The body as JSON: a JSON body as it was sent, form fields as an object.
-	// Absent when the body is empty or of another type.
+	// The body as JSON: a JSON body compacted, form fields as an object.
+	// Absent when the body is empty, does not parse, or is of another type.
 	Body json.RawMessage `json:"body,omitempty"`
 }
 
@@ -67,7 +75,7 @@ func (p HTTPRequestPayload) Description() string {
 }
 
 func (p HTTPRequestPayload) autoApproveScope() PayloadScope {
-	return HTTPScope{Method: p.Method, Host: p.URL.host(), Path: p.URL.path()}
+	return HTTPScope{Method: p.Method, Host: p.URL.HTTPHost(), Path: p.URL.path()}
 }
 
 // The http_request requests that an auto-approve rule covers: those with its
@@ -86,7 +94,7 @@ func (s HTTPScope) covers(p Payload) bool {
 // constrains nothing.
 type HTTPMatcher struct {
 	Method Glob `yaml:"method,omitempty" json:"method,omitzero"`
-	// Matched against the URL's host name, without the port.
+	// Matched against the URL's host name in lowercase, without the port.
 	Host Glob `yaml:"host,omitempty" json:"host,omitzero"`
 	// Matched against the URL's path, where * stops at a slash.
 	Path Glob `yaml:"path,omitempty" json:"path,omitzero"`
@@ -97,7 +105,7 @@ func (m *HTTPMatcher) matches(p Payload, _ RuleAction) bool {
 	if !ok {
 		return false
 	}
-	return globMatches(m.Method, string(h.Method)) && globMatches(m.Host, string(h.URL.host())) &&
+	return globMatches(m.Method, string(h.Method)) && globMatches(m.Host, h.URL.HTTPHost().String()) &&
 		globMatches(m.Path, string(h.URL.path()))
 }
 
@@ -108,5 +116,13 @@ func globMatches(g Glob, s string) bool {
 
 func (*HTTPMatcher) requestTypes() []RequestType { return []RequestType{RequestTypeHTTP} }
 func (*HTTPMatcher) key() string                 { return "http" }
-func (*HTTPMatcher) validate() error             { return nil }
-func (m *HTTPMatcher) setKey(k *trustRuleKeys)   { k.HTTP = m }
+
+// Errors when the host pattern has an upper-case letter, which no host matches.
+func (m *HTTPMatcher) validate() error {
+	if h := m.Host.String(); h != strings.ToLower(h) {
+		return fmt.Errorf("host %q has upper-case letters, but hosts are matched in lowercase", h)
+	}
+	return nil
+}
+
+func (m *HTTPMatcher) setKey(k *trustRuleKeys) { k.HTTP = m }

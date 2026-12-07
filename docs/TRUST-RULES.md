@@ -95,8 +95,9 @@ serve:
 Rules match on the client the request came through (`client`), process
 attributes (`exe`, `name`, `args`, `cwd`, systemd `unit`) and secret attributes
 (`collection`, `label`, custom `attributes`). All patterns are globs
-(`path.Match`, **not** regex), and all matchers that are set are AND-ed. An
-empty pattern (`unit: ''`) fails to load: in an `approve` rule it would
+(`path.Match`, **not** regex), and all matchers that are set are AND-ed. `*`
+never matches a slash, and `**` matches anything, slashes included. An empty
+pattern (`unit: ''`) fails to load: in an `approve` rule it would
 otherwise read as unset and silently widen the rule, so omit the key to match
 anything.
 Process matching checks the **full process chain**, not just the immediate D-Bus
@@ -165,4 +166,4 @@ downstream named after one fails to load.
 | `secret.collection` / `secret.label` | glob; a rule with `secret` matches only `get_secret`, `delete`, `write` and `unlock`, and fails to load if its `request_types` name another or it also sets `search_attributes` or `http` |
 | `secret.attributes` | subset match; values are globs. A missing attribute counts as empty |
 | `search_attributes` | glob map; a rule with it matches only `search`, and fails to load if its `request_types` name another or it also sets `secret` or `http` |
-| `http.method` / `http.host` / `http.path` | glob; a rule with `http` matches only `http_request` (ADR 0014), and fails to load if its `request_types` name another or it also sets `secret` or `search_attributes`. `host` has no port, and `*` in `path` stops at a slash |
+| `http.method` / `http.host` / `http.path` | glob; a rule with `http` matches only `http_request` (ADR 0014), and fails to load if its `request_types` name another or it also sets `secret` or `search_attributes`. `host` has no port |

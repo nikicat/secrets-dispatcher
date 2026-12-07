@@ -17,10 +17,22 @@ func TestGlobMatches(t *testing.T) {
 	assert.False(t, Glob{}.Matches("x"))
 }
 
+func TestGlobDoubleStar(t *testing.T) {
+	g := MustGlob("/*/*.git/**")
+	assert.True(t, g.Matches("/alice/x.git/info/refs"))
+	assert.True(t, g.Matches("/alice/x.git/"))
+	assert.False(t, g.Matches("/alice/x/info/refs"))
+	assert.True(t, MustGlob("**").Matches("/a/b"))
+	assert.True(t, MustGlob("/a/**/c").Matches("/a/b/b/c"))
+	assert.False(t, MustGlob("/a/**/c").Matches("/a/b/d"))
+}
+
 func TestParseGlob(t *testing.T) {
 	_, err := ParseGlob("")
 	assert.ErrorIs(t, err, errEmptyGlob)
 	_, err = ParseGlob("[")
+	assert.ErrorIs(t, err, path.ErrBadPattern)
+	_, err = ParseGlob("/a/**/[")
 	assert.ErrorIs(t, err, path.ErrBadPattern)
 	assert.Panics(t, func() { MustGlob("[") })
 }

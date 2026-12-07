@@ -64,7 +64,7 @@ func (c *Call) Ignore() { c.ignored = true }
 func (c *Call) End(reply *dbus.Error) {
 	res := resultOK
 	switch {
-	case reply != nil && reply.Name == string(dbustypes.AccessDenied):
+	case dbustypes.AccessDenied.Is(reply):
 		res = resultDenied
 	case reply != nil:
 		res = resultError

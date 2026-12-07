@@ -16,7 +16,9 @@ argv are set by the process itself.
   request, and rules match anywhere in that chain.
 - Rules live under `serve.rules` in `~/.config/secrets-dispatcher/config.yaml`
   (YAML, so they can be versioned) and take effect on restart. Patterns are
-  globs (`path.Match`), and all non-empty matchers are AND-ed. Actions are
+  globs (`path.Match`), in which `**` also matches across slashes
+  ([ADR 0014](0014-http-credential-proxy.md)), and all non-empty matchers are
+  AND-ed. (Amended 2026-12-06: `**` added for HTTP routes.) Actions are
   `approve`, `deny`, and `ignore` (writes only).
 - One decision covers a whole batch of items. A `deny` or `ignore` rule fires
   when any item of the batch is in its scope, and an `approve` rule only when

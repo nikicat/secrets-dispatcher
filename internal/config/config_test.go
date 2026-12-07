@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 )
 
 // Writes text to config.yaml in a new temporary directory.
@@ -148,6 +149,37 @@ serve:
     - name: ../api
 `).Load()
 	assert.ErrorContains(t, err, `invalid remote name "../api"`)
+}
+
+func TestLoadHTTPAPI(t *testing.T) {
+	cfg, err := yamlFile(t, `
+serve:
+  http_apis:
+    - name: github
+      hosts: [GitHub.com]
+      routes:
+        - {path: "/*/*/git-*", auth: basic}
+        - {host: github.com, auth: none}
+`).Load()
+	require.NoError(t, err)
+	assert.Equal(t, []httpproxy.APIConfig{githubAPI}, cfg.Serve.HTTPAPIs)
+}
+
+// An API's name and a route's auth each fail the load when they are malformed.
+func TestLoadRejectsInvalidHTTPAPI(t *testing.T) {
+	for _, tc := range []struct{ name, auth, want string }{
+		{"GitHub", "basic", `invalid API name "GitHub"`},
+		{"github", "Basic", `unknown auth "Basic"`},
+	} {
+		_, err := yamlFile(t, `
+serve:
+  http_apis:
+    - name: `+tc.name+`
+      hosts: [github.com]
+      routes: [{auth: `+tc.auth+`}]
+`).Load()
+		assert.ErrorContains(t, err, tc.want)
+	}
 }
 
 // A relative exe_path could never match, since /proc reports every executable
@@ -356,6 +388,15 @@ func TestWithDefaultsDownstreamWithoutRuntimeDir(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNoRuntimeDir)
 }
 
+var githubAPI = httpproxy.APIConfig{
+	Name:  "github",
+	Hosts: []approval.HTTPHost{approval.NewHTTPHost("github.com")},
+	Routes: []httpproxy.Route{
+		{Path: approval.MustGlob("/*/*/git-*"), Auth: httpproxy.Basic},
+		{Host: approval.NewHTTPHost("github.com"), Auth: httpproxy.NoAuth},
+	},
+}
+
 func TestResolveValidates(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -378,16 +419,32 @@ func TestResolveValidates(t *testing.T) {
 			name: "valid remotes",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				Remotes:        []RemoteConfig{{Name: "alice-laptop"}, {Name: "ci-2"}},
+				ServeLists:     ServeLists{Remotes: []RemoteConfig{{Name: "alice-laptop"}, {Name: "ci-2"}}},
 			}},
 		},
 		{
 			name: "duplicate remote",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				Remotes:        []RemoteConfig{{Name: "alice-laptop"}, {Name: "alice-laptop"}},
+				ServeLists:     ServeLists{Remotes: []RemoteConfig{{Name: "alice-laptop"}, {Name: "alice-laptop"}}},
 			}},
 			wantErr: `remotes[1]: duplicate name "alice-laptop"`,
+		},
+		{
+			name: "HTTP API without routes",
+			cfg: Config{Serve: ServeConfig{
+				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				ServeLists:     ServeLists{HTTPAPIs: []httpproxy.APIConfig{{Name: "github", Hosts: githubAPI.Hosts}}},
+			}},
+			wantErr: "http_apis[0]: github: no routes",
+		},
+		{
+			name: "two HTTP APIs with one name",
+			cfg: Config{Serve: ServeConfig{
+				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				ServeLists:     ServeLists{HTTPAPIs: []httpproxy.APIConfig{githubAPI, githubAPI}},
+			}},
+			wantErr: `http_apis[1]: duplicate name "github"`,
 		},
 		{
 			name: "socket upstream missing path",

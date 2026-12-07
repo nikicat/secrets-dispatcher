@@ -61,6 +61,17 @@ func (a Attributes) String() string {
 	return strings.Join(pairs, ", ")
 }
 
+// Returns the attributes as secret-tool takes them on its command line. Each
+// key is followed by its value, the keys are sorted, and spaces separate them
+// all. Values are not quoted.
+func (a Attributes) SecretToolArgs() string {
+	args := make([]string, 0, 2*len(a))
+	for _, k := range slices.Sorted(maps.Keys(a)) {
+		args = append(args, k, a[k])
+	}
+	return strings.Join(args, " ")
+}
+
 // Checks whether the attributes hold every key of the given ones with the same
 // value. A missing key reads as the empty string.
 func (a Attributes) Contain(want Attributes) bool {
@@ -222,17 +233,35 @@ func ErrFailed(err error) *dbus.Error {
 // Returns the D-Bus error that the given error holds, by value or by pointer,
 // or else a Failed error with its message.
 func AsDBusError(err error) *dbus.Error {
-	if derr, ok := errors.AsType[*dbus.Error](err); ok {
+	if derr, ok := heldDBusError(err); ok {
 		return derr
-	}
-	if derr, ok := errors.AsType[dbus.Error](err); ok {
-		return &derr
 	}
 	return ErrFailed(err)
 }
 
+// Reports whether err holds a D-Bus error of this name, by value or by
+// pointer. False for nil.
+func (n ErrorName) Is(err error) bool {
+	derr, ok := heldDBusError(err)
+	return ok && derr != nil && derr.Name == string(n)
+}
+
+// Returns the D-Bus error that err holds, by value or by pointer.
+func heldDBusError(err error) (*dbus.Error, bool) {
+	if derr, ok := errors.AsType[*dbus.Error](err); ok {
+		return derr, true
+	}
+	if derr, ok := errors.AsType[dbus.Error](err); ok {
+		return &derr, true
+	}
+	return nil, false
+}
+
 // A collection's name, or an alias such as "default".
 type CollectionName string
+
+// The alias of the collection that new items go to.
+const DefaultAlias CollectionName = "default"
 
 // A collection as an object path names it.
 type CollectionRef struct {

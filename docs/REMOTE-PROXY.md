@@ -63,3 +63,63 @@ Requests show up as `remote:myserver`. The socket accepts signing requests and
 nothing else, so the server can ask for a signature but cannot approve it or
 see your other requests. Don't forward gpg-agent to the same host, or anything
 there can sign without asking.
+
+## Calling HTTPS APIs with a credential the remote never holds
+
+The remote host's gh, git or curl sends its requests through an HTTP proxy that
+the dispatcher serves for it. The remote holds only a client secret that works
+at this proxy, and the proxy sends each request on with the API's real token,
+its upstream secret, after a trust rule or you approve it
+([ADR 0014](adr/0014-http-credential-proxy.md)).
+
+```yaml
+# 1. ~/.config/secrets-dispatcher/config.yaml on the laptop, then restart
+serve:
+  remotes:
+    - name: myserver   # proxy at $XDG_RUNTIME_DIR/secrets-dispatcher/http-proxy/myserver.sock
+  http_apis:
+    - name: github
+      hosts: [github.com, api.github.com]
+      secret: {service: "gh:github.com"}   # the item `gh auth login` keeps; omit to use the dispatcher's own
+      routes:                              # the first match decides; an unmatched request is refused
+        - {host: api.github.com, auth: token}               # gh
+        - {host: github.com, path: "/*/*/git-*", auth: basic}  # git fetch and push
+        - {host: github.com, path: "/*/*/info/refs", auth: basic}
+        - {host: github.com, auth: none}                    # web pages and downloads
+```
+
+At its first start, the daemon makes the remote's client secret for each API
+and logs how to read it. Read it on the laptop:
+
+```bash
+secret-tool lookup application secrets-dispatcher purpose http-proxy-client remote myserver api github
+```
+
+Without `secret:`, store the API's token once in the dispatcher's own item:
+
+```bash
+secret-tool store --label="github API token" application secrets-dispatcher purpose http-proxy-upstream api github
+```
+
+```bash
+# 2. Forward the proxy socket to a port on the server (from the laptop)
+ssh -R 127.0.0.1:3128:/run/user/1000/secrets-dispatcher/http-proxy/myserver.sock user@server
+
+# 3. On the server: trust the API's CA next to the system's, and use the proxy
+curl -s http://127.0.0.1:3128/ca/github.pem | cat /etc/ssl/certs/ca-certificates.crt - > ~/proxy-roots.pem
+export HTTPS_PROXY=http://127.0.0.1:3128 SSL_CERT_FILE=~/proxy-roots.pem GIT_SSL_CAINFO=~/proxy-roots.pem
+export GH_TOKEN=<the client secret>
+git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo password=$GH_TOKEN; }; f'
+gh api user
+```
+
+Keep the client secret as private as a token. Anyone on the server who reaches
+the forwarded port and has it can make requests that you or a rule may approve.
+To revoke it, delete its item and restart the daemon, which makes a new one.
+
+Requests on a route show up as `http_request` approvals from `remote:myserver`.
+On a route with auth, a request without the right client secret gets 401
+unasked. A request that no route matches is refused unasked. Requests to other
+hosts pass through the proxy unasked. After you change an API's hosts and
+restart the daemon, it makes a new CA for that API, so run step 3 on the server
+again.

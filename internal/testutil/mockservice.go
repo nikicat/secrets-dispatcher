@@ -49,7 +49,7 @@ func NewMockSecretService() *MockSecretService {
 		items:    make(map[dbus.ObjectPath]*MockItem),
 		sessions: make(map[dbus.ObjectPath]mockSession),
 		prompts:  make(map[dbus.ObjectPath][]dbus.ObjectPath),
-		aliases:  map[string]dbus.ObjectPath{"default": DefaultCollectionPath},
+		aliases:  map[string]dbus.ObjectPath{string(dbustypes.DefaultAlias): DefaultCollectionPath},
 	}
 }
 
@@ -60,7 +60,7 @@ var defaultCollection = dbustypes.CollectionRef{Name: "default"}
 var DefaultCollectionPath = defaultCollection.Path()
 
 // The path of the mock's default alias.
-var DefaultAliasPath = dbustypes.CollectionRef{Name: "default", Alias: true}.Path()
+var DefaultAliasPath = dbustypes.CollectionRef{Name: dbustypes.DefaultAlias, Alias: true}.Path()
 
 // Exports the mock's service, collections, items, sessions and prompts on the
 // given connection. Objects that calls create are served by subtrees, because an
@@ -467,7 +467,11 @@ func (c *mockCollection) SearchItems(attributes dbustypes.Attributes) ([]dbus.Ob
 	return unlocked, err
 }
 
+// Errors with IsLocked while the collection is locked.
 func (c *mockCollection) CreateItem(properties map[string]dbus.Variant, secret dbustypes.Secret, replace bool) (dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
+	if c.service.Locked() {
+		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.ErrLocked(c.path)
+	}
 	props, err := dbustypes.ParseItemProperties(properties)
 	if err != nil {
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.AsDBusError(err)

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type name string
@@ -11,4 +12,21 @@ type name string
 func TestOf(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, Of([]name{"a", "b"}))
 	assert.Empty(t, Of[name](nil))
+}
+
+func TestFirstRepeat(t *testing.T) {
+	self := func(n name) name { return n }
+	assert.Equal(t, 2, FirstRepeat([]name{"alice", "bob", "alice", "bob"}, self))
+	assert.Equal(t, -1, FirstRepeat([]name{"alice", "bob"}, self))
+	assert.Equal(t, -1, FirstRepeat(nil, self))
+}
+
+func TestParseSlug(t *testing.T) {
+	got, err := ParseSlug[name]("name", "alice-laptop2")
+	require.NoError(t, err)
+	assert.Equal(t, name("alice-laptop2"), got)
+	for _, s := range []string{"", "-alice", "Alice", "../api", "alice.laptop"} {
+		_, err := ParseSlug[name]("name", s)
+		assert.ErrorContains(t, err, `invalid name "`+s+`"`)
+	}
 }

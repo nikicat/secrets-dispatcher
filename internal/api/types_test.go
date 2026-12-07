@@ -9,13 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	"github.com/nikicat/secrets-dispatcher/internal/config"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 // The web UI reads a remote requester's name as its client name.
 func TestPendingRequestRemoteRequesterWireFormat(t *testing.T) {
-	sender := approval.SenderInfo{Client: config.RemoteName("laptop").Client()}
+	sender := approval.SenderInfo{Client: approval.RemoteName("laptop").Client()}
 	data, err := json.Marshal(PendingRequest{Requester: sender.Requester()})
 	require.NoError(t, err)
 	var wire struct {

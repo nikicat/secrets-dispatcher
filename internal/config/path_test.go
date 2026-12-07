@@ -121,3 +121,15 @@ func TestDraftSave(t *testing.T) {
 func TestFileRemoveMissingFile(t *testing.T) {
 	assert.NoError(t, File{path: filepath.Join(t.TempDir(), "missing.yaml")}.Remove())
 }
+
+func TestFileLoadStrictWithInlineLists(t *testing.T) {
+	p := File{path: filepath.Join(t.TempDir(), "config.yaml")}
+	require.NoError(t, os.WriteFile(p.String(), []byte("serve:\n  remotes:\n    - name: alice\n"), 0644))
+	cfg, err := p.Load()
+	require.NoError(t, err)
+	assert.Equal(t, []RemoteConfig{{Name: "alice"}}, cfg.Serve.Remotes)
+
+	require.NoError(t, os.WriteFile(p.String(), []byte("serve:\n  remote:\n    - name: alice\n"), 0644))
+	_, err = p.Load()
+	assert.ErrorContains(t, err, "field remote not found")
+}

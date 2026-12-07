@@ -81,10 +81,12 @@ come from there).
 │   ├── dbus/               # D-Bus Secret Service proxy
 │   ├── dhcrypto/           # Diffie-Hellman session encryption (Secret Service)
 │   ├── gpgsign/            # GPG signing proxy
+│   ├── httpproxy/          # HTTP proxy that attaches credentials after approval (ADR 0014)
 │   ├── logging/            # Structured audit logging
 │   ├── notification/       # Desktop notifications
 │   ├── procutil/           # Process chain detection
 │   ├── proxy/              # Proxy core logic
+│   ├── secretservice/      # The daemon's own Secret Service client
 │   ├── service/            # systemd service management + keyring takeover
 │   ├── sshagent/           # SSH agent proxy — gates key signing through approval
 │   └── testutil/           # Test helpers

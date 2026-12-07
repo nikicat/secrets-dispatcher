@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,9 +26,11 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/daemon"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
+	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/notification"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/secretservice"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/service"
 	"github.com/nikicat/secrets-dispatcher/internal/sshagent"
@@ -543,8 +546,8 @@ func (c serveCmd) Run(ctx context.Context) error {
 		slog.Info("received signal, shutting down", "cause", context.Cause(ctx))
 	})()
 
-	approvalMgr := approval.NewManager(settings.Serve.ManagerConfig())
-	resolver, stopNotifications := startResolver(ctx, settings, approvalMgr)
+	d := dispatcher{settings: settings, approvals: approval.NewManager(settings.Serve.ManagerConfig())}
+	resolver, stopNotifications := d.startResolver(ctx)
 	defer stopNotifications()
 
 	stateDir, err := settings.StateDir.OrDefault()
@@ -559,13 +562,13 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	factory := proxy.NewFactory(settings.Serve.Upstream.Bus.Connect, approvalMgr, resolver.SlowUpstream, chains)
+	factory := proxy.NewFactory(settings.Serve.Upstream.Bus.Connect, d.approvals, resolver.SlowUpstream, chains)
 	down, err := newDownstreams(settings.Serve.Downstream, factory)
 	if err != nil {
 		return err
 	}
 	runners := down.Runners()
-	if run := sshRunner(settings.SSH, approvalMgr, chains); run != nil {
+	if run := d.sshRunner(chains); run != nil {
 		runners = append(runners, run)
 	}
 
@@ -599,9 +602,10 @@ func (c serveCmd) Run(ctx context.Context) error {
 		return nil
 	}
 
-	if err := serveRemotes(apiServer, settings.Serve.Remotes); err != nil {
+	if err := d.serveRemotes(apiServer); err != nil {
 		return fmt.Errorf("open remote socket: %w", err)
 	}
+	d.serveRemoteProxies(ctx, apiServer)
 	down.Subscribe(apiServer.WSHandler())
 
 	slog.Info("starting proxy topology",
@@ -611,36 +615,54 @@ func (c serveCmd) Run(ctx context.Context) error {
 	return nil
 }
 
+// What serve's steps share for the life of the process.
+type dispatcher struct {
+	settings  *config.Settings
+	approvals *approval.Manager
+}
+
 // Returns the resolver of the manager's requests and starts desktop
 // notifications of them when the settings turn them on. The returned func
 // stops the notifications.
-func startResolver(ctx context.Context, settings *config.Settings, approvalMgr *approval.Manager) (*api.Resolver, func()) {
-	slowUpstream := settings.Serve.SlowUpstream()
-	if !settings.Serve.Notifications {
-		return api.NewResolver(approvalMgr, slowUpstream), func() {}
-	}
-	notifier, err := notification.NewDBusNotifier()
-	if err != nil {
-		slog.Warn("failed to create desktop notifier, notifications disabled", "error", err)
-		return api.NewResolver(approvalMgr, slowUpstream), func() {}
+func (d dispatcher) startResolver(ctx context.Context) (*api.Resolver, func()) {
+	slowUpstream := d.settings.Serve.SlowUpstream()
+	notifier := d.desktopNotifier()
+	if notifier == nil {
+		return api.NewResolver(d.approvals, slowUpstream), func() {}
 	}
 	slowUpstream.Notifier = notification.NewSlowUpstreamNotifier(notifier)
-	resolver := api.NewResolver(approvalMgr, slowUpstream)
+	resolver := api.NewResolver(d.approvals, slowUpstream)
 	handler := notification.NewHandler(notifier, resolver, notification.HandlerConfig{
-		ListenAddr:          settings.Listen,
-		ShowPIDs:            settings.Serve.ShowPIDs,
-		AutoApproveDuration: approvalMgr.AutoApproveDuration(),
-		NotificationDelay:   time.Duration(settings.Serve.NotificationDelay),
+		ListenAddr:          d.settings.Listen,
+		ShowPIDs:            d.settings.Serve.ShowPIDs,
+		AutoApproveDuration: d.approvals.AutoApproveDuration(),
+		NotificationDelay:   time.Duration(d.settings.Serve.NotificationDelay),
 	})
-	approvalMgr.Subscribe(handler)
+	d.approvals.Subscribe(handler)
 	go handler.ListenActions(ctx, notifier.Actions())
 	slog.Debug("desktop notifications enabled")
 	return resolver, notifier.Stop
 }
 
+// Returns the desktop notifier, or nil when the settings turn notifications
+// off or the notifier cannot be made. A notifier that cannot be made is
+// logged.
+func (d dispatcher) desktopNotifier() *notification.DBusNotifier {
+	if !d.settings.Serve.Notifications {
+		return nil
+	}
+	notifier, err := notification.NewDBusNotifier()
+	if err != nil {
+		slog.Warn("failed to create desktop notifier, notifications disabled", "error", err)
+		return nil
+	}
+	return notifier
+}
+
 // Returns the runner of the SSH agent proxy, or nil when it is not configured
 // or has no upstream agent.
-func sshRunner(ssh *config.SSHConfig, approvalMgr *approval.Manager, chains sender.ChainReader) runner {
+func (d dispatcher) sshRunner(chains sender.ChainReader) runner {
+	ssh := d.settings.SSH
 	if ssh == nil {
 		return nil
 	}
@@ -649,7 +671,7 @@ func sshRunner(ssh *config.SSHConfig, approvalMgr *approval.Manager, chains send
 		return nil
 	}
 	slog.Info("SSH agent proxy configured", "listen", ssh.Listen, "upstream", ssh.Upstream)
-	return sshagent.NewServer(*ssh, approvalMgr, chains, slog.Default()).Run
+	return sshagent.NewServer(*ssh, d.approvals, chains, slog.Default()).Run
 }
 
 // Serves the API socket in the runtime directory. Without a runtime directory
@@ -688,15 +710,68 @@ func runAll(ctx context.Context, runners []runner) {
 }
 
 // Opens the signing socket of every configured remote.
-func serveRemotes(apiServer *api.Server, remotes []config.RemoteConfig) error {
-	for _, remote := range remotes {
-		rs, err := apiServer.ServeRemote(remote.Name)
+func (d dispatcher) serveRemotes(apiServer *api.Server) error {
+	for _, remote := range d.settings.Serve.Remotes {
+		socket, err := apiServer.ServeRemote(remote.Name)
 		if err != nil {
 			return err
 		}
-		slog.Info("remote signing socket ready", "remote", remote.Name, "socket", rs.SocketPath)
+		slog.Info("remote signing socket ready", "remote", remote.Name, "socket", socket)
 	}
 	return nil
+}
+
+// Opens the HTTP proxy socket of every configured remote when HTTP APIs are
+// configured (ADR 0014). Every failure is logged. When the backend cannot be
+// reached or its items cannot be loaded, no remote gets a proxy. A remote
+// whose socket does not open gets no proxy, and the others still get theirs.
+func (d dispatcher) serveRemoteProxies(ctx context.Context, apiServer *api.Server) {
+	s := d.settings.Serve
+	if len(s.HTTPAPIs) == 0 || len(s.Remotes) == 0 {
+		return
+	}
+	handlers, err := d.remoteProxyHandlers(ctx)
+	if err != nil {
+		// ponytail: the proxy stays off until the daemon restarts, e.g. after
+		// the backend is unlocked. The daemon still gates secrets. Retry when
+		// the backend unlocks if restarts prove a chore.
+		slog.Error("the HTTP proxy is off", "error", err)
+		return
+	}
+	for remote, h := range handlers {
+		socket, err := apiServer.ServeRemoteProxy(remote, h)
+		if err != nil {
+			slog.Error("the HTTP proxy is off", "remote", remote, "error", err)
+			continue
+		}
+		slog.Info("remote HTTP proxy socket ready", "remote", remote, "socket", socket)
+	}
+}
+
+// Returns the proxy handler of each remote. Errors when the backend does not
+// connect, or when the APIs or the client secrets do not load.
+func (d dispatcher) remoteProxyHandlers(ctx context.Context) (_ map[approval.RemoteName]http.Handler, err error) {
+	s := d.settings.Serve
+	conn, err := s.Upstream.Bus.Connect()
+	if err != nil {
+		return nil, fmt.Errorf("connect to the backend: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			conn.Close()
+		}
+	}()
+	px, err := httpproxy.New(ctx, httpproxy.Config{Backend: secretservice.NewClient(conn), Manager: d.approvals, APIs: s.HTTPAPIs})
+	if err != nil {
+		return nil, err
+	}
+	handlers := map[approval.RemoteName]http.Handler{}
+	for _, remote := range s.Remotes {
+		if handlers[remote.Name], err = px.Handler(ctx, remote.Name); err != nil {
+			return nil, err
+		}
+	}
+	return handlers, nil
 }
 
 // Makes the default logger write records at the given level and above to

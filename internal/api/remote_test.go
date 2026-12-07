@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
+	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
 // Pending-request timeout long enough that no test request expires on its own.
@@ -22,7 +25,7 @@ type remoteHarness struct {
 	mgr    *approval.Manager
 	h      *Handlers
 	server *Server
-	remote *RemoteServer
+	socket unixsock.Path
 }
 
 // What the thin client's remote call returned.
@@ -44,10 +47,10 @@ func newRemoteHarnessExpiring(t *testing.T, timeout time.Duration) *remoteHarnes
 	h.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}}
 	server := &Server{handlers: h, httpServer: &http.Server{}}
 	require.NoError(t, server.ServeAPISocket(config.RuntimeDir(t.TempDir())))
-	rs, err := server.ServeRemote("alice-laptop")
+	socket, err := server.ServeRemote("alice-laptop")
 	require.NoError(t, err)
 	t.Cleanup(func() { server.Shutdown(context.Background()) }) //nolint:errcheck
-	return &remoteHarness{mgr: mgr, h: h, server: server, remote: rs}
+	return &remoteHarness{mgr: mgr, h: h, server: server, socket: socket}
 }
 
 // Runs the thin client's remote call in the background.
@@ -56,7 +59,7 @@ func (rh *remoteHarness) signAsync(t *testing.T, ctx context.Context) <-chan rem
 	info := approval.CommitSignInfoForTest("repo", "fix: remote")
 	out := make(chan remoteSignOutcome, 1)
 	go func() {
-		res, err := gpgsign.SignRemote(ctx, rh.remote.SocketPath, info)
+		res, err := gpgsign.SignRemote(ctx, rh.socket, info)
 		out <- remoteSignOutcome{res: res, err: err}
 	}()
 	return out
@@ -140,7 +143,7 @@ func TestServeRemote_NeedsAPISocket(t *testing.T) {
 }
 
 func TestRemoteSign_ServesNothingButSigning(t *testing.T) {
-	socket := newRemoteHarness(t).remote.SocketPath
+	socket := newRemoteHarness(t).socket
 	client := gpgsign.UnixSocketClient(socket)
 	for _, path := range []string{"/api/v1/pending", "/api/v1/ws", "/api/v1/log"} {
 		resp, err := client.Get(gpgsign.SocketBaseURL.URL(path))
@@ -148,4 +151,24 @@ func TestRemoteSign_ServesNothingButSigning(t *testing.T) {
 		resp.Body.Close()
 		assert.Equal(t, http.StatusNotFound, resp.StatusCode, path)
 	}
+}
+
+// The remote's proxy socket serves the proxy, to the owner only, until
+// Shutdown.
+func TestServeRemoteProxy(t *testing.T) {
+	server := newRemoteHarness(t).server
+	path, err := server.ServeRemoteProxy("alice-laptop", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "proxied") //nolint:errcheck
+	}))
+	require.NoError(t, err)
+	testutil.AssertPerm(t, string(path), 0o600)
+
+	resp, err := gpgsign.UnixSocketClient(path).Get(gpgsign.SocketBaseURL.URL("/"))
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	assert.Equal(t, "proxied", string(body))
+
+	require.NoError(t, server.Shutdown(context.Background()))
+	assert.NoFileExists(t, string(path))
 }

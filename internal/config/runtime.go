@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -26,6 +27,7 @@ const (
 	sshAgentSocketName    = "ssh-agent"
 	clientSocketsName     = "sockets"
 	remoteSocketsName     = "remote"
+	remoteProxiesName     = "http-proxy"
 	backendBusSocketName  = "backend-bus"
 	keyringControlDirName = "keyring"
 	trialConfigName       = "try-config.yaml"
@@ -65,8 +67,19 @@ func (d RuntimeDir) RemoteTopology() TopologyConfig {
 }
 
 // Returns the signing socket the daemon serves for the named remote (ADR 0011).
-func (d RuntimeDir) RemoteSocket(name RemoteName) unixsock.Path {
-	return d.dir().Sub(remoteSocketsName).Socket(string(name))
+func (d RuntimeDir) RemoteSocket(name approval.RemoteName) unixsock.Path {
+	return d.remoteSocket(remoteSocketsName, name)
+}
+
+// Returns the HTTP proxy socket the daemon serves for the named remote (ADR
+// 0014).
+func (d RuntimeDir) RemoteProxySocket(name approval.RemoteName) unixsock.Path {
+	return d.remoteSocket(remoteProxiesName, name)
+}
+
+// Returns the named remote's socket in the subdirectory sub.
+func (d RuntimeDir) remoteSocket(sub string, name approval.RemoteName) unixsock.Path {
+	return d.dir().Sub(sub).Socket(string(name))
 }
 
 // Returns the socket of the private D-Bus that the backend keyring runs on.

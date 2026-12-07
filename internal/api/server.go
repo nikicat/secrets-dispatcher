@@ -20,11 +20,11 @@ type Server struct {
 	handlers   *Handlers
 	wsHandler  *WSHandler
 	listener   net.Listener
-	// The directory that holds the API socket. It is empty until ServeAPISocket
-	// runs, and ServeRemote opens the remote sockets in it.
+	// The directory of the API socket and of every remote's sockets. It is empty
+	// until ServeAPISocket runs.
 	runtimeDir config.RuntimeDir
-	// The remote sockets ServeRemote opened. Shutdown closes them under its deadline.
-	remotes []*RemoteServer
+	// The servers of the remotes' sockets. Shutdown closes them under its deadline.
+	remotes []*http.Server
 	// The serve loops still running. Shutdown waits for them to exit.
 	serving sync.WaitGroup
 }
@@ -138,8 +138,8 @@ func (s *Server) Addr() config.ListenAddr {
 // flight finish.
 func (s *Server) Shutdown(ctx context.Context) error {
 	var errs []error
-	for _, rs := range s.remotes {
-		errs = append(errs, rs.httpServer.Shutdown(ctx))
+	for _, srv := range s.remotes {
+		errs = append(errs, srv.Shutdown(ctx))
 	}
 	errs = append(errs, s.httpServer.Shutdown(ctx))
 	s.serving.Wait()

@@ -11,6 +11,7 @@ import (
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -41,6 +42,19 @@ func ClientFromSocket(socket unixsock.Path) (ClientName, error) {
 		return "", fmt.Errorf("socket %s takes the reserved client name %q", socket, name)
 	}
 	return name, nil
+}
+
+// A remote's name. It is a slug, since it names the remote's socket files
+// (ADR 0011, ADR 0014).
+type RemoteName string
+
+// Returns the approval client that every request from the remote is filed
+// under (ADR 0011).
+func (n RemoteName) Client() ClientName { return ClientName("remote:" + n) }
+
+func (n *RemoteName) UnmarshalText(text []byte) (err error) {
+	*n, err = strs.ParseSlug[RemoteName]("remote name", string(text))
+	return err
 }
 
 // Reports whether anything on this machine describes the sender's process. A

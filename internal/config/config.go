@@ -4,15 +4,14 @@ import (
 	"cmp"
 	"fmt"
 	"os"
-	"regexp"
 	"slices"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -68,12 +67,11 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		ApprovalWindow:          cmp.Or(s.ApprovalWindow, Duration(DefaultApprovalWindow)),
 		AutoApproveDuration:     cmp.Or(s.AutoApproveDuration, Duration(approval.DefaultAutoApproveDuration)),
 		NotificationDelay:       cmp.Or(s.NotificationDelay, Duration(DefaultNotificationDelay)),
-		TrustedSigners:          s.TrustedSigners,
 		IgnoreChromeDummySecret: orDefault(s.IgnoreChromeDummySecret, DefaultIgnoreChromeDummySecret),
 		UpstreamSlowThreshold:   orDefault(s.UpstreamSlowThreshold, Duration(DefaultUpstreamSlowThreshold)),
 		UpstreamSlowAlways:      orDefault(s.UpstreamSlowAlways, DefaultUpstreamSlowAlways),
 		Rules:                   approval.ResolveRules(s.Rules),
-		Remotes:                 s.Remotes,
+		ServeLists:              s.ServeLists,
 	}
 	var rd RuntimeDir
 	if len(s.Downstream) == 0 {
@@ -137,12 +135,11 @@ func (cfg *Settings) validate() error {
 		return err
 	}
 
-	seen := map[RemoteName]bool{}
-	for i, r := range s.Remotes {
-		if seen[r.Name] {
-			return fmt.Errorf("remotes[%d]: duplicate name %q", i, r.Name)
-		}
-		seen[r.Name] = true
+	if i := strs.FirstRepeat(s.Remotes, func(r RemoteConfig) approval.RemoteName { return r.Name }); i >= 0 {
+		return fmt.Errorf("remotes[%d]: duplicate name %q", i, s.Remotes[i].Name)
+	}
+	if i, err := httpproxy.ValidateAPIs(s.HTTPAPIs); err != nil {
+		return fmt.Errorf("http_apis[%d]: %w", i, err)
 	}
 
 	for i, rule := range s.Rules {
@@ -223,18 +220,17 @@ func (t TopologyConfig) WithDefaults(rd RuntimeDir) TopologyConfig {
 // The settings of the serve command.
 type ServeConfig struct {
 	TopologyConfig          `yaml:",inline"`
-	LogLevel                LogLevel                 `yaml:"log_level"`
-	LogFormat               LogFormat                `yaml:"log_format"`
-	Timeout                 Duration                 `yaml:"timeout"`
-	HistoryLimit            int                      `yaml:"history_limit"`
-	Notifications           *bool                    `yaml:"notifications"`
-	ShowPIDs                *bool                    `yaml:"show_pids"`
-	TrimProcessChain        *bool                    `yaml:"trim_process_chain"`
-	ApprovalWindow          Duration                 `yaml:"approval_window"`
-	AutoApproveDuration     Duration                 `yaml:"auto_approve_duration"`
-	NotificationDelay       Duration                 `yaml:"notification_delay"`
-	TrustedSigners          []approval.TrustedSigner `yaml:"trusted_signers,omitempty"`
-	IgnoreChromeDummySecret *bool                    `yaml:"ignore_chrome_dummy_secret"`
+	LogLevel                LogLevel  `yaml:"log_level"`
+	LogFormat               LogFormat `yaml:"log_format"`
+	Timeout                 Duration  `yaml:"timeout"`
+	HistoryLimit            int       `yaml:"history_limit"`
+	Notifications           *bool     `yaml:"notifications"`
+	ShowPIDs                *bool     `yaml:"show_pids"`
+	TrimProcessChain        *bool     `yaml:"trim_process_chain"`
+	ApprovalWindow          Duration  `yaml:"approval_window"`
+	AutoApproveDuration     Duration  `yaml:"auto_approve_duration"`
+	NotificationDelay       Duration  `yaml:"notification_delay"`
+	IgnoreChromeDummySecret *bool     `yaml:"ignore_chrome_dummy_secret"`
 	// How long the upstream may take before a request is reported as slow.
 	// Unset means DefaultUpstreamSlowThreshold, and 0 turns the report off.
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
@@ -242,34 +238,21 @@ type ServeConfig struct {
 	// that the user approved at a prompt gets no report.
 	UpstreamSlowAlways *bool                      `yaml:"upstream_slow_always,omitempty"`
 	Rules              []approval.TrustRuleConfig `yaml:"rules,omitempty"`
-	Remotes            []RemoteConfig             `yaml:"remotes,omitempty"`
+	ServeLists         `yaml:",inline"`
 }
 
-// A remote host that signs git commits through the signing socket the daemon
-// serves for it (ADR 0011).
+// The serve settings that have no default.
+type ServeLists struct {
+	TrustedSigners []approval.TrustedSigner `yaml:"trusted_signers,omitempty"`
+	Remotes        []RemoteConfig           `yaml:"remotes,omitempty"`
+	// The APIs whose requests the HTTP proxy attaches secrets to (ADR 0014).
+	HTTPAPIs []httpproxy.APIConfig `yaml:"http_apis,omitempty"`
+}
+
+// A remote host. The daemon serves it a signing socket (ADR 0011) and, when
+// HTTP APIs are configured, an HTTP proxy socket (ADR 0014).
 type RemoteConfig struct {
-	Name RemoteName `yaml:"name"`
-}
-
-// A remote's name, restricted so that it can name the remote's socket file.
-type RemoteName string
-
-var remoteNameFormat = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-
-// Returns the approval client that every request from the remote is filed
-// under (ADR 0011).
-func (n RemoteName) Client() approval.ClientName { return approval.ClientName("remote:" + n) }
-
-func (n *RemoteName) UnmarshalYAML(value *yaml.Node) error {
-	var s string
-	if err := value.Decode(&s); err != nil {
-		return err
-	}
-	if !remoteNameFormat.MatchString(s) {
-		return fmt.Errorf("invalid remote name %q: must match %s", s, remoteNameFormat)
-	}
-	*n = RemoteName(s)
-	return nil
+	Name approval.RemoteName `yaml:"name"`
 }
 
 // The settings of the SSH agent proxy.
@@ -303,22 +286,21 @@ type Settings struct {
 // A ServeConfig with every default filled in.
 type ServeSettings struct {
 	TopologyConfig          `yaml:",inline"`
-	LogLevel                LogLevel                 `yaml:"log_level"`
-	LogFormat               LogFormat                `yaml:"log_format"`
-	Timeout                 Duration                 `yaml:"timeout"`
-	HistoryLimit            int                      `yaml:"history_limit"`
-	Notifications           bool                     `yaml:"notifications"`
-	ShowPIDs                bool                     `yaml:"show_pids"`
-	TrimProcessChain        bool                     `yaml:"trim_process_chain"`
-	ApprovalWindow          Duration                 `yaml:"approval_window"`
-	AutoApproveDuration     Duration                 `yaml:"auto_approve_duration"`
-	NotificationDelay       Duration                 `yaml:"notification_delay"`
-	TrustedSigners          []approval.TrustedSigner `yaml:"trusted_signers,omitempty"`
-	IgnoreChromeDummySecret bool                     `yaml:"ignore_chrome_dummy_secret"`
-	UpstreamSlowThreshold   Duration                 `yaml:"upstream_slow_threshold"`
-	UpstreamSlowAlways      bool                     `yaml:"upstream_slow_always"`
-	Rules                   []approval.TrustRule     `yaml:"rules,omitempty"`
-	Remotes                 []RemoteConfig           `yaml:"remotes,omitempty"`
+	LogLevel                LogLevel             `yaml:"log_level"`
+	LogFormat               LogFormat            `yaml:"log_format"`
+	Timeout                 Duration             `yaml:"timeout"`
+	HistoryLimit            int                  `yaml:"history_limit"`
+	Notifications           bool                 `yaml:"notifications"`
+	ShowPIDs                bool                 `yaml:"show_pids"`
+	TrimProcessChain        bool                 `yaml:"trim_process_chain"`
+	ApprovalWindow          Duration             `yaml:"approval_window"`
+	AutoApproveDuration     Duration             `yaml:"auto_approve_duration"`
+	NotificationDelay       Duration             `yaml:"notification_delay"`
+	IgnoreChromeDummySecret bool                 `yaml:"ignore_chrome_dummy_secret"`
+	UpstreamSlowThreshold   Duration             `yaml:"upstream_slow_threshold"`
+	UpstreamSlowAlways      bool                 `yaml:"upstream_slow_always"`
+	Rules                   []approval.TrustRule `yaml:"rules,omitempty"`
+	ServeLists              `yaml:",inline"`
 }
 
 // Returns the approval manager's part of the settings.

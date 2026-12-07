@@ -1,12 +1,13 @@
 package httpproxy
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
 	"io"
 	"math/big"
 	"net"
@@ -19,24 +20,28 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 const (
-	remote      approval.ClientName = "remote:laptop"
-	placeholder Placeholder         = "PLACEHOLDER"
-	token       Secret              = "ghp_real"
+	remoteName   approval.RemoteName = "laptop"
+	clientSecret ClientSecret        = "sdp_alice"
+	token                            = "ghp_real"
 )
 
-var tokenItem = dbustypes.Attributes{"service": "github"}
+var remote = remoteName.Client()
 
-type fakeSecrets map[string]Secret
-
-func (f fakeSecrets) Secret(_ context.Context, item dbustypes.Attributes) (Secret, error) {
-	return f[item["service"]], nil
+// The routes of the API that the tests proxy.
+var testRoutes = []Route{
+	{Path: approval.MustGlob("/repo.git/**"), Auth: Basic},
+	{Path: approval.MustGlob("/public/**"), Auth: NoAuth},
+	{Path: approval.MustGlob("/api/**"), Auth: Bearer},
 }
+
+// A valid API config, which a test copies and changes.
+var githubAPI = APIConfig{Name: "github", Hosts: hosts("github.com"), Routes: testRoutes}
 
 // What the upstream server saw of each request.
 type seen struct {
@@ -54,27 +59,33 @@ func upstream(t *testing.T) (*httptest.Server, chan seen) {
 	return srv, got
 }
 
-// Starts the proxy in front of srv, with the token pinned to the given host,
-// and returns a client that sends through it and trusts the service's CA and
-// srv's certificate.
+// Starts the proxy in front of srv, with the API on the given host, and
+// returns a client that sends through it and trusts the API's CA and srv's
+// certificate.
 func proxied(t *testing.T, srv *httptest.Server, host string, mgr *approval.Manager) *http.Client {
-	ca := caFor(t, "github", host)
 	upstreamRoots := x509.NewCertPool()
 	upstreamRoots.AddCert(srv.Certificate())
 
-	handler, err := New(Config{
-		Client:      remote,
-		Credentials: []Credential{{Service: "github", Item: tokenItem, Hosts: hosts(host), Placeholder: placeholder, CA: ca}},
-		Secrets:     fakeSecrets{"github": token},
-		Manager:     mgr,
-		RootCAs:     upstreamRoots,
+	api := githubAPI
+	api.Hosts = hosts(host)
+	backend := &fakeBackend{items: map[string][]byte{
+		upstreamAttributes(api.Name).String():                      []byte(token),
+		clientSecretItem(remoteName, api.Name).Attributes.String(): []byte(clientSecret),
+	}}
+	px, err := New(t.Context(), Config{
+		Backend: backend,
+		Manager: mgr,
+		APIs:    []APIConfig{api},
+		RootCAs: upstreamRoots,
 	})
 	require.NoError(t, err)
-	p := httptest.NewServer(handler)
+	h, err := px.Handler(t.Context(), remoteName)
+	require.NoError(t, err)
+	p := httptest.NewServer(h)
 	t.Cleanup(p.Close)
 
 	clientRoots := upstreamRoots.Clone()
-	clientRoots.AddCert(ca.Leaf)
+	clientRoots.AddCert(px.apis[0].CA.Leaf)
 	proxyURL, _ := url.Parse(p.URL)
 	return &http.Client{Transport: &http.Transport{
 		Proxy:           http.ProxyURL(proxyURL),
@@ -95,48 +106,159 @@ func rule(action approval.RuleAction, m approval.HTTPMatcher) approval.TrustRule
 	return approval.TrustRuleConfig{Action: action, Client: approval.MustGlob(string(remote)), Payload: &m}.Resolve()
 }
 
-func newRequest(t *testing.T, method, url, contentType, body string) *http.Request {
-	req, err := http.NewRequest(method, url, strings.NewReader(body))
+// A manager whose one rule approves every GET.
+func approvingGETs() *approval.Manager {
+	return approval.NewManagerForTest(approval.ManagerConfig{TrustRules: []approval.TrustRule{
+		rule(approval.RuleApprove, approval.HTTPMatcher{Method: approval.MustGlob("GET")}),
+	}})
+}
+
+func newRequest(t *testing.T, method, target string) *http.Request {
+	req, err := http.NewRequest(method, target, nil)
 	require.NoError(t, err)
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
 	return req
 }
 
-// A request that a rule approves reaches the pinned host with the token in
-// place of the placeholder, in a header, the query and Basic auth.
-func TestRuleApprovedRequestGetsToken(t *testing.T) {
+// A request that authenticates with the client secret and that a rule
+// approves goes upstream with the upstream secret in its place, in the route's
+// scheme. A Basic request keeps its user name.
+func TestApprovedRequestGoesUpstreamWithTheSecret(t *testing.T) {
 	srv, got := upstream(t)
-	mgr := approval.NewManagerForTest(approval.ManagerConfig{TrustRules: []approval.TrustRule{
-		rule(approval.RuleApprove, approval.HTTPMatcher{Method: approval.MustGlob("GET")}),
-	}})
-	c := proxied(t, srv, "127.0.0.1", mgr)
+	c := proxied(t, srv, "127.0.0.1", approvingGETs())
 
-	req := newRequest(t, "GET", srv.URL+"/user?token="+string(placeholder), "", "")
-	req.Header.Set("Authorization", "Bearer "+string(placeholder))
+	req := newRequest(t, "GET", srv.URL+"/api/search?q="+string(clientSecret))
+	req.Header.Set("Authorization", bearer(string(clientSecret)))
 	status, _ := send(t, c, req)
 	require.Equal(t, http.StatusOK, status)
-	assert.Equal(t, seen{"Bearer " + string(token), "/user", "token=" + string(token)}, <-got)
+	assert.Equal(t, seen{bearer(token), "/api/search", "q=" + string(clientSecret)}, <-got)
 
-	req = newRequest(t, "GET", srv.URL+"/repo.git/info/refs", "", "")
-	req.SetBasicAuth("x-access-token", string(placeholder))
+	req = newRequest(t, "GET", srv.URL+"/repo.git/info/refs")
+	req.SetBasicAuth("x-access-token", string(clientSecret))
 	status, _ = send(t, c, req)
 	require.Equal(t, http.StatusOK, status)
-	want := newRequest(t, "GET", "https://x/", "", "")
-	want.SetBasicAuth("x-access-token", string(token))
-	assert.Equal(t, want.Header.Get("Authorization"), (<-got).auth)
+	assert.Equal(t, basic("x-access-token", token), (<-got).auth)
+}
+
+// A request whose client secret is missing, wrong or in another scheme than
+// its route's gets 401 with the route's challenge, and is never asked about.
+func TestWrongClientSecretIsUnauthorized(t *testing.T) {
+	srv, got := upstream(t)
+	mgr := approvingGETs()
+	c := proxied(t, srv, "127.0.0.1", mgr)
+
+	for _, auth := range []string{"", bearer("sdp_bob"), "token " + string(clientSecret), basic("alice", string(clientSecret))} {
+		req := newRequest(t, "GET", srv.URL+"/api/user")
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		resp, err := c.Do(req)
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, auth)
+		assert.Equal(t, `Bearer realm="secrets-dispatcher"`, resp.Header.Get("WWW-Authenticate"), auth)
+	}
+	assert.Empty(t, got)
+	assert.Empty(t, mgr.History())
+}
+
+// A request on a route without auth is asked about, and goes upstream as it
+// came.
+func TestNoAuthRouteGoesAsItCame(t *testing.T) {
+	srv, got := upstream(t)
+	mgr := approvingGETs()
+	c := proxied(t, srv, "127.0.0.1", mgr)
+
+	req := newRequest(t, "GET", srv.URL+"/public/release.tar.gz")
+	req.Header.Set("Authorization", bearer("anything"))
+	status, _ := send(t, c, req)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, bearer("anything"), (<-got).auth)
+	assert.Len(t, mgr.History(), 1)
+}
+
+// A request to an API's host that no route matches is refused.
+func TestUnroutedRequestIsRefused(t *testing.T) {
+	srv, got := upstream(t)
+	c := proxied(t, srv, "127.0.0.1", approvingGETs())
+
+	status, body := send(t, c, newRequest(t, "GET", srv.URL+"/other"))
+	assert.Equal(t, http.StatusForbidden, status)
+	assert.Contains(t, body, "no route of github")
+	assert.Empty(t, got)
+}
+
+// Parses the client's Authorization value only in the route's scheme, and
+// puts another credential in its place in the same scheme.
+func TestAuthorization(t *testing.T) {
+	for value, want := range map[string]authorization{
+		"Bearer x":   {scheme: Bearer, credential: "x"},
+		"bearer x":   {scheme: Bearer, credential: "x"},
+		"Bearer x y": {scheme: Bearer, credential: "x y"},
+	} {
+		got, ok := Bearer.parse(value)
+		assert.True(t, ok, value)
+		assert.Equal(t, want, got, value)
+	}
+	for _, value := range []string{"", "token x", basic("alice", "x"), "Digest username=x"} {
+		_, ok := Bearer.parse(value)
+		assert.False(t, ok, value)
+	}
+	got, ok := Basic.parse(basic("alice", "x:y"))
+	require.True(t, ok)
+	assert.Equal(t, authorization{scheme: Basic, user: "alice", credential: "x:y"}, got)
+	_, ok = Basic.parse("Basic !!")
+	assert.False(t, ok)
+
+	assert.Equal(t, basic("alice", "ghp"), got.with("ghp"))
+	assert.Equal(t, "token ghp", authorization{scheme: Token, credential: "x"}.with("ghp"))
+}
+
+// The first route that matches decides, and a route without a host matches
+// every host of the API.
+func TestFirstMatchingRouteDecides(t *testing.T) {
+	api := APIConfig{Hosts: hosts("github.com", "api.github.com"), Routes: []Route{
+		{Host: approval.NewHTTPHost("api.github.com"), Auth: Token},
+		{Path: approval.MustGlob("/*/*/git-*"), Auth: Basic},
+		{Host: approval.NewHTTPHost("github.com"), Auth: NoAuth},
+	}}
+	for _, tc := range []struct {
+		host, path string
+		want       AuthScheme
+	}{
+		{"api.github.com", "/alice/x/git-upload-pack", Token},
+		{"github.com", "/alice/x/git-upload-pack", Basic},
+		{"github.com", "/alice/x", NoAuth},
+	} {
+		r, ok := api.route(approval.NewHTTPHost(tc.host), tc.path)
+		require.True(t, ok)
+		assert.Equal(t, tc.want, r.Auth, tc.host+tc.path)
+	}
+	api.Routes = api.Routes[:1]
+	_, ok := api.route(approval.NewHTTPHost("github.com"), "/")
+	assert.False(t, ok)
+}
+
+// Returns a Bearer Authorization header value.
+func bearer(credential string) string {
+	return "Bearer " + credential
+}
+
+// Returns a Basic Authorization header value.
+func basic(user, password string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
 }
 
 // A request that a deny rule matches never reaches the host.
 func TestDenyRuleRefuses(t *testing.T) {
 	srv, got := upstream(t)
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{TrustRules: []approval.TrustRule{
-		rule(approval.RuleDeny, approval.HTTPMatcher{Path: approval.MustGlob("/mint")}),
+		rule(approval.RuleDeny, approval.HTTPMatcher{Path: approval.MustGlob("/api/mint")}),
 	}})
 	c := proxied(t, srv, "127.0.0.1", mgr)
 
-	status, body := send(t, c, newRequest(t, "POST", srv.URL+"/mint", "", ""))
+	req := newRequest(t, "POST", srv.URL+"/api/mint")
+	req.Header.Set("Authorization", bearer(string(clientSecret)))
+	status, body := send(t, c, req)
 	assert.Equal(t, http.StatusForbidden, status)
 	assert.Contains(t, body, "secrets-dispatcher")
 	assert.Empty(t, got)
@@ -158,37 +280,39 @@ func TestRequestWaitsForUser(t *testing.T) {
 		assert.Equal(t, remote, p.SenderInfo.Client)
 		assert.NoError(t, mgr.Approve(p.ID))
 	}()
-	req := newRequest(t, "POST", srv.URL+"/api/chat.postMessage", "application/x-www-form-urlencoded", "channel=C1&text=hi")
-	req.Header.Set("Authorization", "Bearer "+string(placeholder))
+	req, err := http.NewRequest("POST", srv.URL+"/api/chat.postMessage", strings.NewReader("channel=C1&text=hi"))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", bearer(string(clientSecret)))
 	status, _ := send(t, c, req)
 	require.Equal(t, http.StatusOK, status)
-	assert.Equal(t, "Bearer "+string(token), (<-got).auth)
+	assert.Equal(t, bearer(token), (<-got).auth)
 }
 
-// A host that no credential is pinned to gets a plain tunnel: the client sees
-// the host's own certificate, nothing asks, and the placeholder stays.
-func TestUnpinnedHostIsTunnelled(t *testing.T) {
+// A host that no API lists gets a plain tunnel: the client sees the host's own
+// certificate, nothing asks, and the request goes as it came.
+func TestUnlistedHostIsTunnelled(t *testing.T) {
 	srv, got := upstream(t)
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	c := proxied(t, srv, "example.com", mgr)
 
-	req := newRequest(t, "GET", srv.URL+"/", "", "")
-	req.Header.Set("Authorization", "Bearer "+string(placeholder))
+	req := newRequest(t, "GET", srv.URL+"/")
+	req.Header.Set("Authorization", bearer(string(clientSecret)))
 	status, _ := send(t, c, req)
 	require.Equal(t, http.StatusOK, status)
-	assert.Equal(t, "Bearer "+string(placeholder), (<-got).auth)
+	assert.Equal(t, bearer(string(clientSecret)), (<-got).auth)
 	assert.Empty(t, mgr.History())
 }
 
-// A pinned host takes the credential only over HTTPS.
-func TestPinnedHostRefusesPlainHTTP(t *testing.T) {
+// An API's host takes requests only over HTTPS.
+func TestAPIHostRefusesPlainHTTP(t *testing.T) {
 	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
 	t.Cleanup(srv.Close)
 	tlsSrv, _ := upstream(t)
 	c := proxied(t, tlsSrv, "127.0.0.1", approval.NewManagerForTest(approval.ManagerConfig{}))
 
-	status, _ := send(t, c, newRequest(t, "GET", srv.URL+"/", "", ""))
+	status, _ := send(t, c, newRequest(t, "GET", srv.URL+"/"))
 	assert.Equal(t, http.StatusForbidden, status)
 	assert.Zero(t, hits)
 }
@@ -201,16 +325,19 @@ func TestBodyJSON(t *testing.T) {
 	assert.Nil(t, bodyJSON("application/json", nil))
 }
 
-func TestTwoCredentialsOnOneHost(t *testing.T) {
-	ca := caFor(t, "github", "api.github.com")
-	cred := Credential{Hosts: hosts("api.github.com"), CA: ca}
-	_, err := New(Config{Credentials: []Credential{cred, cred}})
-	assert.ErrorContains(t, err, "two credentials are pinned to api.github.com")
+func TestTwoAPIsOnOneHost(t *testing.T) {
+	mirror := githubAPI
+	mirror.Name = "github-mirror"
+	at, err := ValidateAPIs([]APIConfig{githubAPI, mirror})
+	assert.EqualError(t, err, "host github.com belongs to github already")
+	assert.Equal(t, 1, at)
+	_, err = New(t.Context(), Config{Backend: &fakeBackend{items: map[string][]byte{}}, APIs: []APIConfig{githubAPI, mirror}})
+	assert.EqualError(t, err, "API 1: host github.com belongs to github already")
 }
 
-// Returns the service's CA, made for the hosts.
-func caFor(t *testing.T, service ServiceName, names ...string) tls.Certificate {
-	caPEM, err := NewCA(service, hosts(names...))
+// Returns the API's CA, made for the hosts.
+func caFor(t *testing.T, api APIName, names ...string) tls.Certificate {
+	caPEM, err := NewCA(api, hosts(names...))
 	require.NoError(t, err)
 	ca, err := caPEM.Certificate()
 	require.NoError(t, err)
@@ -238,9 +365,9 @@ func signFor(t *testing.T, ca tls.Certificate, host string) error {
 	return err
 }
 
-// The CA signs for the pinned hosts and their subdomains, and a certificate
-// it signs for any other name or address fails to verify.
-func TestCASignsOnlyForPinnedHosts(t *testing.T) {
+// The CA signs for the API's hosts and their subdomains, and a certificate it
+// signs for any other name or address fails to verify.
+func TestCASignsOnlyForItsHosts(t *testing.T) {
 	ca := caFor(t, "github", "api.github.com", "127.0.0.1")
 	assert.NoError(t, signFor(t, ca, "api.github.com"))
 	assert.NoError(t, signFor(t, ca, "127.0.0.1"))
@@ -260,39 +387,79 @@ func TestCAWithOneNameTypeSignsNoOther(t *testing.T) {
 	assert.Error(t, signFor(t, ipCA, "evil.example"))
 }
 
-// Each service has its own CA, and New refuses a credential whose CA is made
-// for other hosts than its own, such as another service's.
-func TestEachServiceHasItsOwnCA(t *testing.T) {
-	githubCA := caFor(t, "github", "api.github.com")
-	slackCA := caFor(t, "slack", "slack.com")
-	github := Credential{Service: "github", Hosts: hosts("api.github.com"), CA: githubCA}
-	slack := Credential{Service: "slack", Hosts: hosts("slack.com"), CA: slackCA}
-	_, err := New(Config{Credentials: []Credential{github, slack}})
-	assert.NoError(t, err)
+// A remote fetches the certificate of each API's CA from the proxy itself.
+func TestProxyServesEachAPICA(t *testing.T) {
+	px, err := New(t.Context(), Config{Backend: &fakeBackend{items: map[string][]byte{}}, APIs: []APIConfig{githubAPI}})
+	require.NoError(t, err)
+	h, err := px.Handler(t.Context(), remoteName)
+	require.NoError(t, err)
+	p := httptest.NewServer(h)
+	t.Cleanup(p.Close)
 
-	slack.CA = githubCA
-	_, err = New(Config{Credentials: []Credential{github, slack}})
-	assert.ErrorContains(t, err, "slack: the CA is not made for exactly the hosts [slack.com]; make a new one")
-	slack.CA = caFor(t, "local", "127.0.0.1")
-	_, err = New(Config{Credentials: []Credential{github, slack}})
-	assert.ErrorContains(t, err, "slack: the CA is not made for exactly the hosts [slack.com]; make a new one")
-	_, err = New(Config{Credentials: []Credential{{Service: "gcp"}}})
-	assert.ErrorContains(t, err, "gcp: no CA")
+	status, body := send(t, p.Client(), newRequest(t, "GET", p.URL+"/ca/github.pem"))
+	require.Equal(t, http.StatusOK, status)
+	block, _ := pem.Decode([]byte(body))
+	require.NotNil(t, block)
+	assert.Equal(t, px.apis[0].CA.Leaf.Raw, block.Bytes)
+	status, _ = send(t, p.Client(), newRequest(t, "GET", p.URL+"/ca/slack.pem"))
+	assert.Equal(t, http.StatusNotFound, status)
 }
 
-// A request finds the credential pinned to its host whatever the host's case,
-// with or without a port, and an IPv6 host with or without brackets.
-func TestCredentialLooksUpTheHostName(t *testing.T) {
-	gh, local := &Credential{}, &Credential{}
-	p := &proxy{pinned: map[approval.HTTPHost]*Credential{approval.NewHTTPHost("API.github.com"): gh, approval.NewHTTPHost("::1"): local}}
-	for hostport, want := range map[string]*Credential{
+func TestAPIConfigValidate(t *testing.T) {
+	assert.NoError(t, githubAPI.Validate())
+	for want, edit := range map[string]func(*APIConfig){
+		"no name":                       func(c *APIConfig) { c.Name = "" },
+		"github: no hosts":              func(c *APIConfig) { c.Hosts = nil },
+		"github: no hosts, or an empty": func(c *APIConfig) { c.Hosts = hosts("") },
+		"github: no routes":             func(c *APIConfig) { c.Routes = nil },
+		"github: routes[0]: no auth":    func(c *APIConfig) { c.Routes = []Route{{}} },
+		"github: routes[0]: host api.github.com is not one of the API's hosts": func(c *APIConfig) {
+			c.Routes = []Route{{Host: approval.NewHTTPHost("api.github.com"), Auth: Token}}
+		},
+	} {
+		c := githubAPI
+		edit(&c)
+		assert.ErrorContains(t, c.Validate(), want)
+	}
+}
+
+// Each field's type rejects a malformed value when it is decoded.
+func TestAPIFieldsUnmarshal(t *testing.T) {
+	var name APIName
+	require.NoError(t, name.UnmarshalText([]byte("github")))
+	assert.Equal(t, APIName("github"), name)
+	assert.ErrorContains(t, name.UnmarshalText([]byte("GitHub")), `invalid API name "GitHub"`)
+
+	var scheme AuthScheme
+	require.NoError(t, scheme.UnmarshalText([]byte("none")))
+	assert.Equal(t, NoAuth, scheme)
+	assert.ErrorContains(t, scheme.UnmarshalText([]byte("Bearer")), `unknown auth "Bearer"`)
+}
+
+// A route marshals its host when it has one, and omits the zero host.
+func TestRouteMarshalsItsHost(t *testing.T) {
+	out, err := yaml.Marshal(Route{Host: approval.NewHTTPHost("api.github.com"), Auth: NoAuth})
+	require.NoError(t, err)
+	assert.Equal(t, "host: api.github.com\nauth: none\n", string(out))
+
+	out, err = yaml.Marshal(Route{Auth: NoAuth})
+	require.NoError(t, err)
+	assert.Equal(t, "auth: none\n", string(out))
+}
+
+// A request finds the API of its host whatever the host's case, with or
+// without a port, and an IPv6 host with or without brackets.
+func TestAPILooksUpTheHostName(t *testing.T) {
+	gh, local := &API{}, &API{}
+	p := &Proxy{byHost: map[approval.HTTPHost]*API{approval.NewHTTPHost("API.github.com"): gh, approval.NewHTTPHost("::1"): local}}
+	for hostport, want := range map[string]*API{
 		"api.github.com:443": gh,
 		"api.github.com":     gh,
 		"API.GitHub.com":     gh,
 		"[::1]":              local,
 		"[::1]:443":          local,
 	} {
-		assert.Same(t, want, p.credential(hostport), hostport)
+		assert.Same(t, want, p.api(hostport), hostport)
 	}
 }
 

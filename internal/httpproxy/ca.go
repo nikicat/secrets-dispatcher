@@ -22,9 +22,11 @@ import (
 // stores it (ADR 0014).
 type CAPEM []byte
 
-// Returns a new CA for the service. The CA signs only for the given hosts and
+const pemType = "application/x-pem-file"
+
+// Returns a new CA for the API. The CA signs only for the given hosts and
 // their subdomains, and is valid for ten years (ADR 0014).
-func NewCA(service ServiceName, hosts []approval.HTTPHost) (CAPEM, error) {
+func NewCA(api APIName, hosts []approval.HTTPHost) (CAPEM, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -36,7 +38,7 @@ func NewCA(service ServiceName, hosts []approval.HTTPHost) (CAPEM, error) {
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "secrets-dispatcher HTTP proxy: " + string(service)},
+		Subject:               pkix.Name{CommonName: labelPrefix + ": " + string(api)},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.AddDate(10, 0, 0),
 		IsCA:                  true,
@@ -60,6 +62,19 @@ func NewCA(service ServiceName, hosts []approval.HTTPHost) (CAPEM, error) {
 // Returns the CA that the blob holds.
 func (p CAPEM) Certificate() (tls.Certificate, error) {
 	return tls.X509KeyPair(p, p)
+}
+
+// Returns the CA that the blob holds, for reuse with the hosts. Errors when the
+// blob holds no CA, and as checkScope does.
+func (p CAPEM) certificateFor(hosts []approval.HTTPHost) (tls.Certificate, error) {
+	ca, err := p.Certificate()
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("the stored CA does not parse: %w", err)
+	}
+	if err := checkScope(ca.Leaf, hosts); err != nil {
+		return tls.Certificate{}, err
+	}
+	return ca, nil
 }
 
 // Sets critical name constraints on c that permit the hosts and exclude every

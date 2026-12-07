@@ -20,6 +20,7 @@ type HTTPHost struct{ name string }
 
 func NewHTTPHost(name string) HTTPHost { return HTTPHost{strings.ToLower(name)} }
 
+func (h HTTPHost) IsZero() bool                     { return h.name == "" }
 func (h HTTPHost) String() string                   { return h.name }
 func (h HTTPHost) MarshalText() ([]byte, error)     { return []byte(h.name), nil }
 func (h *HTTPHost) UnmarshalText(text []byte) error { *h = NewHTTPHost(string(text)); return nil }
@@ -105,13 +106,8 @@ func (m *HTTPMatcher) matches(p Payload, _ RuleAction) bool {
 	if !ok {
 		return false
 	}
-	return globMatches(m.Method, string(h.Method)) && globMatches(m.Host, h.URL.HTTPHost().String()) &&
-		globMatches(m.Path, string(h.URL.path()))
-}
-
-// Checks whether g is unset or matches s.
-func globMatches(g Glob, s string) bool {
-	return g.IsZero() || g.Matches(s)
+	return m.Method.Admits(string(h.Method)) && m.Host.Admits(h.URL.HTTPHost().String()) &&
+		m.Path.Admits(string(h.URL.path()))
 }
 
 func (*HTTPMatcher) requestTypes() []RequestType { return []RequestType{RequestTypeHTTP} }

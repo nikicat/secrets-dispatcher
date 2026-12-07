@@ -104,12 +104,27 @@ func TestAsDBusError(t *testing.T) {
 	}
 }
 
+func TestErrorName_Is(t *testing.T) {
+	var nilPointer *dbus.Error
+	assert.False(t, IsLocked.Is(nil))
+	assert.False(t, IsLocked.Is(nilPointer))
+	assert.True(t, IsLocked.Is(IsLocked.WithMessage("locked")))
+	assert.True(t, IsLocked.Is(fmt.Errorf("call: %w", *IsLocked.WithMessage("locked"))))
+	assert.False(t, IsLocked.Is(NoSession.WithMessage("gone")))
+	assert.False(t, Failed.Is(errors.New("boom")))
+}
+
 func TestAttributes_String(t *testing.T) {
 	attrs := Attributes{"service": "gh", "account": "me", "a": ""}
 	for range 10 {
 		assert.Equal(t, "a=, account=me, service=gh", attrs.String())
 	}
 	assert.Empty(t, Attributes(nil).String())
+}
+
+func TestAttributes_SecretToolArgs(t *testing.T) {
+	attrs := Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "remote": "myserver", "api": "github"}
+	assert.Equal(t, "api github application secrets-dispatcher purpose http-proxy-client remote myserver", attrs.SecretToolArgs())
 }
 
 func TestItemPropertiesRoundTrip(t *testing.T) {

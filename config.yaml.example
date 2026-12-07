@@ -12,9 +12,11 @@ serve:
   notifications: true              # desktop notifications
   ignore_chrome_dummy_secret: true # suppress Chrome's dummy secret probe
 
-  # Trust rules — auto-approve known-safe patterns instead of prompting.
-  # Rules match on process attributes (exe, name, cwd, unit) and secret
-  # attributes (collection, label, custom attributes). All patterns support globs.
+  # Rules — auto-approve known-safe patterns instead of prompting.
+  # Rules match on process attributes (exe, name, cwd, unit), the operation
+  # (secret.read, secret.write, ssh.sign, ...) and its parameters (collection,
+  # label, attributes.<key>, ...). All patterns support globs. See
+  # docs/TRUST-RULES.md.
   # Process matching checks the full process chain, not just the immediate caller.
   rules: []
     # Example: auto-approve Firefox accessing any secret
@@ -32,7 +34,7 @@ serve:
     # Example: ignore Chrome's dummy secret probe
     # - name: chrome-probe
     #   action: ignore
-    #   request_types: [write]
+    #   operation: secret.write
     #   process:
     #     exe: "*chrome*"
 

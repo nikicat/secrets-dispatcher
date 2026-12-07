@@ -30,7 +30,7 @@ secret-tool lookup service myapp
 ```
 
 Each secret request from the server appears on your laptop for approval, tagged
-with the requesting client. Trust rules (see
+with the requesting client. Rules (see
 [TRUST-RULES.md](TRUST-RULES.md)) let you pre-authorize known-good patterns
 (e.g. a deploy script → deploy secrets) and prompt for everything else.
 
@@ -69,7 +69,7 @@ there can sign without asking.
 The remote host's gh, git or curl sends its requests through an HTTP proxy that
 the dispatcher serves for it. The remote holds only a client secret that works
 at this proxy, and the proxy sends each request on with the API's real token,
-its upstream secret, after a trust rule or you approve it
+its upstream secret, after a rule or you approve it
 ([ADR 0014](adr/0014-http-credential-proxy.md)).
 
 ```yaml
@@ -86,6 +86,13 @@ serve:
         - {host: github.com, path: "/*/*/git-*", auth: basic}  # git fetch and push
         - {host: github.com, path: "/*/*/info/refs", auth: basic}
         - {host: github.com, auth: none}                    # web pages and downloads
+      operations:                          # the first match names a request; an unmatched one is refused
+        - {name: user.get, request: {method: GET, host: api.github.com, path: /user}}
+        - name: issues.comment
+          request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{number}/comments"}
+          show: [body]                     # body fields the approval shows
+        - {name: git.fetch, request: {method: POST, host: github.com, path: "/{owner}/{repo}/git-upload-pack"}}
+        - {name: git.refs, request: {method: GET, host: github.com, path: "/{owner}/{repo}/info/refs"}}
 ```
 
 At its first start, the daemon makes the remote's client secret for each API
@@ -117,9 +124,29 @@ Keep the client secret as private as a token. Anyone on the server who reaches
 the forwarded port and has it can make requests that you or a rule may approve.
 To revoke it, delete its item and restart the daemon, which makes a new one.
 
-Requests on a route show up as `http_request` approvals from `remote:myserver`.
+Each request is named by the first of its API's operations that it matches
+([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)). A path
+segment written `{name}` is a parameter and matches one whole segment. It shows
+up as an `http_request` approval from `remote:myserver`, with the operation, its
+parameters and the body fields that the operation shows. A rule can match
+those too, naming the operation as `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)), for example to let fetches through
+and ask about comments outside your own repositories:
+
+```yaml
+serve:
+  rules:
+    - client: "remote:myserver"
+      action: approve
+      operation: "github.git.*"
+    - client: "remote:myserver"
+      action: approve
+      operation: github.issues.comment
+      params: {owner: alice}
+```
+
 On a route with auth, a request without the right client secret gets 401
-unasked. A request that no route matches is refused unasked. Requests to other
+unasked. A request that no route matches, or that is none of the API's
+operations, is refused unasked. Requests to other
 hosts pass through the proxy unasked. After you change an API's hosts and
 restart the daemon, it makes a new CA for that API, so run step 3 on the server
 again.

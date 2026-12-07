@@ -1,6 +1,6 @@
 // Package httpproxy is the HTTP proxy of ADR 0014. A remote's clients
 // authenticate to it with their own secrets, and the requests that the user or
-// a trust rule lets through go upstream with the upstream secret instead.
+// a rule lets through go upstream with the upstream secret instead.
 package httpproxy
 
 import (
@@ -26,15 +26,6 @@ import (
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
-
-// Names an API, such as github. It is a slug, since it names the API's CA in
-// the proxy's URL path and its items in the backend.
-type APIName string
-
-func (n *APIName) UnmarshalText(text []byte) (err error) {
-	*n, err = strs.ParseSlug[APIName]("API name", string(text))
-	return err
-}
 
 // How a route's requests authenticate (ADR 0014). The client sends its client
 // secret in this Authorization scheme, and the proxy sends the upstream secret
@@ -78,19 +69,21 @@ func (r Route) matches(host approval.HTTPHost, path string) bool {
 
 // An API as the config declares it. An API is declared, not coded (ADR 0014).
 type APIConfig struct {
-	Name  APIName             `yaml:"name"`
-	Hosts []approval.HTTPHost `yaml:"hosts"`
+	Name  approval.HTTPAPIName `yaml:"name"`
+	Hosts []approval.HTTPHost  `yaml:"hosts"`
 	// The first route that matches a request decides it. A request that none
 	// matches is refused.
 	Routes []Route `yaml:"routes"`
 	// The attributes of the backend item that holds the upstream secret, when
 	// it is not the dispatcher's own item for the API, such as the item that
 	// gh keeps.
-	Secret dbustypes.Attributes `yaml:"secret,omitempty"`
+	Secret     dbustypes.Attributes `yaml:"secret,omitempty"`
+	Operations []Operation          `yaml:"operations,omitempty"`
 }
 
-// Errors when a field is missing, or when a route names a host the API does
-// not list. Each field's type checks its own value when the config is read.
+// Errors when a field is missing, when a route or an operation names a host
+// the API does not list, or when two operations share a name. Each field's
+// type checks its own value when the config is read.
 func (c APIConfig) Validate() error {
 	switch {
 	case c.Name == "":
@@ -108,7 +101,26 @@ func (c APIConfig) Validate() error {
 			return fmt.Errorf("%s: routes[%d]: host %s is not one of the API's hosts", c.Name, i, r.Host)
 		}
 	}
+	for i, o := range c.Operations {
+		if err := o.validate(c.Hosts); err != nil {
+			return fmt.Errorf("%s: operations[%d]: %w", c.Name, i, err)
+		}
+	}
+	if i := strs.FirstRepeat(c.Operations, func(o Operation) approval.OperationName { return o.Name }); i >= 0 {
+		return fmt.Errorf("%s: operations[%d]: duplicate name %q", c.Name, i, c.Operations[i].Name)
+	}
 	return nil
+}
+
+// Returns the first operation that a request with the method to the host and
+// path is, with its parameters, or false.
+func (c APIConfig) operation(method string, host approval.HTTPHost, path string) (Operation, approval.Params, bool) {
+	for _, o := range c.Operations {
+		if params, ok := o.Request.match(method, host, path); ok {
+			return o, params, true
+		}
+	}
+	return Operation{}, nil, false
 }
 
 // Returns the first route that matches a request to the host and path, or
@@ -139,10 +151,10 @@ func ValidateAPIs(apis []APIConfig) (at int, err error) {
 			return i, err
 		}
 	}
-	if i := strs.FirstRepeat(apis, func(a APIConfig) APIName { return a.Name }); i >= 0 {
+	if i := strs.FirstRepeat(apis, func(a APIConfig) approval.HTTPAPIName { return a.Name }); i >= 0 {
 		return i, fmt.Errorf("duplicate name %q", apis[i].Name)
 	}
-	owner := map[approval.HTTPHost]APIName{}
+	owner := map[approval.HTTPHost]approval.HTTPAPIName{}
 	for i, a := range apis {
 		for _, h := range a.Hosts {
 			if other, ok := owner[h]; ok {
@@ -266,10 +278,11 @@ func (p *Proxy) api(hostport string) *API {
 	return p.byHost[approval.HTTPURL{Host: hostport}.HTTPHost()]
 }
 
-// Asks for approval of a request to an API's host. Returns the request to send
-// upstream, or the response that refuses it. On a route with auth, the request
-// sent upstream is a copy that carries the upstream secret (ADR 0014). A request
-// to any other host goes on as it came.
+// Asks for approval of a request to an API's host as the operation that it is.
+// Returns the request to send upstream, or the response that refuses it. A
+// request that is no operation of the API is refused (ADR 0019). On a route
+// with auth, the request sent upstream is a copy that carries the upstream
+// secret (ADR 0014). A request to any other host goes on as it came.
 func (h remoteHandler) handle(req *http.Request) (*http.Request, *http.Response) {
 	host := approval.HTTPURL{URL: *req.URL}.HTTPHost()
 	api := h.byHost[host]
@@ -283,15 +296,22 @@ func (h remoteHandler) handle(req *http.Request) (*http.Request, *http.Response)
 	if !ok {
 		return req, refuse(req, http.StatusForbidden, "no route of "+string(api.Name)+" matches the request")
 	}
-	if route.Auth == NoAuth {
-		return req, h.approve(req)
+	var auth authorization
+	if route.Auth != NoAuth {
+		if auth, ok = route.Auth.parse(req.Header.Get("Authorization")); !ok || !h.secrets[api.Name].matches(auth.credential) {
+			return req, unauthorized(req, route.Auth)
+		}
 	}
-	auth, ok := route.Auth.parse(req.Header.Get("Authorization"))
-	if !ok || !h.secrets[api.Name].matches(auth.credential) {
-		return req, unauthorized(req, route.Auth)
+	op, params, ok := api.operation(req.Method, host, req.URL.Path)
+	if !ok {
+		// ponytail: refused unasked; T390d8 adds the notification and the draft.
+		return req, refuse(req, http.StatusForbidden, "no operation of "+string(api.Name)+" matches the request")
 	}
-	if refusal := h.approve(req); refusal != nil {
+	if refusal := h.approve(req, api.Name, op, params); refusal != nil {
 		return req, refusal
+	}
+	if route.Auth == NoAuth {
+		return req, nil
 	}
 	secret, err := h.backend.Read(req.Context(), api.secretAttributes())
 	if err != nil {
@@ -303,8 +323,8 @@ func (h remoteHandler) handle(req *http.Request) (*http.Request, *http.Response)
 	return upstream, nil
 }
 
-func (h remoteHandler) approve(req *http.Request) *http.Response {
-	payload, err := payloadOf(req)
+func (h remoteHandler) approve(req *http.Request, api approval.HTTPAPIName, op Operation, params approval.Params) *http.Response {
+	payload, err := payloadOf(req, api, op, params)
 	if err != nil {
 		return refuse(req, http.StatusBadRequest, err.Error())
 	}
@@ -326,9 +346,10 @@ func refuse(req *http.Request, status int, reason string) *http.Response {
 	return goproxy.NewResponse(req, goproxy.ContentTypeText, status, "secrets-dispatcher: "+reason+"\n")
 }
 
-// Returns the request as an approval shows it. Reads the whole body and puts
-// it back.
-func payloadOf(req *http.Request) (approval.HTTPRequestPayload, error) {
+// Returns the request to the API as an approval shows it: the operation, its
+// parameters and the body fields that it shows (ADR 0019). Reads the whole
+// body and puts it back.
+func payloadOf(req *http.Request, api approval.HTTPAPIName, op Operation, params approval.Params) (approval.HTTPRequestPayload, error) {
 	// ponytail: buffers the whole body, as ADR 0014 accepts; cap it if a push
 	// outgrows memory.
 	body, err := io.ReadAll(req.Body)
@@ -336,14 +357,19 @@ func payloadOf(req *http.Request) (approval.HTTPRequestPayload, error) {
 		return approval.HTTPRequestPayload{}, fmt.Errorf("reading the body: %w", err)
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
+	asJSON := bodyJSON(req.Header.Get("Content-Type"), body)
 	return approval.HTTPRequestPayload{
-		Method: approval.HTTPMethod(req.Method),
-		URL:    approval.HTTPURL{URL: *req.URL},
-		Body:   bodyJSON(req.Header.Get("Content-Type"), body),
+		Op:         approval.OperationName(string(api) + "." + string(op.Name)),
+		PathParams: params,
+		Shown:      op.shown(asJSON),
+		Method:     approval.HTTPMethod(req.Method),
+		URL:        approval.HTTPURL{URL: *req.URL},
+		Decoded:    decode(req, body, asJSON),
 	}, nil
 }
 
-// Returns the body in the form that HTTPRequestPayload.Body holds.
+// Returns the body as JSON: a JSON body compacted, form fields as an object.
+// Returns nil when the body is empty, does not parse, or is of another type.
 func bodyJSON(contentType string, body []byte) json.RawMessage {
 	if len(body) == 0 {
 		return nil

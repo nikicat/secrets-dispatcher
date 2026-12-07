@@ -17,12 +17,14 @@ import {
   type WebSocketRoute,
 } from "@playwright/test";
 import type {
-  AutoApproveRule,
-  AutoApproveScope,
   Choice,
   HistoryEntry,
   SecretObject,
+  MadeRule,
   PendingRequest,
+  Rule,
+  RuleID,
+  Timestamp,
   Requester,
   Resolution,
   WSMessage,
@@ -250,26 +252,31 @@ export function historyEntry(
 }
 
 /**
- * Returns an auto-approve rule with the given ID and invoker name, which runs
- * /usr/bin/<invoker_name> and covers get_secret requests on the default
- * collection for 90s, unless the other given fields say otherwise.
+ * Returns the rule that approve and auto-approve makes for a request of
+ * /usr/bin/<invoker>: it approves secret.read in the default collection.
  */
-export function autoApproveRule(
-  fields: Pick<AutoApproveRule, "id" | "invoker_name"> &
-    Partial<AutoApproveRule>,
-): AutoApproveRule {
+export function autoApproveRuleOf(invoker: string): Rule {
   return {
-    invoker_exe: `/usr/bin/${fields.invoker_name}`,
-    request_type: "get_secret",
-    data: { collection: "default" },
-    expires_at: expiresIn(90_000),
-    ...fields,
-  } as AutoApproveRule;
+    action: "approve",
+    client: "local",
+    process: { invoker: `/usr/bin/${invoker}` },
+    operation: ["secret.read"],
+    params: { collection: ["default"] },
+  };
 }
 
-/** The choices of a request whose auto-approve rule gets the given scope. */
-export function choicesWithAutoApprove(scope: AutoApproveScope): Choice[] {
-  return [{ id: "approve" }, { id: "auto_approve", scope }, { id: "deny" }];
+/** Returns the given rule as an approval made it, by default for 90s. */
+export function madeRule(
+  id: RuleID,
+  rule: Rule,
+  expiresAt: Timestamp = expiresIn(90_000),
+): MadeRule {
+  return { ...rule, id, expires_at: expiresAt };
+}
+
+/** The choices of a request whose auto-approve choice adds the given rule. */
+export function choicesWithAutoApprove(rule: Rule): Choice[] {
+  return [{ id: "approve" }, { id: "auto_approve", rule }, { id: "deny" }];
 }
 
 /** The choices of a request that cannot be auto-approved. */
@@ -305,11 +312,7 @@ export function pendingRequest({
     requester: { name: name ?? "", ...sender },
     created_at: new Date().toISOString(),
     expires_at: new Date(Date.now() + 300_000).toISOString(),
-    choices: choicesWithAutoApprove({
-      invoker_exe: "/usr/bin/test",
-      request_type: "get_secret",
-      data: { collection: "default" },
-    }),
+    choices: choicesWithAutoApprove(autoApproveRuleOf("test")),
     ...fields,
   };
 }

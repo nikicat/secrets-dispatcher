@@ -804,17 +804,17 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 
 	env := newTestEnv(t)
 	ap := env.startApprovalProxy(approval.ManagerConfig{
-		TrustRules: approval.ResolveRules([]approval.TrustRuleConfig{
+		Rules: approval.ResolveRules([]approval.ConfigRule{
 			{
-				Name:         "deny-search",
-				Action:       approval.RuleDeny,
-				RequestTypes: []approval.RequestType{approval.RequestTypeSearch},
-				Payload:      approval.SearchMatcher{"xdg:schema": approval.MustGlob(deniedSchema)},
+				Name:      "deny-search",
+				Action:    approval.RuleDeny,
+				Operation: approval.Globs{approval.MustGlob("secret.search")},
+				Params:    map[approval.ParamName]approval.Globs{"attributes.xdg:schema": {approval.MustGlob(deniedSchema)}},
 			},
 			{
-				Name:         "deny-unlock",
-				Action:       approval.RuleDeny,
-				RequestTypes: []approval.RequestType{approval.RequestTypeUnlock},
+				Name:      "deny-unlock",
+				Action:    approval.RuleDeny,
+				Operation: approval.Globs{approval.MustGlob("secret.unlock")},
 			},
 		}),
 	})
@@ -857,12 +857,15 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 // Trust rules see the collection that an alias points to, so a deny rule on
 // that collection cannot be bypassed through an alias path.
 func TestTrustRulesSeeAliasedCollection(t *testing.T) {
-	types := []approval.RequestType{approval.RequestTypeGetSecret, approval.RequestTypeWrite}
+	ops := approval.Globs{approval.MustGlob("secret.read"), approval.MustGlob("secret.write")}
+	in := func(collection string) map[approval.ParamName]approval.Globs {
+		return map[approval.ParamName]approval.Globs{approval.ParamCollection: {approval.MustGlob(collection)}}
+	}
 	env := newTestEnv(t)
 	ap := env.startApprovalProxy(approval.ManagerConfig{
-		TrustRules: approval.ResolveRules([]approval.TrustRuleConfig{
-			{Name: "deny-login", Action: approval.RuleDeny, RequestTypes: types, Payload: &approval.SecretMatcher{Collection: approval.MustGlob("login")}},
-			{Name: "approve-default", Action: approval.RuleApprove, RequestTypes: types, Client: approval.MustGlob(string(testClient)), Payload: &approval.SecretMatcher{Collection: approval.MustGlob("default")}},
+		Rules: approval.ResolveRules([]approval.ConfigRule{
+			{Name: "deny-login", Action: approval.RuleDeny, Operation: ops, Params: in("login")},
+			{Name: "approve-default", Action: approval.RuleApprove, Operation: ops, Client: approval.MustGlob(string(testClient)), Params: in("default")},
 		}),
 	})
 	ap.mock.SetAlias("default", dbustypes.CollectionRef{Name: "login"}.Path())

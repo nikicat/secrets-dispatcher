@@ -15,23 +15,14 @@ import (
 	"time"
 )
 
-// Returns the auto-approve scope of the given request, failing the test when
-// Request.AutoApprovable rejects it.
-func mustScope(t *testing.T, req *Request) AutoApproveScope {
-	t.Helper()
-	scope, err := req.AutoApproveScope()
-	require.NoError(t, err, "AutoApproveScope")
-	return scope
-}
-
-func TestRequestAutoApproveScope_RefusesRequestWithoutExe(t *testing.T) {
+func TestRequestAutoApproveRule_RefusesRequestWithoutExe(t *testing.T) {
 	req := &Request{
 		ID:         "remote-1",
 		Payload:    GetSecretPayload{},
 		SenderInfo: RemoteSenderForTest("gh"),
 	}
 
-	_, err := req.AutoApproveScope()
+	_, err := req.AutoApproveRule()
 	assert.ErrorIs(t, err, ErrNotAutoApprovable)
 }
 
@@ -49,7 +40,7 @@ func TestApproveAndAutoApprove_LeavesRequestWithoutExePending(t *testing.T) {
 		require.ErrorIs(t, mgr.ApproveAndAutoApprove(id), ErrNotAutoApprovable)
 		_, ok := mgr.GetPending(id)
 		require.True(t, ok, "request was resolved, want it still pending")
-		assert.Empty(t, mgr.ListAutoApproveRules())
+		assert.Empty(t, mgr.ListMadeRules())
 
 		require.NoError(t, mgr.Approve(id))
 		_, err := call.wait()
@@ -74,13 +65,13 @@ func TestAddRuleFromCancelled_OnlyCancelledRequestsEarnARule(t *testing.T) {
 		denied := end(mgr.Deny)
 		assert.ErrorIs(t, mgr.AddRuleFromCancelled(denied), ErrNotFound)
 		assert.ErrorIs(t, mgr.AddRuleFromCancelled("unknown"), ErrNotFound)
-		assert.Empty(t, mgr.ListAutoApproveRules())
+		assert.Empty(t, mgr.ListMadeRules())
 
 		cancelled := end(mgr.Cancel)
 		require.NoError(t, mgr.AddRuleFromCancelled(cancelled))
-		rules := mgr.ListAutoApproveRules()
+		rules := mgr.ListMadeRules()
 		require.Len(t, rules, 1)
-		assert.Equal(t, RequestTypeGetSecret, rules[0].RequestType)
+		assert.Equal(t, Globs{LiteralGlob("secret.read")}, rules[0].Operation)
 	})
 }
 
@@ -100,7 +91,7 @@ func TestAutoApproveRule_MatchesRetry(t *testing.T) {
 	// A retry with the same invoker, type, collection and attributes matches.
 	retry := ItemInCollectionForTest("default", "i99")
 	retry.Attributes = map[string]string{"service": "gh:github.com", "extra": "val"}
-	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
+	_, ok := mgr.CheckApprovalRules(RequestInfo{
 		Payload:    WritePayload{Object: retry},
 		SenderInfo: ghSender,
 	})
@@ -134,10 +125,10 @@ func TestAutoApproveRule_CommSpoofDoesNotMatch(t *testing.T) {
 			// Malware sets its comm to the trusted name but runs /tmp/malware.
 			spoofed := genuine
 			spoofed.SenderInfo = LocalSenderForTest(tt.comm, "/tmp/malware")
-			_, ok := mgr.CheckAutoApproveRules(spoofed)
+			_, ok := mgr.CheckApprovalRules(spoofed)
 			assert.False(t, ok, "comm-spoofed caller with a different exe must not match the auto-approve rule")
 
-			_, ok = mgr.CheckAutoApproveRules(genuine)
+			_, ok = mgr.CheckApprovalRules(genuine)
 			assert.True(t, ok, "the genuine invoker exe should still match")
 		})
 	}
@@ -153,7 +144,7 @@ func TestAutoApproveRule_DifferentInvokerNoMatch(t *testing.T) {
 	}
 	mgr.AddRuleForTest(req)
 
-	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
+	_, ok := mgr.CheckApprovalRules(RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 		SenderInfo: LocalSenderForTest("seahorse", "/usr/bin/seahorse"),
 	})
@@ -173,13 +164,13 @@ func TestAutoApproveRule_Expiry(t *testing.T) {
 
 		time.Sleep(60 * time.Millisecond)
 
-		_, ok := mgr.CheckAutoApproveRules(RequestInfo{
+		_, ok := mgr.CheckApprovalRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 			SenderInfo: ghSender,
 		})
 		require.False(t, ok, "expected expired rule not to match")
 
-		assert.Empty(t, mgr.ListAutoApproveRules(), "expected expired rules to be cleaned up")
+		assert.Empty(t, mgr.ListMadeRules(), "expected expired rules to be cleaned up")
 	})
 }
 
@@ -214,11 +205,11 @@ func TestAutoApproveRule_ListAndRemove(t *testing.T) {
 	}
 	ruleID := mgr.AddRuleForTest(req)
 
-	require.Len(t, mgr.ListAutoApproveRules(), 1)
+	require.Len(t, mgr.ListMadeRules(), 1)
 
-	require.NoError(t, mgr.RemoveAutoApproveRule(ruleID))
+	require.NoError(t, mgr.RemoveRule(ruleID))
 
-	assert.Empty(t, mgr.ListAutoApproveRules(), "rules after removal")
+	assert.Empty(t, mgr.ListMadeRules(), "rules after removal")
 }
 
 func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
@@ -236,7 +227,7 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 	// A request with more attributes than the rule names still matches.
 	superset := ItemInCollectionForTest("default", "i2")
 	superset.Attributes = map[string]string{"service": "gh:github.com", "user": "alice"}
-	_, ok := mgr.CheckAutoApproveRules(RequestInfo{
+	_, ok := mgr.CheckApprovalRules(RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{superset}},
 		SenderInfo: ghSender,
 	})
@@ -245,7 +236,7 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 	// A request with a different attribute value does not match.
 	other := ItemInCollectionForTest("default", "i2")
 	other.Attributes = map[string]string{"service": "other:example.com"}
-	_, ok = mgr.CheckAutoApproveRules(RequestInfo{
+	_, ok = mgr.CheckApprovalRules(RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{other}},
 		SenderInfo: ghSender,
 	})
@@ -265,7 +256,7 @@ func TestAutoApproveRule_AttributeValuesAreLiteral(t *testing.T) {
 			Payload:    GetSecretPayload{Objects: SecretObjects{serviceItem(made)}},
 			SenderInfo: ghSender,
 		})
-		_, ok := mgr.CheckAutoApproveRules(RequestInfo{
+		_, ok := mgr.CheckApprovalRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: SecretObjects{serviceItem(asked)}},
 			SenderInfo: ghSender,
 		})
@@ -292,7 +283,7 @@ func TestAutoApproveRule_DedupRefreshesExpiry(t *testing.T) {
 
 		id1 := mgr.AddRuleForTest(req)
 
-		rules := mgr.ListAutoApproveRules()
+		rules := mgr.ListMadeRules()
 		require.Len(t, rules, 1)
 		expiry1 := rules[0].ExpiresAt
 
@@ -301,7 +292,7 @@ func TestAutoApproveRule_DedupRefreshesExpiry(t *testing.T) {
 
 		assert.Equal(t, id1, id2, "expected same rule ID")
 
-		rules = mgr.ListAutoApproveRules()
+		rules = mgr.ListMadeRules()
 		require.Len(t, rules, 1, "rules after dedup")
 		assert.True(t, rules[0].ExpiresAt.After(expiry1), "expected expiry to be refreshed")
 	})
@@ -329,10 +320,10 @@ func TestAutoApproveRule_DifferentAttributesNotDeduped(t *testing.T) {
 	id2 := mgr.AddRuleForTest(req2)
 
 	assert.NotEqual(t, id1, id2, "expected different rule IDs for different attributes")
-	assert.Len(t, mgr.ListAutoApproveRules(), 2)
+	assert.Len(t, mgr.ListMadeRules(), 2)
 }
 
-// Attribute maps of the same size but different keys are different scopes,
+// Attribute maps of the same size but different keys make different rules,
 // even when the missing key of one would read as the other's empty value.
 func TestAutoApproveRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
@@ -346,17 +337,13 @@ func TestAutoApproveRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 			SenderInfo: ghSender,
 		}
 	}
-	scope1 := mustScope(t, writeRequest("i1", map[string]string{"a": ""}))
-	scope2 := mustScope(t, writeRequest("i2", map[string]string{"b": "x"}))
-
-	assert.False(t, scope1.Equal(scope2), "scopes with attributes {a: \"\"} and {b: x} are equal")
-	mgr.AddAutoApproveRule(scope1, "gh")
-	mgr.AddAutoApproveRule(scope2, "gh")
-	assert.Len(t, mgr.ListAutoApproveRules(), 2)
+	mgr.AddRuleForTest(writeRequest("i1", map[string]string{"a": ""}))
+	mgr.AddRuleForTest(writeRequest("i2", map[string]string{"b": "x"}))
+	assert.Len(t, mgr.ListMadeRules(), 2)
 }
 
-// AddAutoApproveRule refreshing a rule and CheckAutoApproveRules share the
-// rule list without a race. Run with -race.
+// AddAutoApproveRule refreshing a rule and CheckApprovalRules share the rule
+// list without a race. Run with -race.
 func TestAutoApproveRule_RefreshRacesCheck(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	req := &Request{
@@ -364,45 +351,45 @@ func TestAutoApproveRule_RefreshRacesCheck(t *testing.T) {
 		Payload:    GetSecretPayload{},
 		SenderInfo: ghSender,
 	}
-	scope := mustScope(t, req)
-	mgr.AddAutoApproveRule(scope, "gh")
+	mgr.AddRuleForTest(req)
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for range 200 {
-			mgr.AddAutoApproveRule(scope, "gh")
+			mgr.AddRuleForTest(req)
 		}
 	})
 	wg.Go(func() {
 		for range 200 {
-			mgr.CheckAutoApproveRules(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: ghSender})
+			mgr.CheckApprovalRules(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: ghSender})
 		}
 	})
 	wg.Wait()
 }
 
-// A rule for any collection leaves the collection key out of its JSON and its
-// log record, and both scopes survive a JSON round trip.
-func TestCollectionScope_JSONAndLog(t *testing.T) {
-	for _, scope := range []CollectionScope{AnyCollection, OnlyCollection("login")} {
-		rule := AutoApproveRule{ID: "r", InvokerExe: "/usr/bin/gh", RequestType: RequestTypeGetSecret, Payload: SecretScope{Collection: scope}}
-		data, err := json.Marshal(rule)
-		require.NoError(t, err)
-		var log bytes.Buffer
-		slog.New(slog.NewTextHandler(&log, nil)).Info("rule", "rule", rule)
-		if scope == AnyCollection {
-			assert.NotContains(t, string(data), "collection")
-			assert.NotContains(t, log.String(), "collection")
-		} else {
-			assert.Contains(t, string(data), `"collection":"login"`)
-			assert.Contains(t, log.String(), "rule.scope.collection=login")
-		}
-		var got struct {
-			Payload SecretScope `json:"data"`
-		}
-		require.NoError(t, json.Unmarshal(data, &got))
-		assert.Equal(t, scope, got.Payload.Collection)
-	}
+// A rule that an approval made goes on the wire with its ID, its expiry, and
+// the client, invoker, operation and parameters that it matches, and its log
+// record names it by its ID.
+func TestApprovalRule_JSONAndLog(t *testing.T) {
+	mgr := NewManagerForTest(ManagerConfig{})
+	item := ItemInCollectionForTest("login", "i1")
+	item.Attributes = map[string]string{"service": "gh"}
+	rule, err := mgr.AddAutoApproveRule(&Request{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: ghSender})
+	require.NoError(t, err)
+
+	data, err := json.Marshal(rule)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"id": "`+string(rule.ID)+`", "action": "approve", "client": "local",
+		"process": {"invoker": "/usr/bin/gh"},
+		"operation": ["secret.read"],
+		"params": {"collection": ["login"], "attributes.service": ["gh"]},
+		"expires_at": "`+rule.ExpiresAt.Format(time.RFC3339Nano)+`"
+	}`, string(data))
+
+	var log bytes.Buffer
+	slog.New(slog.NewTextHandler(&log, nil)).Info("x", "rule", rule)
+	assert.Contains(t, log.String(), "rule.rule="+string(rule.ID))
 }
 
 // A rule made from a search covers later searches for at least its attributes.
@@ -413,11 +400,11 @@ func TestAutoApproveRule_SearchCoversSameAttributes(t *testing.T) {
 	}
 	mgr.AddRuleForTest(&Request{RequestInfo: search(dbustypes.Attributes{"service": "gh"})})
 
-	_, ok := mgr.CheckAutoApproveRules(search(dbustypes.Attributes{"service": "gh"}))
+	_, ok := mgr.CheckApprovalRules(search(dbustypes.Attributes{"service": "gh"}))
 	assert.True(t, ok, "the same search")
-	_, ok = mgr.CheckAutoApproveRules(search(dbustypes.Attributes{"service": "gh", "user": "me"}))
+	_, ok = mgr.CheckApprovalRules(search(dbustypes.Attributes{"service": "gh", "user": "me"}))
 	assert.True(t, ok, "a narrower search")
-	_, ok = mgr.CheckAutoApproveRules(search(nil))
+	_, ok = mgr.CheckApprovalRules(search(nil))
 	assert.False(t, ok, "a search for everything")
 }
 
@@ -430,21 +417,29 @@ func TestAutoApproveRule_SSHSignCoversKeyAndHost(t *testing.T) {
 	}
 	mgr.AddRuleForTest(&Request{RequestInfo: sign("SHA256:a", "github.com")})
 
-	_, ok := mgr.CheckAutoApproveRules(sign("SHA256:a", "github.com"))
+	_, ok := mgr.CheckApprovalRules(sign("SHA256:a", "github.com"))
 	assert.True(t, ok, "the same key and host")
-	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:b", "github.com"))
+	_, ok = mgr.CheckApprovalRules(sign("SHA256:b", "github.com"))
 	assert.False(t, ok, "another key")
-	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", "evil.example"))
+	_, ok = mgr.CheckApprovalRules(sign("SHA256:a", "evil.example"))
 	assert.False(t, ok, "another host")
-	_, ok = mgr.CheckAutoApproveRules(sign("SHA256:a", ""))
+	_, ok = mgr.CheckApprovalRules(sign("SHA256:a", ""))
 	assert.False(t, ok, "an unknown host")
 }
 
-// A rule made from an http_request request covers the same method, host and
-// path, with any query, port or body.
-func TestHTTPScopeCoversMethodHostAndPath(t *testing.T) {
-	scope := HTTPRequestPayload{Method: "GET", URL: HTTPURLForTest("https://api.github.com/user")}.autoApproveScope()
-	assert.True(t, scope.covers(HTTPRequestPayload{Method: "GET", URL: HTTPURLForTest("https://api.github.com:443/user?x=1"), Body: []byte(`{}`)}))
-	assert.False(t, scope.covers(HTTPRequestPayload{Method: "POST", URL: HTTPURLForTest("https://api.github.com/user")}), "another method")
-	assert.False(t, scope.covers(HTTPRequestPayload{Method: "GET", URL: HTTPURLForTest("https://api.github.com/users")}), "another path")
+// A rule made from an http_request request covers the same operation with
+// the same path parameters.
+func TestAutoApproveRule_HTTPCoversOperationAndParams(t *testing.T) {
+	mgr := NewManagerForTest(ManagerConfig{})
+	call := func(op OperationName, owner string) RequestInfo {
+		return RequestInfo{Payload: HTTPRequestPayload{Op: op, PathParams: Params{{Name: "owner", Values: []string{owner}}}}, SenderInfo: ghSender}
+	}
+	mgr.AddRuleForTest(&Request{RequestInfo: call("github.repos.get", "alice")})
+
+	_, ok := mgr.CheckApprovalRules(call("github.repos.get", "alice"))
+	assert.True(t, ok)
+	_, ok = mgr.CheckApprovalRules(call("github.repos.get", "bob"))
+	assert.False(t, ok, "another owner")
+	_, ok = mgr.CheckApprovalRules(call("github.repos.delete", "alice"))
+	assert.False(t, ok, "another operation")
 }

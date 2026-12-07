@@ -1,12 +1,12 @@
 ---
 name: secrets-rule
-description: Create, modify, or manage secrets-dispatcher trust rules. TRIGGER when the user wants to "block", "deny", "allow", "approve", or "ignore" an application or process from accessing secrets, mentions suspicious or unwanted Secret Service requests, asks to add/edit/remove rules in secrets-dispatcher config, or says "add rule" / "trust rule". DO NOT TRIGGER for secrets-dispatcher Go source code development, config schema changes, or general coding tasks.
+description: Create, modify, or manage secrets-dispatcher rules. TRIGGER when the user wants to "block", "deny", "allow", "approve", or "ignore" an application or process from accessing secrets, mentions suspicious or unwanted Secret Service requests, asks to add/edit/remove rules in secrets-dispatcher config, or says "add rule" / "trust rule". DO NOT TRIGGER for secrets-dispatcher Go source code development, config schema changes, or general coding tasks.
 argument-hint: "<description or request-id-prefix>"
 ---
 
 # secrets-dispatcher Trust Rule Management
 
-Create or modify trust rules based on the user's request. The user may provide:
+Create or modify rules based on the user's request. The user may provide:
 - A free-text description: "block evolution from accessing secrets"
 - A request ID prefix from history: "b260def"
 - A vague concern: "something is accessing my keyring"
@@ -34,7 +34,7 @@ If a request ID prefix was given, filter to it:
 secrets-dispatcher history -json | jq '.[] | select(.request.id | startswith("PREFIX"))'
 ```
 
-Otherwise, search for entries matching the user's description — look at process names, exe paths, search_attributes, unit names.
+Otherwise, search for entries matching the user's description — look at process names, exe paths, searched attributes, unit names.
 
 **Journald logs for the current session** (shows request flow, denials, errors):
 ```
@@ -60,7 +60,7 @@ Show the user a brief summary of what you found:
 
 ## Step 4: Compose the Rule
 
-Build a trust rule. When choosing process identifiers, walk UP the process chain to find the **application** that initiated the request. Skip:
+Build a rule. When choosing process identifiers, walk UP the process chain to find the **application** that initiated the request. Skip:
 - Shells: fish, bash, zsh, sh
 - Terminals: terminator, alacritty, kitty, gnome-terminal, konsole
 - Sandboxes: firejail, bwrap, flatpak
@@ -104,28 +104,31 @@ Only run the restart if the user confirms.
 
 ## Config Format Reference
 
-Valid actions: `approve`, `deny`, `ignore` (ignore only valid for `write` request type)
-Valid request_types: `get_secret`, `search`, `delete`, `write`, `unlock`
-Matchers use `path.Match` glob syntax (NOT regex). All matchers that are set are AND-ed. An empty pattern fails to load; omit the key to match anything.
+Valid actions: `approve`, `deny`, `ignore` (ignore only valid for `operation: secret.write`)
+Operations and their params (docs/TRUST-RULES.md):
+- `secret.read`, `secret.unlock`, `secret.write`, `secret.delete` — params `item`, `collection`, `label`, `attributes.<key>`
+- `secret.search` — params `attributes.<key>`, one per attribute searched for
+- `ssh.sign` — params `key` (fingerprint), `host`; `gpg.sign` — param `repo`
+- `<api>.<operation>` for proxied HTTP requests — the API's path params, `ref` for a git push
+
+A history entry's request `type` maps to an operation: `get_secret` → `secret.read`, `unlock` → `secret.unlock`, `write` → `secret.write`, `delete` → `secret.delete`, `search` → `secret.search`, `ssh_sign` → `ssh.sign`, `gpg_sign` → `gpg.sign`, `http_request` → its `data.operation`.
+Matchers use `path.Match` glob syntax (NOT regex). All matchers that are set are AND-ed. `operation` and each param take a glob, or a list of globs that a value matches when it matches at least one. A request without a param the rule names does not match. An empty pattern fails to load; omit the key to match anything. The old keys `request_types`, `secret` and `search_attributes` still load with a warning — never write them.
 
 ```yaml
 serve:
     rules:
         - name: rule-name           # descriptive kebab-case
           action: approve            # approve | deny | ignore
-          request_types: [get_secret]  # omit to match ALL types
+          operation: secret.read     # glob or list; omit to match ALL operations
           process:
               exe: /usr/bin/app      # glob, matches any process in chain
               name: app              # glob, matches any process in chain (15-char limit!)
               args: /path/to/script  # glob, matches any single cmdline arg of any process in chain — use for interpreter-run scripts (exe would be /usr/bin/bash)
               cwd: /home/user/proj   # glob, matches any process in chain
               unit: "app-*"          # glob, matches systemd unit name
-          secret:                    # optional, for get_secret/delete/write
-              collection: default    # glob
-              label: "GitHub*"       # glob
-              attributes:            # exact subset match, values are globs
-                  service: kubelogin
-                  username: "kubelogin/tokencache/*"
-          search_attributes:         # optional, for search requests
-              xdg:schema: "org.gnome.keyring.Note"
+          params:                    # optional; each a glob or list of globs
+              collection: default
+              label: "GitHub*"
+              attributes.service: kubelogin
+              attributes.username: "kubelogin/tokencache/*"
 ```

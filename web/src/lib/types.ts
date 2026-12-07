@@ -10,8 +10,8 @@ export type Glob = string;
 // The ID of a request (approval.RequestID).
 export type RequestID = string;
 
-// The ID of an auto-approve rule (approval.AutoApproveRuleID).
-export type AutoApproveRuleID = string;
+// The ID of a rule that an approval made (approval.RuleID).
+export type RuleID = string;
 
 // The name of the client that a request came through (approval.ClientName).
 export type ClientName = string;
@@ -134,11 +134,68 @@ export interface SearchPayload {
   attributes?: Record<string, string>;
 }
 
+// Names an operation, such as secret.read or github.issues.comment
+// (approval.OperationName, ADR 0020).
+export type OperationName = string;
+
+// Names a parameter of an operation (approval.ParamName).
+export type ParamName = string;
+
+// A body field as the names on the way to it, joined by dots
+// (approval.FieldPath).
+export type FieldPath = string;
+
+// A parameter of an operation and its values (approval.Param).
+export interface Param {
+  name: ParamName;
+  values: string[];
+}
+
+// A body field that an operation's approval shows (approval.ShownField).
+export interface ShownField {
+  path: FieldPath;
+  value: unknown;
+}
+
+// An HTTP request as the operation that it is (approval.HTTPRequestPayload,
+// ADR 0019).
 export interface HTTPRequestPayload {
+  // The API's name, a dot, and the operation's name in the API.
+  operation: OperationName;
+  // The path parameters.
+  params?: Param[];
+  shown?: ShownField[];
   method: string;
   url: string;
-  // A JSON body as sent, or form fields as an object; absent for any other.
-  body?: unknown;
+  decoded?: DecodedBody;
+}
+
+// What a protocol decoder read in a request's body (approval.DecodedBody).
+export type DecodedBody =
+  | { type: "graphql"; data: GraphQLOperation }
+  | { type: "git_push"; data: GitRefUpdate[] };
+
+export type GraphQLOperationType = "query" | "mutation" | "subscription";
+
+// The name that a GraphQL document gives an operation
+// (approval.GraphQLOperationName).
+export type GraphQLOperationName = string;
+
+// The operation that a GraphQL request runs (approval.GraphQLOperation).
+export interface GraphQLOperation {
+  type: GraphQLOperationType;
+  name?: GraphQLOperationName;
+  variables?: unknown;
+}
+
+// The full name of a git ref, such as refs/heads/main (approval.GitRefName).
+export type GitRefName = string;
+
+// One ref that a git push updates (approval.GitRefUpdate).
+export interface GitRefUpdate {
+  ref: GitRefName;
+  old: ObjectHash;
+  new: ObjectHash;
 }
 
 export interface SSHSignPayload {
@@ -157,9 +214,7 @@ export type Requester = SenderInfo & {
 
 // One answer that the user can give to a request (Go approval.Choice).
 export type Choice =
-  | { id: "approve" }
-  | { id: "auto_approve"; scope: AutoApproveScope }
-  | { id: "deny" };
+  { id: "approve" } | { id: "auto_approve"; rule: Rule } | { id: "deny" };
 
 // What every kind of request carries (ADR 0016).
 interface RequestEnvelope {
@@ -240,51 +295,6 @@ export interface HistoryEntry {
   resolved_at: Timestamp;
 }
 
-// What of a request's data an auto-approve rule covers, by the kind of
-// request (Go approval.*Scope).
-export interface SecretScope {
-  collection?: CollectionName;
-  attributes?: Record<string, string>;
-}
-
-export interface SearchScope {
-  attributes?: Record<string, string>;
-}
-
-export interface SSHSignScope {
-  fingerprint: string;
-  destination?: string;
-}
-
-export interface HTTPScope {
-  method: string;
-  host: string;
-  path: string;
-}
-
-// A gpg_sign rule covers every gpg_sign request from its invoker, so its scope
-// has no fields (Go approval.GPGSignScope).
-export type GPGSignScope = Record<string, never>;
-
-// The requests that an auto-approve rule covers: those of its type from its
-// invoker, whose data its data scope covers (Go approval.AutoApproveScope).
-export type AutoApproveScope = { invoker_exe: Path } & (
-  | {
-      request_type: "get_secret" | "unlock" | "write" | "delete";
-      data: SecretScope;
-    }
-  | { request_type: "search"; data: SearchScope }
-  | { request_type: "ssh_sign"; data: SSHSignScope }
-  | { request_type: "gpg_sign"; data: GPGSignScope }
-  | { request_type: "http_request"; data: HTTPScope }
-);
-
-export type AutoApproveRule = AutoApproveScope & {
-  id: AutoApproveRuleID;
-  invoker_name: ProcessName;
-  expires_at: Timestamp;
-};
-
 export interface TrustedSigner {
   exe_path: Path;
   repo_path?: RepoName;
@@ -292,6 +302,8 @@ export interface TrustedSigner {
 }
 
 export interface ProcessMatcher {
+  // The executable of the process that the user sees as the requester.
+  invoker?: Glob;
   exe?: Glob;
   name?: Glob;
   args?: Glob;
@@ -299,32 +311,26 @@ export interface ProcessMatcher {
   unit?: Glob;
 }
 
-export interface SecretMatcher {
-  collection?: Glob;
-  label?: Glob;
-  attributes?: Record<string, Glob>;
-}
-
-// A type alias, not an interface, so that PropsTable takes it as attributes.
-export type HTTPMatcher = {
-  method?: Glob;
-  host?: Glob;
-  path?: Glob;
-};
-
-// What a matching trust rule does with a request (approval.RuleAction).
+// What a matching rule does with a request (approval.RuleAction).
 export type RuleAction = "approve" | "ignore" | "deny";
 
-export interface TrustRule {
-  name?: string;
+// A decision made in advance about the requests whose requester, operation and
+// parameter values it matches (approval.Rule, ADR 0020).
+export interface Rule {
   action: RuleAction;
-  request_types?: RequestType[];
-  process?: ProcessMatcher;
   client: Glob;
-  secret?: SecretMatcher;
-  search_attributes?: Record<string, Glob>;
-  http?: HTTPMatcher;
+  process?: ProcessMatcher;
+  // The operations that the rule decides; absent means every operation.
+  operation?: Glob[];
+  params?: Record<ParamName, Glob[]>;
 }
+
+// A rule from the config file (approval.ConfigRule).
+export type ConfigRule = Rule & { name?: string };
+
+// A rule that "approve and auto-approve" made, which expires
+// (approval.MadeRule).
+export type MadeRule = Rule & { id: RuleID; expires_at: Timestamp };
 
 export type WSMessage =
   | WSSnapshotMessage
@@ -335,8 +341,8 @@ export type WSMessage =
   | WSClientConnectedMessage
   | WSClientDisconnectedMessage
   | WSHistoryEntryMessage
-  | WSAutoApproveRuleAddedMessage
-  | WSAutoApproveRuleRemovedMessage;
+  | WSRuleAddedMessage
+  | WSRuleRemovedMessage;
 
 export interface WSSnapshotMessage {
   type: "snapshot";
@@ -344,9 +350,9 @@ export interface WSSnapshotMessage {
   requests: PendingRequest[];
   clients: ClientInfo[];
   history: HistoryEntry[];
-  auto_approve_rules: AutoApproveRule[];
+  config_rules: ConfigRule[];
+  made_rules: MadeRule[];
   trusted_signers: TrustedSigner[];
-  trust_rules: TrustRule[];
   auto_approve_duration_seconds: number;
   notification_delay_ms?: number;
 }
@@ -389,12 +395,12 @@ export interface WSHistoryEntryMessage {
   history_entry: HistoryEntry;
 }
 
-export interface WSAutoApproveRuleAddedMessage {
-  type: "auto_approve_rule_added";
-  auto_approve_rule: AutoApproveRule;
+export interface WSRuleAddedMessage {
+  type: "rule_added";
+  rule: MadeRule;
 }
 
-export interface WSAutoApproveRuleRemovedMessage {
-  type: "auto_approve_rule_removed";
-  id: AutoApproveRuleID;
+export interface WSRuleRemovedMessage {
+  type: "rule_removed";
+  id: RuleID;
 }

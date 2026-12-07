@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,14 @@ type GPGKeyID string
 
 // The hex hash that names a git object.
 type ObjectHash string
+
+// Returns s as an object hash, or false when s is not a SHA-1 or SHA-256
+// hash in lowercase hex.
+func ParseObjectHash(s string) (ObjectHash, bool) {
+	_, err := hex.DecodeString(s)
+	ok := err == nil && (len(s) == 40 || len(s) == 64) && s == strings.ToLower(s)
+	return ObjectHash(s), ok
+}
 
 type TagName string
 
@@ -349,7 +358,12 @@ func (i *GPGSignInfo) Summary() string {
 	return string(i.RepoName) + ": " + subject
 }
 
-func (*GPGSignInfo) autoApproveScope() PayloadScope { return GPGSignScope{} }
+func (*GPGSignInfo) Operation() OperationName { return OperationGPGSign }
+
+// Returns the repository.
+func (i *GPGSignInfo) Params() Params {
+	return Params{{Name: ParamRepo, Values: []string{string(i.RepoName)}}}
+}
 
 // A gpg_sign request: the object to sign and the sender that asks.
 type GPGSignRequest struct {

@@ -499,7 +499,7 @@ func TestResolveValidates(t *testing.T) {
 			name: "valid deny rule",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				Rules: []approval.TrustRuleConfig{{
+				Rules: []approval.ConfigRule{{
 					Name:    "deny-epiphany",
 					Action:  "deny",
 					Process: &approval.ProcessMatcher{Name: approval.MustGlob("epiphany-search")},
@@ -507,12 +507,12 @@ func TestResolveValidates(t *testing.T) {
 			}},
 		},
 		{
-			name: "ignore rule without request_types",
+			name: "ignore rule without an operation",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				Rules:          []approval.TrustRuleConfig{{Name: "drop", Action: approval.RuleIgnore}},
+				Rules:          []approval.ConfigRule{{Name: "drop", Action: approval.RuleIgnore}},
 			}},
-			wantErr: `rules[0]: action "ignore" requires non-empty request_types`,
+			wantErr: `rules[0]: action "ignore" requires operation "secret.write"`,
 		},
 	}
 

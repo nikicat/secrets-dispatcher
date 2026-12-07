@@ -1,6 +1,9 @@
-# Trust rules
+# Rules
 
-Trust rules auto-approve (or deny / ignore) known-safe patterns so
+A rule decides in advance about the requests whose requester, operation and
+parameter values it names
+([ADR 0020](adr/0020-requests-are-operations-and-rules-decide-them.md)). Rules
+auto-approve (or deny / ignore) known-safe patterns so
 secrets-dispatcher only prompts you for the unexpected. After a first pass of
 adding rules for the tools you trust, the dispatcher goes quiet — that's the
 intended steady state.
@@ -75,17 +78,18 @@ serve:
     # Ignore Chrome's dummy secret probe
     - name: chrome-probe
       action: ignore
-      request_types: [write]
+      operation: secret.write
       process:
         exe: "*chrome*"
 
-    # Auto-approve a deploy script accessing only deploy secrets
+    # Auto-approve a deploy script reading only deploy secrets
     - name: deploy
       action: approve
       process:
         exe: "/usr/bin/ansible-playbook"
-      secret:
-        collection: "deploy"
+      operation: secret.read
+      params:
+        collection: deploy
 
   # Auto-approve GPG signing from specific editors/tools
   trusted_signers:
@@ -93,13 +97,36 @@ serve:
 ```
 
 Rules match on the client the request came through (`client`), process
-attributes (`exe`, `name`, `args`, `cwd`, systemd `unit`) and secret attributes
-(`collection`, `label`, custom `attributes`). All patterns are globs
-(`path.Match`, **not** regex), and all matchers that are set are AND-ed. `*`
-never matches a slash, and `**` matches anything, slashes included. An empty
+attributes (`exe`, `name`, `args`, `cwd`, systemd `unit`), the operation that
+the request performs (`operation`) and the values of its parameters (`params`).
+All patterns are globs (`path.Match`, **not** regex), and all matchers that are
+set are AND-ed. `operation` and each parameter take a glob, or a list of globs
+that a value matches when it matches at least one. `*` never matches a slash, and `**` matches anything, slashes included. An empty
 pattern (`unit: ''`) fails to load: in an `approve` rule it would
 otherwise read as unset and silently widen the rule, so omit the key to match
 anything.
+
+A request performs one operation, with a value for each of its parameters:
+
+| Operation | Request | Parameters |
+|---|---|---|
+| `secret.read` | an app reads secrets | `item`, `collection`, `label`, `attributes.<key>` |
+| `secret.unlock` | an app unlocks items or collections | as `secret.read` |
+| `secret.write` | an app creates or changes an item | as `secret.read` |
+| `secret.delete` | an app deletes an item or collection | as `secret.read` |
+| `secret.search` | an app searches for items | `attributes.<key>`, one per attribute searched for |
+| `ssh.sign` | an SSH key signs | `key` (its fingerprint), `host` (empty when unknown) |
+| `gpg.sign` | git signs a commit or tag | `repo` |
+| `<api>.<operation>` | a proxied HTTP request ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)) | the path parameters its API declares, and `ref` for a git push |
+
+A request without a parameter that the rule names does not match it. A request
+that reads several secrets has one value per secret, as does a push of several
+refs: `approve` needs every value to match, `deny` and `ignore` any
+([ADR 0005](adr/0005-trust-rules-on-the-process-chain.md)).
+
+Config files written before ADR 0020 use the keys `request_types`, `secret`
+and `search_attributes`. They still load, with a warning, as the `operation`
+and `params` that they mean.
 Process matching checks the **full process chain**, not just the immediate D-Bus
 caller — `args` is matched against each individual cmdline argument of each
 process in the chain, which is how you identify interpreter-run scripts (whose
@@ -143,27 +170,24 @@ downstream named after one fails to load.
 ```yaml
     - name: symbiosis-gh
       action: approve
-      request_types: [get_secret]
+      operation: secret.read
       client: symbiosis
-      secret:
+      params:
         collection: default
-        attributes:
-          service: "gh:github.com"
+        attributes.service: "gh:github.com"
 ```
 
 ## Matcher reference
 
 | Field | Notes |
 |---|---|
-| `action` | `approve` · `deny` · `ignore` (`ignore` is valid only for `write`) |
-| `request_types` | `get_secret` · `search` · `delete` · `write` · `unlock` · `http_request` — omit to match all, SSH signing included |
+| `action` | `approve` · `deny` · `ignore` (`ignore` is valid only for `operation: secret.write`) |
+| `operation` | glob or list of globs on the operation's name; omit to match every operation |
+| `params.<name>` | glob or list of globs on the parameter's values; see the table of operations above |
 | `client` | glob; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus — omitted, `deny` matches every client and other actions only `local` |
-| `process.exe` | glob; kernel-resolved `/proc/PID/exe` — **preferred** |
+| `process.exe` | glob; kernel-resolved `/proc/PID/exe` of any process in the chain — **preferred** |
+| `process.invoker` | glob; kernel-resolved exe of the process that the dispatcher names as the requester. The rules that "approve and auto-approve" makes use it |
 | `process.name` | glob; `comm`, 15-char, spoofable — advisory |
 | `process.args` | glob; matched per cmdline arg — for interpreter-run scripts |
 | `process.cwd` | glob; working directory of any process in the chain |
 | `process.unit` | glob; systemd unit name |
-| `secret.collection` / `secret.label` | glob; a rule with `secret` matches only `get_secret`, `delete`, `write` and `unlock`, and fails to load if its `request_types` name another or it also sets `search_attributes` or `http` |
-| `secret.attributes` | subset match; values are globs. A missing attribute counts as empty |
-| `search_attributes` | glob map; a rule with it matches only `search`, and fails to load if its `request_types` name another or it also sets `secret` or `http` |
-| `http.method` / `http.host` / `http.path` | glob; a rule with `http` matches only `http_request` (ADR 0014), and fails to load if its `request_types` name another or it also sets `secret` or `search_attributes`. `host` has no port |

@@ -24,7 +24,7 @@ export const status: StatusResponse = {
       "socket_path": "/run/laptop.sock"
     }
   ],
-  "pending_count": 10
+  "pending_count": 12
 };
 
 export const pendingList: PendingListResponse = {
@@ -78,14 +78,22 @@ export const pendingList: PendingListResponse = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "get_secret",
-            "data": {
-              "collection": "login",
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.read"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ],
+              "collection": [
+                "login"
+              ]
             }
           }
         },
@@ -144,14 +152,22 @@ export const pendingList: PendingListResponse = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "unlock",
-            "data": {
-              "collection": "login",
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.unlock"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ],
+              "collection": [
+                "login"
+              ]
             }
           }
         },
@@ -239,14 +255,22 @@ export const pendingList: PendingListResponse = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "delete",
-            "data": {
-              "collection": "login",
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.delete"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ],
+              "collection": [
+                "login"
+              ]
             }
           }
         },
@@ -298,13 +322,19 @@ export const pendingList: PendingListResponse = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "search",
-            "data": {
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.search"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ]
             }
           }
         },
@@ -390,10 +420,20 @@ export const pendingList: PendingListResponse = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "gpg_sign",
-            "data": {}
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "gpg.sign"
+            ],
+            "params": {
+              "repo": [
+                "repo"
+              ]
+            }
           }
         },
         {
@@ -450,10 +490,20 @@ export const pendingList: PendingListResponse = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "gpg_sign",
-            "data": {}
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "gpg.sign"
+            ],
+            "params": {
+              "repo": [
+                "repo"
+              ]
+            }
           }
         },
         {
@@ -522,14 +572,90 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "POST slack.com/api/chat.postMessage",
-      "description": "Method: POST\nURL: https://slack.com/api/chat.postMessage\nBody:\n  {\n    \"channel\": \"C1\",\n    \"text\": \"hi\"\n  }",
+      "summary": "slack.chat.postMessage",
+      "description": "Operation: slack.chat.postMessage\nchannel:\n  \"C1\"\ntext:\n  \"hi\"\nRequest: POST https://slack.com/api/chat.postMessage",
       "data": {
+        "operation": "slack.chat.postMessage",
+        "shown": [
+          {
+            "path": "channel",
+            "value": "C1"
+          },
+          {
+            "path": "text",
+            "value": "hi"
+          }
+        ],
         "method": "POST",
-        "url": "https://slack.com/api/chat.postMessage",
-        "body": {
-          "channel": "C1",
-          "text": "hi"
+        "url": "https://slack.com/api/chat.postMessage"
+      },
+      "choices": [
+        {
+          "id": "approve"
+        },
+        {
+          "id": "auto_approve",
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "slack.chat.postMessage"
+            ]
+          }
+        },
+        {
+          "id": "deny"
+        }
+      ],
+      "expires_at": "2026-11-21T12:01:00Z"
+    },
+    {
+      "id": "req-10",
+      "created_at": "2026-11-21T12:00:00Z",
+      "type": "http_request",
+      "requester": {
+        "type": "ssh_agent",
+        "name": "gh",
+        "sender": ":1.42",
+        "connection_pid": 4242,
+        "uid": 1000,
+        "invoker": {
+          "name": "gh",
+          "pid": 4242
+        },
+        "systemd_unit": "app-gh.scope",
+        "process_chain": [
+          {
+            "name": "gh",
+            "pid": 4242,
+            "exe": "/usr/bin/gh",
+            "args": [
+              "gh",
+              "auth",
+              "token"
+            ],
+            "cwd": "/home/alice"
+          }
+        ]
+      },
+      "summary": "github.graphql mutation AddComment",
+      "description": "Operation: github.graphql\nRequest: POST https://api.github.com/graphql\nGraphQL: mutation AddComment\nVariables:\n  {\n    \"body\": \"hi\"\n  }",
+      "data": {
+        "operation": "github.graphql",
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "decoded": {
+          "type": "graphql",
+          "data": {
+            "type": "mutation",
+            "name": "AddComment",
+            "variables": {
+              "body": "hi"
+            }
+          }
         }
       },
       "choices": [
@@ -538,15 +664,66 @@ export const pendingList: PendingListResponse = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "http_request",
-            "data": {
-              "method": "POST",
-              "host": "slack.com",
-              "path": "/api/chat.postMessage"
-            }
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "github.graphql"
+            ]
           }
+        },
+        {
+          "id": "deny"
+        }
+      ],
+      "expires_at": "2026-11-21T12:01:00Z"
+    },
+    {
+      "id": "req-11",
+      "created_at": "2026-11-21T12:00:00Z",
+      "type": "http_request",
+      "requester": {
+        "type": "remote",
+        "name": "laptop",
+        "connection_pid": 7
+      },
+      "summary": "github.git.push owner=alice repo=repo refs/heads/main",
+      "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nRequest: POST https://github.com/alice/repo.git/git-receive-pack\nRef updates:\n  0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+      "data": {
+        "operation": "github.git.push",
+        "params": [
+          {
+            "name": "owner",
+            "values": [
+              "alice"
+            ]
+          },
+          {
+            "name": "repo",
+            "values": [
+              "repo"
+            ]
+          }
+        ],
+        "method": "POST",
+        "url": "https://github.com/alice/repo.git/git-receive-pack",
+        "decoded": {
+          "type": "git_push",
+          "data": [
+            {
+              "ref": "refs/heads/main",
+              "old": "0000000000000000000000000000000000000000",
+              "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
+            }
+          ]
+        }
+      },
+      "choices": [
+        {
+          "id": "approve"
         },
         {
           "id": "deny"
@@ -618,14 +795,22 @@ export const snapshot: WSMessage = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "get_secret",
-            "data": {
-              "collection": "login",
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.read"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ],
+              "collection": [
+                "login"
+              ]
             }
           }
         },
@@ -684,14 +869,22 @@ export const snapshot: WSMessage = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "unlock",
-            "data": {
-              "collection": "login",
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.unlock"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ],
+              "collection": [
+                "login"
+              ]
             }
           }
         },
@@ -779,14 +972,22 @@ export const snapshot: WSMessage = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "delete",
-            "data": {
-              "collection": "login",
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.delete"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ],
+              "collection": [
+                "login"
+              ]
             }
           }
         },
@@ -838,13 +1039,19 @@ export const snapshot: WSMessage = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "search",
-            "data": {
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.search"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ]
             }
           }
         },
@@ -930,10 +1137,20 @@ export const snapshot: WSMessage = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "gpg_sign",
-            "data": {}
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "gpg.sign"
+            ],
+            "params": {
+              "repo": [
+                "repo"
+              ]
+            }
           }
         },
         {
@@ -990,10 +1207,20 @@ export const snapshot: WSMessage = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "gpg_sign",
-            "data": {}
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "gpg.sign"
+            ],
+            "params": {
+              "repo": [
+                "repo"
+              ]
+            }
           }
         },
         {
@@ -1062,14 +1289,90 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "POST slack.com/api/chat.postMessage",
-      "description": "Method: POST\nURL: https://slack.com/api/chat.postMessage\nBody:\n  {\n    \"channel\": \"C1\",\n    \"text\": \"hi\"\n  }",
+      "summary": "slack.chat.postMessage",
+      "description": "Operation: slack.chat.postMessage\nchannel:\n  \"C1\"\ntext:\n  \"hi\"\nRequest: POST https://slack.com/api/chat.postMessage",
       "data": {
+        "operation": "slack.chat.postMessage",
+        "shown": [
+          {
+            "path": "channel",
+            "value": "C1"
+          },
+          {
+            "path": "text",
+            "value": "hi"
+          }
+        ],
         "method": "POST",
-        "url": "https://slack.com/api/chat.postMessage",
-        "body": {
-          "channel": "C1",
-          "text": "hi"
+        "url": "https://slack.com/api/chat.postMessage"
+      },
+      "choices": [
+        {
+          "id": "approve"
+        },
+        {
+          "id": "auto_approve",
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "slack.chat.postMessage"
+            ]
+          }
+        },
+        {
+          "id": "deny"
+        }
+      ],
+      "expires_at": "2026-11-21T12:01:00Z"
+    },
+    {
+      "id": "req-10",
+      "created_at": "2026-11-21T12:00:00Z",
+      "type": "http_request",
+      "requester": {
+        "type": "ssh_agent",
+        "name": "gh",
+        "sender": ":1.42",
+        "connection_pid": 4242,
+        "uid": 1000,
+        "invoker": {
+          "name": "gh",
+          "pid": 4242
+        },
+        "systemd_unit": "app-gh.scope",
+        "process_chain": [
+          {
+            "name": "gh",
+            "pid": 4242,
+            "exe": "/usr/bin/gh",
+            "args": [
+              "gh",
+              "auth",
+              "token"
+            ],
+            "cwd": "/home/alice"
+          }
+        ]
+      },
+      "summary": "github.graphql mutation AddComment",
+      "description": "Operation: github.graphql\nRequest: POST https://api.github.com/graphql\nGraphQL: mutation AddComment\nVariables:\n  {\n    \"body\": \"hi\"\n  }",
+      "data": {
+        "operation": "github.graphql",
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "decoded": {
+          "type": "graphql",
+          "data": {
+            "type": "mutation",
+            "name": "AddComment",
+            "variables": {
+              "body": "hi"
+            }
+          }
         }
       },
       "choices": [
@@ -1078,15 +1381,66 @@ export const snapshot: WSMessage = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "http_request",
-            "data": {
-              "method": "POST",
-              "host": "slack.com",
-              "path": "/api/chat.postMessage"
-            }
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "github.graphql"
+            ]
           }
+        },
+        {
+          "id": "deny"
+        }
+      ],
+      "expires_at": "2026-11-21T12:01:00Z"
+    },
+    {
+      "id": "req-11",
+      "created_at": "2026-11-21T12:00:00Z",
+      "type": "http_request",
+      "requester": {
+        "type": "remote",
+        "name": "laptop",
+        "connection_pid": 7
+      },
+      "summary": "github.git.push owner=alice repo=repo refs/heads/main",
+      "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nRequest: POST https://github.com/alice/repo.git/git-receive-pack\nRef updates:\n  0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+      "data": {
+        "operation": "github.git.push",
+        "params": [
+          {
+            "name": "owner",
+            "values": [
+              "alice"
+            ]
+          },
+          {
+            "name": "repo",
+            "values": [
+              "repo"
+            ]
+          }
+        ],
+        "method": "POST",
+        "url": "https://github.com/alice/repo.git/git-receive-pack",
+        "decoded": {
+          "type": "git_push",
+          "data": [
+            {
+              "ref": "refs/heads/main",
+              "old": "0000000000000000000000000000000000000000",
+              "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
+            }
+          ]
+        }
+      },
+      "choices": [
+        {
+          "id": "approve"
         },
         {
           "id": "deny"
@@ -1157,14 +1511,22 @@ export const snapshot: WSMessage = {
           },
           {
             "id": "auto_approve",
-            "scope": {
-              "invoker_exe": "/usr/bin/gh",
-              "request_type": "get_secret",
-              "data": {
-                "collection": "login",
-                "attributes": {
-                  "service": "github.com"
-                }
+            "rule": {
+              "action": "approve",
+              "client": "local",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "secret.read"
+              ],
+              "params": {
+                "attributes.service": [
+                  "github.com"
+                ],
+                "collection": [
+                  "login"
+                ]
               }
             }
           },
@@ -1226,14 +1588,22 @@ export const snapshot: WSMessage = {
           },
           {
             "id": "auto_approve",
-            "scope": {
-              "invoker_exe": "/usr/bin/gh",
-              "request_type": "unlock",
-              "data": {
-                "collection": "login",
-                "attributes": {
-                  "service": "github.com"
-                }
+            "rule": {
+              "action": "approve",
+              "client": "ssh-agent",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "secret.unlock"
+              ],
+              "params": {
+                "attributes.service": [
+                  "github.com"
+                ],
+                "collection": [
+                  "login"
+                ]
               }
             }
           },
@@ -1327,14 +1697,22 @@ export const snapshot: WSMessage = {
           },
           {
             "id": "auto_approve",
-            "scope": {
-              "invoker_exe": "/usr/bin/gh",
-              "request_type": "delete",
-              "data": {
-                "collection": "login",
-                "attributes": {
-                  "service": "github.com"
-                }
+            "rule": {
+              "action": "approve",
+              "client": "local",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "secret.delete"
+              ],
+              "params": {
+                "attributes.service": [
+                  "github.com"
+                ],
+                "collection": [
+                  "login"
+                ]
               }
             }
           },
@@ -1389,13 +1767,19 @@ export const snapshot: WSMessage = {
           },
           {
             "id": "auto_approve",
-            "scope": {
-              "invoker_exe": "/usr/bin/gh",
-              "request_type": "search",
-              "data": {
-                "attributes": {
-                  "service": "github.com"
-                }
+            "rule": {
+              "action": "approve",
+              "client": "ssh-agent",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "secret.search"
+              ],
+              "params": {
+                "attributes.service": [
+                  "github.com"
+                ]
               }
             }
           },
@@ -1487,10 +1871,20 @@ export const snapshot: WSMessage = {
           },
           {
             "id": "auto_approve",
-            "scope": {
-              "invoker_exe": "/usr/bin/gh",
-              "request_type": "gpg_sign",
-              "data": {}
+            "rule": {
+              "action": "approve",
+              "client": "local",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "gpg.sign"
+              ],
+              "params": {
+                "repo": [
+                  "repo"
+                ]
+              }
             }
           },
           {
@@ -1550,10 +1944,20 @@ export const snapshot: WSMessage = {
           },
           {
             "id": "auto_approve",
-            "scope": {
-              "invoker_exe": "/usr/bin/gh",
-              "request_type": "gpg_sign",
-              "data": {}
+            "rule": {
+              "action": "approve",
+              "client": "ssh-agent",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "gpg.sign"
+              ],
+              "params": {
+                "repo": [
+                  "repo"
+                ]
+              }
             }
           },
           {
@@ -1628,14 +2032,93 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "POST slack.com/api/chat.postMessage",
-        "description": "Method: POST\nURL: https://slack.com/api/chat.postMessage\nBody:\n  {\n    \"channel\": \"C1\",\n    \"text\": \"hi\"\n  }",
+        "summary": "slack.chat.postMessage",
+        "description": "Operation: slack.chat.postMessage\nchannel:\n  \"C1\"\ntext:\n  \"hi\"\nRequest: POST https://slack.com/api/chat.postMessage",
         "data": {
+          "operation": "slack.chat.postMessage",
+          "shown": [
+            {
+              "path": "channel",
+              "value": "C1"
+            },
+            {
+              "path": "text",
+              "value": "hi"
+            }
+          ],
           "method": "POST",
-          "url": "https://slack.com/api/chat.postMessage",
-          "body": {
-            "channel": "C1",
-            "text": "hi"
+          "url": "https://slack.com/api/chat.postMessage"
+        },
+        "choices": [
+          {
+            "id": "approve"
+          },
+          {
+            "id": "auto_approve",
+            "rule": {
+              "action": "approve",
+              "client": "local",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "slack.chat.postMessage"
+              ]
+            }
+          },
+          {
+            "id": "deny"
+          }
+        ]
+      },
+      "resolution": "approved",
+      "resolved_at": "2026-11-21T12:00:00Z"
+    },
+    {
+      "request": {
+        "id": "req-10",
+        "created_at": "2026-11-21T12:00:00Z",
+        "type": "http_request",
+        "requester": {
+          "type": "ssh_agent",
+          "name": "gh",
+          "sender": ":1.42",
+          "connection_pid": 4242,
+          "uid": 1000,
+          "invoker": {
+            "name": "gh",
+            "pid": 4242
+          },
+          "systemd_unit": "app-gh.scope",
+          "process_chain": [
+            {
+              "name": "gh",
+              "pid": 4242,
+              "exe": "/usr/bin/gh",
+              "args": [
+                "gh",
+                "auth",
+                "token"
+              ],
+              "cwd": "/home/alice"
+            }
+          ]
+        },
+        "summary": "github.graphql mutation AddComment",
+        "description": "Operation: github.graphql\nRequest: POST https://api.github.com/graphql\nGraphQL: mutation AddComment\nVariables:\n  {\n    \"body\": \"hi\"\n  }",
+        "data": {
+          "operation": "github.graphql",
+          "method": "POST",
+          "url": "https://api.github.com/graphql",
+          "decoded": {
+            "type": "graphql",
+            "data": {
+              "type": "mutation",
+              "name": "AddComment",
+              "variables": {
+                "body": "hi"
+              }
+            }
           }
         },
         "choices": [
@@ -1644,15 +2127,69 @@ export const snapshot: WSMessage = {
           },
           {
             "id": "auto_approve",
-            "scope": {
-              "invoker_exe": "/usr/bin/gh",
-              "request_type": "http_request",
-              "data": {
-                "method": "POST",
-                "host": "slack.com",
-                "path": "/api/chat.postMessage"
-              }
+            "rule": {
+              "action": "approve",
+              "client": "ssh-agent",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "github.graphql"
+              ]
             }
+          },
+          {
+            "id": "deny"
+          }
+        ]
+      },
+      "resolution": "approved",
+      "resolved_at": "2026-11-21T12:00:00Z"
+    },
+    {
+      "request": {
+        "id": "req-11",
+        "created_at": "2026-11-21T12:00:00Z",
+        "type": "http_request",
+        "requester": {
+          "type": "remote",
+          "name": "laptop",
+          "connection_pid": 7
+        },
+        "summary": "github.git.push owner=alice repo=repo refs/heads/main",
+        "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nRequest: POST https://github.com/alice/repo.git/git-receive-pack\nRef updates:\n  0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+        "data": {
+          "operation": "github.git.push",
+          "params": [
+            {
+              "name": "owner",
+              "values": [
+                "alice"
+              ]
+            },
+            {
+              "name": "repo",
+              "values": [
+                "repo"
+              ]
+            }
+          ],
+          "method": "POST",
+          "url": "https://github.com/alice/repo.git/git-receive-pack",
+          "decoded": {
+            "type": "git_push",
+            "data": [
+              {
+                "ref": "refs/heads/main",
+                "old": "0000000000000000000000000000000000000000",
+                "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
+              }
+            ]
+          }
+        },
+        "choices": [
+          {
+            "id": "approve"
           },
           {
             "id": "deny"
@@ -1663,60 +2200,84 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z"
     }
   ],
-  "auto_approve_rules": [
+  "config_rules": [
+    {
+      "name": "gh-token",
+      "action": "approve",
+      "client": "local",
+      "process": {
+        "exe": "/usr/bin/gh",
+        "name": "gh",
+        "args": "gh auth *",
+        "cwd": "/home/*",
+        "unit": "app-*.scope"
+      },
+      "operation": [
+        "secret.read"
+      ],
+      "params": {
+        "attributes.service": [
+          "github.com"
+        ],
+        "collection": [
+          "login"
+        ],
+        "label": [
+          "Token"
+        ]
+      }
+    },
+    {
+      "action": "deny",
+      "client": "*",
+      "operation": [
+        "secret.search"
+      ],
+      "params": {
+        "attributes.xdg:schema": [
+          "chrome*"
+        ]
+      }
+    },
+    {
+      "action": "approve",
+      "client": "remote:*",
+      "operation": [
+        "github.git.push"
+      ],
+      "params": {
+        "owner": [
+          "alice"
+        ],
+        "ref": [
+          "refs/heads/main",
+          "refs/heads/dev"
+        ]
+      }
+    },
+    {
+      "action": "deny",
+      "client": "*"
+    }
+  ],
+  "made_rules": [
     {
       "id": "rule-0",
-      "invoker_name": "gh",
-      "invoker_exe": "/usr/bin/gh",
-      "request_type": "get_secret",
-      "data": {
-        "collection": "login",
-        "attributes": {
-          "service": "github.com"
-        }
+      "action": "approve",
+      "client": "local",
+      "process": {
+        "invoker": "/usr/bin/ssh"
       },
-      "expires_at": "2026-11-21T12:00:00Z"
-    },
-    {
-      "id": "rule-1",
-      "invoker_name": "gh",
-      "invoker_exe": "/usr/bin/gh",
-      "request_type": "search",
-      "data": {
-        "attributes": {
-          "service": "github.com"
-        }
-      },
-      "expires_at": "2026-11-21T12:00:00Z"
-    },
-    {
-      "id": "rule-2",
-      "invoker_name": "gh",
-      "invoker_exe": "/usr/bin/ssh",
-      "request_type": "ssh_sign",
-      "data": {
-        "fingerprint": "SHA256:abc",
-        "destination": "github.com"
-      },
-      "expires_at": "2026-11-21T12:00:00Z"
-    },
-    {
-      "id": "rule-3",
-      "invoker_name": "gh",
-      "invoker_exe": "/usr/bin/git",
-      "request_type": "gpg_sign",
-      "data": {},
-      "expires_at": "2026-11-21T12:00:00Z"
-    },
-    {
-      "id": "rule-4",
-      "invoker_name": "gh",
-      "invoker_exe": "/usr/bin/gh",
-      "request_type": "http_request",
-      "data": {
-        "method": "GET",
-        "host": "api.github.com",
-        "path": "/user"
+      "operation": [
+        "ssh.sign"
+      ],
+      "params": {
+        "host": [
+          "github.com"
+        ],
+        "key": [
+          "SHA256:abc"
+        ]
       },
       "expires_at": "2026-11-21T12:00:00Z"
     }
@@ -1726,56 +2287,6 @@ export const snapshot: WSMessage = {
       "exe_path": "/usr/bin/deploy",
       "repo_path": "repo",
       "file_prefix": "deploy/"
-    }
-  ],
-  "trust_rules": [
-    {
-      "name": "gh-token",
-      "action": "approve",
-      "request_types": [
-        "get_secret"
-      ],
-      "client": "local",
-      "process": {
-        "exe": "/usr/bin/gh",
-        "name": "gh",
-        "args": "gh auth *",
-        "cwd": "/home/*",
-        "unit": "app-*.scope"
-      },
-      "secret": {
-        "collection": "login",
-        "label": "Token",
-        "attributes": {
-          "service": "github.com"
-        }
-      }
-    },
-    {
-      "action": "ignore",
-      "request_types": [
-        "search"
-      ],
-      "client": "local",
-      "search_attributes": {
-        "xdg:schema": "chrome*"
-      }
-    },
-    {
-      "action": "approve",
-      "request_types": [
-        "http_request"
-      ],
-      "client": "remote:*",
-      "http": {
-        "method": "GET",
-        "host": "api.github.com",
-        "path": "/repos/*"
-      }
-    },
-    {
-      "action": "deny",
-      "client": "*"
     }
   ],
   "auto_approve_duration_seconds": 120,
@@ -1833,14 +2344,22 @@ export const requestCreated: WSMessage = {
       },
       {
         "id": "auto_approve",
-        "scope": {
-          "invoker_exe": "/usr/bin/gh",
-          "request_type": "get_secret",
-          "data": {
-            "collection": "login",
-            "attributes": {
-              "service": "github.com"
-            }
+        "rule": {
+          "action": "approve",
+          "client": "local",
+          "process": {
+            "invoker": "/usr/bin/gh"
+          },
+          "operation": [
+            "secret.read"
+          ],
+          "params": {
+            "attributes.service": [
+              "github.com"
+            ],
+            "collection": [
+              "login"
+            ]
           }
         }
       },
@@ -1904,14 +2423,22 @@ export const historyEntry: WSMessage = {
         },
         {
           "id": "auto_approve",
-          "scope": {
-            "invoker_exe": "/usr/bin/gh",
-            "request_type": "get_secret",
-            "data": {
-              "collection": "login",
-              "attributes": {
-                "service": "github.com"
-              }
+          "rule": {
+            "action": "approve",
+            "client": "local",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "secret.read"
+            ],
+            "params": {
+              "attributes.service": [
+                "github.com"
+              ],
+              "collection": [
+                "login"
+              ]
             }
           }
         },
@@ -1926,24 +2453,31 @@ export const historyEntry: WSMessage = {
 };
 
 export const ruleAdded: WSMessage = {
-  "type": "auto_approve_rule_added",
-  "auto_approve_rule": {
+  "type": "rule_added",
+  "rule": {
     "id": "rule-0",
-    "invoker_name": "gh",
-    "invoker_exe": "/usr/bin/gh",
-    "request_type": "get_secret",
-    "data": {
-      "collection": "login",
-      "attributes": {
-        "service": "github.com"
-      }
+    "action": "approve",
+    "client": "local",
+    "process": {
+      "invoker": "/usr/bin/ssh"
+    },
+    "operation": [
+      "ssh.sign"
+    ],
+    "params": {
+      "host": [
+        "github.com"
+      ],
+      "key": [
+        "SHA256:abc"
+      ]
     },
     "expires_at": "2026-11-21T12:00:00Z"
   }
 };
 
 export const ruleRemoved: WSMessage = {
-  "type": "auto_approve_rule_removed",
+  "type": "rule_removed",
   "id": "rule-0"
 };
 

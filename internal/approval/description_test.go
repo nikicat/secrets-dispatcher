@@ -56,23 +56,46 @@ func TestDescription(t *testing.T) {
 			want:    "Item: pw\nPath: /org/x",
 		},
 		{
-			name: "an HTTP request with a JSON body",
+			name: "an HTTP request with its parameters and a shown field",
 			payload: HTTPRequestPayload{
-				Method: "POST", URL: HTTPURLForTest("https://slack.com/api/chat.postMessage"),
-				Body: []byte(`{"channel":"C1","text":"hi"}`),
+				Op:         "github.issues.comment",
+				PathParams: Params{{Name: "owner", Values: []string{"alice"}}, {Name: "number", Values: []string{"12"}}},
+				Shown:      []ShownField{{Path: "body", Value: []byte(`"hi"`)}},
+				Method:     "POST", URL: HTTPURLForTest("https://api.github.com/repos/alice/x/issues/12/comments"),
 			},
-			want: "Method: POST\n" +
-				"URL: https://slack.com/api/chat.postMessage\n" +
-				"Body:\n" +
+			want: "Operation: github.issues.comment\n" +
+				"owner: alice\n" +
+				"number: 12\n" +
+				"body:\n" +
+				"  \"hi\"\n" +
+				"Request: POST https://api.github.com/repos/alice/x/issues/12/comments",
+		},
+		{
+			name: "a GraphQL request",
+			payload: HTTPRequestPayload{
+				Op:     "github.graphql",
+				Method: "POST", URL: HTTPURLForTest("https://api.github.com/graphql"),
+				Decoded: GraphQLOperation{Type: GraphQLMutation, Name: "AddComment", Variables: []byte(`{"body":"hi"}`)},
+			},
+			want: "Operation: github.graphql\n" +
+				"Request: POST https://api.github.com/graphql\n" +
+				"GraphQL: mutation AddComment\n" +
+				"Variables:\n" +
 				"  {\n" +
-				"    \"channel\": \"C1\",\n" +
-				"    \"text\": \"hi\"\n" +
+				"    \"body\": \"hi\"\n" +
 				"  }",
 		},
 		{
-			name:    "an HTTP request without a body",
-			payload: HTTPRequestPayload{Method: "GET", URL: HTTPURLForTest("https://api.github.com/user")},
-			want:    "Method: GET\nURL: https://api.github.com/user",
+			name: "a git push",
+			payload: HTTPRequestPayload{
+				Op:     "github.git.push",
+				Method: "POST", URL: HTTPURLForTest("https://github.com/alice/x.git/git-receive-pack"),
+				Decoded: GitPush{{Ref: "refs/heads/main", Old: "a1", New: "b2"}},
+			},
+			want: "Operation: github.git.push\n" +
+				"Request: POST https://github.com/alice/x.git/git-receive-pack\n" +
+				"Ref updates:\n" +
+				"  a1 b2 refs/heads/main",
 		},
 		{
 			name:    "a search for attributes",
@@ -151,4 +174,22 @@ func TestDescription(t *testing.T) {
 			assert.Equal(t, tt.want, tt.payload.Description())
 		})
 	}
+}
+
+// An HTTP request's summary is its operation and its path parameters,
+// with the GraphQL operation, or the pushed ref or how many refs a push
+// updates.
+func TestHTTPSummary(t *testing.T) {
+	p := HTTPRequestPayload{Op: "github.repos.get", PathParams: Params{
+		{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"x"}},
+	}}
+	assert.Equal(t, "github.repos.get owner=alice repo=x", p.Summary())
+
+	p = HTTPRequestPayload{Op: "github.graphql", Decoded: GraphQLOperation{Type: GraphQLQuery}}
+	assert.Equal(t, "github.graphql query", p.Summary())
+
+	p = HTTPRequestPayload{Op: "github.git.push", Decoded: GitPush{{Ref: "refs/heads/main"}}}
+	assert.Equal(t, "github.git.push refs/heads/main", p.Summary())
+	p.Decoded = GitPush{{Ref: "refs/heads/main"}, {Ref: "refs/tags/v1"}}
+	assert.Equal(t, "github.git.push 2 refs", p.Summary())
 }

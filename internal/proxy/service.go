@@ -69,7 +69,7 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 	if dbusErr != nil {
 		return nil, dbusErr
 	}
-	upstreamCall, dbusErr := caller.requireRead(approval.GetSecretPayload{Objects: infos})
+	upstreamCall, dbusErr := caller.requireApproval(approval.GetSecretPayload{Objects: infos})
 	if dbusErr != nil {
 		return nil, dbusErr
 	}

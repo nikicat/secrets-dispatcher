@@ -28,7 +28,7 @@ const (
 	PathWS          = "/api/v1/ws"
 	PathAuth        = "/api/v1/auth"
 	PathGPGSign     = "/api/v1/gpg-sign/request"
-	PathAutoApprove = "/api/v1/auto-approve"
+	PathRules       = "/api/v1/rules"
 	PathTestHistory = "/api/v1/test/history"
 )
 

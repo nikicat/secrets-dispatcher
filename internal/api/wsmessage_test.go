@@ -37,7 +37,8 @@ func goldenEnd(res approval.Resolution) []WSMessage {
 func TestWSMessage_JSON(t *testing.T) {
 	pending := approval.Pending{Request: goldenRequest(), ExpiresAt: goldenTime.Add(time.Minute)}
 	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Resolution: approval.ResolutionApproved, ResolvedAt: goldenTime})
-	rule := approval.AutoApproveRule{ID: "rule-1", InvokerName: "gh", InvokerExe: "/usr/bin/gh", RequestType: approval.RequestTypeGetSecret, Payload: approval.SecretScope{Collection: approval.OnlyCollection("default")}, ExpiresAt: goldenTime}
+	rule := approval.MadeRule{ID: "rule-1", ExpiresAt: goldenTime, Action: approval.RuleApprove, Client: approval.MustGlob("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/gh")},
+		Operation: approval.Globs{approval.MustGlob("secret.read")}, Params: map[approval.ParamName]approval.Globs{approval.ParamCollection: {approval.MustGlob("default")}}}
 	client := proxy.SocketClient("laptop", "/run/laptop.sock")
 	signed := goldenRequest()
 	signed.Payload = approval.CommitSignInfoForTest("repo", "fix")
@@ -49,7 +50,7 @@ func TestWSMessage_JSON(t *testing.T) {
 		recordJSON  = `{"id":"req-1","created_at":"2026-11-21T12:00:00Z","type":"get_secret","requester":{"type":"remote","name":"laptop"},"summary":"Token","description":"Collection: default\nItem: Token\nPath: /org/freedesktop/secrets/collection/default/1","data":{"objects":[{"path":"/org/freedesktop/secrets/collection/default/1","collection":"default","label":"Token"}]},"choices":[{"id":"approve"},{"id":"deny"}]`
 		pendingJSON = recordJSON + `,"expires_at":"2026-11-21T12:01:00Z"}`
 		entryJSON   = `{"request":` + recordJSON + `},"resolution":"approved","resolved_at":"2026-11-21T12:00:00Z"}`
-		ruleJSON    = `{"id":"rule-1","invoker_name":"gh","invoker_exe":"/usr/bin/gh","request_type":"get_secret","data":{"collection":"default"},"expires_at":"2026-11-21T12:00:00Z"}`
+		ruleJSON    = `{"id":"rule-1","action":"approve","client":"local","process":{"invoker":"/usr/bin/gh"},"operation":["secret.read"],"params":{"collection":["default"]},"expires_at":"2026-11-21T12:00:00Z"}`
 		clientJSON  = `{"name":"laptop","transport":"socket","socket_path":"/run/laptop.sock"}`
 	)
 	tests := []struct {
@@ -61,14 +62,15 @@ func TestWSMessage_JSON(t *testing.T) {
 			name: "snapshot",
 			msg: WSMessage{snapshotMsg{
 				Version: "v1", Requests: []PendingRequest{convertPending(pending)}, Clients: []proxy.ClientInfo{client},
-				History: []HistoryEntry{entry}, AutoApproveRules: []approval.AutoApproveRule{rule},
-				TrustedSigners: []approval.TrustedSigner{}, TrustRules: []approval.TrustRule{
-					approval.TrustRuleConfig{Name: "approve-local", Action: approval.RuleApprove}.Resolve(),
-					approval.TrustRuleConfig{Action: approval.RuleDeny}.Resolve(),
+				History: []HistoryEntry{entry}, ConfigRules: []approval.ConfigRule{
+					approval.ConfigRule{Name: "approve-local", Action: approval.RuleApprove}.Resolve(),
+					approval.ConfigRule{Action: approval.RuleDeny}.Resolve(),
 				},
+				MadeRules:                  []approval.MadeRule{rule},
+				TrustedSigners:             []approval.TrustedSigner{},
 				AutoApproveDurationSeconds: 120, NotificationDelayMS: 500,
 			}},
-			want: `{"type":"snapshot","version":"v1","requests":[` + pendingJSON + `],"clients":[` + clientJSON + `],"history":[` + entryJSON + `],"auto_approve_rules":[` + ruleJSON + `],"trusted_signers":[],"trust_rules":[{"name":"approve-local","action":"approve","client":"local"},{"action":"deny","client":"*"}],"auto_approve_duration_seconds":120,"notification_delay_ms":500}`,
+			want: `{"type":"snapshot","version":"v1","requests":[` + pendingJSON + `],"clients":[` + clientJSON + `],"history":[` + entryJSON + `],"config_rules":[{"name":"approve-local","action":"approve","client":"local"},{"action":"deny","client":"*"}],"made_rules":[` + ruleJSON + `],"trusted_signers":[],"auto_approve_duration_seconds":120,"notification_delay_ms":500}`,
 		},
 		{
 			name: "request_created",
@@ -101,14 +103,14 @@ func TestWSMessage_JSON(t *testing.T) {
 			want: `{"type":"history_entry","history_entry":` + entryJSON + `}`,
 		},
 		{
-			name: "auto_approve_rule_added",
-			msg:  WSMessage{autoApproveRuleAddedMsg{rule}},
-			want: `{"type":"auto_approve_rule_added","auto_approve_rule":` + ruleJSON + `}`,
+			name: "rule_added",
+			msg:  WSMessage{ruleAddedMsg{rule}},
+			want: `{"type":"rule_added","rule":` + ruleJSON + `}`,
 		},
 		{
-			name: "auto_approve_rule_removed",
-			msg:  WSMessage{autoApproveRuleRemovedMsg{ID: rule.ID}},
-			want: `{"type":"auto_approve_rule_removed","id":"rule-1"}`,
+			name: "rule_removed",
+			msg:  WSMessage{ruleRemovedMsg{ID: rule.ID}},
+			want: `{"type":"rule_removed","id":"rule-1"}`,
 		},
 		{
 			name: "client_connected",

@@ -16,7 +16,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
-	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 	"github.com/nikicat/secrets-dispatcher/internal/wsmsg"
@@ -282,7 +281,10 @@ func TestConvertRequest_EncodesChoices(t *testing.T) {
 	}{
 		{"local process with exe", ghSecretRequest(), []any{
 			map[string]any{"id": "approve"},
-			map[string]any{"id": "auto_approve", "scope": map[string]any{"invoker_exe": "/usr/bin/gh", "request_type": "get_secret", "data": map[string]any{"collection": "default"}}},
+			map[string]any{"id": "auto_approve", "rule": map[string]any{
+				"action": "approve", "client": "local", "process": map[string]any{"invoker": "/usr/bin/gh"},
+				"operation": []any{"secret.read"}, "params": map[string]any{"collection": []any{"default"}},
+			}},
 			map[string]any{"id": "deny"},
 		}},
 		{"process without exe", noExe, []any{map[string]any{"id": "approve"}, map[string]any{"id": "deny"}}},
@@ -299,7 +301,7 @@ func TestConvertRequest_EncodesChoices(t *testing.T) {
 	}
 }
 
-func TestWSHandler_SnapshotIncludesAutoApproveRules(t *testing.T) {
+func TestWSHandler_SnapshotIncludesRules(t *testing.T) {
 	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 
 	// Add a rule before connecting
@@ -307,12 +309,13 @@ func TestWSHandler_SnapshotIncludesAutoApproveRules(t *testing.T) {
 
 	msg := readMsg[snapshotMsg](f, f.dial())
 
-	require.Len(t, msg.AutoApproveRules, 1)
-	assert.Equal(t, procutil.ProcessName("gh"), msg.AutoApproveRules[0].InvokerName)
-	assert.Equal(t, approval.RequestTypeGetSecret, msg.AutoApproveRules[0].RequestType)
+	require.Len(t, msg.MadeRules, 1)
+	assert.Equal(t, approval.MustGlob("/usr/bin/gh"), msg.MadeRules[0].Process.Invoker)
+	assert.Equal(t, approval.Globs{approval.MustGlob("secret.read")}, msg.MadeRules[0].Operation)
+	assert.Empty(t, msg.ConfigRules)
 }
 
-func TestWSHandler_AutoApproveRuleAdded(t *testing.T) {
+func TestWSHandler_RuleAdded(t *testing.T) {
 	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 	conn := f.dial()
 	f.read(conn, wsmsg.Snapshot)
@@ -323,25 +326,26 @@ func TestWSHandler_AutoApproveRuleAdded(t *testing.T) {
 	req.Payload = get
 	f.mgr.AddRuleForTest(req)
 
-	msg := readMsg[autoApproveRuleAddedMsg](f, conn)
+	msg := readMsg[ruleAddedMsg](f, conn)
 
-	assert.Equal(t, procutil.ProcessName("gh"), msg.AutoApproveRule.InvokerName)
-	assert.Equal(t, approval.RequestTypeGetSecret, msg.AutoApproveRule.RequestType)
-	assert.Equal(t, approval.SecretScope{Collection: approval.OnlyCollection("default"), Attributes: map[string]string{"service": "gh:github.com"}}, msg.AutoApproveRule.Payload)
-	assert.NotEmpty(t, msg.AutoApproveRule.ID, "rule ID")
+	assert.Equal(t, approval.MustGlob("/usr/bin/gh"), msg.Rule.Process.Invoker)
+	assert.Equal(t, map[approval.ParamName]approval.Globs{
+		approval.ParamCollection: {approval.MustGlob("default")}, "attributes.service": {approval.MustGlob("gh:github.com")},
+	}, msg.Rule.Params)
+	assert.NotEmpty(t, msg.Rule.ID, "rule ID")
 }
 
-func TestWSHandler_AutoApproveRuleRemoved(t *testing.T) {
+func TestWSHandler_RuleRemoved(t *testing.T) {
 	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
 	conn := f.dial()
 	f.read(conn, wsmsg.Snapshot)
 
 	ruleID := f.mgr.AddRuleForTest(ghSecretRequest())
-	f.read(conn, wsmsg.AutoApproveRuleAdded)
+	f.read(conn, wsmsg.RuleAdded)
 
-	require.NoError(t, f.mgr.RemoveAutoApproveRule(ruleID), "remove rule")
+	require.NoError(t, f.mgr.RemoveRule(ruleID), "remove rule")
 
-	msg := readMsg[autoApproveRuleRemovedMsg](f, conn)
+	msg := readMsg[ruleRemovedMsg](f, conn)
 
 	assert.Equal(t, ruleID, msg.ID)
 }

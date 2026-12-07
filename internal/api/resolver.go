@@ -63,16 +63,15 @@ func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID) error {
 	}
 
 	if sign, ok := pending.GPGSign(); ok {
-		scope, err := pending.AutoApproveScope()
-		if err != nil {
-			return err
+		if !pending.AutoApprovable() {
+			return approval.ErrNotAutoApprovable
 		}
 		res, err := r.approveGPGSign(id, sign)
 		if err != nil || !res.Succeeded() {
 			return err
 		}
-		r.Manager.AddAutoApproveRule(scope, pending.SenderInfo.InvokerName())
-		return nil
+		_, err = r.Manager.AddAutoApproveRule(pending.Request)
+		return err
 	}
 
 	return r.Manager.ApproveAndAutoApprove(id)

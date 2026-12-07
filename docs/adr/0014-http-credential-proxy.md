@@ -66,7 +66,7 @@ Secret Service to the requests it lets through.**
   attributes `application: secrets-dispatcher`, a `purpose`, the API's name
   and, for a client secret, the remote's name.
 - **Endpoints that mint credentials are denied by trust rules**, with an `http`
-  matcher on their method, host and path, like any other request.
+  matcher on their operation, like any other request.
 - **An API's upstream secret is provisioned in the backend outside the
   proxy.** A remote never logs in: a login such as `gh auth login` gets its
   token from an endpoint that mints credentials, which the proxy denies, and
@@ -76,13 +76,14 @@ Secret Service to the requests it lets through.**
   item in place of the dispatcher's own, and then shares one token with the
   client. The remote gets only its client secret, for example in `GH_TOKEN`.
 - **Each request on a route is an `http_request` approval request**, once it
-  authenticates. Trust rules match it on
-  client, method, host and path, and approve, deny or leave it to the user, as
-  for other request types.
-- **The approval shows the request decoded.** The generic view is method, URL
-  and the body as JSON or form fields. Decoders exist per protocol, not per
-  service: GraphQL (operation and variables) and git smart HTTP (the refs a
-  push updates).
+  authenticates and is one of the API's declared operations. Trust rules match
+  it on client, API, operation and parameters, and approve, deny or leave it
+  to the user, as for other request types (ADR 0019).
+- **The approval shows the request as the operation that it is** (ADR 0019),
+  with no generic view. Decoders exist per protocol, not per service: GraphQL
+  (operation and variables) and git smart HTTP (the refs a push updates). A
+  decoder knows a request by the path that the server dispatches on, not by
+  the body's shape.
 - **The proxy can run without a desktop.** A daemon on a server then runs on
   rules alone, and a request no rule approves is denied.
 

@@ -87,9 +87,9 @@ func (h *Handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+apiclient.PathLog, h.HandleLog)
 	mux.HandleFunc("POST "+apiclient.PathTestHistory, h.HandleTestInjectHistory)
 	mux.HandleFunc("POST "+apiclient.PathGPGSign, h.HandleGPGSignRequest)
-	mux.HandleFunc("GET "+apiclient.PathAutoApprove, h.HandleAutoApproveList)
-	mux.HandleFunc("POST "+apiclient.PathAutoApprove, h.HandleAutoApproveCreate)
-	mux.HandleFunc("DELETE "+apiclient.PathAutoApprove+"/{id}", h.HandleAutoApproveDelete)
+	mux.HandleFunc("GET "+apiclient.PathRules, h.HandleRuleList)
+	mux.HandleFunc("POST "+apiclient.PathRules, h.HandleRuleCreate)
+	mux.HandleFunc("DELETE "+apiclient.PathRules+"/{id}", h.HandleRuleDelete)
 	for action, handle := range map[apiclient.Action]http.HandlerFunc{
 		apiclient.ActionApprove:               h.HandleApprove,
 		apiclient.ActionApproveAndAutoApprove: h.HandleApproveAndAutoApprove,

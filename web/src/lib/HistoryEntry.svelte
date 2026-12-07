@@ -1,14 +1,10 @@
 <script lang="ts">
-  import type { ComponentProps } from "svelte";
-  import type {
-    HistoryEntry as HistoryEntryType,
-    AutoApproveRule,
-  } from "./types";
+  import type { HistoryEntry as HistoryEntryType, MadeRule } from "./types";
   import ProcessChain from "./ProcessChain.svelte";
-  import PropsTable from "./PropsTable.svelte";
+  import PropsTable, { type Rows } from "./PropsTable.svelte";
   import {
-    autoApproveScope,
-    scopeEqual,
+    autoApproveRule,
+    isMadeFrom,
     secretObjects,
     typeLabel,
   } from "./payload";
@@ -18,7 +14,7 @@
     entry: HistoryEntryType;
     count?: number;
     tick: number;
-    autoApproveRules: AutoApproveRule[];
+    madeRules: MadeRule[];
     formatTime: (dateString: string) => string;
     toggleTimeFormat: () => void;
     onAutoApprove: (requestId: string) => void;
@@ -28,7 +24,7 @@
     entry,
     count = 1,
     tick,
-    autoApproveRules,
+    madeRules,
     formatTime,
     toggleTimeFormat,
     onAutoApprove,
@@ -58,18 +54,17 @@
     return attrs && Object.keys(attrs).length > 0 ? attrs : undefined;
   }
 
-  const tableProps: ComponentProps<typeof PropsTable> = $derived({
+  const rows: Rows = $derived({
     process: request.requester.name || undefined,
     collection: firstItem?.collection,
-    attributes:
-      (request.type === "search"
-        ? nonEmpty(request.data.attributes)
-        : undefined) ?? nonEmpty(firstItem?.attributes),
+    ...((request.type === "search"
+      ? nonEmpty(request.data.attributes)
+      : undefined) ?? nonEmpty(firstItem?.attributes)),
   });
 
   const hasMatchingRule = $derived.by(() => {
-    const scope = autoApproveScope(request);
-    return !!scope && autoApproveRules.some((r) => scopeEqual(r, scope));
+    const rule = autoApproveRule(request);
+    return !!rule && madeRules.some((r) => isMadeFrom(r, rule));
   });
 </script>
 
@@ -100,8 +95,8 @@
       fallbackText={requesterText(entry.request.requester)}
     />
   </div>
-  <PropsTable {...tableProps} />
-  {#if entry.resolution === "cancelled" && autoApproveScope(request)}
+  <PropsTable {rows} />
+  {#if entry.resolution === "cancelled" && autoApproveRule(request)}
     <button
       class="btn-auto-approve"
       onclick={() => onAutoApprove(entry.request.id)}

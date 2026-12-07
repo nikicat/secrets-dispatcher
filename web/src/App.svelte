@@ -5,17 +5,12 @@
     AuthState,
     ClientInfo,
     HistoryEntry,
-    AutoApproveRule,
+    ConfigRule,
+    MadeRule,
     TrustedSigner,
     RuleAction,
-    TrustRule,
   } from "./lib/types";
-  import {
-    exchangeToken,
-    getStatus,
-    createAutoApprove,
-    deleteAutoApproveRule,
-  } from "./lib/api";
+  import { exchangeToken, getStatus, createRule, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
   import RequestCard from "./lib/RequestCard.svelte";
   import HistoryEntryCard from "./lib/HistoryEntry.svelte";
@@ -24,15 +19,20 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
-  import { scopeProps, secretObjects, typeLabel } from "./lib/payload";
+  import {
+    ruleProcess,
+    ruleParams,
+    secretObjects,
+    typeLabel,
+  } from "./lib/payload";
 
   let authState = $state<AuthState>("checking");
   let requests = $state<PendingRequest[]>([]);
   let clients = $state<ClientInfo[]>([]);
   let history = $state<HistoryEntry[]>([]);
-  let autoApproveRules = $state<AutoApproveRule[]>([]);
+  let configRules = $state<ConfigRule[]>([]);
+  let madeRules = $state<MadeRule[]>([]);
   let trustedSigners = $state<TrustedSigner[]>([]);
-  let trustRules = $state<TrustRule[]>([]);
 
   const ruleActionLabels: Record<RuleAction, string> = {
     approve: "Approve",
@@ -44,8 +44,8 @@
   let connected = $state(false);
   let sidebarOpen = $state(false);
   let historyOpen = $state(true);
-  let trustRulesOpen = $state(
-    localStorage.getItem("trustRulesOpen") === "true",
+  let configRulesOpen = $state(
+    localStorage.getItem("configRulesOpen") === "true",
   );
   let version = $state("");
   let useAbsoluteTime = $state(
@@ -120,9 +120,9 @@
         cls,
         hist,
         ver,
-        rules,
+        cRules,
+        mRules,
         signers,
-        tRules,
         aaDuration,
         notifDelay,
       ) => {
@@ -130,9 +130,9 @@
         clients = cls;
         history = hist;
         version = ver;
-        autoApproveRules = rules;
+        configRules = cRules;
+        madeRules = mRules;
         trustedSigners = signers;
-        trustRules = tRules;
         autoApproveDurationSeconds = aaDuration;
         notificationDelayMS = notifDelay;
         loading = false;
@@ -183,17 +183,11 @@
         // Prepend new entry to history (newest first)
         history = [entry, ...history];
       },
-      onAutoApproveRuleAdded: (rule) => {
-        const idx = autoApproveRules.findIndex((r) => r.id === rule.id);
-        if (idx >= 0) {
-          autoApproveRules[idx] = rule;
-          autoApproveRules = autoApproveRules;
-        } else {
-          autoApproveRules = [...autoApproveRules, rule];
-        }
+      onRuleAdded: (rule) => {
+        madeRules = [...madeRules.filter((r) => r.id !== rule.id), rule];
       },
-      onAutoApproveRuleRemoved: (id) => {
-        autoApproveRules = autoApproveRules.filter((r) => r.id !== id);
+      onRuleRemoved: (id) => {
+        madeRules = madeRules.filter((r) => r.id !== id);
       },
       onConnectionChange: (isConnected) => {
         connected = isConnected;
@@ -277,9 +271,9 @@
     historyOpen = !historyOpen;
   }
 
-  function toggleTrustRules() {
-    trustRulesOpen = !trustRulesOpen;
-    localStorage.setItem("trustRulesOpen", trustRulesOpen ? "true" : "false");
+  function toggleConfigRules() {
+    configRulesOpen = !configRulesOpen;
+    localStorage.setItem("configRulesOpen", configRulesOpen ? "true" : "false");
   }
 
   function formatRelativeTime(dateString: string): string {
@@ -322,7 +316,7 @@
 
   async function handleAutoApprove(requestId: string) {
     try {
-      await createAutoApprove(requestId);
+      await createRule(requestId);
       // Rule update will arrive via WebSocket
     } catch {
       // Ignore errors silently for now
@@ -331,8 +325,8 @@
 
   async function handleDeleteRule(ruleId: string) {
     try {
-      await deleteAutoApproveRule(ruleId);
-      autoApproveRules = autoApproveRules.filter((r) => r.id !== ruleId);
+      await deleteRule(ruleId);
+      madeRules = madeRules.filter((r) => r.id !== ruleId);
     } catch {
       // Ignore
     }
@@ -398,8 +392,8 @@
     const timer = setInterval(() => {
       tick++;
       // Clean up expired rules
-      if (autoApproveRules.length > 0) {
-        autoApproveRules = autoApproveRules.filter(
+      if (madeRules.length > 0) {
+        madeRules = madeRules.filter(
           (r) => new Date(r.expires_at).getTime() > Date.now(),
         );
       }
@@ -461,17 +455,11 @@
           </ul>
         {/if}
       </div>
-      {#if autoApproveRules.length > 0 || trustedSigners.length > 0}
+      {#if madeRules.length > 0 || trustedSigners.length > 0}
         <div class="sidebar-rules">
           <h3>Auto-Approve Rules</h3>
           <ul class="rules-list">
             {#each trustedSigners as signer (signer.exe_path + (signer.repo_path ?? "") + (signer.file_prefix ?? ""))}
-              {@const attrs = {
-                ...(signer.repo_path ? { repo: signer.repo_path } : {}),
-                ...(signer.file_prefix
-                  ? { file_prefix: signer.file_prefix }
-                  : {}),
-              } satisfies Record<string, string>}
               <li class="rule-entry">
                 <div class="rule-header">
                   <span class="history-type history-type--gpg_sign"
@@ -480,16 +468,19 @@
                   <span class="rule-permanent">permanent</span>
                 </div>
                 <PropsTable
-                  process={basename(signer.exe_path)}
-                  attributes={attrs}
+                  rows={{
+                    process: basename(signer.exe_path),
+                    repo: signer.repo_path || undefined,
+                    file_prefix: signer.file_prefix || undefined,
+                  }}
                 />
               </li>
             {/each}
-            {#each autoApproveRules as rule (rule.id)}
+            {#each madeRules as rule (rule.id)}
               <li class="rule-entry">
                 <div class="rule-header">
-                  <span class="history-type history-type--{rule.request_type}">
-                    {typeLabel(rule.request_type)}
+                  <span class="history-type rule-action--{rule.action}">
+                    {rule.operation?.join(", ") ?? "All"}
                   </span>
                   <div class="rule-header-right">
                     <span class="rule-expiry"
@@ -520,7 +511,9 @@
                     </button>
                   </div>
                 </div>
-                <PropsTable process={rule.invoker_name} {...scopeProps(rule)} />
+                <PropsTable
+                  rows={{ process: ruleProcess(rule), ...ruleParams(rule) }}
+                />
               </li>
             {/each}
           </ul>
@@ -723,7 +716,7 @@
                     entry={group.entry}
                     count={group.count}
                     {tick}
-                    {autoApproveRules}
+                    {madeRules}
                     {formatTime}
                     {toggleTimeFormat}
                     onAutoApprove={handleAutoApprove}
@@ -771,7 +764,7 @@
                     entry={group.entry}
                     count={group.count}
                     {tick}
-                    {autoApproveRules}
+                    {madeRules}
                     {formatTime}
                     {toggleTimeFormat}
                     onAutoApprove={handleAutoApprove}
@@ -783,10 +776,10 @@
         {/if}
       {/if}
 
-      {#if authState === "authenticated" && !loading && !focusRequestId && trustRules.length > 0}
-        <section class="trust-rules-section">
-          <button class="history-toggle" onclick={toggleTrustRules}>
-            <h2>Trust Rules ({trustRules.length})</h2>
+      {#if authState === "authenticated" && !loading && !focusRequestId && configRules.length > 0}
+        <section class="config-rules-section">
+          <button class="history-toggle" onclick={toggleConfigRules}>
+            <h2>Config Rules ({configRules.length})</h2>
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="16"
@@ -797,40 +790,28 @@
               stroke-width="2"
               stroke-linecap="round"
               stroke-linejoin="round"
-              class:rotated={!trustRulesOpen}
+              class:rotated={!configRulesOpen}
             >
               <polyline points="6 9 12 15 18 9"></polyline>
             </svg>
           </button>
-          {#if trustRulesOpen}
+          {#if configRulesOpen}
             <ul class="rules-list">
-              {#each trustRules as rule, i (rule.name ?? i)}
+              {#each configRules as rule, i (rule.name ?? i)}
                 <li class="rule-entry">
                   <div class="rule-header">
-                    <span
-                      class="history-type history-type--{(rule.request_types ??
-                        [])[0] ?? 'get_secret'} rule-action--{rule.action}"
-                    >
+                    <span class="history-type rule-action--{rule.action}">
                       {ruleActionLabels[rule.action]}
-                      {#if rule.request_types?.length}{rule.request_types
-                          .map(typeLabel)
-                          .join(", ")}{:else}All{/if}
+                      {rule.operation?.join(", ") ?? "All"}
                     </span>
                     <span class="rule-permanent">config</span>
                   </div>
                   <PropsTable
-                    process={rule.process?.name ??
-                      rule.process?.exe ??
-                      rule.process?.args ??
-                      rule.process?.cwd ??
-                      rule.process?.unit ??
-                      undefined}
-                    client={rule.client}
-                    collection={rule.secret?.collection ?? undefined}
-                    attributes={rule.secret?.attributes ??
-                      rule.search_attributes ??
-                      rule.http ??
-                      undefined}
+                    rows={{
+                      process: ruleProcess(rule),
+                      client: rule.client,
+                      ...ruleParams(rule),
+                    }}
                   />
                   {#if rule.name}
                     <div class="rule-name">{rule.name}</div>
@@ -1232,11 +1213,11 @@
     background-color: var(--color-danger);
   }
 
-  .trust-rules-section {
+  .config-rules-section {
     margin-top: 32px;
   }
 
-  .trust-rules-section .rules-list {
+  .config-rules-section .rules-list {
     margin-top: 16px;
   }
 

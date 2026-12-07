@@ -1,13 +1,13 @@
 import type {
-  AutoApproveRule,
-  AutoApproveRuleID,
   ClientInfo,
   HistoryEntry,
   PendingRequest,
   RequestID,
   ResolvedResult,
+  ConfigRule,
+  MadeRule,
+  RuleID,
   TrustedSigner,
-  TrustRule,
   WSMessage,
 } from "./types";
 import { Backoff } from "./backoff";
@@ -18,9 +18,9 @@ export interface ApprovalWebSocketCallbacks {
     clients: ClientInfo[],
     history: HistoryEntry[],
     version: string,
-    autoApproveRules: AutoApproveRule[],
+    configRules: ConfigRule[],
+    madeRules: MadeRule[],
     trustedSigners: TrustedSigner[],
-    trustRules: TrustRule[],
     autoApproveDurationSeconds: number,
     notificationDelayMS: number,
   ) => void;
@@ -31,8 +31,8 @@ export interface ApprovalWebSocketCallbacks {
   onClientConnected?: (client: ClientInfo) => void;
   onClientDisconnected?: (client: ClientInfo) => void;
   onHistoryEntry?: (entry: HistoryEntry) => void;
-  onAutoApproveRuleAdded?: (rule: AutoApproveRule) => void;
-  onAutoApproveRuleRemoved?: (id: AutoApproveRuleID) => void;
+  onRuleAdded?: (rule: MadeRule) => void;
+  onRuleRemoved?: (id: RuleID) => void;
   onConnectionChange?: (isConnected: boolean) => void;
   onAuthError?: () => void;
   onVersionMismatch?: () => void;
@@ -157,9 +157,9 @@ export class ApprovalWebSocket {
           msg.clients ?? [],
           msg.history ?? [],
           msg.version ?? "",
-          msg.auto_approve_rules ?? [],
+          msg.config_rules ?? [],
+          msg.made_rules ?? [],
           msg.trusted_signers ?? [],
-          msg.trust_rules ?? [],
           msg.auto_approve_duration_seconds,
           msg.notification_delay_ms ?? 0,
         );
@@ -185,11 +185,11 @@ export class ApprovalWebSocket {
       case "history_entry":
         this.callbacks.onHistoryEntry?.(msg.history_entry);
         break;
-      case "auto_approve_rule_added":
-        this.callbacks.onAutoApproveRuleAdded?.(msg.auto_approve_rule);
+      case "rule_added":
+        this.callbacks.onRuleAdded?.(msg.rule);
         break;
-      case "auto_approve_rule_removed":
-        this.callbacks.onAutoApproveRuleRemoved?.(msg.id);
+      case "rule_removed":
+        this.callbacks.onRuleRemoved?.(msg.id);
         break;
     }
   }

@@ -1,9 +1,7 @@
 package approval
 
 import (
-	"encoding/json"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 
@@ -21,16 +19,11 @@ type Payload interface {
 	// Returns plain text, which may span several lines, that describes the
 	// request in full (ADR 0016).
 	Description() string
-	// Returns the part of an auto-approve rule made from the request that this
-	// kind decides (ADR 0004).
-	autoApproveScope() PayloadScope
-}
-
-// The part of an auto-approve rule's scope that one kind of request decides.
-type PayloadScope interface {
-	// Checks whether the scope covers the given payload, which has the scope's
-	// request type.
-	covers(p Payload) bool
+	// Returns the operation that the request performs (ADR 0020).
+	Operation() OperationName
+	// Returns the values of the operation's parameters that rules match
+	// (ADR 0020).
+	Params() Params
 }
 
 // One Secret Service object that a request is about: an item, or a collection.
@@ -86,22 +79,40 @@ func (s SecretObjects) summary() string {
 	return fmt.Sprintf("%d items", len(s))
 }
 
-// Returns the scope of the first object's collection and attributes.
-func (s SecretObjects) autoApproveScope() PayloadScope {
-	var scope SecretScope
-	if len(s) > 0 {
-		if name := s[0].Collection; name != nil {
-			scope.Collection = OnlyCollection(*name)
-		}
-		scope.Attributes = nonEmpty(s[0].Attributes)
+// Returns the item, the collection, the label and each attribute, with one
+// value per object, so that a rule's every and any reach each object
+// (ADR 0005). An object outside any collection, or without an attribute that
+// another object has, gives the empty string.
+func (s SecretObjects) params() Params {
+	if len(s) == 0 {
+		return nil
 	}
-	return scope
-}
-
-// The payloads whose request names Secret Service objects.
-type secretPayload interface {
-	Payload
-	objects() SecretObjects
+	ps := Params{{Name: ParamItem}, {Name: ParamCollection}, {Name: ParamLabel}}
+	var keys []string
+	for _, o := range s {
+		for k := range o.Attributes {
+			if !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		ps = append(ps, Param{Name: AttributeParam(k)})
+	}
+	for _, o := range s {
+		var collection string
+		if o.Collection != nil {
+			collection = string(*o.Collection)
+		}
+		ps[0].Values = append(ps[0].Values, string(o.Path))
+		ps[1].Values = append(ps[1].Values, collection)
+		ps[2].Values = append(ps[2].Values, o.Label)
+		for i, k := range keys {
+			ps[3+i].Values = append(ps[3+i].Values, o.Attributes[k])
+		}
+	}
+	return ps
 }
 
 // What a get_secret request reads.
@@ -109,20 +120,20 @@ type GetSecretPayload struct {
 	Objects SecretObjects `json:"objects"`
 }
 
-func (GetSecretPayload) Type() RequestType                { return RequestTypeGetSecret }
-func (p GetSecretPayload) Summary() string                { return p.Objects.summary() }
-func (p GetSecretPayload) autoApproveScope() PayloadScope { return p.Objects.autoApproveScope() }
-func (p GetSecretPayload) objects() SecretObjects         { return p.Objects }
+func (GetSecretPayload) Type() RequestType        { return RequestTypeGetSecret }
+func (p GetSecretPayload) Summary() string        { return p.Objects.summary() }
+func (GetSecretPayload) Operation() OperationName { return OperationSecretRead }
+func (p GetSecretPayload) Params() Params         { return p.Objects.params() }
 
 // What an unlock request unlocks.
 type UnlockPayload struct {
 	Objects SecretObjects `json:"objects"`
 }
 
-func (UnlockPayload) Type() RequestType                { return RequestTypeUnlock }
-func (p UnlockPayload) Summary() string                { return p.Objects.summary() }
-func (p UnlockPayload) autoApproveScope() PayloadScope { return p.Objects.autoApproveScope() }
-func (p UnlockPayload) objects() SecretObjects         { return p.Objects }
+func (UnlockPayload) Type() RequestType        { return RequestTypeUnlock }
+func (p UnlockPayload) Summary() string        { return p.Objects.summary() }
+func (UnlockPayload) Operation() OperationName { return OperationSecretUnlock }
+func (p UnlockPayload) Params() Params         { return p.Objects.params() }
 
 // The item that a write request creates or changes. Each write asks, since it
 // changes the keyring (ADR 0004).
@@ -130,10 +141,11 @@ type WritePayload struct {
 	Object SecretObject `json:"object"`
 }
 
-func (WritePayload) Type() RequestType                { return RequestTypeWrite }
-func (p WritePayload) Summary() string                { return p.Object.DisplayLabel() }
-func (p WritePayload) autoApproveScope() PayloadScope { return p.objects().autoApproveScope() }
-func (p WritePayload) objects() SecretObjects         { return SecretObjects{p.Object} }
+func (WritePayload) Type() RequestType        { return RequestTypeWrite }
+func (p WritePayload) Summary() string        { return p.Object.DisplayLabel() }
+func (WritePayload) Operation() OperationName { return OperationSecretWrite }
+func (p WritePayload) Params() Params         { return p.objects().params() }
+func (p WritePayload) objects() SecretObjects { return SecretObjects{p.Object} }
 
 // The item or collection that a delete request deletes. Each delete asks,
 // since it changes the keyring (ADR 0004).
@@ -141,35 +153,11 @@ type DeletePayload struct {
 	Object SecretObject `json:"object"`
 }
 
-func (DeletePayload) Type() RequestType                { return RequestTypeDelete }
-func (p DeletePayload) Summary() string                { return p.Object.DisplayLabel() }
-func (p DeletePayload) autoApproveScope() PayloadScope { return p.objects().autoApproveScope() }
-func (p DeletePayload) objects() SecretObjects         { return SecretObjects{p.Object} }
-
-// The Secret Service objects that an auto-approve rule covers: those in its
-// collection with its attributes. Like an approve trust rule, it must cover
-// every object of a request (ADR 0005).
-type SecretScope struct {
-	Collection CollectionScope      `json:"collection,omitzero"`
-	Attributes dbustypes.Attributes `json:"attributes,omitempty"`
-}
-
-// A request with no objects matches only a scope with no collection and no
-// attributes.
-// Returns the collection, left out for AnyCollection, and the attributes.
-func (s SecretScope) LogValue() slog.Value {
-	return slog.GroupValue(slog.Any("collection", s.Collection), slog.Any("attributes", s.Attributes))
-}
-
-func (s SecretScope) covers(p Payload) bool {
-	objs := p.(secretPayload).objects()
-	if len(objs) == 0 {
-		return s.Collection == AnyCollection && len(s.Attributes) == 0
-	}
-	return !slices.ContainsFunc(objs, func(o SecretObject) bool {
-		return !s.Collection.covers(o) || !o.Attributes.Contain(s.Attributes)
-	})
-}
+func (DeletePayload) Type() RequestType        { return RequestTypeDelete }
+func (p DeletePayload) Summary() string        { return p.Object.DisplayLabel() }
+func (DeletePayload) Operation() OperationName { return OperationSecretDelete }
+func (p DeletePayload) Params() Params         { return p.objects().params() }
+func (p DeletePayload) objects() SecretObjects { return SecretObjects{p.Object} }
 
 // What a search request searches for.
 type SearchPayload struct {
@@ -186,18 +174,15 @@ func (p SearchPayload) Summary() string {
 	return p.Attributes.String()
 }
 
-func (p SearchPayload) autoApproveScope() PayloadScope {
-	return SearchScope{Attributes: nonEmpty(p.Attributes)}
-}
+func (SearchPayload) Operation() OperationName { return OperationSecretSearch }
 
-// The searches that an auto-approve rule covers: those for at least its
-// attributes.
-type SearchScope struct {
-	Attributes dbustypes.Attributes `json:"attributes,omitempty"`
-}
-
-func (s SearchScope) covers(p Payload) bool {
-	return p.(SearchPayload).Attributes.Contain(s.Attributes)
+// Returns one parameter per attribute searched for.
+func (p SearchPayload) Params() Params {
+	var ps Params
+	for _, k := range slices.Sorted(maps.Keys(p.Attributes)) {
+		ps = append(ps, Param{Name: AttributeParam(k), Values: []string{p.Attributes[k]}})
+	}
+	return ps
 }
 
 // The key that an ssh_sign request signs with, and the host it is for.
@@ -222,47 +207,9 @@ func (p SSHSignPayload) Summary() string {
 	return key
 }
 
-func (p SSHSignPayload) autoApproveScope() PayloadScope {
-	return SSHSignScope{Fingerprint: p.Fingerprint, Destination: p.Destination}
-}
+func (SSHSignPayload) Operation() OperationName { return OperationSSHSign }
 
-// The signatures that an auto-approve rule covers: by its key, for its host.
-type SSHSignScope struct {
-	Fingerprint string `json:"fingerprint"`
-	Destination string `json:"destination,omitempty"`
-}
-
-func (s SSHSignScope) LogValue() slog.Value {
-	attrs := []slog.Attr{slog.String("fingerprint", s.Fingerprint)}
-	if s.Destination != "" {
-		attrs = append(attrs, slog.String("destination", s.Destination))
-	}
-	return slog.GroupValue(attrs...)
-}
-
-func (s SSHSignScope) covers(p Payload) bool {
-	sign := p.(SSHSignPayload)
-	return sign.Fingerprint == s.Fingerprint && sign.Destination == s.Destination
-}
-
-// The gpg_sign requests that an auto-approve rule covers: every one from its
-// invoker.
-type GPGSignScope struct{}
-
-func (GPGSignScope) covers(Payload) bool { return true }
-
-// The scope of a request type that this build does not know, kept as it was
-// sent. It covers no request.
-type otherScope json.RawMessage
-
-func (otherScope) covers(Payload) bool { return false }
-
-func (s otherScope) MarshalJSON() ([]byte, error) { return json.RawMessage(s).MarshalJSON() }
-
-// Returns attrs, or nil when it is empty, so that scopes compare equal.
-func nonEmpty(attrs dbustypes.Attributes) dbustypes.Attributes {
-	if len(attrs) == 0 {
-		return nil
-	}
-	return maps.Clone(attrs)
+// Returns the key's fingerprint and the host, empty when unknown.
+func (p SSHSignPayload) Params() Params {
+	return Params{{Name: ParamKey, Values: []string{p.Fingerprint}}, {Name: ParamHost, Values: []string{p.Destination}}}
 }

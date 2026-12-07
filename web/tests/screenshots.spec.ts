@@ -11,7 +11,7 @@ import {
 import type {
   HistoryEntry,
   Resolution,
-  TrustRule,
+  ConfigRule,
   WSRequestCreatedMessage,
 } from "../src/lib/types.ts";
 import { join } from "node:path";
@@ -216,35 +216,35 @@ function makeHistory(): HistoryEntry[] {
   return entries;
 }
 
-const trustRules: TrustRule[] = [
+const configRules: ConfigRule[] = [
   {
     name: "Firefox",
     action: "approve",
-    request_types: ["get_secret"],
+    operation: ["secret.read"],
     process: { exe: "/usr/lib/firefox/firefox" },
     client: "local",
   },
   {
     name: "Chrome probe",
     action: "ignore",
-    request_types: ["write"],
+    operation: ["secret.write"],
     process: { exe: "*chrome*" },
     client: "local",
   },
   {
     name: "Deploy scripts",
     action: "approve",
-    request_types: ["get_secret"],
+    operation: ["secret.read"],
     process: { exe: "/usr/bin/ansible-playbook" },
     client: "local",
-    secret: { collection: "deploy" },
+    params: { collection: ["deploy"] },
   },
 ];
 
 // -- Screenshot tests --
 
 test.describe("Screenshots", () => {
-  test("webui-overview: pending requests with history and trust rules", async ({
+  test("webui-overview: pending requests with history and config rules", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -254,7 +254,7 @@ test.describe("Screenshots", () => {
       rewrite: (snapshot) => ({
         ...snapshot,
         history: makeHistory(),
-        trust_rules: trustRules,
+        config_rules: configRules,
       }),
       after: [secretRequest, gpgSignRequest],
     });

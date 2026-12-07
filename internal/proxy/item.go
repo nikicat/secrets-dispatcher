@@ -59,7 +59,7 @@ func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (_ db
 	if dbusErr != nil {
 		return dbustypes.Secret{}, dbusErr
 	}
-	upstreamCall, dbusErr := caller.requireRead(approval.GetSecretPayload{Objects: approval.SecretObjects{caller.itemInfo(obj)}})
+	upstreamCall, dbusErr := caller.requireApproval(approval.GetSecretPayload{Objects: approval.SecretObjects{caller.itemInfo(obj)}})
 	if dbusErr != nil {
 		return dbustypes.Secret{}, dbusErr
 	}

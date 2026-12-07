@@ -1,9 +1,11 @@
 import type {
-  AutoApproveScope,
+  MadeRule,
   RequestRecord,
+  Rule,
   RequestType,
   SecretObject,
 } from "./types";
+import type { Rows } from "./PropsTable.svelte";
 
 // The label that the web UI shows for each request type (ADR 0016).
 export const requestTypeLabels: Record<RequestType, string> = {
@@ -23,14 +25,12 @@ export function typeLabel(type: RequestType): string {
   return requestTypeLabels[type] ?? type;
 }
 
-// Returns the scope of the rule that the auto-approve choice adds, or
-// undefined when the request does not offer that choice.
-export function autoApproveScope(
-  request: RequestRecord,
-): AutoApproveScope | undefined {
+// Returns the rule that the auto-approve choice adds, or undefined when the
+// request does not offer that choice.
+export function autoApproveRule(request: RequestRecord): Rule | undefined {
   for (const choice of request.choices) {
     if (choice.id === "auto_approve") {
-      return choice.scope;
+      return choice.rule;
     }
   }
   return undefined;
@@ -51,39 +51,30 @@ export function secretObjects(request: RequestRecord): SecretObject[] {
   }
 }
 
-// Returns what an auto-approve rule's scope covers, as the rows of a
-// PropsTable.
-export function scopeProps(scope: AutoApproveScope): {
-  collection?: string;
-  attributes?: Record<string, string>;
-} {
-  switch (scope.request_type) {
-    case "ssh_sign": {
-      const { fingerprint, destination } = scope.data;
-      return {
-        attributes: destination
-          ? { key: fingerprint, host: destination }
-          : { key: fingerprint },
-      };
-    }
-    case "gpg_sign":
-      return {};
-    case "search":
-      return { attributes: scope.data.attributes };
-    case "http_request":
-      return { attributes: { ...scope.data } };
-    default:
-      return scope.data;
+// Returns the parameters that a rule matches, as rows of a PropsTable. The
+// rule's badge shows its operations.
+export function ruleParams(rule: Rule): Rows {
+  const rows: Rows = {};
+  for (const [name, globs] of Object.entries(rule.params ?? {})) {
+    rows[name] = globs.join(", ");
   }
+  return rows;
 }
 
-// Mirrors Go AutoApproveScope.Equal, which decides whether approving a request
-// resets a rule's timer or adds a rule. Both scopes come from the daemon, which
-// writes equal data as equal JSON.
-export function scopeEqual(a: AutoApproveScope, b: AutoApproveScope): boolean {
-  return (
-    a.invoker_exe === b.invoker_exe &&
-    a.request_type === b.request_type &&
-    JSON.stringify(a.data) === JSON.stringify(b.data)
-  );
+// Returns the part of a rule's process matcher that the UI shows: the
+// invoker's file name, or else the first glob it sets.
+export function ruleProcess(rule: Rule): string | undefined {
+  const p = rule.process;
+  if (p?.invoker) return p.invoker.split("/").pop();
+  return p?.name ?? p?.exe ?? p?.args ?? p?.cwd ?? p?.unit;
+}
+
+// Checks whether the rule that an approval made is the given rule, as Go
+// Manager.addMadeRule does to decide whether approving a request resets a
+// rule's timer or adds a rule. Both come from the daemon, which writes equal
+// rules as equal JSON.
+export function isMadeFrom(made: MadeRule, rule: Rule): boolean {
+  // JSON.stringify leaves out the keys set to undefined.
+  const decision = { ...made, id: undefined, expires_at: undefined };
+  return JSON.stringify(decision) === JSON.stringify(rule);
 }

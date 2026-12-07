@@ -26,7 +26,7 @@ const pemType = "application/x-pem-file"
 
 // Returns a new CA for the API. The CA signs only for the given hosts and
 // their subdomains, and is valid for ten years (ADR 0014).
-func NewCA(api APIName, hosts []approval.HTTPHost) (CAPEM, error) {
+func NewCA(api approval.HTTPAPIName, hosts []approval.HTTPHost) (CAPEM, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err

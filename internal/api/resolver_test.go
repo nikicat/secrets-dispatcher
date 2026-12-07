@@ -33,7 +33,7 @@ func TestResolverApproveAndAutoApprove_GPGSign(t *testing.T) {
 
 			_, ok := mgr.GetPending(id)
 			assert.False(t, ok, "the request is resolved")
-			assert.Equal(t, tt.wantRule, len(mgr.ListAutoApproveRules()) == 1)
+			assert.Equal(t, tt.wantRule, len(mgr.ListMadeRules()) == 1)
 		})
 	}
 }
@@ -50,5 +50,5 @@ func TestResolverApproveAndAutoApprove_GPGSignWithoutExe(t *testing.T) {
 
 	_, ok := mgr.GetPending(id)
 	assert.True(t, ok, "the request stays pending")
-	assert.Empty(t, mgr.ListAutoApproveRules())
+	assert.Empty(t, mgr.ListMadeRules())
 }

@@ -75,7 +75,7 @@ func (s ClientSecret) matches(sent string) bool {
 }
 
 // A remote's client secret for each API.
-type ClientSecrets map[APIName]ClientSecret
+type ClientSecrets map[approval.HTTPAPIName]ClientSecret
 
 // Returns the remote's client secret for each API. A missing or empty one is
 // made and stored in the backend, and the log says how to read it (ADR 0014).
@@ -116,25 +116,25 @@ const labelPrefix = application + " HTTP proxy"
 // Returns the attributes of the dispatcher's own item for the API and the
 // purpose (ADR 0014). Users type them into secret-tool, as
 // docs/REMOTE-PROXY.md shows, so they must not change.
-func (n APIName) itemAttributes(purpose string) dbustypes.Attributes {
-	return dbustypes.Attributes{"application": application, "purpose": purpose, "api": string(n)}
+func itemAttributes(api approval.HTTPAPIName, purpose string) dbustypes.Attributes {
+	return dbustypes.Attributes{"application": application, "purpose": purpose, "api": string(api)}
 }
 
-func caItem(api APIName) dbustypes.ItemProperties {
+func caItem(api approval.HTTPAPIName) dbustypes.ItemProperties {
 	return dbustypes.ItemProperties{
 		Label:      labelPrefix + " CA: " + string(api),
-		Attributes: api.itemAttributes("http-proxy-ca"),
+		Attributes: itemAttributes(api, "http-proxy-ca"),
 	}
 }
 
 // Returns the attributes of the dispatcher's own item for the API's upstream
 // secret. The user stores that item (ADR 0014).
-func upstreamAttributes(api APIName) dbustypes.Attributes {
-	return api.itemAttributes("http-proxy-upstream")
+func upstreamAttributes(api approval.HTTPAPIName) dbustypes.Attributes {
+	return itemAttributes(api, "http-proxy-upstream")
 }
 
-func clientSecretItem(remote approval.RemoteName, api APIName) dbustypes.ItemProperties {
-	attrs := api.itemAttributes("http-proxy-client")
+func clientSecretItem(remote approval.RemoteName, api approval.HTTPAPIName) dbustypes.ItemProperties {
+	attrs := itemAttributes(api, "http-proxy-client")
 	attrs["remote"] = string(remote)
 	return dbustypes.ItemProperties{
 		Label:      labelPrefix + " client secret: " + string(remote) + ", " + string(api),

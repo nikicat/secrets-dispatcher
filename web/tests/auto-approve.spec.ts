@@ -1,17 +1,17 @@
 import { expect, type Locator, test } from "@playwright/test";
 import {
-  autoApproveRule,
+  autoApproveRuleOf,
   choicesWithAutoApprove,
   choicesWithoutAutoApprove,
   expiresIn,
   historyEntry,
   historyRow,
+  madeRule,
   pendingRequest,
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
 import type {
-  AutoApproveScope,
   HistoryEntry,
   PendingRequest,
   WSSnapshotMessage,
@@ -35,23 +35,23 @@ test.afterAll(async () => {
   await backend.cleanup();
 });
 
-test.describe("Auto-Approve Rules API", () => {
-  test("auto-approve list returns empty array initially", async () => {
-    const res = await backend.api(`/api/v1/auto-approve`);
+test.describe("Rules API", () => {
+  test("the rule list is empty initially", async () => {
+    const res = await backend.api(`/api/v1/rules`);
 
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data).toEqual([]);
   });
 
-  test("auto-approve list requires authentication", async ({ request }) => {
-    const response = await request.get(`${backend.url}/api/v1/auto-approve`);
+  test("the rule list requires authentication", async ({ request }) => {
+    const response = await request.get(`${backend.url}/api/v1/rules`);
     expect(response.status()).toBe(401);
   });
 });
 
 test.describe("Auto-Approve Rules WebSocket", () => {
-  test("snapshot includes auto_approve_rules field", async ({ page }) => {
+  test("snapshot includes the made_rules field", async ({ page }) => {
     let snapshotMsg: WSSnapshotMessage | null = null;
 
     await backend.openWith(page, {
@@ -63,8 +63,8 @@ test.describe("Auto-Approve Rules WebSocket", () => {
     await expect(page.getByText("No pending requests")).toBeVisible();
 
     expect(snapshotMsg).not.toBeNull();
-    expect(snapshotMsg).toHaveProperty("auto_approve_rules");
-    expect(Array.isArray(snapshotMsg!.auto_approve_rules)).toBe(true);
+    expect(snapshotMsg).toHaveProperty("made_rules");
+    expect(Array.isArray(snapshotMsg!.made_rules)).toBe(true);
   });
 
   test("rules from snapshot appear in sidebar", async ({ page }) => {
@@ -74,19 +74,15 @@ test.describe("Auto-Approve Rules WebSocket", () => {
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        auto_approve_rules: [
-          autoApproveRule({
-            id: "test-rule-1",
-            invoker_name: "test-invoker",
-            expires_at: expiresAt,
-          }),
+        made_rules: [
+          madeRule("test-rule-1", autoApproveRuleOf("test-invoker"), expiresAt),
         ],
       }),
     });
 
     await expect(page.getByText("Auto-Approve Rules")).toBeVisible();
     await expect(page.getByText("test-invoker")).toBeVisible();
-    await expect(page.getByText("Secret", { exact: true })).toBeVisible();
+    await expect(page.getByText("secret.read", { exact: true })).toBeVisible();
     await expect(page.getByText("default")).toBeVisible();
   });
 
@@ -97,21 +93,23 @@ test.describe("Auto-Approve Rules WebSocket", () => {
     await backend.openWith(page, {
       after: [
         {
-          type: "auto_approve_rule_added",
-          auto_approve_rule: autoApproveRule({
-            id: "ws-rule-1",
-            invoker_name: "ws-invoker",
-            request_type: "search",
-            data: { attributes: { service: "login" } },
-            expires_at: expiresAt,
-          }),
+          type: "rule_added",
+          rule: madeRule(
+            "ws-rule-1",
+            {
+              ...autoApproveRuleOf("ws-invoker"),
+              operation: ["secret.search"],
+              params: { "attributes.service": ["login"] },
+            },
+            expiresAt,
+          ),
         },
       ],
     });
 
     await expect(page.getByText("Auto-Approve Rules")).toBeVisible();
     await expect(page.getByText("ws-invoker")).toBeVisible();
-    await expect(page.getByText("Search")).toBeVisible();
+    await expect(page.getByText("secret.search")).toBeVisible();
     await expect(page.getByText("login")).toBeVisible();
   });
 
@@ -123,14 +121,16 @@ test.describe("Auto-Approve Rules WebSocket", () => {
     const sendToPage = await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        auto_approve_rules: [
-          autoApproveRule({
-            id: "rule-to-remove",
-            invoker_name: "remove-me",
-            request_type: "search",
-            data: { attributes: { service: "login" } },
-            expires_at: expiresAt,
-          }),
+        made_rules: [
+          madeRule(
+            "rule-to-remove",
+            {
+              ...autoApproveRuleOf("remove-me"),
+              operation: ["secret.search"],
+              params: { "attributes.service": ["login"] },
+            },
+            expiresAt,
+          ),
         ],
       }),
     });
@@ -140,7 +140,7 @@ test.describe("Auto-Approve Rules WebSocket", () => {
 
     // Send rule_removed
     sendToPage({
-      type: "auto_approve_rule_removed",
+      type: "rule_removed",
       id: "rule-to-remove",
     });
 
@@ -160,12 +160,12 @@ test.describe("Auto-Approve Rule Reset", () => {
     const sendToPage = await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        auto_approve_rules: [
-          autoApproveRule({
-            id: "reset-rule",
-            invoker_name: "reset-invoker",
-            expires_at: initialExpiry,
-          }),
+        made_rules: [
+          madeRule(
+            "reset-rule",
+            autoApproveRuleOf("reset-invoker"),
+            initialExpiry,
+          ),
         ],
       }),
     });
@@ -178,12 +178,12 @@ test.describe("Auto-Approve Rule Reset", () => {
 
     // Simulate timer reset: backend sends rule_added with same ID, new expiry
     sendToPage({
-      type: "auto_approve_rule_added",
-      auto_approve_rule: autoApproveRule({
-        id: "reset-rule",
-        invoker_name: "reset-invoker",
-        expires_at: resetExpiry,
-      }),
+      type: "rule_added",
+      rule: madeRule(
+        "reset-rule",
+        autoApproveRuleOf("reset-invoker"),
+        resetExpiry,
+      ),
     });
 
     // Should show ~2m remaining now (not ~30s)
@@ -201,14 +201,16 @@ test.describe("Auto-Approve Rule Reset", () => {
     const sendToPage = await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        auto_approve_rules: [
-          autoApproveRule({
-            id: "tick-rule",
-            invoker_name: "tick-invoker",
-            request_type: "search",
-            data: {},
-            expires_at: initialExpiry,
-          }),
+        made_rules: [
+          madeRule(
+            "tick-rule",
+            {
+              ...autoApproveRuleOf("tick-invoker"),
+              operation: ["secret.search"],
+              params: {},
+            },
+            initialExpiry,
+          ),
         ],
       }),
     });
@@ -217,14 +219,16 @@ test.describe("Auto-Approve Rule Reset", () => {
 
     // Reset the timer with a longer expiry
     sendToPage({
-      type: "auto_approve_rule_added",
-      auto_approve_rule: autoApproveRule({
-        id: "tick-rule",
-        invoker_name: "tick-invoker",
-        request_type: "search",
-        data: {},
-        expires_at: resetExpiry,
-      }),
+      type: "rule_added",
+      rule: madeRule(
+        "tick-rule",
+        {
+          ...autoApproveRuleOf("tick-invoker"),
+          operation: ["secret.search"],
+          params: {},
+        },
+        resetExpiry,
+      ),
     });
 
     const timerEl = page.locator(".rule-expiry");
@@ -241,13 +245,12 @@ test.describe("Auto-Approve Rule Timer", () => {
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        auto_approve_rules: [
-          autoApproveRule({
-            id: "timer-rule",
-            invoker_name: "timer-test",
-            data: {},
-            expires_at: expiresAt,
-          }),
+        made_rules: [
+          madeRule(
+            "timer-rule",
+            { ...autoApproveRuleOf("timer-test"), params: {} },
+            expiresAt,
+          ),
         ],
       }),
     });
@@ -263,13 +266,12 @@ test.describe("Auto-Approve Rule Timer", () => {
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        auto_approve_rules: [
-          autoApproveRule({
-            id: "expiring-rule",
-            invoker_name: "expiring-test",
-            data: {},
-            expires_at: expiresAt,
-          }),
+        made_rules: [
+          madeRule(
+            "expiring-rule",
+            { ...autoApproveRuleOf("expiring-test"), params: {} },
+            expiresAt,
+          ),
         ],
       }),
     });
@@ -327,37 +329,22 @@ test.describe("Approve and auto-approve", () => {
     await expect(remote.locator(".btn-auto-approve")).toHaveCount(0);
   });
 
-  test("of similar requests offers a timer reset when a rule has the request's scope", async ({
+  test("of similar requests offers a timer reset when a rule is the request's", async ({
     page,
   }) => {
-    const expiresAt = expiresIn(90_000);
-    const scope = (exe: string): AutoApproveScope => ({
-      invoker_exe: exe,
-      request_type: "get_secret",
-      data: { collection: "default" },
-    });
-    const cancelled = (id: string, exe: string): HistoryEntry =>
+    const cancelled = (id: string, invoker: string): HistoryEntry =>
       historyEntry("cancelled", {
         id,
-        choices: choicesWithAutoApprove(scope(exe)),
+        choices: choicesWithAutoApprove(autoApproveRuleOf(invoker)),
       });
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
         history: [
-          cancelled("same-exe", "/usr/bin/test"),
-          cancelled("other-exe", "/usr/bin/spoofed"),
+          cancelled("same-exe", "test"),
+          cancelled("other-exe", "spoofed"),
         ],
-        // The rule's invoker name differs from the requests' on purpose: rules
-        // match on the executable only.
-        auto_approve_rules: [
-          {
-            id: "rule",
-            invoker_name: "renamed",
-            ...scope("/usr/bin/test"),
-            expires_at: expiresAt,
-          },
-        ],
+        made_rules: [madeRule("rule", autoApproveRuleOf("test"))],
       }),
     });
 

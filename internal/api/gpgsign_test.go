@@ -221,8 +221,9 @@ func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 		Status:    []byte("[GNUPG:] SIG_CREATED D"),
 	}}
 
-	// No request can produce a rule with no exe, so the test writes one by hand.
-	mgr.AddAutoApproveRule(approval.AutoApproveScope{RequestType: approval.RequestTypeGPGSign}, "")
+	// A rule for any invoker still needs the invoker's executable.
+	mgr.AddMadeRuleForTest(approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
+		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign")}})
 
 	rr := postGPGSign(t, handlers, validGPGSignBody)
 

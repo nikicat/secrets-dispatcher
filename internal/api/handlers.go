@@ -89,12 +89,13 @@ func writeResolveError(w http.ResponseWriter, err error, notFound string) {
 	}
 }
 
-func (h *Handlers) HandleAutoApproveList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, h.resolver.Manager.ListAutoApproveRules())
+func (h *Handlers) HandleRuleList(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, h.resolver.Manager.ListMadeRules())
 }
 
-// Adds a rule from the cancelled request that the body names.
-func (h *Handlers) HandleAutoApproveCreate(w http.ResponseWriter, r *http.Request) {
+// Adds the rule that "approve and auto-approve" makes from the cancelled
+// request that the body names.
+func (h *Handlers) HandleRuleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		RequestID approval.RequestID `json:"request_id"`
 	}
@@ -108,8 +109,8 @@ func (h *Handlers) HandleAutoApproveCreate(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, ActionResponse{Status: ActionCreated})
 }
 
-func (h *Handlers) HandleAutoApproveDelete(w http.ResponseWriter, r *http.Request) {
-	if err := h.resolver.Manager.RemoveAutoApproveRule(approval.AutoApproveRuleID(r.PathValue("id"))); err != nil {
+func (h *Handlers) HandleRuleDelete(w http.ResponseWriter, r *http.Request) {
+	if err := h.resolver.Manager.RemoveRule(approval.RuleID(r.PathValue("id"))); err != nil {
 		writeResolveError(w, err, "rule not found")
 		return
 	}

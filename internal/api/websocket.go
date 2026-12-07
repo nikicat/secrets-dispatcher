@@ -62,15 +62,15 @@ func (m WSMessage) MarshalJSON() ([]byte, error) {
 // The state a WebSocket peer starts from. The lists have no omitempty, so they
 // are always present in the JSON.
 type snapshotMsg struct {
-	Version                    string                     `json:"version,omitempty"`
-	Requests                   []PendingRequest           `json:"requests"`
-	Clients                    []proxy.ClientInfo         `json:"clients"`
-	History                    []HistoryEntry             `json:"history"`
-	AutoApproveRules           []approval.AutoApproveRule `json:"auto_approve_rules"`
-	TrustedSigners             []approval.TrustedSigner   `json:"trusted_signers"`
-	TrustRules                 []approval.TrustRule       `json:"trust_rules"`
-	AutoApproveDurationSeconds int                        `json:"auto_approve_duration_seconds"`
-	NotificationDelayMS        int                        `json:"notification_delay_ms,omitempty"`
+	Version                    string                   `json:"version,omitempty"`
+	Requests                   []PendingRequest         `json:"requests"`
+	Clients                    []proxy.ClientInfo       `json:"clients"`
+	History                    []HistoryEntry           `json:"history"`
+	ConfigRules                []approval.ConfigRule    `json:"config_rules"`
+	MadeRules                  []approval.MadeRule      `json:"made_rules"`
+	TrustedSigners             []approval.TrustedSigner `json:"trusted_signers"`
+	AutoApproveDurationSeconds int                      `json:"auto_approve_duration_seconds"`
+	NotificationDelayMS        int                      `json:"notification_delay_ms,omitempty"`
 }
 
 type requestCreatedMsg struct {
@@ -87,12 +87,12 @@ type historyEntryMsg struct {
 	HistoryEntry HistoryEntry `json:"history_entry"`
 }
 
-type autoApproveRuleAddedMsg struct {
-	AutoApproveRule approval.AutoApproveRule `json:"auto_approve_rule"`
+type ruleAddedMsg struct {
+	Rule approval.MadeRule `json:"rule"`
 }
 
-type autoApproveRuleRemovedMsg struct {
-	ID approval.AutoApproveRuleID `json:"id"`
+type ruleRemovedMsg struct {
+	ID approval.RuleID `json:"id"`
 }
 
 type clientConnectedMsg struct {
@@ -103,16 +103,16 @@ type clientDisconnectedMsg struct {
 	Client proxy.ClientInfo `json:"client"`
 }
 
-func (snapshotMsg) wsType() wsmsg.Type               { return wsmsg.Snapshot }
-func (requestCreatedMsg) wsType() wsmsg.Type         { return wsmsg.RequestCreated }
-func (requestResolvedMsg) wsType() wsmsg.Type        { return wsmsg.RequestResolved }
-func (requestExpiredMsg) wsType() wsmsg.Type         { return wsmsg.RequestExpired }
-func (requestCancelledMsg) wsType() wsmsg.Type       { return wsmsg.RequestCancelled }
-func (historyEntryMsg) wsType() wsmsg.Type           { return wsmsg.HistoryEntry }
-func (autoApproveRuleAddedMsg) wsType() wsmsg.Type   { return wsmsg.AutoApproveRuleAdded }
-func (autoApproveRuleRemovedMsg) wsType() wsmsg.Type { return wsmsg.AutoApproveRuleRemoved }
-func (clientConnectedMsg) wsType() wsmsg.Type        { return wsmsg.ClientConnected }
-func (clientDisconnectedMsg) wsType() wsmsg.Type     { return wsmsg.ClientDisconnected }
+func (snapshotMsg) wsType() wsmsg.Type           { return wsmsg.Snapshot }
+func (requestCreatedMsg) wsType() wsmsg.Type     { return wsmsg.RequestCreated }
+func (requestResolvedMsg) wsType() wsmsg.Type    { return wsmsg.RequestResolved }
+func (requestExpiredMsg) wsType() wsmsg.Type     { return wsmsg.RequestExpired }
+func (requestCancelledMsg) wsType() wsmsg.Type   { return wsmsg.RequestCancelled }
+func (historyEntryMsg) wsType() wsmsg.Type       { return wsmsg.HistoryEntry }
+func (ruleAddedMsg) wsType() wsmsg.Type          { return wsmsg.RuleAdded }
+func (ruleRemovedMsg) wsType() wsmsg.Type        { return wsmsg.RuleRemoved }
+func (clientConnectedMsg) wsType() wsmsg.Type    { return wsmsg.ClientConnected }
+func (clientDisconnectedMsg) wsType() wsmsg.Type { return wsmsg.ClientDisconnected }
 
 // Serves the WebSocket connections of the web UI and broadcasts events to them.
 type WSHandler struct {
@@ -233,12 +233,12 @@ func (wsc *wsConnection) RequestEnded(entry approval.HistoryEntry) {
 	wsc.sendAll(endedMessages(entry)...)
 }
 
-func (wsc *wsConnection) RuleAdded(rule approval.AutoApproveRule) {
-	wsc.sendAll(WSMessage{autoApproveRuleAddedMsg{rule}})
+func (wsc *wsConnection) RuleAdded(rule approval.MadeRule) {
+	wsc.sendAll(WSMessage{ruleAddedMsg{rule}})
 }
 
-func (wsc *wsConnection) RuleRemoved(rule approval.AutoApproveRule) {
-	wsc.sendAll(WSMessage{autoApproveRuleRemovedMsg{ID: rule.ID}})
+func (wsc *wsConnection) RuleRemoved(rule approval.MadeRule) {
+	wsc.sendAll(WSMessage{ruleRemovedMsg{ID: rule.ID}})
 }
 
 // Queues the messages in order, as wsConnection.queue does.
@@ -277,9 +277,9 @@ func (wsc *wsConnection) sendSnapshot() error {
 		Requests:                   requests,
 		Clients:                    clients,
 		History:                    history,
-		AutoApproveRules:           h.manager.ListAutoApproveRules(),
+		ConfigRules:                h.manager.ListConfigRules(),
+		MadeRules:                  h.manager.ListMadeRules(),
 		TrustedSigners:             h.manager.ListTrustedSigners(),
-		TrustRules:                 h.manager.ListTrustRules(),
 		AutoApproveDurationSeconds: int(h.manager.AutoApproveDuration().Seconds()),
 		NotificationDelayMS:        int(h.notificationDelay.Milliseconds()),
 	}}

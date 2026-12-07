@@ -1,28 +1,25 @@
+<script module lang="ts">
+  // What a row shows: a field such as "process", or a parameter's name.
+  export type RowLabel = string;
+  // The rows of a table, each label with its text. A row whose text is
+  // undefined is left out.
+  export type Rows = Partial<Record<RowLabel, string>>;
+</script>
+
 <script lang="ts">
-  interface Props {
-    process?: string;
-    client?: string;
-    collection?: string;
-    // An unset value leaves its row out.
-    attributes?: Partial<Record<string, string>>;
-  }
+  let { rows }: { rows: Rows } = $props();
 
-  let { process, client, collection, attributes }: Props = $props();
-
-  const rows = $derived(
-    [
-      ["process", process],
-      ["client", client],
-      ["collection", collection],
-      ...Object.entries(attributes ?? {}),
-    ].filter((row): row is [string, string] => row[1] !== undefined),
+  const shown = $derived(
+    Object.entries(rows).filter(
+      (row): row is [RowLabel, string] => row[1] !== undefined,
+    ),
   );
 </script>
 
-{#if rows.length > 0}
+{#if shown.length > 0}
   <table class="props-table">
     <tbody>
-      {#each rows as [key, value]}
+      {#each shown as [key, value]}
         <tr><td class="prop-key">{key}</td><td>{value}</td></tr>
       {/each}
     </tbody>

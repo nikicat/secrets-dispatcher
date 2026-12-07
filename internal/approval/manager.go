@@ -22,15 +22,15 @@ var ErrTimeout = errors.New("approval request timed out")
 // Reports an ID that names no pending request or rule.
 var ErrNotFound = errors.New("not found")
 
-// Reports a request dropped without asking the user, by an ignore trust rule
-// or as a Chrome dummy secret write.
-var ErrIgnored = errors.New("request ignored by trust rule")
+// Reports a request dropped without asking the user, by an ignore rule or as a
+// Chrome dummy secret write.
+var ErrIgnored = errors.New("request ignored by a rule")
 
-// Reports a request that a trust rule with action "deny" denied.
-var ErrDeniedByRule = errors.New("access denied by trust rule")
+// Reports a request that a rule with action "deny" denied.
+var ErrDeniedByRule = errors.New("access denied by a rule")
 
-// Reports a request that Request.AutoApprovable rejects, so no auto-approve
-// rule is made from it.
+// Reports a request that Request.AutoApprovable rejects, so no rule is made
+// from it.
 var ErrNotAutoApprovable = errors.New("request has no local executable for an auto-approve rule to match")
 
 // Receives the manager's events, each in the goroutine that caused it.
@@ -39,24 +39,25 @@ type Observer interface {
 	RequestCreated(Pending)
 	// Reports a request that ended, with the entry that History records for it.
 	RequestEnded(HistoryEntry)
-	// Reports an auto-approve rule that was added, or whose expiry was extended.
-	RuleAdded(AutoApproveRule)
-	// Reports an auto-approve rule that was removed before it expired.
-	RuleRemoved(AutoApproveRule)
+	// Reports a rule that an approval made, or whose expiry it extended.
+	RuleAdded(MadeRule)
+	// Reports a rule that an approval made and that was removed before it
+	// expired.
+	RuleRemoved(MadeRule)
 }
 
 // An Observer that ignores every event. An observer embeds it and overrides
 // the methods for the events it reads.
 type IgnoreEvents struct{}
 
-func (IgnoreEvents) RequestCreated(Pending)      {}
-func (IgnoreEvents) RequestEnded(HistoryEntry)   {}
-func (IgnoreEvents) RuleAdded(AutoApproveRule)   {}
-func (IgnoreEvents) RuleRemoved(AutoApproveRule) {}
+func (IgnoreEvents) RequestCreated(Pending)    {}
+func (IgnoreEvents) RequestEnded(HistoryEntry) {}
+func (IgnoreEvents) RuleAdded(MadeRule)        {}
+func (IgnoreEvents) RuleRemoved(MadeRule)      {}
 
 // The one approval manager that every approval surface decides through
-// (ADR 0007). Each access is a separate request, apart from the short
-// approval cache (ADR 0004).
+// (ADR 0007). Each access is a separate request, unless a rule decides it
+// (ADR 0004, ADR 0020).
 type Manager struct {
 	mu      sync.RWMutex
 	pending map[RequestID]*pendingRequest
@@ -71,14 +72,18 @@ type Manager struct {
 	history    []HistoryEntry
 	historyMax int
 
-	cache approvalCache
+	claims clientClaims
 
-	autoApproveMu       sync.Mutex
-	autoApproveRules    []AutoApproveRule
+	rulesMu sync.Mutex
+	// The rules that approvals made, oldest first.
+	madeRules []MadeRule
+	// The burst rules that approvals made, oldest first.
+	burstRules          []burstRule
+	approvalWindow      time.Duration
 	autoApproveDuration time.Duration
 	trustedSigners      []TrustedSigner
 	ignoreChromeDummy   bool
-	trustRules          []TrustRule
+	configRules         []ConfigRule
 }
 
 type ManagerConfig struct {
@@ -86,17 +91,17 @@ type ManagerConfig struct {
 	Timeout time.Duration
 	// The maximum number of ended requests that History keeps.
 	HistoryMax int
-	// How long the user's approval of an item also approves later requests from
-	// the same sender for that item. Zero turns this off.
+	// How long the rule that an approval of items makes for the sender's
+	// connection lasts (ADR 0004). Zero turns it off.
 	ApprovalWindow time.Duration
-	// How long an auto-approve rule lasts after it is added.
+	// How long a rule that "approve and auto-approve" makes lasts.
 	AutoApproveDuration time.Duration
 	TrustedSigners      []TrustedSigner
 	// True if the manager drops Chrome's dummy secret writes without asking
 	// (ADR 0018). False otherwise.
 	IgnoreChromeDummy bool
-	// The persistent rules from the config that approve, deny or ignore requests.
-	TrustRules []TrustRule
+	// The rules from the config, resolved.
+	Rules []ConfigRule
 }
 
 func NewManager(cfg ManagerConfig) *Manager {
@@ -105,11 +110,11 @@ func NewManager(cfg ManagerConfig) *Manager {
 		timeout:             cfg.Timeout,
 		observers:           make(map[Observer]struct{}),
 		historyMax:          cfg.HistoryMax,
-		cache:               approvalCache{window: cfg.ApprovalWindow},
+		approvalWindow:      cfg.ApprovalWindow,
 		autoApproveDuration: cfg.AutoApproveDuration,
 		trustedSigners:      cfg.TrustedSigners,
 		ignoreChromeDummy:   cfg.IgnoreChromeDummy,
-		trustRules:          cfg.TrustRules,
+		configRules:         cfg.Rules,
 	}
 }
 
@@ -201,13 +206,10 @@ func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (prompt
 		return false, ErrIgnored
 	}
 
-	if rule, ok := m.CheckAutoApproveRules(info); ok {
-		slog.Info("auto-approve rule matched", "rule", rule)
-		m.record(ResolutionAutoApproved, info)
+	if m.burstCovers(info) {
 		return false, nil
 	}
-
-	if rule, ok := m.CheckTrustRules(info); ok {
+	if rule, ok := m.CheckRules(info); ok {
 		return false, m.settleByRule(rule, info)
 	}
 
@@ -216,15 +218,6 @@ func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (prompt
 		return false, ctx.Err()
 	}
 	return entry.Resolution.Approves(), entry.Resolution.err()
-}
-
-// Requires approval of the read as RequireApproval does, unless the sender
-// recently had every object it reads approved (ADR 0004).
-func (m *Manager) RequireRead(ctx context.Context, sender SenderInfo, read GetSecretPayload) (prompted bool, err error) {
-	if m.cache.covers(sender, read.Objects.Paths()) {
-		return false, nil
-	}
-	return m.RequireApproval(ctx, RequestInfo{SenderInfo: sender, Payload: read})
 }
 
 // Creates a pending request that expires after the manager's timeout
@@ -328,31 +321,23 @@ func (m *Manager) Pending() []Pending {
 	return result
 }
 
-// Approves the pending request with the given id and caches the approval of its
-// items. Errors with ErrNotFound when no such request is pending.
+// Approves the pending request with the given id, which also makes the rule
+// for the sender's connection (ADR 0004). Errors with ErrNotFound when no such
+// request is pending.
 func (m *Manager) Approve(id RequestID) error {
-	return m.resolve(id, ResolutionApproved, nil, m.cacheApproval)
+	return m.resolve(id, ResolutionApproved, nil, m.addBurstRulesFor)
 }
 
-// Records the user's approval of the objects that the request names, so that
-// the sender's reads of them need no prompt for a while (ADR 0004).
-func (m *Manager) cacheApproval(req *Request) {
-	if secret, ok := req.Payload.(secretPayload); ok {
-		m.cache.record(req.SenderInfo, secret.objects().Paths()...)
-	}
-}
-
-// Approves the request as Approve does, errors included, and adds an
-// auto-approve rule for requests like it (ADR 0004). Errors with
+// Approves the request as Approve does, errors included, and adds the rule
+// that "approve and auto-approve" makes (ADR 0004). Errors with
 // ErrNotAutoApprovable, approving nothing, unless Request.AutoApprovable holds.
 func (m *Manager) ApproveAndAutoApprove(id RequestID) error {
-	var scope AutoApproveScope
-	return m.resolve(id, ResolutionApproved, func(req *Request) (err error) {
-		scope, err = req.AutoApproveScope()
+	return m.resolve(id, ResolutionApproved, func(req *Request) error {
+		_, err := req.AutoApproveRule()
 		return err
 	}, func(req *Request) {
-		m.cacheApproval(req)
-		m.AddAutoApproveRule(scope, req.SenderInfo.InvokerName())
+		m.addBurstRulesFor(req)
+		m.AddAutoApproveRule(req) //nolint:errcheck // admit checked it
 	})
 }
 
@@ -434,20 +419,6 @@ func (s SenderInfo) invokerExe() (procutil.Path, bool) {
 	return "", false
 }
 
-// Returns the first configured trust rule that matches the request.
-func (m *Manager) CheckTrustRules(info RequestInfo) (TrustRule, bool) {
-	i := slices.IndexFunc(m.trustRules, func(r TrustRule) bool { return r.matches(info) })
-	if i < 0 {
-		return TrustRule{}, false
-	}
-	return m.trustRules[i], true
-}
-
-// Returns the configured trust rules.
-func (m *Manager) ListTrustRules() []TrustRule {
-	return m.trustRules
-}
-
 // The xdg:schema that Chrome uses for its dummy keyring-unlock probes.
 const ChromeDummySchema = "_chrome_dummy_schema_for_unlocking"
 
@@ -459,24 +430,25 @@ func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 }
 
 // Records a request that is served without a prompt because it reveals no
-// secret (ADR 0018), as a matching trust rule decides it (ADR 0005). Errors with ErrDeniedByRule or ErrIgnored, wrapped with
-// the rule's name, when a deny or ignore rule matches.
+// secret (ADR 0018), as a matching rule decides it (ADR 0005). Errors with
+// ErrDeniedByRule or ErrIgnored, wrapped with the rule's name, when a deny or
+// ignore rule matches.
 func (m *Manager) Passthrough(info RequestInfo) error {
-	if rule, ok := m.CheckTrustRules(info); ok {
+	if rule, ok := m.CheckRules(info); ok {
 		return m.settleByRule(rule, info)
 	}
 	m.record(ResolutionAutoApproved, info)
 	return nil
 }
 
-// Records the request as the given trust rule decides it, and returns the rule's
+// Records the request as the given rule decides it, and returns the rule's
 // error wrapped with the rule's name.
-func (m *Manager) settleByRule(rule TrustRule, info RequestInfo) error {
-	slog.Info("trust rule matched", "rule_name", rule.Name, "action", rule.Action)
+func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) error {
+	slog.Info("rule matched", "rule", rule)
 	res, err := rule.Action.outcome()
 	m.record(res, info)
 	if err != nil {
-		return ruleError(err, rule.Name)
+		return ruleError(err, rule.Label)
 	}
 	return nil
 }

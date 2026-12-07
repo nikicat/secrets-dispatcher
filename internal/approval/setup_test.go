@@ -47,11 +47,8 @@ type approvalCall struct {
 }
 
 // Calls RequireApproval in a new goroutine.
-// Requires approval of info as the proxy does: a read goes through RequireRead.
+// Requires approval of info as the proxy does.
 func requireAsProxy(ctx context.Context, mgr *Manager, info RequestInfo) (bool, error) {
-	if read, ok := info.Payload.(GetSecretPayload); ok {
-		return mgr.RequireRead(ctx, info.SenderInfo, read)
-	}
 	return mgr.RequireApproval(ctx, info)
 }
 

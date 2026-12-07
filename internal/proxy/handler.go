@@ -201,15 +201,6 @@ func (h *handler) startApprovalCaller(msg dbus.Message) (approvalCaller, func())
 	return approvalCaller{caller: h.caller(msg), ctx: ctx}, release
 }
 
-// Requires the call's sender to get the user's approval of the given read, as
-// approval.Manager.RequireRead does. Returns the context of the upstream call
-// that the read is for. Errors with AccessDenied when the read is refused.
-func (c approvalCaller) requireRead(read approval.GetSecretPayload) (UpstreamCallContext, *dbus.Error) {
-	info := approval.RequestInfo{SenderInfo: c.sender, Payload: read}
-	prompted, err := c.h.approval.RequireRead(c.ctx, c.sender, read)
-	return upstreamCallFor(info, prompted, err)
-}
-
 // Requires the call's sender to get the user's approval of the given request,
 // as approval.Manager.RequireApproval does. Returns the context of the
 // upstream call that the request is for. Errors with AccessDenied when the

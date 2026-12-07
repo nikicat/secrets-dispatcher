@@ -40,8 +40,31 @@ var testRoutes = []Route{
 	{Path: approval.MustGlob("/api/**"), Auth: Bearer},
 }
 
+// The operations of the API that the tests proxy. Those of GET requests are
+// named get.*.
+var testOperations = []Operation{
+	operation("get.search", "GET", "/api/search"),
+	operation("get.user", "GET", "/api/user"),
+	operation("get.refs", "GET", "/repo.git/info/refs"),
+	operation("get.release", "GET", "/public/{file}"),
+	operation("mint", "POST", "/api/mint"),
+	{Name: "chat.post", Request: RequestPattern{Method: "POST", Path: pathTemplate("/api/chat.postMessage")}, Show: []approval.FieldPath{"text"}},
+}
+
 // A valid API config, which a test copies and changes.
-var githubAPI = APIConfig{Name: "github", Hosts: hosts("github.com"), Routes: testRoutes}
+var githubAPI = APIConfig{Name: "github", Hosts: hosts("github.com"), Routes: testRoutes, Operations: testOperations}
+
+func operation(name approval.OperationName, method approval.HTTPMethod, path string) Operation {
+	return Operation{Name: name, Request: RequestPattern{Method: method, Path: pathTemplate(path)}}
+}
+
+func pathTemplate(s string) PathTemplate {
+	var t PathTemplate
+	if err := t.UnmarshalText([]byte(s)); err != nil {
+		panic(err)
+	}
+	return t
+}
 
 // What the upstream server saw of each request.
 type seen struct {
@@ -102,14 +125,16 @@ func send(t *testing.T, c *http.Client, req *http.Request) (int, string) {
 	return resp.StatusCode, string(body)
 }
 
-func rule(action approval.RuleAction, m approval.HTTPMatcher) approval.TrustRule {
-	return approval.TrustRuleConfig{Action: action, Client: approval.MustGlob(string(remote)), Payload: &m}.Resolve()
+// Returns the rule that decides the operations of the API that the glob
+// matches, for the remote client.
+func rule(action approval.RuleAction, operation string) approval.ConfigRule {
+	return approval.ConfigRule{Action: action, Client: approval.MustGlob(string(remote)), Operation: approval.Globs{approval.MustGlob(operation)}}.Resolve()
 }
 
-// A manager whose one rule approves every GET.
+// A manager whose one rule approves the operations of every GET.
 func approvingGETs() *approval.Manager {
-	return approval.NewManagerForTest(approval.ManagerConfig{TrustRules: []approval.TrustRule{
-		rule(approval.RuleApprove, approval.HTTPMatcher{Method: approval.MustGlob("GET")}),
+	return approval.NewManagerForTest(approval.ManagerConfig{Rules: []approval.ConfigRule{
+		rule(approval.RuleApprove, "*.get.*"),
 	}})
 }
 
@@ -187,6 +212,22 @@ func TestUnroutedRequestIsRefused(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+// An authenticated request that is no operation of the API is refused, and
+// nobody is asked (ADR 0019).
+func TestUnknownOperationIsRefused(t *testing.T) {
+	srv, got := upstream(t)
+	mgr := approvingGETs()
+	c := proxied(t, srv, "127.0.0.1", mgr)
+
+	req := newRequest(t, "GET", srv.URL+"/api/unknown")
+	req.Header.Set("Authorization", bearer(string(clientSecret)))
+	status, body := send(t, c, req)
+	assert.Equal(t, http.StatusForbidden, status)
+	assert.Contains(t, body, "no operation of github")
+	assert.Empty(t, got)
+	assert.Empty(t, mgr.History())
+}
+
 // Parses the client's Authorization value only in the route's scheme, and
 // puts another credential in its place in the same scheme.
 func TestAuthorization(t *testing.T) {
@@ -251,8 +292,8 @@ func basic(user, password string) string {
 // A request that a deny rule matches never reaches the host.
 func TestDenyRuleRefuses(t *testing.T) {
 	srv, got := upstream(t)
-	mgr := approval.NewManagerForTest(approval.ManagerConfig{TrustRules: []approval.TrustRule{
-		rule(approval.RuleDeny, approval.HTTPMatcher{Path: approval.MustGlob("/api/mint")}),
+	mgr := approval.NewManagerForTest(approval.ManagerConfig{Rules: []approval.ConfigRule{
+		rule(approval.RuleDeny, "*.mint"),
 	}})
 	c := proxied(t, srv, "127.0.0.1", mgr)
 
@@ -264,8 +305,8 @@ func TestDenyRuleRefuses(t *testing.T) {
 	assert.Empty(t, got)
 }
 
-// A request that no rule decides waits for the user, who sees its body
-// decoded, and goes through once approved.
+// A request that no rule decides waits for the user, who sees its operation
+// and the body fields that it shows, and goes through once approved.
 func TestRequestWaitsForUser(t *testing.T) {
 	srv, got := upstream(t)
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Timeout: 10 * time.Second})
@@ -276,7 +317,9 @@ func TestRequestWaitsForUser(t *testing.T) {
 			return
 		}
 		p := mgr.Pending()[0]
-		assert.JSONEq(t, `{"channel":"C1","text":"hi"}`, string(p.Payload.(approval.HTTPRequestPayload).Body))
+		payload := p.Payload.(approval.HTTPRequestPayload)
+		assert.Equal(t, approval.OperationName("github.chat.post"), payload.Op)
+		assert.Equal(t, []approval.ShownField{{Path: "text", Value: []byte(`"hi"`)}}, payload.Shown)
 		assert.Equal(t, remote, p.SenderInfo.Client)
 		assert.NoError(t, mgr.Approve(p.ID))
 	}()
@@ -336,7 +379,7 @@ func TestTwoAPIsOnOneHost(t *testing.T) {
 }
 
 // Returns the API's CA, made for the hosts.
-func caFor(t *testing.T, api APIName, names ...string) tls.Certificate {
+func caFor(t *testing.T, api approval.HTTPAPIName, names ...string) tls.Certificate {
 	caPEM, err := NewCA(api, hosts(names...))
 	require.NoError(t, err)
 	ca, err := caPEM.Certificate()
@@ -425,9 +468,9 @@ func TestAPIConfigValidate(t *testing.T) {
 
 // Each field's type rejects a malformed value when it is decoded.
 func TestAPIFieldsUnmarshal(t *testing.T) {
-	var name APIName
+	var name approval.HTTPAPIName
 	require.NoError(t, name.UnmarshalText([]byte("github")))
-	assert.Equal(t, APIName("github"), name)
+	assert.Equal(t, approval.HTTPAPIName("github"), name)
 	assert.ErrorContains(t, name.UnmarshalText([]byte("GitHub")), `invalid API name "GitHub"`)
 
 	var scheme AuthScheme

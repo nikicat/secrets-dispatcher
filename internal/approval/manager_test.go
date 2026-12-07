@@ -512,7 +512,7 @@ func TestApprovalCache_WriteApprovesReads(t *testing.T) {
 		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
 		call.wait()
 
-		prompted, err := mgr.RequireRead(context.Background(), sender, GetSecretPayload{Objects: SecretObjects{item}})
+		prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: sender})
 		require.NoError(t, err)
 		assert.False(t, prompted, "the read should be answered from the cache")
 
@@ -584,7 +584,7 @@ func TestCacheItemForSender_AutoApprovesRead(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
-		_, err := mgr.RequireRead(ctx, caller, GetSecretPayload{Objects: SecretObjects{item}})
+		_, err := mgr.RequireApproval(ctx, RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: caller})
 		assert.NoError(t, err, "GetSecret should be auto-approved after CacheItemForSender")
 	})
 }
@@ -842,7 +842,7 @@ func TestCheckTrustedSigner(t *testing.T) {
 // A process that sets its comm to a unit name must not match a `unit` rule,
 // which compares the caller's real systemd unit (ADR 0005).
 func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{TrustRules: ResolveRules([]TrustRuleConfig{{
+	mgr := NewManagerForTest(ManagerConfig{Rules: ResolveRules([]ConfigRule{{
 		Name:    "approve-firefox-unit",
 		Action:  RuleApprove,
 		Process: &ProcessMatcher{Unit: MustGlob("firefox.service")},
@@ -851,12 +851,12 @@ func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {
 
 	// Genuine caller: comm is "firefox", real systemd unit is "firefox.service".
 	genuine := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox"}, SystemdUnit: "firefox.service"}
-	_, ok := mgr.CheckTrustRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: genuine})
+	_, ok := mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: genuine})
 	assert.True(t, ok, "unit rule should match the real systemd unit")
 
 	// Spoofer: sets its comm to "firefox.service" but has no such systemd unit.
 	spoofed := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox.service"}, SystemdUnit: ""}
-	_, ok = mgr.CheckTrustRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: spoofed})
+	_, ok = mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: spoofed})
 	assert.False(t, ok, "unit rule must not match a comm spoofed to look like a unit name")
 }
 
@@ -889,19 +889,19 @@ func TestCheckTrustedSigner_RejectsUntrustedPeer(t *testing.T) {
 }
 
 func TestCheckTrustRules(t *testing.T) {
-	rules := ResolveRules([]TrustRuleConfig{
+	rules := ResolveRules([]ConfigRule{
 		{
-			Name:         "approve-gh-search",
-			Action:       RuleApprove,
-			RequestTypes: []RequestType{RequestTypeSearch},
-			Process:      &ProcessMatcher{Name: MustGlob("gh")},
+			Name:      "approve-gh-search",
+			Action:    RuleApprove,
+			Operation: Globs{MustGlob("secret.search")},
+			Process:   &ProcessMatcher{Name: MustGlob("gh")},
 		},
 		{
-			Name:         "ignore-chrome-write",
-			Action:       RuleIgnore,
-			RequestTypes: []RequestType{RequestTypeWrite},
-			Process:      &ProcessMatcher{Exe: MustGlob("/opt/google/chrome/chrome")},
-			Payload:      &SecretMatcher{Collection: MustGlob("default")},
+			Name:      "ignore-chrome-write",
+			Action:    RuleIgnore,
+			Operation: Globs{MustGlob("secret.write")},
+			Process:   &ProcessMatcher{Exe: MustGlob("/opt/google/chrome/chrome")},
+			Params:    map[ParamName]Globs{ParamCollection: {MustGlob("default")}},
 		},
 		{
 			Name:    "approve-all-from-unit",
@@ -909,27 +909,25 @@ func TestCheckTrustRules(t *testing.T) {
 			Process: &ProcessMatcher{Unit: MustGlob("gopass-*")},
 		},
 		{
-			Name:    "approve-by-label",
-			Action:  RuleApprove,
-			Payload: &SecretMatcher{Label: MustGlob("GitHub*")},
+			Name:   "approve-by-label",
+			Action: RuleApprove,
+			Params: map[ParamName]Globs{ParamLabel: {MustGlob("GitHub*")}},
 		},
 		{
-			Name:         "approve-search-attrs",
-			Action:       RuleApprove,
-			RequestTypes: []RequestType{RequestTypeSearch},
-			Payload:      SearchMatcher{"xdg:schema": MustGlob("org.gnome.keyring.Note")},
+			Name:      "approve-search-attrs",
+			Action:    RuleApprove,
+			Operation: Globs{MustGlob("secret.search")},
+			Params:    map[ParamName]Globs{"attributes.xdg:schema": {MustGlob("org.gnome.keyring.Note")}},
 		},
 		{
 			Name:   "approve-by-attributes",
 			Action: RuleApprove,
-			Payload: &SecretMatcher{
-				Attributes: map[string]Glob{"xdg:schema": MustGlob("org.gnome.keyring.NetworkPassword")},
-			},
+			Params: map[ParamName]Globs{"attributes.xdg:schema": {MustGlob("org.gnome.keyring.NetworkPassword")}},
 		},
 	})
 
 	mgr := NewManagerForTest(ManagerConfig{
-		TrustRules: rules,
+		Rules: rules,
 	})
 
 	ghChain := []procutil.Process{{Name: "gh", PID: 100, Exe: new(procutil.Path("/usr/bin/gh"))}}
@@ -937,77 +935,77 @@ func TestCheckTrustRules(t *testing.T) {
 	gopassSender := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "gopass", PID: 300}, SystemdUnit: "gopass-secret-service.service", ProcessChain: []procutil.Process{{Name: "gopass", PID: 300}}}
 
 	t.Run("match process name + request type", func(t *testing.T) {
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    SearchPayload{},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: ghChain},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-gh-search", rule.Name)
+		assert.Equal(t, "approve-gh-search", rule.Label)
 	})
 
 	t.Run("no match wrong request type", func(t *testing.T) {
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    GetSecretPayload{},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: ghChain},
 		})
 		// No rule matches. Rule 0 covers only search, and with no items neither
 		// the label rule nor the attribute rule can match.
-		assert.False(t, ok, "expected no match, got %v", rule.Name)
+		assert.False(t, ok, "expected no match, got %v", rule.Label)
 	})
 
 	t.Run("match exe + collection for ignore", func(t *testing.T) {
 		item := ItemInCollectionForTest("default", "123")
 		item.Label = "Chrome Safe Storage"
 		items := SecretObjects{item}
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    WritePayload{Object: items[0]},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: chromeChain},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "ignore-chrome-write", rule.Name)
+		assert.Equal(t, "ignore-chrome-write", rule.Label)
 	})
 
 	t.Run("no match wrong collection", func(t *testing.T) {
 		item := ItemInCollectionForTest("login", "123")
 		item.Label = "Chrome Safe Storage"
 		items := SecretObjects{item}
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    WritePayload{Object: items[0]},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: chromeChain},
 		})
 		// Rule 1 requires the default collection, so a write to the login
 		// collection matches no rule.
-		assert.False(t, ok, "expected no match, got %v", rule.Name)
+		assert.False(t, ok, "expected no match, got %v", rule.Label)
 	})
 
 	t.Run("match unit glob", func(t *testing.T) {
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "1")}},
 			SenderInfo: gopassSender,
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-all-from-unit", rule.Name)
+		assert.Equal(t, "approve-all-from-unit", rule.Label)
 	})
 
 	t.Run("match label glob", func(t *testing.T) {
 		item := ItemInCollectionForTest("default", "1")
 		item.Label = "GitHub Token"
 		items := SecretObjects{item}
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: items},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "random-app", PID: 999}}},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-by-label", rule.Name)
+		assert.Equal(t, "approve-by-label", rule.Label)
 	})
 
 	t.Run("match search attributes", func(t *testing.T) {
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    SearchPayload{Attributes: map[string]string{"xdg:schema": "org.gnome.keyring.Note"}},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "app", PID: 1}}},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-search-attrs", rule.Name)
+		assert.Equal(t, "approve-search-attrs", rule.Label)
 	})
 
 	t.Run("match item attributes", func(t *testing.T) {
@@ -1015,37 +1013,35 @@ func TestCheckTrustRules(t *testing.T) {
 		item.Label = "WiFi Password"
 		item.Attributes = map[string]string{"xdg:schema": "org.gnome.keyring.NetworkPassword", "ssid": "home"}
 		items := SecretObjects{item}
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: items},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "nm-applet", PID: 500}}},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-by-attributes", rule.Name)
+		assert.Equal(t, "approve-by-attributes", rule.Label)
 	})
 
 	t.Run("match item attributes with glob", func(t *testing.T) {
 		m := NewManagerForTest(ManagerConfig{
-			TrustRules: ResolveRules([]TrustRuleConfig{{
+			Rules: ResolveRules([]ConfigRule{{
 				Name:   "approve-glob-attrs",
 				Action: RuleApprove,
-				Payload: &SecretMatcher{
-					Attributes: map[string]Glob{"username": MustGlob("kubelogin/tokencache/*")},
-				},
+				Params: map[ParamName]Globs{"attributes.username": {MustGlob("kubelogin/tokencache/*")}},
 			}}),
 		})
 		item := ItemInCollectionForTest("default", "1")
 		item.Label = "token"
 		item.Attributes = map[string]string{"username": "kubelogin/tokencache/e91d908"}
 		items := SecretObjects{item}
-		rule, ok := m.CheckTrustRules(RequestInfo{
+		rule, ok := m.CheckRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: items},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "kubectl", PID: 1}}},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-glob-attrs", rule.Name)
+		assert.Equal(t, "approve-glob-attrs", rule.Label)
 		// Non-matching value
 		items[0].Attributes["username"] = "other/path"
-		rule, ok = m.CheckTrustRules(RequestInfo{
+		rule, ok = m.CheckRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: items},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "kubectl", PID: 1}}},
 		})
@@ -1054,17 +1050,17 @@ func TestCheckTrustRules(t *testing.T) {
 
 	t.Run("first match wins", func(t *testing.T) {
 		// gh doing search matches rule 0 (approve-gh-search), not rule 4 (approve-search-attrs)
-		rule, ok := mgr.CheckTrustRules(RequestInfo{
+		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    SearchPayload{Attributes: map[string]string{"xdg:schema": "org.gnome.keyring.Note"}},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: ghChain},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-gh-search", rule.Name)
+		assert.Equal(t, "approve-gh-search", rule.Label)
 	})
 
 	t.Run("empty rules", func(t *testing.T) {
 		m := NewManagerForTest(ManagerConfig{})
-		rule, ok := m.CheckTrustRules(RequestInfo{Payload: GetSecretPayload{}})
+		rule, ok := m.CheckRules(RequestInfo{Payload: GetSecretPayload{}})
 		assert.False(t, ok, "expected no match from empty rules, got %v", rule)
 	})
 }
@@ -1119,23 +1115,14 @@ func TestMatchProcessArgs(t *testing.T) {
 	})
 }
 
-func TestSecretMatcherMissingAttributeReadsAsEmpty(t *testing.T) {
-	sm := &SecretMatcher{Attributes: map[string]Glob{"service": MustGlob("*")}}
-	assert.True(t, sm.matchesItem(SecretObject{Attributes: map[string]string{"user": "me"}}))
-	assert.True(t, sm.matchesItem(SecretObject{}))
-
-	sm = &SecretMatcher{Attributes: map[string]Glob{"service": MustGlob("?*")}}
-	assert.False(t, sm.matchesItem(SecretObject{Attributes: map[string]string{"user": "me"}}))
-}
-
 func TestTrustRules_RequireApproval_Approve(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{
-		TrustRules: ResolveRules([]TrustRuleConfig{
+		Rules: ResolveRules([]ConfigRule{
 			{
-				Name:         "approve-gh",
-				Action:       RuleApprove,
-				RequestTypes: []RequestType{RequestTypeSearch},
-				Process:      &ProcessMatcher{Name: MustGlob("gh")},
+				Name:      "approve-gh",
+				Action:    RuleApprove,
+				Operation: Globs{MustGlob("secret.search")},
+				Process:   &ProcessMatcher{Name: MustGlob("gh")},
 			},
 		}),
 	})
@@ -1153,12 +1140,12 @@ func TestTrustRules_RequireApproval_Approve(t *testing.T) {
 
 func TestTrustRules_RequireApproval_Ignore(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{
-		TrustRules: ResolveRules([]TrustRuleConfig{
+		Rules: ResolveRules([]ConfigRule{
 			{
-				Name:         "ignore-chrome",
-				Action:       RuleIgnore,
-				RequestTypes: []RequestType{RequestTypeWrite},
-				Payload:      &SecretMatcher{Attributes: map[string]Glob{"xdg:schema": MustGlob(ChromeDummySchema)}},
+				Name:      "ignore-chrome",
+				Action:    RuleIgnore,
+				Operation: Globs{MustGlob("secret.write")},
+				Params:    map[ParamName]Globs{"attributes.xdg:schema": {MustGlob(ChromeDummySchema)}},
 			},
 		}),
 	})
@@ -1176,7 +1163,7 @@ func TestTrustRules_RequireApproval_Ignore(t *testing.T) {
 
 func TestTrustRules_RequireApproval_Deny(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{
-		TrustRules: ResolveRules([]TrustRuleConfig{
+		Rules: ResolveRules([]ConfigRule{
 			{
 				Name:    "deny-epiphany",
 				Action:  RuleDeny,
@@ -1200,11 +1187,11 @@ func TestTrustRules_RequireApproval_NoMatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{
 			Timeout: 100 * time.Millisecond,
-			TrustRules: ResolveRules([]TrustRuleConfig{
+			Rules: ResolveRules([]ConfigRule{
 				{
-					Name:         "approve-gh",
-					RequestTypes: []RequestType{RequestTypeSearch},
-					Process:      &ProcessMatcher{Name: MustGlob("gh")},
+					Name:      "approve-gh",
+					Operation: Globs{MustGlob("secret.search")},
+					Process:   &ProcessMatcher{Name: MustGlob("gh")},
 				},
 			}),
 		})
@@ -1220,7 +1207,7 @@ func TestTrustRules_RequireApproval_NoMatch(t *testing.T) {
 
 func TestTrustRules_DefaultActionIsApprove(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{
-		TrustRules: ResolveRules([]TrustRuleConfig{
+		Rules: ResolveRules([]ConfigRule{
 			{
 				Name:    "default-action-rule",
 				Process: &ProcessMatcher{Name: MustGlob("test")},
@@ -1240,10 +1227,10 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{
 			Timeout: 100 * time.Millisecond,
-			TrustRules: ResolveRules([]TrustRuleConfig{
+			Rules: ResolveRules([]ConfigRule{
 				{
-					Name:         "vscode-cwd",
-					RequestTypes: []RequestType{RequestTypeGetSecret},
+					Name:      "vscode-cwd",
+					Operation: Globs{MustGlob("secret.read")},
 					Process: &ProcessMatcher{
 						CWD: MustGlob("/usr/lib/visual-studio-code-electron"),
 					},
@@ -1293,17 +1280,17 @@ func TestRequireApproval_AutoApproved_Cache(t *testing.T) {
 	// Manually cache
 	mgr.CacheItemForSender(caller, items[0].Path)
 
-	prompted, err := mgr.RequireRead(context.Background(), caller, GetSecretPayload{Objects: items})
+	prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: caller})
 	require.NoError(t, err)
 	assert.False(t, prompted, "cache hit should return prompted=false")
 }
 
 func TestRequireApproval_AutoApproved_TrustRule(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{
-		TrustRules: ResolveRules([]TrustRuleConfig{{
-			Name:         "test",
-			RequestTypes: []RequestType{RequestTypeGetSecret},
-			Process:      &ProcessMatcher{Name: MustGlob("gh")},
+		Rules: ResolveRules([]ConfigRule{{
+			Name:      "test",
+			Operation: Globs{MustGlob("secret.read")},
+			Process:   &ProcessMatcher{Name: MustGlob("gh")},
 		}}),
 	})
 
@@ -1381,9 +1368,9 @@ func TestPassthrough(t *testing.T) {
 }
 
 func TestPassthrough_DenyRule(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{TrustRules: ResolveRules([]TrustRuleConfig{
-		{Name: "no-unlock", Action: RuleDeny, RequestTypes: []RequestType{RequestTypeUnlock}},
-		{Name: "approve-search", Action: RuleApprove, RequestTypes: []RequestType{RequestTypeSearch}},
+	mgr := NewManagerForTest(ManagerConfig{Rules: ResolveRules([]ConfigRule{
+		{Name: "no-unlock", Action: RuleDeny, Operation: Globs{MustGlob("secret.unlock")}},
+		{Name: "approve-search", Action: RuleApprove, Operation: Globs{MustGlob("secret.search")}},
 	})})
 
 	err := mgr.Passthrough(RequestInfo{Payload: UnlockPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}})
@@ -1427,12 +1414,12 @@ func TestResolution_Approves(t *testing.T) {
 
 func TestCheckTrustRules_Client(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{
-		TrustRules: ResolveRules([]TrustRuleConfig{
-			{Name: "symbiosis", Action: RuleApprove, RequestTypes: []RequestType{RequestTypeGetSecret}, Client: MustGlob("symbiosis")},
-			{Name: "dev-search", Action: RuleApprove, RequestTypes: []RequestType{RequestTypeSearch}, Client: MustGlob("dev-*")},
-			{Name: "no-client", Action: RuleApprove, RequestTypes: []RequestType{RequestTypeDelete}},
-			{Name: "no-client-deny", Action: RuleDeny, RequestTypes: []RequestType{RequestTypeWrite}},
-			{Name: "any-client", Action: RuleApprove, RequestTypes: []RequestType{RequestTypeUnlock}, Client: MustGlob("*")},
+		Rules: ResolveRules([]ConfigRule{
+			{Name: "symbiosis", Action: RuleApprove, Operation: Globs{MustGlob("secret.read")}, Client: MustGlob("symbiosis")},
+			{Name: "dev-search", Action: RuleApprove, Operation: Globs{MustGlob("secret.search")}, Client: MustGlob("dev-*")},
+			{Name: "no-client", Action: RuleApprove, Operation: Globs{MustGlob("secret.delete")}},
+			{Name: "no-client-deny", Action: RuleDeny, Operation: Globs{MustGlob("secret.write")}},
+			{Name: "any-client", Action: RuleApprove, Operation: Globs{MustGlob("secret.unlock")}, Client: MustGlob("*")},
 		}),
 	})
 
@@ -1454,10 +1441,10 @@ func TestCheckTrustRules_Client(t *testing.T) {
 		{"symbiosis", RequestTypeUnlock, "any-client"},
 	}
 	for _, c := range cases {
-		rule, ok := mgr.CheckTrustRules(RequestInfo{Payload: PayloadForTest(c.typ), SenderInfo: SenderInfo{Client: c.client}})
+		rule, ok := mgr.CheckRules(RequestInfo{Payload: PayloadForTest(c.typ), SenderInfo: SenderInfo{Client: c.client}})
 		got := ""
 		if ok {
-			got = rule.Name
+			got = rule.Label
 		}
 		assert.Equal(t, c.want, got, "client %q, type %q", c.client, c.typ)
 	}
@@ -1467,21 +1454,21 @@ func TestCheckTrustRules_Client(t *testing.T) {
 // it, not even one that would match anything.
 func TestCheckTrustRules_ProcessFailsClosedWithoutLocalProcess(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{
-		TrustRules: ResolveRules([]TrustRuleConfig{
-			{Name: "any-unit", Action: RuleApprove, Client: MustGlob("*"), RequestTypes: []RequestType{RequestTypeGetSecret}, Process: &ProcessMatcher{Unit: MustGlob("*")}},
-			{Name: "empty-process", Action: RuleApprove, Client: MustGlob("*"), RequestTypes: []RequestType{RequestTypeSearch}, Process: &ProcessMatcher{}},
+		Rules: ResolveRules([]ConfigRule{
+			{Name: "any-unit", Action: RuleApprove, Client: MustGlob("*"), Operation: Globs{MustGlob("secret.read")}, Process: &ProcessMatcher{Unit: MustGlob("*")}},
+			{Name: "empty-process", Action: RuleApprove, Client: MustGlob("*"), Operation: Globs{MustGlob("secret.search")}, Process: &ProcessMatcher{}},
 		}),
 	})
 
 	forwarded := ClientClaim{Name: "symbiosis"}.Sender(":1.7")
 	forwarded.ConnectionPID = new(procutil.PID(42))
-	_, ok := mgr.CheckTrustRules(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: forwarded})
+	_, ok := mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: forwarded})
 	assert.False(t, ok, `unit "*"`)
-	_, ok = mgr.CheckTrustRules(RequestInfo{Payload: SearchPayload{}, SenderInfo: forwarded})
+	_, ok = mgr.CheckRules(RequestInfo{Payload: SearchPayload{}, SenderInfo: forwarded})
 	assert.False(t, ok, "empty process")
 
 	local := SenderInfo{Client: ClientLocal, SystemdUnit: "app.service"}
-	_, ok = mgr.CheckTrustRules(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: local})
+	_, ok = mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{}, SenderInfo: local})
 	assert.True(t, ok, `unit "*" on a local sender`)
 }
 
@@ -1534,7 +1521,7 @@ type onEnded struct {
 
 func (o *onEnded) RequestEnded(e HistoryEntry) { o.f(e) }
 
-// An approval's cache entry and auto-approve rule exist before anyone hears that
+// An approval's burst rule and auto-approve rule exist before anyone hears that
 // the request ended, so the client's next request does not prompt again.
 func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 	for _, tc := range []struct {
@@ -1542,11 +1529,9 @@ func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 		approve func(*Manager, RequestID) error
 		settled func(*Manager, RequestInfo) bool
 	}{
-		{"cache entry", (*Manager).Approve, func(m *Manager, info RequestInfo) bool {
-			return m.cache.covers(info.SenderInfo, info.Payload.(GetSecretPayload).Objects.Paths())
-		}},
+		{"burst rule", (*Manager).Approve, (*Manager).burstCovers},
 		{"auto-approve rule", (*Manager).ApproveAndAutoApprove, func(m *Manager, info RequestInfo) bool {
-			_, ok := m.CheckAutoApproveRules(info)
+			_, ok := m.CheckApprovalRules(info)
 			return ok
 		}},
 	} {

@@ -236,8 +236,8 @@ type ServeConfig struct {
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
 	// Reports slow upstream replies for every request. By default a request
 	// that the user approved at a prompt gets no report.
-	UpstreamSlowAlways *bool                      `yaml:"upstream_slow_always,omitempty"`
-	Rules              []approval.TrustRuleConfig `yaml:"rules,omitempty"`
+	UpstreamSlowAlways *bool                 `yaml:"upstream_slow_always,omitempty"`
+	Rules              []approval.ConfigRule `yaml:"rules,omitempty"`
 	ServeLists         `yaml:",inline"`
 }
 
@@ -286,20 +286,20 @@ type Settings struct {
 // A ServeConfig with every default filled in.
 type ServeSettings struct {
 	TopologyConfig          `yaml:",inline"`
-	LogLevel                LogLevel             `yaml:"log_level"`
-	LogFormat               LogFormat            `yaml:"log_format"`
-	Timeout                 Duration             `yaml:"timeout"`
-	HistoryLimit            int                  `yaml:"history_limit"`
-	Notifications           bool                 `yaml:"notifications"`
-	ShowPIDs                bool                 `yaml:"show_pids"`
-	TrimProcessChain        bool                 `yaml:"trim_process_chain"`
-	ApprovalWindow          Duration             `yaml:"approval_window"`
-	AutoApproveDuration     Duration             `yaml:"auto_approve_duration"`
-	NotificationDelay       Duration             `yaml:"notification_delay"`
-	IgnoreChromeDummySecret bool                 `yaml:"ignore_chrome_dummy_secret"`
-	UpstreamSlowThreshold   Duration             `yaml:"upstream_slow_threshold"`
-	UpstreamSlowAlways      bool                 `yaml:"upstream_slow_always"`
-	Rules                   []approval.TrustRule `yaml:"rules,omitempty"`
+	LogLevel                LogLevel              `yaml:"log_level"`
+	LogFormat               LogFormat             `yaml:"log_format"`
+	Timeout                 Duration              `yaml:"timeout"`
+	HistoryLimit            int                   `yaml:"history_limit"`
+	Notifications           bool                  `yaml:"notifications"`
+	ShowPIDs                bool                  `yaml:"show_pids"`
+	TrimProcessChain        bool                  `yaml:"trim_process_chain"`
+	ApprovalWindow          Duration              `yaml:"approval_window"`
+	AutoApproveDuration     Duration              `yaml:"auto_approve_duration"`
+	NotificationDelay       Duration              `yaml:"notification_delay"`
+	IgnoreChromeDummySecret bool                  `yaml:"ignore_chrome_dummy_secret"`
+	UpstreamSlowThreshold   Duration              `yaml:"upstream_slow_threshold"`
+	UpstreamSlowAlways      bool                  `yaml:"upstream_slow_always"`
+	Rules                   []approval.ConfigRule `yaml:"rules,omitempty"`
 	ServeLists              `yaml:",inline"`
 }
 
@@ -312,7 +312,7 @@ func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 		AutoApproveDuration: time.Duration(s.AutoApproveDuration),
 		TrustedSigners:      s.TrustedSigners,
 		IgnoreChromeDummy:   s.IgnoreChromeDummySecret,
-		TrustRules:          s.Rules,
+		Rules:               s.Rules,
 	}
 }
 

@@ -9,7 +9,7 @@ same approval pipeline also gates `git commit -S` GPG signing.
 ## How a request is decided
 
 Every secret access — and every signing request — passes through one decision:
-if the caller (matched on its full process chain) hits a trust rule, it's
+if the caller (matched on its full process chain) hits a rule, it's
 auto-approved silently; otherwise you're asked. Either way it's logged.
 
 ```mermaid
@@ -22,8 +22,8 @@ flowchart LR
     B --> SD
     C --> SD
 
-    SD["secrets-dispatcher<br/>process chain · trust rules"]
-    SD --> R{"matches a<br/>trust rule?"}
+    SD["secrets-dispatcher<br/>process chain · rules"]
+    SD --> R{"matches a<br/>rule?"}
     R -->|"known, trusted"| AUTO["auto-approve<br/>silently"]
     R -->|"anything else"| ASK["ask you:<br/>approve / deny"]
 
@@ -51,7 +51,7 @@ flowchart LR
 The intent is that after the first-week setup — auto-approve rules for the tools
 you trust — the dispatcher goes quiet, prompting only for the unknown.
 
-Trust rules match the name of the collection that an item is in. A client may
+Rules match the name of the collection that an item is in. A client may
 name a collection by an alias, such as `/org/freedesktop/secrets/aliases/default`.
 The dispatcher then asks the backend's ReadAlias which collection that is, and
 the rules see that collection's name. A call that the rules decide by that name
@@ -61,7 +61,7 @@ collection's name, and a cached approval covers that path. So the dispatcher
 refuses an item under an alias path, such as
 `/org/freedesktop/secrets/aliases/default/42`, with NoSuchObject. It does so
 when a client calls that path, and when it passes the path to a call that the
-trust rules decide, such as GetSecrets or Unlock.
+rules decide, such as GetSecrets or Unlock.
 
 ## Process chain detection
 
@@ -76,7 +76,7 @@ Unit: user@1000.service
 
 That's what lets a rule match on the process that actually initiated the
 request — distinguishing "Firefox wants my GitHub token" from
-"unknown-script → curl → dbus-send wants my GitHub token." Trust rules match
+"unknown-script → curl → dbus-send wants my GitHub token." Rules match
 anywhere in this chain; see [TRUST-RULES.md](TRUST-RULES.md) for the rule syntax
 and which identifiers can and can't be spoofed.
 
@@ -142,6 +142,32 @@ to take the bus any other way. gopass-secret takes the bus as a flag, so the
 variable keeps pointing at the session bus for its children. That matters
 because gpg-agent starts pinentry with the `DBUS_SESSION_BUS_ADDRESS` that gpg
 passes it, and pinentry must reach the desktop's prompter on the session bus.
+
+## Terms
+
+Each term builds on the ones above it, which it names in italics
+([ADR 0020](adr/0020-requests-are-operations-and-rules-decide-them.md)).
+
+- **Requester.** A program that uses something the user guards with the
+  dispatcher, such as a secret, a signing key or an API token.
+- **Operation.** One kind of use of what the user guards, such as reading a
+  secret, signing with an SSH key, or commenting on a GitHub issue.
+- **Parameter.** A detail of an _operation_ that changes from one use to the
+  next, such as which secret is read, or which issue gets the comment.
+- **Request.** One attempt of a _requester_ to perform an _operation_, with a
+  value for each of its _parameters_. The dispatcher holds it until it is
+  decided.
+- **Decision.** What the dispatcher does with a _request_: approve it, so that
+  it goes ahead; deny it, so that it fails; or ignore it, so that it is dropped
+  without an answer.
+- **Rule.** A _decision_ made in advance about every _request_ whose
+  _requester_, _operation_ and _parameter_ values it names.
+- **Approval.** The user's _decision_ to approve one _request_. It also makes
+  a _rule_ that approves the same _operation_ with the same _parameter_ values
+  for the same running _requester_ for a few seconds, since programs repeat a
+  _request_ in bursts. With it, the user may also make a _rule_ that approves
+  them for any run of the same program for a few minutes. Other _rules_ stay in
+  `config.yaml` until the user removes them.
 
 ## Scope
 

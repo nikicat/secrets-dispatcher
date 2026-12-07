@@ -50,8 +50,8 @@ func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObje
 	return res
 }
 
-// Signs the request at once when its signer is trusted or an auto-approve rule
-// matches it, and otherwise leaves it pending. Responds with its ID. Errors as
+// Signs the request at once when its signer is trusted or a rule that an
+// approval made matches it, and otherwise leaves it pending. Responds with its ID. Errors as
 // decodeSignRequest does, and with 500 when gpg cannot run.
 func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) {
 	sign, ok := decodeSignRequest(w, r)
@@ -64,8 +64,8 @@ func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) 
 		h.signAndRecordAutoApproved(w, req, "trusted signer")
 		return
 	}
-	if rule, ok := h.resolver.Manager.CheckAutoApproveRules(req.Info()); ok {
-		h.signAndRecordAutoApproved(w, req, fmt.Sprintf("auto-approve rule %s", rule.ID))
+	if rule, ok := h.resolver.Manager.CheckApprovalRules(req.Info()); ok {
+		h.signAndRecordAutoApproved(w, req, fmt.Sprintf("rule %s", rule.ID))
 		return
 	}
 

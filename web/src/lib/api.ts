@@ -1,10 +1,9 @@
 import type {
   ActionResponse,
-  AutoApproveRule,
-  AutoApproveRuleID,
   ErrorResponse,
   PendingListResponse,
   RequestID,
+  RuleID,
   StatusResponse,
 } from "./types";
 
@@ -131,12 +130,12 @@ export async function deny(id: RequestID): Promise<ActionResponse> {
 }
 
 /**
- * Create an auto-approve rule from a cancelled request.
+ * Add the rule that approve and auto-approve makes, from a cancelled request.
  */
-export async function createAutoApprove(
+export async function createRule(
   requestId: RequestID,
 ): Promise<ActionResponse> {
-  const result = await request<ActionResponse>("/auto-approve", {
+  const result = await request<ActionResponse>("/rules", {
     method: "POST",
     body: JSON.stringify({ request_id: requestId }),
   });
@@ -147,23 +146,10 @@ export async function createAutoApprove(
 }
 
 /**
- * List active auto-approve rules.
+ * Delete a rule that an approval made, by ID.
  */
-export async function listAutoApproveRules(): Promise<AutoApproveRule[]> {
-  const result = await request<AutoApproveRule[]>("/auto-approve");
-  if (result === null) {
-    throw new ApiError(401, "Unauthenticated");
-  }
-  return result;
-}
-
-/**
- * Delete an auto-approve rule by ID.
- */
-export async function deleteAutoApproveRule(
-  id: AutoApproveRuleID,
-): Promise<ActionResponse> {
-  const result = await request<ActionResponse>(`/auto-approve/${id}`, {
+export async function deleteRule(id: RuleID): Promise<ActionResponse> {
+  const result = await request<ActionResponse>(`/rules/${id}`, {
     method: "DELETE",
   });
   if (result === null) {

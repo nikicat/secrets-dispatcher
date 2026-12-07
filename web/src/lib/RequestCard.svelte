@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Choice, PendingRequest, RequestID } from "./types";
-  import { autoApproveScope, secretObjects, typeLabel } from "./payload";
+  import { autoApproveRule, secretObjects, typeLabel } from "./payload";
   import { approve, approveAndAutoApprove, deny, ApiError } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
   import { displayPID, requesterText } from "./requester";
@@ -212,19 +212,48 @@
       </details>
     </div>
   {:else if request.type === "http_request"}
+    {@const decoded = request.data.decoded}
     <div class="items">
-      <h4>Request to Send</h4>
+      <h4>Operation</h4>
       {@render attributesTable({
-        method: request.data.method,
-        url: request.data.url,
+        operation: request.data.operation,
+        ...Object.fromEntries(
+          (request.data.params ?? []).map((p) => [p.name, p.values.join(", ")]),
+        ),
+        request: `${request.data.method} ${request.data.url}`,
       })}
-      {#if request.data.body !== undefined}
+      {#if decoded?.type === "graphql"}
+        {@render attributesTable({
+          graphql: [decoded.data.type, decoded.data.name]
+            .filter(Boolean)
+            .join(" "),
+        })}
+        {#if decoded.data.variables !== undefined}
+          <pre class="text-block http-body">{JSON.stringify(
+              decoded.data.variables,
+              null,
+              2,
+            )}</pre>
+        {/if}
+      {:else if decoded?.type === "git_push"}
+        <h4>Refs to Update</h4>
+        {@render attributesTable(
+          Object.fromEntries(
+            decoded.data.map((u) => [
+              u.ref,
+              `${u.old.slice(0, 12)} → ${u.new.slice(0, 12)}`,
+            ]),
+          ),
+        )}
+      {/if}
+      {#each request.data.shown ?? [] as field (field.path)}
+        <h4>{field.path}</h4>
         <pre class="text-block http-body">{JSON.stringify(
-            request.data.body,
+            field.value,
             null,
             2,
           )}</pre>
-      {/if}
+      {/each}
     </div>
   {:else if request.type === "ssh_sign"}
     <div class="items">
@@ -311,7 +340,7 @@
         Approve
       {/if}
     </button>
-    {#if autoApproveScope(request)}
+    {#if autoApproveRule(request)}
       <button
         class="btn-approve-auto"
         onclick={() =>

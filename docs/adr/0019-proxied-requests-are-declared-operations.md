@@ -1,0 +1,71 @@
+# ADR 0019: proxied requests are decoded to declared operations
+
+Date: 2026-12-07 · Status: accepted
+
+Amends [ADR 0014](0014-http-credential-proxy.md).
+
+## Context
+
+ADR 0014 shows a request that no decoder reads as its method, URL and body.
+The approver then has to work out what the request does. A trust rule matches
+globs on the method, the host and the path, which cannot tell what a request
+does either: a GraphQL query and a mutation are both `POST /graphql`. Every
+request should reach the approver with its meaning, or not reach the API at
+all.
+
+## Decision
+
+- **An API declares its operations.** An operation has a name, the requests it
+  covers, and the body fields that its approval shows. A request is described
+  by its method, its host, a path template whose `{name}` segments are the
+  operation's parameters, and at most one protocol field: a GraphQL root field
+  with its operation type, or a git fetch or push.
+
+  ```yaml
+  operations:
+    - name: issues.comment
+      request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{number}/comments"}
+      show: [body]
+    - name: issues.addComment
+      request: {host: api.github.com, graphql: {mutation: addComment}}
+      show: [input.body]
+    - name: git.push
+      request: {host: github.com, path: "/{owner}/{repo}.git/git-receive-pack", git: push}
+  ```
+
+- **The protocol decoders feed operations, not rules.** The GraphQL decoder
+  gives the operation type and the root fields that a document selects. A
+  document that selects several root fields is one operation per root field.
+  The git decoder gives the refs that a push updates, as the `ref` parameter
+  with one value per ref.
+- **The approval shows the API, the operation, its parameters and its `show`
+  fields.** There is no generic view of a request.
+- **A request that matches no operation is refused unasked.** The daemon shows
+  a desktop notification about the refusal. The web UI shows the request as a
+  draft operation and rule to fill in. Finding out what the request means may
+  use any source, the service's published specs included, and the
+  `secrets-rule` skill can do it.
+- **The services' specs fill the catalog and refine it.** OpenAPI descriptions
+  and GraphQL schemas give the first operations and are checked again from
+  time to time. The catalog lives in the user's config for now. It is later
+  split into a distributed part with prefilled operations and a part that the
+  user writes.
+- **A trust rule matches an `http_request` by API, operation and parameters
+  only.** It no longer matches the method, the host, the path or a protocol
+  field. A parameter with several values, such as the refs of a push or the
+  root fields of a document, follows
+  [ADR 0005](0005-trust-rules-on-the-process-chain.md): an approve rule needs
+  every value to match, and a deny rule any one.
+- **Every trust rule states its action.** A rule without an action fails to
+  load.
+- **A matcher field may list several values.** A rule matches when any of them
+  matches, for example `client: [remote:laptop, remote:ci]` or
+  `operation: [repos.get, issues.list]`.
+
+## Consequences
+
+- A request to an endpoint that nobody has declared is refused until someone
+  declares it, so a new client feature can fail until its operation exists.
+- A config whose trust rules leave out the action no longer loads.
+- ADR 0014's generic view and its rules on method, host and path are replaced.
+  Its routes still say how a request authenticates.

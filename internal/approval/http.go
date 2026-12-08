@@ -53,6 +53,12 @@ func (u *HTTPURL) UnmarshalText(text []byte) error {
 
 func (u HTTPURL) HTTPHost() HTTPHost { return NewHTTPHost(u.Hostname()) }
 
+// Returns the URL without its user info, query and fragment, since any of them
+// can carry a secret.
+func (u HTTPURL) Endpoint() string {
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+}
+
 // Names an API that the HTTP proxy serves, such as github. It is a slug, since
 // it names the API's CA in the proxy's URL path and its items in the backend
 // (ADR 0014).

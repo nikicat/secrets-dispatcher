@@ -4,6 +4,7 @@ package logging
 import (
 	"context"
 	"log/slog"
+	"net/http"
 
 	"github.com/godbus/dbus/v5"
 
@@ -11,7 +12,8 @@ import (
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
-// Writes one audit record per D-Bus call, through the default slog handler.
+// Writes one audit record per D-Bus call or HTTP request, through the default
+// slog handler.
 type Logger struct {
 	*slog.Logger
 	client approval.ClientName
@@ -25,7 +27,7 @@ func New(client approval.ClientName) *Logger {
 	}
 }
 
-// Outcome of one D-Bus call, as its audit record names it.
+// Outcome of one D-Bus call or HTTP request, as its audit record names it.
 type result string
 
 const (
@@ -80,4 +82,36 @@ func (c *Call) End(reply *dbus.Error) {
 		attrs = append(attrs, slog.String("error", reply.Error()))
 	}
 	c.l.LogAttrs(context.Background(), slog.LevelInfo, "dbus_call", attrs...)
+}
+
+// Records an HTTP request that got its upstream response.
+func (l *Logger) HTTPForwarded(req *http.Request, status int) {
+	l.httpRequest(req, resultOK, slog.Int("status", status))
+}
+
+// Records a refused HTTP request. Its result is denied when the status is 401
+// or 403, and error otherwise.
+func (l *Logger) HTTPRefused(req *http.Request, status int, reason string) {
+	res := resultError
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		res = resultDenied
+	}
+	l.httpRequest(req, res, slog.Int("status", status), slog.String("reason", reason))
+}
+
+// Records an HTTP request whose upstream round trip failed.
+func (l *Logger) HTTPFailed(req *http.Request, err error) {
+	l.httpRequest(req, resultError, slog.Any("error", err))
+}
+
+// Writes the audit record of one HTTP request, since every attempt is logged
+// (ADR 0004).
+func (l *Logger) httpRequest(req *http.Request, res result, attrs ...slog.Attr) {
+	attrs = append([]slog.Attr{
+		slog.String("client", string(l.client)),
+		slog.String("method", req.Method),
+		slog.String("url", approval.HTTPURL{URL: *req.URL}.Endpoint()),
+		slog.String("result", string(res)),
+	}, attrs...)
+	l.LogAttrs(req.Context(), slog.LevelInfo, "http_request", attrs...)
 }

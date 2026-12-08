@@ -9,11 +9,13 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
 const (
@@ -269,6 +272,29 @@ func TestGraphQLAsksPerRootField(t *testing.T) {
 	payload := history[3].Request.Payload.(approval.HTTPRequestPayload) // the oldest
 	assert.Equal(t, approval.OperationName("github.comment"), payload.Op)
 	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, payload.Shown)
+}
+
+// Each request leaves one audit record with its status and result, and the
+// record leaves out the URL's query.
+func TestRequestsAreRecorded(t *testing.T) {
+	log := testutil.CaptureLogs(t, slog.LevelInfo)
+	srv, _ := upstream(t)
+	c := proxied(t, srv, "127.0.0.1", approvingReads())
+
+	req := newRequest(t, "GET", srv.URL+"/api/search?q=secret")
+	req.Header.Set("Authorization", bearer(string(clientSecret)))
+	status, _ := send(t, c, req)
+	require.Equal(t, http.StatusOK, status)
+	status, _ = send(t, c, newRequest(t, "GET", srv.URL+"/other"))
+	require.Equal(t, http.StatusForbidden, status)
+
+	records := slices.DeleteFunc(strings.Split(log.String(), "\n"), func(l string) bool {
+		return !strings.Contains(l, "msg=http_request")
+	})
+	require.Len(t, records, 2)
+	assert.Contains(t, records[0], "method=GET url=https://"+srv.Listener.Addr().String()+"/api/search result=ok status=200")
+	assert.NotContains(t, records[0], "secret")
+	assert.Contains(t, records[1], "result=denied status=403 reason=")
 }
 
 // A request to an API's host that no route matches is refused.
@@ -637,4 +663,20 @@ func hosts(names ...string) []approval.HTTPHost {
 		out[i] = approval.NewHTTPHost(n)
 	}
 	return out
+}
+
+// An approved request whose upstream round trip fails is recorded as an error.
+func TestFailedUpstreamIsRecorded(t *testing.T) {
+	logs := testutil.CaptureLogs(t, slog.LevelInfo)
+	srv, _ := upstream(t)
+	c := proxied(t, srv, "127.0.0.1", approvingReads())
+	srv.Close()
+
+	req := newRequest(t, "GET", srv.URL+"/api/search")
+	req.Header.Set("Authorization", bearer(string(clientSecret)))
+	if resp, err := c.Do(req); err == nil {
+		resp.Body.Close()
+	}
+
+	assert.Contains(t, logs.String(), "method=GET url="+srv.URL+"/api/search result=error error=")
 }

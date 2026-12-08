@@ -3,8 +3,10 @@ package logging
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"maps"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
@@ -55,4 +57,28 @@ func TestCallEnd(t *testing.T) {
 
 	start().End(dbustypes.ErrFailed(dbus.ErrClosed))
 	assert.Equal(t, want("error", map[string]any{"error": dbus.ErrClosed.Error()}), record())
+}
+
+// A request's result follows its status or upstream error, and its URL leaves
+// out the query.
+func TestHTTPRequest(t *testing.T) {
+	l, record := recordingLogger(t)
+	req := httptest.NewRequest("GET", "https://api.example/x?token=s", nil)
+	want := func(result string, extra map[string]any) map[string]any {
+		rec := map[string]any{"level": "INFO", "msg": "http_request", "client": "c", "method": "GET", "url": "https://api.example/x", "result": result}
+		maps.Copy(rec, extra)
+		return rec
+	}
+
+	l.HTTPForwarded(req, 404)
+	assert.Equal(t, want("ok", map[string]any{"status": 404.0}), record())
+
+	l.HTTPRefused(req, 401, "no")
+	assert.Equal(t, want("denied", map[string]any{"status": 401.0, "reason": "no"}), record())
+
+	l.HTTPRefused(req, 502, "down")
+	assert.Equal(t, want("error", map[string]any{"status": 502.0, "reason": "down"}), record())
+
+	l.HTTPFailed(req, errors.New("reset"))
+	assert.Equal(t, want("error", map[string]any{"error": "reset"}), record())
 }

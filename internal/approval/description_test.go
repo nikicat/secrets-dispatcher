@@ -173,3 +173,9 @@ func TestHTTPSummaryRunsNoOperation(t *testing.T) {
 	}
 	assert.Equal(t, "DELETE https://api.github.com/repos/alice/x", p.Summary())
 }
+
+// An HTTP URL's endpoint keeps the escaped path and drops what can carry a secret.
+func TestHTTPURLEndpoint(t *testing.T) {
+	u := HTTPURLForTest("https://bob:pw@api.example.com:8443/a%2Fb/c?token=secret#frag")
+	assert.Equal(t, "https://api.example.com:8443/a%2Fb/c", u.Endpoint())
+}

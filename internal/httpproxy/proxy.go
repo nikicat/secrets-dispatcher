@@ -21,6 +21,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/logging"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
@@ -216,6 +217,7 @@ func New(ctx context.Context, cfg Config) (*Proxy, error) {
 type remoteHandler struct {
 	*Proxy
 	client  approval.ClientName
+	logger  *logging.Logger
 	secrets ClientSecrets
 }
 
@@ -226,7 +228,8 @@ func (p *Proxy) Handler(ctx context.Context, remote approval.RemoteName) (http.H
 	if err != nil {
 		return nil, err
 	}
-	h := remoteHandler{Proxy: p, client: remote.Client(), secrets: secrets}
+	client := remote.Client()
+	h := remoteHandler{Proxy: p, client: client, logger: logging.New(client), secrets: secrets}
 	server := goproxy.NewProxyHttpServer()
 	server.Tr = p.transport
 	server.OnRequest().HandleConnectFunc(func(host string, _ *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
@@ -235,9 +238,7 @@ func (p *Proxy) Handler(ctx context.Context, remote approval.RemoteName) (http.H
 		}
 		return goproxy.OkConnect, host
 	})
-	server.OnRequest().DoFunc(func(req *http.Request, _ *goproxy.ProxyCtx) (*http.Request, *http.Response) {
-		return h.handle(req)
-	})
+	server.OnRequest().DoFunc(h.onRequest)
 	server.NonproxyHandler = p.caCerts
 	return server, nil
 }
@@ -277,43 +278,56 @@ func (p *Proxy) api(hostport string) *API {
 	return p.byHost[approval.HTTPURL{Host: hostport}.HTTPHost()]
 }
 
-// Returns the HTTP request to send upstream, or the response that refuses it.
-func (h remoteHandler) handle(req *http.Request) (*http.Request, *http.Response) {
-	upstream, err := h.forward(req)
-	if err == nil {
-		return upstream, nil
+// Answers a refused request with its refusal, and has goproxy send any other
+// one upstream through roundTrip. Records the refusal.
+func (h remoteHandler) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
+	upstream, r := h.forward(req)
+	if r != nil {
+		h.logger.HTTPRefused(req, r.status, r.reason)
+		return req, r.response(req)
 	}
-	r := refusal{status: http.StatusBadGateway, reason: err.Error()}
-	errors.As(err, &r)
-	return req, r.response(req)
+	ctx.RoundTripper = goproxy.RoundTripperFunc(h.roundTrip)
+	return upstream, nil
+}
+
+// Sends the request upstream as goproxy does, and records the response's status
+// or the error.
+func (h remoteHandler) roundTrip(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+	resp, err := ctx.Proxy.Tr.RoundTrip(req)
+	if err != nil {
+		h.logger.HTTPFailed(req, err)
+		return nil, err
+	}
+	h.logger.HTTPForwarded(req, resp.StatusCode)
+	return resp, nil
 }
 
 // Asks for approval of the operations that an HTTP request to an API's host
 // runs (ADR 0019). Returns the HTTP request to send upstream. On a route with
 // auth, that is a copy that carries the upstream secret. A request to a host
-// that no API lists goes on as it came (ADR 0014). Errors with a refusal when
-// the request may not go upstream.
-func (h remoteHandler) forward(req *http.Request) (*http.Request, error) {
+// that no API lists goes on as it came (ADR 0014). Returns the refusal instead
+// when the request may not go upstream.
+func (h remoteHandler) forward(req *http.Request) (*http.Request, *refusal) {
 	host := approval.HTTPURL{URL: *req.URL}.HTTPHost()
 	api := h.byHost[host]
 	if api == nil {
 		return req, nil
 	}
 	if req.URL.Scheme != "https" {
-		return nil, refusal{status: http.StatusForbidden, reason: "an API's host takes only HTTPS"}
+		return nil, &refusal{status: http.StatusForbidden, reason: "an API's host takes only HTTPS"}
 	}
 	path, err := parseRequestPath(req.URL)
 	if err != nil {
-		return nil, refusal{status: http.StatusBadRequest, reason: err.Error()}
+		return nil, &refusal{status: http.StatusBadRequest, reason: err.Error()}
 	}
 	route, ok := api.route(host, path)
 	if !ok {
-		return nil, refusal{status: http.StatusForbidden, reason: "no route of " + string(api.Name) + " matches the request"}
+		return nil, &refusal{status: http.StatusForbidden, reason: "no route of " + string(api.Name) + " matches the request"}
 	}
 	var auth authorization
 	if route.Auth != NoAuth {
 		if auth, ok = route.Auth.parse(req.Header.Get("Authorization")); !ok || !h.secrets[api.Name].matches(auth.credential) {
-			return nil, refusal{status: http.StatusUnauthorized, reason: "the client secret is missing or wrong", challenge: route.Auth.challenge()}
+			return nil, &refusal{status: http.StatusUnauthorized, reason: "the client secret is missing or wrong", challenge: route.Auth.challenge()}
 		}
 	}
 	r, err := newHTTPRequest(req, path)
@@ -325,12 +339,12 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, error) {
 	switch {
 	case errors.As(err, &none):
 		h.refuse(r, api, none.draft)
-		return nil, refusal{status: http.StatusForbidden, reason: string(api.Name) + ": " + none.Error()}
+		return nil, &refusal{status: http.StatusForbidden, reason: string(api.Name) + ": " + none.Error()}
 	case err != nil:
-		return nil, refusal{status: http.StatusBadRequest, reason: err.Error()}
+		return nil, &refusal{status: http.StatusBadRequest, reason: err.Error()}
 	}
-	if err := h.approve(req.Context(), payloads); err != nil {
-		return nil, err
+	if refused := h.approve(req.Context(), payloads); refused != nil {
+		return nil, refused
 	}
 	if route.Auth == NoAuth {
 		return req, nil
@@ -338,19 +352,19 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, error) {
 	secret, err := h.backend.Read(req.Context(), api.secretAttributes())
 	if err != nil {
 		slog.Error("reading the upstream secret", "api", api.Name, "error", err)
-		return nil, refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
+		return nil, &refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
 	}
 	upstream := req.Clone(req.Context())
 	upstream.Header.Set("Authorization", auth.with(string(secret)))
 	return upstream, nil
 }
 
-// Asks for approval of each payload in turn. Errors with a refusal on the
-// first one that is not approved.
-func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) error {
+// Asks for approval of each payload in turn. Returns the refusal of the first
+// one that is not approved, or nil.
+func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) *refusal {
 	for _, payload := range payloads {
 		if _, err := h.manager.RequireApproval(ctx, h.info(payload)); err != nil {
-			return refusal{status: http.StatusForbidden, reason: err.Error()}
+			return &refusal{status: http.StatusForbidden, reason: err.Error()}
 		}
 	}
 	return nil
@@ -406,8 +420,6 @@ type refusal struct {
 	// The WWW-Authenticate value that asks the client to authenticate, or empty.
 	challenge string
 }
-
-func (r refusal) Error() string { return r.reason }
 
 func (r refusal) response(req *http.Request) *http.Response {
 	resp := goproxy.NewResponse(req, goproxy.ContentTypeText, r.status, "secrets-dispatcher: "+r.reason+"\n")

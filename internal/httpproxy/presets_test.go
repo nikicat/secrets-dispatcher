@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,8 +23,7 @@ import (
 // TestPresetsAreValidConfigs in internal/config checks that the preset loads.
 func loadPreset(t *testing.T, name string) (APIConfig, []approval.ConfigRule) {
 	t.Helper()
-	data, err := os.ReadFile("../../docs/presets/" + name + ".yaml")
-	require.NoError(t, err)
+	data := readPreset(t, name)
 	var preset struct {
 		Serve struct {
 			APIs  APIConfigs            `yaml:"http_apis"`
@@ -35,6 +35,14 @@ func loadPreset(t *testing.T, name string) (APIConfig, []approval.ConfigRule) {
 	require.NoError(t, dec.Decode(&preset))
 	require.Len(t, preset.Serve.APIs, 1)
 	return preset.Serve.APIs[0], approval.ResolveRules(preset.Serve.Rules)
+}
+
+// Returns the file of a preset in docs/presets.
+func readPreset(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile("../../docs/presets/" + name + ".yaml")
+	require.NoError(t, err)
+	return data
 }
 
 // A proxy that serves a preset, in front of an upstream server that stands for
@@ -150,6 +158,48 @@ func TestGitHubPreset(t *testing.T) {
 	} {
 		p.check(t, tc)
 	}
+}
+
+// Returns the operations of the API under the "# Reads" comment of the Slack
+// preset, up to the next comment.
+func slackReads(t *testing.T, api *API) []string {
+	t.Helper()
+	var preset struct {
+		Serve struct {
+			APIs []struct {
+				Operations []yaml.Node `yaml:"operations"`
+			} `yaml:"http_apis"`
+		} `yaml:"serve"`
+	}
+	require.NoError(t, yaml.Unmarshal(readPreset(t, "slack"), &preset))
+	var reads []string
+	inReads := false
+	for _, n := range preset.Serve.APIs[0].Operations {
+		if n.HeadComment != "" {
+			inReads = n.HeadComment == "# Reads"
+		}
+		if inReads {
+			var op Operation
+			require.NoError(t, n.Decode(&op))
+			reads = append(reads, string(api.operation(op.Name)))
+		}
+	}
+	return reads
+}
+
+// Every read that the Slack preset declares is in its rule slack-reads, and
+// nothing else is.
+func TestSlackReadsAreApproved(t *testing.T) {
+	api, rules := loadPreset(t, "slack")
+	i := slices.IndexFunc(rules, func(r approval.ConfigRule) bool { return r.Name == "slack-reads" })
+	require.GreaterOrEqual(t, i, 0, "rule slack-reads")
+	var approved []string
+	for _, g := range rules[i].Operation {
+		approved = append(approved, g.String())
+	}
+	declared := slackReads(t, &API{APIConfig: api})
+	require.NotEmpty(t, declared)
+	assert.ElementsMatch(t, declared, approved)
 }
 
 // Sends Slack API requests through the Slack preset and checks which operation

@@ -380,13 +380,33 @@ func TestFirstMatchingRouteDecides(t *testing.T) {
 		{"github.com", "/alice/x/git-upload-pack", Basic},
 		{"github.com", "/alice/x", NoAuth},
 	} {
-		r, ok := api.route(approval.NewHTTPHost(tc.host), tc.path)
+		r, ok := api.route(approval.NewHTTPHost(tc.host), mustPath(tc.path))
 		require.True(t, ok)
 		assert.Equal(t, tc.want, r.Auth, tc.host+tc.path)
 	}
 	api.Routes = api.Routes[:1]
-	_, ok := api.route(approval.NewHTTPHost("github.com"), "/")
+	_, ok := api.route(approval.NewHTTPHost("github.com"), mustPath("/"))
 	assert.False(t, ok)
+}
+
+// A route's glob and an operation's template both keep an escaped slash inside
+// its segment. A POST to /alice/x%2Fgraphql is not a GraphQL request.
+func TestRouteAndOperationSplitEscapedSlashAlike(t *testing.T) {
+	api := APIConfig{Hosts: hosts("github.com"), Routes: []Route{
+		{Path: approval.MustGlob("/*/*/info/refs"), Auth: Basic},
+		{Auth: NoAuth},
+	}}
+	path := mustPath("/alice/a%2Fb/info/refs")
+	r, ok := api.route(approval.NewHTTPHost("github.com"), path)
+	require.True(t, ok)
+	assert.Equal(t, Basic, r.Auth)
+
+	params, ok := pathTemplate("/{owner}/{repo}/info/refs").match(path)
+	require.True(t, ok)
+	assert.Equal(t, approval.Params{{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"a/b"}}}, params)
+
+	post := httpRequest{method: http.MethodPost, path: mustPath("/alice/x%2Fgraphql")}
+	assert.False(t, post.postsTo(graphQLPath))
 }
 
 // Returns a Bearer Authorization header value.

@@ -17,6 +17,7 @@ serve:
         - {name: repos.listForAuthenticatedUser, request: {method: GET, host: api.github.com, path: /user/repos}}
         - {name: repos.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}"}}
         - {name: repos.getBranchProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection"}}
+        - {name: repos.getRepoRulesets, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/rulesets"}}
         - {name: repos.listReleases, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}}
         - {name: repos.getLatestRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/latest"}}
         - {name: repos.getReleaseByTag, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/tags/{tag}"}}
@@ -60,6 +61,7 @@ serve:
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}
           show: [tag_name, name]
         - {name: repos.delete, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}"}}
+        - {name: git.deleteRef, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref}"}}
         - {name: actions.reRunWorkflow, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"}}
         - {name: actions.cancelWorkflowRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/cancel"}}
         - name: repos.createDeployKey

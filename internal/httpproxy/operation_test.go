@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -17,16 +18,53 @@ import (
 // each {name} segment as a parameter in the template's order.
 func TestPathTemplateMatches(t *testing.T) {
 	tmpl := pathTemplate("/repos/{owner}/{repo}/issues")
-	params, ok := tmpl.match("/repos/alice/x/issues")
+	params, ok := tmpl.match(mustPath("/repos/alice/x/issues"))
 	require.True(t, ok)
 	assert.Equal(t, approval.Params{{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"x"}}}, params)
 
-	for _, path := range []string{"/repos/alice/x", "/repos/alice/x/issues/1", "/repos/alice/x/pulls", "/repos//x/issues", "repos/alice/x/issues"} {
-		_, ok := tmpl.match(path)
+	for _, path := range []string{"/repos/alice/x", "/repos/alice/x/issues/1", "/repos/alice/x/pulls", "/repos//x/issues"} {
+		_, ok := tmpl.match(mustPath(path))
 		assert.False(t, ok, path)
 	}
-	_, ok = pathTemplate("/").match("/")
+	_, ok = pathTemplate("/").match(mustPath("/"))
 	assert.True(t, ok)
+}
+
+// A request's path must start with a slash.
+func TestParseRequestPathRejectsRelative(t *testing.T) {
+	_, err := parseRequestPath(&url.URL{Path: "repos/alice"})
+	assert.ErrorContains(t, err, "does not start with /")
+}
+
+// Returns the request path of the escaped path, and panics when it does not
+// parse.
+func mustPath(escaped string) requestPath {
+	u, err := url.Parse(escaped)
+	if err != nil {
+		panic(err)
+	}
+	p, err := parseRequestPath(u)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+// Pins ADR 0019's path parameter. An escaped slash stays inside it, and a
+// plain slash still splits segments.
+func TestPathTemplateMatchesEscapedSlash(t *testing.T) {
+	tmpl := pathTemplate("/repos/{owner}/{repo}/git/refs/{ref}")
+	params, ok := tmpl.match(mustPath("/repos/alice/x/git/refs/heads%2Ffix%2Fy"))
+	require.True(t, ok)
+	assert.Equal(t, approval.Params{{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"x"}}, {Name: "ref", Values: []string{"heads/fix/y"}}}, params)
+
+	_, ok = tmpl.match(mustPath("/repos/alice/x/git/refs/heads/fix"))
+	assert.False(t, ok)
+}
+
+// A raw brace beside an escaped slash keeps the slash inside its segment.
+func TestRequestPathKeepsRawPath(t *testing.T) {
+	assert.Equal(t, requestPath{"x", "{n}", "heads/fix"}, mustPath("/x/{n}/heads%2Ffix"))
 }
 
 // A path template fails to load unless it starts with a slash and each brace
@@ -37,6 +75,7 @@ func TestPathTemplateRejects(t *testing.T) {
 		"/repos/x{owner}":        "must be a whole {name}",
 		"/repos/{owner}/{owner}": "appears twice",
 		"/repos/{1owner}":        "invalid parameter name",
+		"/repos/bad%zz":          "invalid URL escape",
 	} {
 		var tmpl PathTemplate
 		assert.ErrorContains(t, tmpl.UnmarshalText([]byte(text)), want, text)
@@ -58,24 +97,26 @@ func mustOperations(text string) []Operation {
 func run(t *testing.T, ops []Operation, method, target, contentType, body string) ([]invocation, error) {
 	set, err := protocolsOf(ops)
 	require.NoError(t, err)
+	return set.invocations(testRequest(t, method, target, contentType, body))
+}
+
+// Returns the HTTP request as forward builds it.
+func testRequest(t *testing.T, method, target, contentType, body string) httpRequest {
 	req, err := http.NewRequest(method, target, strings.NewReader(body))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", contentType)
-	r, err := newHTTPRequest(req)
+	path, err := parseRequestPath(req.URL)
 	require.NoError(t, err)
-	return set.invocations(r)
+	r, err := newHTTPRequest(req, path)
+	require.NoError(t, err)
+	return r
 }
 
 // A JSON body is compacted and a form becomes an object; other bodies have no
 // JSON.
 func TestHTTPRequestJSON(t *testing.T) {
 	asJSON := func(contentType, body string) json.RawMessage {
-		req, err := http.NewRequest("POST", "https://api.github.com/", strings.NewReader(body))
-		require.NoError(t, err)
-		req.Header.Set("Content-Type", contentType)
-		r, err := newHTTPRequest(req)
-		require.NoError(t, err)
-		return r.json()
+		return testRequest(t, "POST", "https://api.github.com/", contentType, body).json()
 	}
 	assert.JSONEq(t, `{"a":"1","b":["2","3"]}`, string(asJSON("application/x-www-form-urlencoded", "a=1&b=2&b=3")))
 	assert.Equal(t, `{"query":"q"}`, string(asJSON("application/json; charset=utf-8", `{ "query": "q" }`)))
@@ -113,6 +154,19 @@ func TestFirstMatchingOperationDecides(t *testing.T) {
 	assert.Equal(t, approval.OperationName("user.repos"), invs[0].op.Name)
 	_, err = run(t, ops, "GET", "https://github.com/user", "", "")
 	assert.ErrorAs(t, err, &noOperationError{})
+}
+
+// The draft for a request with an escaped slash loads as config and matches
+// that request.
+func TestDraftMatchesEscapedSlash(t *testing.T) {
+	const url = "https://api.github.com/repos/alice/x/git/refs/heads%2Ffix%2Fy"
+	_, err := run(t, nil, "DELETE", url, "", "")
+	var none noOperationError
+	require.ErrorAs(t, err, &none)
+	out, err := yaml.Marshal([]Operation{none.draft})
+	require.NoError(t, err)
+	_, err = run(t, mustOperations(string(out)), "DELETE", url, "", "")
+	assert.NoError(t, err)
 }
 
 // The config spells each operation back as it read it.

@@ -34,6 +34,11 @@ all.
       request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}
   ```
 
+- **A path parameter is one segment, unescaped.** A `{name}` segment matches
+  one segment of the request's escaped path, and the parameter holds that
+  segment unescaped. A git ref that a client sends as `heads%2Ffix%2Fy` is
+  then one parameter, `heads/fix/y`. This is how an operation at
+  `/repos/{owner}/{repo}/git/refs/{ref}` names a whole ref.
 - **The protocol decoders feed operations, not rules.** The GraphQL decoder
   gives the operation type and the root fields that a document selects. A
   document that selects several root fields is one operation per root field.

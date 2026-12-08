@@ -64,13 +64,14 @@ func (p HostPattern) in(hosts []approval.HTTPHost) bool {
 // A set of requests to an API that authenticate the same way (ADR 0014).
 type Route struct {
 	Host HostPattern `yaml:"host,omitempty"`
-	// Matched against the URL's path. The zero glob matches every path.
+	// An escaped slash stays inside its segment (ADR 0014). The zero glob
+	// matches every path.
 	Path approval.Glob `yaml:"path,omitempty"`
 	Auth AuthScheme    `yaml:"auth"`
 }
 
-func (r Route) matches(host approval.HTTPHost, path string) bool {
-	return r.Host.admits(host) && r.Path.Admits(path)
+func (r Route) matches(host approval.HTTPHost, path requestPath) bool {
+	return r.Host.admits(host) && r.Path.Admits(path.String())
 }
 
 // An API as the config declares it. An API is declared, not coded (ADR 0014).
@@ -119,7 +120,7 @@ func (c APIConfig) Validate() error {
 }
 
 // Returns the route that decides a request to the host and path, or false.
-func (c APIConfig) route(host approval.HTTPHost, path string) (Route, bool) {
+func (c APIConfig) route(host approval.HTTPHost, path requestPath) (Route, bool) {
 	i := slices.IndexFunc(c.Routes, func(r Route) bool { return r.matches(host, path) })
 	if i < 0 {
 		return Route{}, false
@@ -301,7 +302,11 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, error) {
 	if req.URL.Scheme != "https" {
 		return nil, refusal{status: http.StatusForbidden, reason: "an API's host takes only HTTPS"}
 	}
-	route, ok := api.route(host, req.URL.Path)
+	path, err := parseRequestPath(req.URL)
+	if err != nil {
+		return nil, refusal{status: http.StatusBadRequest, reason: err.Error()}
+	}
+	route, ok := api.route(host, path)
 	if !ok {
 		return nil, refusal{status: http.StatusForbidden, reason: "no route of " + string(api.Name) + " matches the request"}
 	}
@@ -311,7 +316,7 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, error) {
 			return nil, refusal{status: http.StatusUnauthorized, reason: "the client secret is missing or wrong", challenge: route.Auth.challenge()}
 		}
 	}
-	r, err := newHTTPRequest(req)
+	r, err := newHTTPRequest(req, path)
 	var payloads []approval.HTTPRequestPayload
 	if err == nil {
 		payloads, err = api.payloads(r)

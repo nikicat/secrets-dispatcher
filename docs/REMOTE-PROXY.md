@@ -132,6 +132,9 @@ To revoke it, delete its item and restart the daemon, which makes a new one.
 Each HTTP request is named by the first of its API's operations that it
 matches ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)). A
 path segment written `{name}` is a parameter and matches one whole segment. A
+slash that the client escapes as `%2F` stays inside the parameter, and the
+parameter holds the unescaped value. So `/repos/{owner}/{repo}/git/refs/{ref}`
+matches a ref such as `heads/fix/y`. A
 POST to a path that ends in `/graphql`, `/git-upload-pack` or
 `/git-receive-pack` matches only operations with a `graphql` or `git` key. If
 its GraphQL document or its push commands do not parse, the proxy refuses it

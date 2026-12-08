@@ -19,14 +19,15 @@ import (
 type httpRequest struct {
 	method approval.HTTPMethod
 	url    approval.HTTPURL
+	path   requestPath
 	header http.Header
 	body   []byte
 }
 
 // Returns the HTTP request with its whole body. It reads req's body and puts it
-// back, so that req can still be sent. Errors when the method does not parse
-// or the body cannot be read.
-func newHTTPRequest(req *http.Request) (httpRequest, error) {
+// back, so that req can still be sent. The path is req's URL path, parsed.
+// Errors when the method does not parse or the body cannot be read.
+func newHTTPRequest(req *http.Request, path requestPath) (httpRequest, error) {
 	var method approval.HTTPMethod
 	if err := method.UnmarshalText([]byte(req.Method)); err != nil {
 		return httpRequest{}, err
@@ -38,7 +39,7 @@ func newHTTPRequest(req *http.Request) (httpRequest, error) {
 		return httpRequest{}, fmt.Errorf("reading the body: %w", err)
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
-	return httpRequest{method, approval.HTTPURL{URL: *req.URL}, req.Header, body}, nil
+	return httpRequest{method, approval.HTTPURL{URL: *req.URL}, path, req.Header, body}, nil
 }
 
 // Returns the approval payload of the HTTP request with its method and URL.
@@ -99,7 +100,7 @@ func (r httpRequest) decodedBody() (io.Reader, error) {
 
 // Checks whether the HTTP request is a POST to a path that ends in the suffix.
 func (r httpRequest) postsTo(suffix string) bool {
-	return r.method == http.MethodPost && strings.HasSuffix(r.url.Path, suffix)
+	return r.method == http.MethodPost && strings.HasSuffix(r.path.String(), suffix)
 }
 
 // A thing that an HTTP request's host and path select, such as an operation.
@@ -234,7 +235,7 @@ func (e noOperationError) Error() string {
 // value is of the type that the protocol's add decodes, and it marshals without
 // an error.
 func (r httpRequest) noOperation(what string, key protocolKey, value any) noOperationError {
-	draft := Operation{Name: draftName, URL: urlPattern{Host: HostPattern{r.url.HTTPHost()}, Path: literalPath(r.url.Path)}, protocol: key}
+	draft := Operation{Name: draftName, URL: urlPattern{Host: HostPattern{r.url.HTTPHost()}, Path: literalPath(r.path)}, protocol: key}
 	_ = draft.pattern.Encode(value)
 	return noOperationError{what, draft}
 }

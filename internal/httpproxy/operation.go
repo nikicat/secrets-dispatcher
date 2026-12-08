@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -40,7 +41,7 @@ func (u urlPattern) at(r httpRequest) (approval.Params, bool) {
 	if u.Path.IsZero() {
 		return nil, true
 	}
-	return u.Path.match(r.url.Path)
+	return u.Path.match(r.path)
 }
 
 // The keys of an operation's request that every protocol has.
@@ -127,7 +128,9 @@ func (o Operation) shown(body json.RawMessage) approval.ShownFields {
 }
 
 // A URL path whose {name} segments are an operation's parameters, such as
-// /repos/{owner}/{repo} (ADR 0019). A parameter matches one whole segment.
+// /repos/{owner}/{repo}. A parameter is one segment of the escaped path and
+// holds it unescaped, so a git ref sent as heads%2Ffix%2Fy is one parameter
+// (ADR 0019).
 type PathTemplate struct {
 	text     string
 	segments []pathSegment
@@ -153,20 +156,64 @@ func (p paramSegment) match(part string, params approval.Params) (approval.Param
 	return append(params, approval.Param{Name: approval.ParamName(p), Values: []string{part}}), part != ""
 }
 
-// Returns the parts of a path between its slashes, past a leading one. Callers
-// that require the leading slash check it themselves.
-func pathParts(path string) []string {
-	return strings.Split(strings.TrimPrefix(path, "/"), "/")
+// Returns the parts of a path between its slashes. Errors when the path does
+// not start with a slash.
+func pathParts(path string) ([]string, error) {
+	rest, ok := strings.CutPrefix(path, "/")
+	if !ok {
+		return nil, fmt.Errorf("path %q does not start with /", path)
+	}
+	return strings.Split(rest, "/"), nil
 }
 
-// Returns the template that matches only the path. A part of the path that
-// looks like a {name} stays a literal.
-func literalPath(path string) PathTemplate {
-	t := PathTemplate{text: path}
-	for _, part := range pathParts(path) {
-		t.segments = append(t.segments, literalSegment(part))
+// A request's URL path as its segments, each unescaped. An escaped slash stays
+// inside its segment (ADR 0019).
+type requestPath []string
+
+// Returns the URL's path, split as the client escaped it. Errors when the path
+// does not start with a slash.
+func parseRequestPath(u *url.URL) (requestPath, error) {
+	escaped := u.EscapedPath()
+	// EscapedPath ignores a RawPath that holds a character such as { and
+	// escapes Path, which has lost its escaped slashes.
+	if path, err := url.PathUnescape(u.RawPath); err == nil && path == u.Path {
+		escaped = u.RawPath
 	}
-	return t
+	parts, err := pathParts(escaped)
+	if err != nil {
+		return nil, err
+	}
+	p := requestPath(parts)
+	for i, segment := range p {
+		if p[i], err = url.PathUnescape(segment); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
+}
+
+// Returns the path with each segment unescaped, except that a slash inside a
+// segment stays %2F.
+func (p requestPath) String() string {
+	var b strings.Builder
+	for _, segment := range p {
+		b.WriteByte('/')
+		b.WriteString(strings.ReplaceAll(segment, "/", "%2F"))
+	}
+	return b.String()
+}
+
+// Returns the template that matches only the path. A segment that looks like a
+// {name} stays a literal.
+func literalPath(p requestPath) PathTemplate {
+	var text strings.Builder
+	var segments []pathSegment
+	for _, segment := range p {
+		text.WriteByte('/')
+		text.WriteString(url.PathEscape(segment))
+		segments = append(segments, literalSegment(segment))
+	}
+	return PathTemplate{text: text.String(), segments: segments}
 }
 
 func (t PathTemplate) IsZero() bool                 { return t.text == "" }
@@ -174,19 +221,25 @@ func (t PathTemplate) String() string               { return t.text }
 func (t PathTemplate) MarshalText() ([]byte, error) { return []byte(t.text), nil }
 
 // Errors when the text does not start with a slash, when a segment holds a
-// brace but is not one {name}, or when two parameters share a name.
+// brace but is not one {name} or holds a bad escape, or when two parameters
+// share a name.
 func (t *PathTemplate) UnmarshalText(text []byte) error {
 	s := string(text)
-	if !strings.HasPrefix(s, "/") {
-		return fmt.Errorf("path %q does not start with /", s)
+	parts, err := pathParts(s)
+	if err != nil {
+		return err
 	}
 	var segments []pathSegment
-	for _, part := range pathParts(s) {
+	for _, part := range parts {
 		if !strings.HasPrefix(part, "{") || !strings.HasSuffix(part, "}") {
 			if strings.ContainsAny(part, "{}") {
 				return fmt.Errorf("path %q: segment %q must be a whole {name}", s, part)
 			}
-			segments = append(segments, literalSegment(part))
+			literal, err := url.PathUnescape(part)
+			if err != nil {
+				return fmt.Errorf("path %q: %w", s, err)
+			}
+			segments = append(segments, literalSegment(literal))
 			continue
 		}
 		var name approval.ParamName
@@ -202,17 +255,16 @@ func (t *PathTemplate) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Returns the parameters of the path, in the template's order, or false when
-// the template does not match it.
-func (t PathTemplate) match(path string) (approval.Params, bool) {
-	parts := pathParts(path)
-	if !strings.HasPrefix(path, "/") || len(parts) != len(t.segments) {
+// Returns the path's parameters, in the template's order, or false when the
+// template does not match it.
+func (t PathTemplate) match(p requestPath) (approval.Params, bool) {
+	if len(p) != len(t.segments) {
 		return nil, false
 	}
 	var params approval.Params
 	for i, seg := range t.segments {
 		var ok bool
-		if params, ok = seg.match(parts[i], params); !ok {
+		if params, ok = seg.match(p[i], params); !ok {
 			return nil, false
 		}
 	}

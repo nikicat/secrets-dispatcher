@@ -41,6 +41,7 @@ Secret Service to the requests it lets through.**
   an `Authorization` scheme (Bearer, `token` or Basic), or none. A route's
   path is a glob in which `**` also matches across slashes, so one route, such
   as `/alice/repo.git/**`, covers a repository's whole git smart-HTTP tree.
+  An escaped slash (`%2F`) stays inside its segment, as in an operation's path.
   Trust rules take the same globs. The first route that matches a request
   decides it, and a request to an API's host that no route matches is refused.
   Paths of one host can thus take different schemes, or none.

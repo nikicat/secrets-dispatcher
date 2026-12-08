@@ -249,13 +249,16 @@ func (apis apis) caCertificates() http.Handler {
 	mux := http.NewServeMux()
 	for _, a := range apis {
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.CA.Leaf.Raw})
-		mux.HandleFunc("GET /ca/"+string(a.Name)+".pem", func(w http.ResponseWriter, _ *http.Request) {
+		mux.HandleFunc("GET "+caPath(a.Name), func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", pemType)
 			w.Write(cert) //nolint:errcheck // the remote sees a short body
 		})
 	}
 	return mux
 }
+
+// Returns the path at which the proxy serves the API's CA certificate.
+func caPath(api approval.HTTPAPIName) string { return "/ca/" + string(api) + ".pem" }
 
 // Returns a map from each host to the API it belongs to.
 func (apis apis) byHost() map[approval.HTTPHost]*API {

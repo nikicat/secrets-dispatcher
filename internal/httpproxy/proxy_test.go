@@ -79,13 +79,20 @@ func upstream(t *testing.T) (*httptest.Server, chan seen) {
 func proxied(t *testing.T, srv *httptest.Server, host string, mgr *approval.Manager) *http.Client {
 	api := githubAPI()
 	api.Hosts = hosts(host)
-	return serveProxy(t, srv, api, mgr, nil)
+	return serveProxy(t, srv, api, mgr, nil).client
 }
 
-// Starts the proxy for the API in front of srv and returns a client that sends
-// through it and trusts the API's CA and srv's certificate. A non-nil setup
-// changes the proxy before it serves.
-func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval.Manager, setup func(*Proxy)) *http.Client {
+// A proxy that a test serves.
+type testProxy struct {
+	url *url.URL
+	// Sends through the proxy, and trusts the API's CA and the upstream's
+	// certificate.
+	client *http.Client
+}
+
+// Starts the proxy for the API in front of srv. A non-nil setup changes the
+// proxy before it serves.
+func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval.Manager, setup func(*Proxy)) testProxy {
 	upstreamRoots := x509.NewCertPool()
 	upstreamRoots.AddCert(srv.Certificate())
 	backend := &fakeBackend{items: map[string][]byte{
@@ -109,11 +116,12 @@ func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval
 
 	clientRoots := upstreamRoots.Clone()
 	clientRoots.AddCert(px.apis[0].CA.Leaf)
-	proxyURL, _ := url.Parse(p.URL)
-	return &http.Client{Transport: &http.Transport{
+	proxyURL, err := url.Parse(p.URL)
+	require.NoError(t, err)
+	return testProxy{url: proxyURL, client: &http.Client{Transport: &http.Transport{
 		Proxy:           http.ProxyURL(proxyURL),
 		TLSClientConfig: &tls.Config{RootCAs: clientRoots},
-	}, Timeout: 10 * time.Second}
+	}, Timeout: 10 * time.Second}}
 }
 
 // Waits for one request to be pending and returns it. Fails the test without
@@ -123,6 +131,16 @@ func waitPending(t *testing.T, mgr *approval.Manager) (approval.Pending, bool) {
 		return approval.Pending{}, false
 	}
 	return mgr.Pending()[0], true
+}
+
+// Answers the next request that waits for the user, with Manager.Approve or
+// Manager.Deny. Returns at once, so call it before the request is sent.
+func answerNext(t *testing.T, mgr *approval.Manager, answer func(*approval.Manager, approval.RequestID) error) {
+	go func() {
+		if p, ok := waitPending(t, mgr); ok {
+			assert.NoError(t, answer(mgr, p.ID))
+		}
+	}()
 }
 
 func send(t *testing.T, c *http.Client, req *http.Request) (int, string) {
@@ -180,7 +198,7 @@ func TestWrongClientSecretIsUnauthorized(t *testing.T) {
 	mgr := approvingReads()
 	c := proxied(t, srv, "127.0.0.1", mgr)
 
-	for _, auth := range []string{"", bearer("sdp_bob"), "token " + string(clientSecret), basic("alice", string(clientSecret))} {
+	for _, auth := range []string{"", bearer("sdp_bob"), tokenHeader(string(clientSecret)), basic("alice", string(clientSecret))} {
 		req := newRequest(t, "GET", srv.URL+"/api/user")
 		if auth != "" {
 			req.Header.Set("Authorization", auth)
@@ -376,6 +394,11 @@ func bearer(credential string) string {
 	return "Bearer " + credential
 }
 
+// Returns the Authorization header value that gh sends.
+func tokenHeader(credential string) string {
+	return "token " + credential
+}
+
 // Returns a Basic Authorization header value.
 func basic(user, password string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
@@ -521,12 +544,12 @@ func TestProxyServesEachAPICA(t *testing.T) {
 	p := httptest.NewServer(h)
 	t.Cleanup(p.Close)
 
-	status, body := send(t, p.Client(), newRequest(t, "GET", p.URL+"/ca/github.pem"))
+	status, body := send(t, p.Client(), newRequest(t, "GET", p.URL+caPath("github")))
 	require.Equal(t, http.StatusOK, status)
 	block, _ := pem.Decode([]byte(body))
 	require.NotNil(t, block)
 	assert.Equal(t, px.apis[0].CA.Leaf.Raw, block.Bytes)
-	status, _ = send(t, p.Client(), newRequest(t, "GET", p.URL+"/ca/slack.pem"))
+	status, _ = send(t, p.Client(), newRequest(t, "GET", p.URL+caPath("slack")))
 	assert.Equal(t, http.StatusNotFound, status)
 }
 

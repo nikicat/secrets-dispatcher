@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -39,23 +40,33 @@ func loadPreset(t *testing.T, name string) (APIConfig, []approval.ConfigRule) {
 // A proxy that serves a preset, in front of an upstream server that stands for
 // every host of the preset's API.
 type presetProxy struct {
-	client *http.Client
-	mgr    *approval.Manager
-	got    chan seen
+	testProxy
+	mgr *approval.Manager
+	// What the upstream received. It is nil unless startPreset made the proxy.
+	got chan seen
 }
 
-// Starts the proxy for the preset in docs/presets with the given name.
+// Starts the proxy as servePreset does, in front of an upstream that records
+// each request in got.
 func startPreset(t *testing.T, name string) presetProxy {
-	api, rules := loadPreset(t, name)
 	srv, got := upstream(t)
+	p := servePreset(t, name, srv)
+	p.got = got
+	return p
+}
+
+// Starts the proxy for the preset in docs/presets with the given name, in
+// front of srv.
+func servePreset(t *testing.T, name string, srv *httptest.Server) presetProxy {
+	api, rules := loadPreset(t, name)
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Rules: rules, Timeout: 10 * time.Second})
-	c := serveProxy(t, srv, api, mgr, func(px *Proxy) {
+	p := serveProxy(t, srv, api, mgr, func(px *Proxy) {
 		px.transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
 		}
 		px.transport.TLSClientConfig.ServerName = "example.com" // in srv's certificate
 	})
-	return presetProxy{client: c, mgr: mgr, got: got}
+	return presetProxy{testProxy: p, mgr: mgr}
 }
 
 // What a preset does with a request.
@@ -95,11 +106,7 @@ func (p presetProxy) check(t *testing.T, tc presetCase) {
 		req.Header.Set("Content-Type", tc.contentType)
 	}
 	if tc.want == waits {
-		go func() {
-			if pending, ok := waitPending(t, p.mgr); ok {
-				assert.NoError(t, p.mgr.Deny(pending.ID))
-			}
-		}()
+		answerNext(t, p.mgr, (*approval.Manager).Deny)
 	}
 	status, _ := send(t, p.client, req)
 
@@ -120,7 +127,7 @@ func (p presetProxy) check(t *testing.T, tc presetCase) {
 // operation each runs and whether it passes, waits or is denied.
 func TestGitHubPreset(t *testing.T) {
 	p := startPreset(t, "github")
-	tokenAuth := "token " + string(clientSecret)
+	tokenAuth := tokenHeader(string(clientSecret))
 	gitAuth := basic("x-access-token", string(clientSecret))
 	push := command(zeroHash, hashA, "refs/heads/main\x00report-status") + "0000PACK..."
 	for _, tc := range []presetCase{

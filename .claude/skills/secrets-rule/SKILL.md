@@ -1,6 +1,6 @@
 ---
 name: secrets-rule
-description: Create, modify, or manage secrets-dispatcher rules. TRIGGER when the user wants to "block", "deny", "allow", "approve", or "ignore" an application or process from accessing secrets, mentions suspicious or unwanted Secret Service requests, asks to add/edit/remove rules in secrets-dispatcher config, or says "add rule" / "trust rule". DO NOT TRIGGER for secrets-dispatcher Go source code development, config schema changes, or general coding tasks.
+description: Create, modify, or manage secrets-dispatcher rules. TRIGGER when the user wants to "block", "deny", "allow", "approve", or "ignore" an application or process from accessing secrets, mentions suspicious or unwanted Secret Service requests, asks why the HTTP proxy refused a request or how to declare its operation, asks to add/edit/remove rules in secrets-dispatcher config, or says "add rule" / "trust rule". DO NOT TRIGGER for secrets-dispatcher Go source code development, config schema changes, or general coding tasks.
 argument-hint: "<description or request-id-prefix>"
 ---
 
@@ -101,6 +101,15 @@ After writing, ask the user:
 > ```
 
 Only run the restart if the user confirms.
+
+## A Refused HTTP Request
+
+The HTTP proxy refuses a request that runs none of the operations of the request's API, without asking the user (ADR 0019). It records the request in history with resolution `refused`. The daemon shows a desktop notification for it, and clicking the notification opens the entry in the web UI. The entry's `request.data.draft` holds YAML to fill in. Its `api` names the API. Its `operation` is an entry for that API's `operations` under `serve.http_apis`, and its `rule` is an approve rule for `serve.rules`. The operation's name is the placeholder `TODO`, and the rule names it `<api>.TODO`. A request that no route matches is refused too, but with no notification and no draft.
+
+1. Find out what the request does, from any source: the URL and method, the API's published specs (OpenAPI descriptions, GraphQL schemas), its docs, and the client that sent it.
+2. Name the operation as the API's existing operations are named, such as `issues.comment`. In the path, turn each segment that varies, such as an owner or a number, into a `{name}` parameter. A GraphQL operation needs no path.
+3. Decide with the user whether a rule approves the operation, a rule denies it, or there is no rule. With no rule, the operation is asked about each time it runs. Narrow a rule with `params` where that helps.
+4. Write the operation under the API's `operations`, and the rule only if the user chose one. In the rule, replace `TODO` with the operation's new name. The draft is indented with 2 spaces, so re-indent it to match the config. Step 5 says where the rule goes and how the config is indented. Then go on with Step 6 and Step 7.
 
 ## Config Format Reference
 

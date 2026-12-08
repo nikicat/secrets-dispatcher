@@ -158,8 +158,14 @@ serve:
 ```
 
 On a route with auth, a request without the right client secret gets 401
-unasked. A request that no route matches, or that is none of the API's
-operations, is refused unasked. Requests to other
-hosts pass through the proxy unasked. After you change an API's hosts and
-restart the daemon, it makes a new CA for that API, so run step 3 on the server
-again.
+unasked. A request that no route matches is refused unasked, with no
+notification. A request that runs none of the API's operations is refused
+unasked too ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)).
+For such a request, the daemon also shows a desktop notification, and clicking
+it opens the request's entry in the web UI's history. The entry drafts the
+operation to declare and a rule that approves it. The operation's name is the
+placeholder `TODO`, and the rule names it `<api>.TODO`. The `secrets-rule`
+skill, a Claude Code skill in this repo (`.claude/skills/secrets-rule`), can
+find out what the request does and fill in the draft. Requests to other hosts
+pass through the proxy unasked. After you change an API's hosts and restart the
+daemon, it makes a new CA for that API, so run step 3 on the server again.

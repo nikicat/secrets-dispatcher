@@ -458,6 +458,12 @@ func ruleError(err error, rule string) error {
 	return fmt.Errorf("%w: %s", err, rule)
 }
 
+// Records the request in History as refused unasked, and tells observers that
+// it ended (ADR 0019).
+func (m *Manager) Refuse(info RequestInfo) {
+	m.record(ResolutionRefused, info)
+}
+
 // Records in History a request that was settled without waiting for the user,
 // and tells observers that it ended.
 func (m *Manager) record(res Resolution, info RequestInfo) {

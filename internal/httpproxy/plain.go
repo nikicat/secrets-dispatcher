@@ -40,9 +40,9 @@ func (p *plainProtocol) add(o Operation) error {
 // Returns what the HTTP request runs, among the operations of its method.
 // Claims every HTTP request, since plain is the fallback.
 func (p *plainProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
-	o, params, ok := firstOperation(p.ops, r, func(o plainOperation) bool { return string(o.method) == r.Method })
+	o, params, ok := firstOperation(p.ops, r, func(o plainOperation) bool { return o.method == r.method })
 	if !ok {
-		return nil, true, noOperationError{what: r.Method, path: r.URL.Path}
+		return nil, true, r.noOperation(string(r.method), plainKey, r.method)
 	}
 	return []invocation{{o.Operation, params, o.shown(r.json())}}, true, nil
 }

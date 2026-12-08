@@ -405,6 +405,18 @@
   });
 </script>
 
+{#snippet historyCard(entry: HistoryEntry, count?: number)}
+  <HistoryEntryCard
+    {entry}
+    {count}
+    {tick}
+    {madeRules}
+    {formatTime}
+    {toggleTimeFormat}
+    onAutoApprove={handleAutoApprove}
+  />
+{/snippet}
+
 <div class="app-layout" class:sidebar-open={sidebarOpen}>
   <!-- Sidebar overlay for mobile -->
   {#if sidebarOpen && !focusRequestId}
@@ -670,12 +682,20 @@
       {:else if focusRequestId}
         <!-- Single-request mode: opened from desktop notification -->
         {@const focusedRequest = requests.find((r) => r.id === focusRequestId)}
+        <!-- A refused request was never pending. Its history entry shows what to declare for it (ADR 0019). -->
+        {@const refusedEntry = history.find(
+          (e) => e.request.id === focusRequestId && e.resolution === "refused",
+        )}
         {#if focusedRequest}
           <RequestCard
             request={focusedRequest}
             onAction={handleAction}
             {autoApproveDurationSeconds}
           />
+        {:else if refusedEntry}
+          <ul class="history-list">
+            {@render historyCard(refusedEntry)}
+          </ul>
         {:else if focusRequestGone}
           <div class="empty-state">
             <p>Request is no longer pending</p>
@@ -712,15 +732,7 @@
             {#if historyOpen}
               <ul class="history-list">
                 {#each groupedHistory as group (group.entry.request.id + group.entry.resolved_at)}
-                  <HistoryEntryCard
-                    entry={group.entry}
-                    count={group.count}
-                    {tick}
-                    {madeRules}
-                    {formatTime}
-                    {toggleTimeFormat}
-                    onAutoApprove={handleAutoApprove}
-                  />
+                  {@render historyCard(group.entry, group.count)}
                 {/each}
               </ul>
             {/if}
@@ -760,15 +772,7 @@
             {#if historyOpen}
               <ul class="history-list">
                 {#each groupedHistory as group (group.entry.request.id + group.entry.resolved_at)}
-                  <HistoryEntryCard
-                    entry={group.entry}
-                    count={group.count}
-                    {tick}
-                    {madeRules}
-                    {formatTime}
-                    {toggleTimeFormat}
-                    onAutoApprove={handleAutoApprove}
-                  />
+                  {@render historyCard(group.entry, group.count)}
                 {/each}
               </ul>
             {/if}

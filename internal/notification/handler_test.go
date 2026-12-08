@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -163,6 +164,14 @@ func secretRequest(id approval.RequestID) *approval.Request {
 		ID:      id,
 		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "Secret"}}},
 	}
+}
+
+// Tells the handler that the proxy refused an HTTP request unasked (ADR 0019).
+func refuse(h *Handler, id approval.RequestID) {
+	req := &approval.Request{ID: id, Payload: approval.HTTPRequestPayload{
+		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"), Draft: &approval.HTTPDraft{},
+	}}
+	h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionRefused})
 }
 
 func TestHandler_RequestCreated(t *testing.T) {
@@ -529,6 +538,71 @@ func TestHandler_ListenActions_DefaultOpensURL(t *testing.T) {
 	assert.Equal(t, "http://127.0.0.1:8484/?request=action-default-1", opened)
 	assert.Empty(t, approver.approved, "default action should not approve")
 	assert.Empty(t, approver.denied, "default action should not deny")
+}
+
+func TestHandler_RefusedRequestNotifies(t *testing.T) {
+	h, mock, _ := newTestHandler()
+	var opened string
+	h.openURL = func(u string) error { opened = u; return nil }
+
+	refuse(h, "refused-1")
+
+	msg := mock.onlyNotify(t)
+	assert.Equal(t, "Request refused", msg.Summary)
+	assert.Contains(t, msg.Body, "GET https://api.github.com/user")
+	assert.Equal(t, []Button{openButton}, msg.Buttons)
+	runAction(h, "refused-1", actionDefault)
+	assert.Equal(t, "http://127.0.0.1:8484/?request=refused-1", opened)
+}
+
+func TestHandler_RefusalReplacesPrevious(t *testing.T) {
+	h, mock, _ := newTestHandler()
+
+	for _, id := range []approval.RequestID{"refused-1", "refused-2", "refused-3"} {
+		refuse(h, id)
+	}
+
+	assert.Equal(t, 3, mock.notifyCount())
+	assert.Equal(t, []NotificationID{1, 2}, mock.closed)
+	_, shown := notificationOf(h, "refused-3")
+	assert.True(t, shown)
+}
+
+// A Notifier whose first Notify call waits for release.
+type blockingNotifier struct {
+	*mockNotifier
+	blocked atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingNotifier) Notify(msg Message) (NotificationID, error) {
+	if b.blocked.CompareAndSwap(false, true) {
+		close(b.entered)
+		<-b.release
+	}
+	return b.mockNotifier.Notify(msg)
+}
+
+func TestHandler_ConcurrentRefusalsLeaveOne(t *testing.T) {
+	h, mock, _ := newTestHandler()
+	blocking := &blockingNotifier{mockNotifier: mock, entered: make(chan struct{}), release: make(chan struct{})}
+	h.notifier = blocking
+	done := make(chan struct{})
+	go func() {
+		refuse(h, "refused-1")
+		close(done)
+	}()
+	<-blocking.entered
+	refuse(h, "refused-2")
+	close(blocking.release)
+	<-done
+
+	_, shown1 := notificationOf(h, "refused-1")
+	_, shown2 := notificationOf(h, "refused-2")
+	assert.True(t, shown1, "the refusal tracked last stays")
+	assert.False(t, shown2, "the refusal tracked first is closed")
+	assert.Equal(t, []NotificationID{1}, mock.closed)
 }
 
 func TestHandler_ListenActions_UnknownNotification(t *testing.T) {

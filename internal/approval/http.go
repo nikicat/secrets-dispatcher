@@ -93,44 +93,71 @@ type ShownField struct {
 
 type ShownFields []ShownField
 
-// One operation that an HTTP request runs, as its approval shows it (ADR 0019).
+// One operation that an HTTP request runs, as its approval shows it. An HTTP
+// request that runs none of its API's operations is refused unasked, and its
+// payload carries a Draft instead of an operation (ADR 0019).
 type HTTPRequestPayload struct {
 	// The API's name, a dot, and the name that the API gives the operation, such
-	// as github.issues.comment (ADR 0020).
+	// as github.issues.comment (ADR 0020). Empty when Draft is set.
 	Op OperationName `json:"operation"`
 	// The path template's parameters come first, in its order.
 	Parameters Params      `json:"params,omitempty"`
 	Shown      ShownFields `json:"shown,omitempty"`
 	Method     HTTPMethod  `json:"method"`
 	URL        HTTPURL     `json:"url"`
+	Draft      *HTTPDraft  `json:"draft,omitempty"`
 }
+
+// The operation and the rule that the user can add to the config to let
+// through an HTTP request that runs none of its API's operations (ADR 0019).
+// Each names the operation with a placeholder that the user replaces.
+type HTTPDraft struct {
+	// The API whose operations the operation goes under.
+	API       HTTPAPIName `json:"api"`
+	Operation ConfigYAML  `json:"operation"`
+	Rule      ConfigYAML  `json:"rule"`
+}
+
+// YAML text that the user can paste into the config.
+type ConfigYAML string
 
 func (HTTPRequestPayload) Type() RequestType          { return RequestTypeHTTP }
 func (p HTTPRequestPayload) Operation() OperationName { return p.Op }
 
 func (p HTTPRequestPayload) Params() Params { return p.Parameters }
 
-// Returns the operation and its parameters.
+// Returns the operation and its parameters, or the HTTP method and URL when the
+// request runs no operation.
 func (p HTTPRequestPayload) Summary() string {
+	if p.runsNoOperation() {
+		return p.requestLine()
+	}
 	if len(p.Parameters) == 0 {
 		return string(p.Op)
 	}
 	return string(p.Op) + " " + p.Parameters.String()
 }
 
-// Returns the operation, a line per parameter and per shown field, and the
-// request's method and URL.
 func (p HTTPRequestPayload) Description() string {
 	var d description
-	d.field("Operation", string(p.Op))
+	if !p.runsNoOperation() {
+		d.field("Operation", string(p.Op))
+	}
 	for _, param := range p.Parameters {
 		d.field(string(param.Name), strings.Join(param.Values, ", "))
 	}
 	for _, f := range p.Shown {
 		d.json(string(f.Path), f.Value)
 	}
-	d.field("Request", string(p.Method)+" "+p.URL.String())
+	d.field("Request", p.requestLine())
 	return d.text()
+}
+
+func (p HTTPRequestPayload) runsNoOperation() bool { return p.Draft != nil }
+
+// Returns the HTTP method, a space and the URL.
+func (p HTTPRequestPayload) requestLine() string {
+	return string(p.Method) + " " + p.URL.String()
 }
 
 // Writes the JSON indented under the label, or nothing when it is empty.

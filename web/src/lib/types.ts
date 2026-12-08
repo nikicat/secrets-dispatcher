@@ -169,14 +169,30 @@ export interface ShownField {
 // The fields that an operation's approval shows (approval.ShownFields).
 export type ShownFields = ShownField[];
 
-// One operation that an HTTP request runs, as its approval shows it
-// (approval.HTTPRequestPayload, ADR 0019).
+// One operation that an HTTP request runs, as its approval shows it, or a
+// refused HTTP request that runs none (approval.HTTPRequestPayload, ADR 0019).
 export interface HTTPRequestPayload {
   operation: OperationName;
   params?: Params;
   shown?: ShownFields;
   method: HTTPMethod;
   url: HTTPURL;
+  draft?: HTTPDraft;
+}
+
+// Names an API that the HTTP proxy serves, such as github
+// (approval.HTTPAPIName).
+export type HTTPAPIName = string;
+
+// YAML text to paste into the config (approval.ConfigYAML).
+export type ConfigYAML = string;
+
+// The operation and the rule to declare for a refused HTTP request
+// (approval.HTTPDraft, ADR 0019).
+export interface HTTPDraft {
+  api: HTTPAPIName;
+  operation: ConfigYAML;
+  rule: ConfigYAML;
 }
 
 export interface SSHSignPayload {
@@ -261,8 +277,15 @@ export interface ErrorResponse {
 
 export type AuthState = "checking" | "authenticated" | "unauthenticated";
 
+// How a request ended (approval.Resolution).
 export type Resolution =
-  "approved" | "denied" | "expired" | "cancelled" | "auto_approved" | "ignored";
+  | "approved"
+  | "denied"
+  | "expired"
+  | "cancelled"
+  | "auto_approved"
+  | "ignored"
+  | "refused";
 
 // The resolutions that a request_resolved message reports.
 export type ResolvedResult = Extract<

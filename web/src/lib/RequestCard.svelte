@@ -589,18 +589,6 @@
     cursor: pointer;
   }
 
-  .text-block {
-    margin-top: 8px;
-    padding: 8px 12px;
-    background-color: var(--color-bg);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    font-size: 12px;
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
-    white-space: pre-wrap;
-    color: var(--color-text-muted);
-  }
-
   .changed-files {
     margin-bottom: 12px;
   }

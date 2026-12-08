@@ -44,7 +44,7 @@ func TestGitPushIsDecoded(t *testing.T) {
 	zw.Write([]byte(body)) //nolint:errcheck // a bytes.Buffer
 	require.NoError(t, zw.Close())
 	encoded := func(coding string) httpRequest {
-		return httpRequest{Request: &http.Request{Header: http.Header{"Content-Encoding": {coding}}}, body: zipped.Bytes()}
+		return httpRequest{header: http.Header{"Content-Encoding": {coding}}, body: zipped.Bytes()}
 	}
 	got, err = readPush(encoded("gzip"))
 	require.NoError(t, err)

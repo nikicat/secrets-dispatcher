@@ -19,7 +19,8 @@ type Payload interface {
 	// Returns plain text, which may span several lines, that describes the
 	// request in full (ADR 0016).
 	Description() string
-	// Returns the operation that the request performs (ADR 0020).
+	// Returns the operation that the request performs (ADR 0020). Empty for an
+	// HTTP request that runs no operation (ADR 0019).
 	Operation() OperationName
 	// Returns the values of the operation's parameters that rules match
 	// (ADR 0020).

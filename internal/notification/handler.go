@@ -36,9 +36,11 @@ type Handler struct {
 	notificationDelay time.Duration
 	openURL           func(string) error
 
-	mu      sync.Mutex
-	shown   shownNotifications
-	pending *delaygroup.Group[approval.RequestID] // notifications waiting for the grace period
+	mu    sync.Mutex
+	shown shownNotifications
+	// The request whose refusal notification is on screen.
+	lastRefused approval.RequestID
+	pending     *delaygroup.Group[approval.RequestID] // notifications waiting for the grace period
 }
 
 var _ approval.Observer = (*Handler)(nil)
@@ -185,11 +187,31 @@ func (h *Handler) RequestCreated(p approval.Pending) {
 }
 
 func (h *Handler) RequestEnded(entry approval.HistoryEntry) {
-	if entry.Resolution == approval.ResolutionCancelled {
+	switch entry.Resolution {
+	case approval.ResolutionCancelled:
 		h.handleCancelled(entry.Request)
+	case approval.ResolutionRefused:
+		h.handleRefused(entry.Request)
+	default:
+		h.handleResolved(entry.Request.ID)
+	}
+}
+
+// Shows a desktop notification that the request was refused unasked (ADR
+// 0019). It closes the previous refusal's notification, so only one refusal is
+// on screen.
+func (h *Handler) handleRefused(req *approval.Request) {
+	id, err := h.notifier.Notify(Message{Summary: "Request refused", Body: h.formatBody(req), Icon: "dialog-error", Buttons: []Button{openButton}})
+	if err != nil {
+		slog.Error("failed to send the refusal notification", "error", err, "request_id", req.ID)
 		return
 	}
-	h.handleResolved(entry.Request.ID)
+	h.mu.Lock()
+	prev := h.lastRefused
+	h.lastRefused = req.ID
+	h.shown.track(req.ID, id)
+	h.mu.Unlock()
+	h.closeFor(prev)
 }
 
 // Returns the title and the icon of a request's notification.
@@ -229,7 +251,7 @@ func formatDurationShort(d time.Duration) string {
 }
 
 func (h *Handler) approvalButtons(req *approval.Request) []Button {
-	buttons := []Button{{actionDefault, ""}, {actionApprove, "Approve"}}
+	buttons := []Button{openButton, {actionApprove, "Approve"}}
 	if req.AutoApprovable() {
 		buttons = append(buttons, Button{actionApproveAndAutoApprove, "Approve " + h.autoApproveLabel})
 	}

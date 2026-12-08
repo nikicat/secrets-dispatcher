@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/elazarl/goproxy"
+	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -315,7 +316,7 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, error) {
 	var none noOperationError
 	switch {
 	case errors.As(err, &none):
-		// ponytail: refused unasked; T390d8 adds the notification and the draft.
+		h.refuse(r, api, none.draft)
 		return nil, refusal{status: http.StatusForbidden, reason: string(api.Name) + ": " + none.Error()}
 	case err != nil:
 		return nil, refusal{status: http.StatusBadRequest, reason: err.Error()}
@@ -340,12 +341,55 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, error) {
 // first one that is not approved.
 func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) error {
 	for _, payload := range payloads {
-		info := approval.RequestInfo{Payload: payload, SenderInfo: approval.SenderInfo{Client: h.client}}
-		if _, err := h.manager.RequireApproval(ctx, info); err != nil {
+		if _, err := h.manager.RequireApproval(ctx, h.info(payload)); err != nil {
 			return refusal{status: http.StatusForbidden, reason: err.Error()}
 		}
 	}
 	return nil
+}
+
+// Returns the payload as a request from the remote's client (ADR 0014).
+func (h remoteHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo {
+	return approval.RequestInfo{Payload: p, SenderInfo: approval.SenderInfo{Client: h.client}}
+}
+
+// Records in History that the HTTP request is refused unasked, with a draft
+// that declares it (ADR 0019).
+func (h remoteHandler) refuse(r httpRequest, api *API, op Operation) {
+	payload := r.payload()
+	payload.Draft = api.draft(h.client, op)
+	h.manager.Refuse(h.info(payload))
+}
+
+// Returns the draft that declares the operation and a rule that approves it
+// for the client.
+func (a *API) draft(client approval.ClientName, op Operation) *approval.HTTPDraft {
+	rule := approval.Rule{
+		Action:    approval.RuleApprove,
+		Client:    approval.MustGlob(string(client)),
+		Operation: approval.Globs{approval.MustGlob(string(a.operation(op.Name)))},
+	}
+	return &approval.HTTPDraft{
+		API:       a.Name,
+		Operation: configYAML([]Operation{op}),
+		Rule:      configYAML([]approval.Rule{rule}),
+	}
+}
+
+// Returns the name that rules match for the API's operation, such as
+// github.issues.comment.
+func (a *API) operation(name approval.OperationName) approval.OperationName {
+	return approval.OperationName(string(a.Name) + "." + string(name))
+}
+
+// Returns the value as YAML with two-space indents, as config.yaml.example
+// writes it. The value marshals without an error.
+func configYAML(v any) approval.ConfigYAML {
+	var b strings.Builder
+	e := yaml.NewEncoder(&b)
+	e.SetIndent(2)
+	_ = e.Encode(v)
+	return approval.ConfigYAML(b.String())
 }
 
 type refusal struct {
@@ -375,13 +419,10 @@ func (a *API) payloads(r httpRequest) ([]approval.HTTPRequestPayload, error) {
 	}
 	payloads := make([]approval.HTTPRequestPayload, len(invs))
 	for i, inv := range invs {
-		payloads[i] = approval.HTTPRequestPayload{
-			Op:         approval.OperationName(string(a.Name) + "." + string(inv.op.Name)),
-			Parameters: inv.params,
-			Shown:      inv.shown,
-			Method:     approval.HTTPMethod(r.Method),
-			URL:        approval.HTTPURL{URL: *r.URL},
-		}
+		payloads[i] = r.payload()
+		payloads[i].Op = a.operation(inv.op.Name)
+		payloads[i].Parameters = inv.params
+		payloads[i].Shown = inv.shown
 	}
 	return payloads, nil
 }

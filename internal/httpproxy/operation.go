@@ -34,13 +34,13 @@ type urlPattern struct {
 // Returns the path's parameters when the pattern matches the HTTP request's
 // host and path, or false.
 func (u urlPattern) at(r httpRequest) (approval.Params, bool) {
-	if !u.Host.admits(r.host) {
+	if !u.Host.admits(r.url.HTTPHost()) {
 		return nil, false
 	}
 	if u.Path.IsZero() {
 		return nil, true
 	}
-	return u.Path.match(r.URL.Path)
+	return u.Path.match(r.url.Path)
 }
 
 // The keys of an operation's request that every protocol has.
@@ -153,6 +153,22 @@ func (p paramSegment) match(part string, params approval.Params) (approval.Param
 	return append(params, approval.Param{Name: approval.ParamName(p), Values: []string{part}}), part != ""
 }
 
+// Returns the parts of a path between its slashes, past a leading one. Callers
+// that require the leading slash check it themselves.
+func pathParts(path string) []string {
+	return strings.Split(strings.TrimPrefix(path, "/"), "/")
+}
+
+// Returns the template that matches only the path. A part of the path that
+// looks like a {name} stays a literal.
+func literalPath(path string) PathTemplate {
+	t := PathTemplate{text: path}
+	for _, part := range pathParts(path) {
+		t.segments = append(t.segments, literalSegment(part))
+	}
+	return t
+}
+
 func (t PathTemplate) IsZero() bool                 { return t.text == "" }
 func (t PathTemplate) String() string               { return t.text }
 func (t PathTemplate) MarshalText() ([]byte, error) { return []byte(t.text), nil }
@@ -165,7 +181,7 @@ func (t *PathTemplate) UnmarshalText(text []byte) error {
 		return fmt.Errorf("path %q does not start with /", s)
 	}
 	var segments []pathSegment
-	for part := range strings.SplitSeq(s[1:], "/") {
+	for _, part := range pathParts(s) {
 		if !strings.HasPrefix(part, "{") || !strings.HasSuffix(part, "}") {
 			if strings.ContainsAny(part, "{}") {
 				return fmt.Errorf("path %q: segment %q must be a whole {name}", s, part)
@@ -189,7 +205,7 @@ func (t *PathTemplate) UnmarshalText(text []byte) error {
 // Returns the parameters of the path, in the template's order, or false when
 // the template does not match it.
 func (t PathTemplate) match(path string) (approval.Params, bool) {
-	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	parts := pathParts(path)
 	if !strings.HasPrefix(path, "/") || len(parts) != len(t.segments) {
 		return nil, false
 	}

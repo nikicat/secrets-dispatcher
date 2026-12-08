@@ -2445,6 +2445,44 @@ export const clientDisconnected: WSMessage = {
   }
 };
 
+export const historyEntryRefused: WSMessage = {
+  "type": "history_entry",
+  "history_entry": {
+    "request": {
+      "id": "req-refused",
+      "created_at": "2026-11-21T12:00:00Z",
+      "type": "http_request",
+      "requester": {
+        "type": "remote",
+        "name": "laptop",
+        "connection_pid": 7
+      },
+      "summary": "GET https://api.github.com/user",
+      "description": "Request: GET https://api.github.com/user",
+      "data": {
+        "operation": "",
+        "method": "GET",
+        "url": "https://api.github.com/user",
+        "draft": {
+          "api": "github",
+          "operation": "- name: TODO\n  request:\n    host: api.github.com\n    method: GET\n    path: /user\n",
+          "rule": "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n"
+        }
+      },
+      "choices": [
+        {
+          "id": "approve"
+        },
+        {
+          "id": "deny"
+        }
+      ]
+    },
+    "resolution": "refused",
+    "resolved_at": "2026-11-21T12:00:00Z"
+  }
+};
+
 export const requestApproved: WSMessage = {
   "type": "request_resolved",
   "id": "req-0",

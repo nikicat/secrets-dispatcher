@@ -94,11 +94,14 @@ const (
 	ResolutionCancelled    Resolution = "cancelled"
 	ResolutionAutoApproved Resolution = "auto_approved"
 	ResolutionIgnored      Resolution = "ignored"
+	// A request refused unasked, since no rule or user can decide it
+	// (ADR 0019).
+	ResolutionRefused Resolution = "refused"
 )
 
 var resolutions = []Resolution{
 	ResolutionApproved, ResolutionDenied, ResolutionExpired,
-	ResolutionCancelled, ResolutionAutoApproved, ResolutionIgnored,
+	ResolutionCancelled, ResolutionAutoApproved, ResolutionIgnored, ResolutionRefused,
 }
 
 // Checks whether the request was approved, by the user or by a rule.

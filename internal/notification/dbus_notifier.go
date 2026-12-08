@@ -67,6 +67,10 @@ type Button struct {
 	Label string
 }
 
+// The button behind a click on the notification body, which opens the request
+// in the web UI. The default action has no label.
+var openButton = Button{actionDefault, ""}
+
 // An ActionInvoked signal for a notification we sent.
 type Action struct {
 	NotificationID NotificationID

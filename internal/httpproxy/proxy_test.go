@@ -229,8 +229,13 @@ func TestGraphQLAsksPerRootField(t *testing.T) {
 	assert.Empty(t, got)
 
 	history := mgr.History()
-	require.Len(t, history, 3, "one request asks once per root field")
-	payload := history[2].Request.Payload.(approval.HTTPRequestPayload) // the oldest
+	require.Len(t, history, 4, "one request asks once per root field, and the refused one is recorded")
+	refused := history[0].Request.Payload.(approval.HTTPRequestPayload)
+	op := loadDraft(t, refused.Draft)
+	var spec graphQLSpec
+	require.NoError(t, op.pattern.Decode(&spec))
+	assert.Equal(t, graphQLSpec{graphQLMutation: approval.MustGlob("deleteRepository")}, spec)
+	payload := history[3].Request.Payload.(approval.HTTPRequestPayload) // the oldest
 	assert.Equal(t, approval.OperationName("github.comment"), payload.Op)
 	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, payload.Shown)
 }
@@ -246,8 +251,25 @@ func TestUnroutedRequestIsRefused(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+// Loads the draft as the config does, and checks that its operation is valid
+// for the API that the tests proxy and that its rule approves github.TODO.
+// Returns the operation.
+func loadDraft(t *testing.T, d *approval.HTTPDraft) Operation {
+	t.Helper()
+	require.NotNil(t, d)
+	var ops []Operation
+	require.NoError(t, yaml.Unmarshal([]byte(d.Operation), &ops))
+	require.Len(t, ops, 1)
+	require.NoError(t, ops[0].validate(hosts("127.0.0.1")))
+	var rules []approval.ConfigRule
+	require.NoError(t, yaml.Unmarshal([]byte(d.Rule), &rules))
+	require.Len(t, rules, 1)
+	assert.Equal(t, approval.Globs{approval.MustGlob("github.TODO")}, rules[0].Operation)
+	return ops[0]
+}
+
 // An authenticated request that is no operation of the API is refused, and
-// nobody is asked (ADR 0019).
+// nobody is asked (ADR 0019). Its draft loads as config.
 func TestUnknownOperationIsRefused(t *testing.T) {
 	srv, got := upstream(t)
 	mgr := approvingReads()
@@ -259,7 +281,30 @@ func TestUnknownOperationIsRefused(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, status)
 	assert.Contains(t, body, "github: no operation matches")
 	assert.Empty(t, got)
-	assert.Empty(t, mgr.History())
+	history := mgr.History()
+	require.Len(t, history, 1)
+	assert.Equal(t, approval.ResolutionRefused, history[0].Resolution)
+	payload := history[0].Request.Payload.(approval.HTTPRequestPayload)
+	assert.Equal(t, &approval.HTTPDraft{
+		API:       "github",
+		Operation: "- name: TODO\n  request:\n    host: 127.0.0.1\n    method: GET\n    path: /api/unknown\n",
+		Rule:      "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n",
+	}, payload.Draft)
+	op := loadDraft(t, payload.Draft)
+	var method approval.HTTPMethod
+	require.NoError(t, op.pattern.Decode(&method))
+	assert.Equal(t, approval.HTTPMethod("GET"), method)
+
+	req = newRequest(t, "POST", srv.URL+"/repo.git/git-upload-pack")
+	req.SetBasicAuth("x-access-token", string(clientSecret))
+	status, _ = send(t, c, req)
+	assert.Equal(t, http.StatusForbidden, status)
+	history = mgr.History()
+	require.Len(t, history, 2)
+	op = loadDraft(t, history[0].Request.Payload.(approval.HTTPRequestPayload).Draft)
+	var service gitService
+	require.NoError(t, op.pattern.Decode(&service))
+	assert.Equal(t, gitFetchService, service)
 }
 
 // Parses the client's Authorization value only in the route's scheme, and

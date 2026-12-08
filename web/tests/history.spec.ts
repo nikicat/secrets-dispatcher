@@ -229,3 +229,36 @@ test.describe("Auto-Approved History Collapsing", () => {
     await expect(page.locator(".history-count")).toHaveText("×2");
   });
 });
+
+// A refused HTTP request shows the operation and the rule to declare for it,
+// in the history and in focus mode (ADR 0019).
+test("a refused HTTP request shows what to declare", async ({ page }) => {
+  await backend.openWithHistory(page, [
+    historyEntry("refused", {
+      id: "refused-1",
+      type: "http_request",
+      data: {
+        operation: "",
+        method: "GET",
+        url: "https://api.github.com/user",
+        draft: {
+          api: "github",
+          operation: "- name: TODO\n  request:\n    host: api.github.com\n",
+          rule: "- action: approve\n  client: remote:laptop\n",
+        },
+      },
+      summary: "GET https://api.github.com/user",
+    }),
+  ]);
+
+  await expect(page.locator(".history-resolution")).toHaveText("refused");
+  await page.getByText("Declare the operation").click();
+  await expect(page.locator(".draft h4").first()).toContainText("github");
+  const yaml = page.locator(".draft-yaml");
+  await expect(yaml.nth(0)).toContainText("host: api.github.com");
+  await expect(yaml.nth(1)).toContainText("client: remote:laptop");
+
+  // The link that a notification opens shows the request alone.
+  await page.goto(`${backend.url}/?request=refused-1`);
+  await expect(page.getByText("Declare the operation")).toBeVisible();
+});

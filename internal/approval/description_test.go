@@ -71,6 +71,14 @@ func TestDescription(t *testing.T) {
 				"Request: POST https://api.github.com/repos/alice/x/issues/12/comments",
 		},
 		{
+			name: "an HTTP request that runs no operation",
+			payload: HTTPRequestPayload{
+				Method: "DELETE", URL: HTTPURLForTest("https://api.github.com/repos/alice/x"),
+				Draft: &HTTPDraft{Operation: "op", Rule: "rule"},
+			},
+			want: "Request: DELETE https://api.github.com/repos/alice/x",
+		},
+		{
 			name:    "a search for attributes",
 			payload: SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}},
 			want:    "Attributes:\n  service: gh",
@@ -155,4 +163,13 @@ func TestHTTPSummary(t *testing.T) {
 		{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"x"}},
 	}}
 	assert.Equal(t, "github.repos.get owner=alice repo=x", p.Summary())
+}
+
+// An HTTP request that runs no operation is summed up by its method and URL.
+func TestHTTPSummaryRunsNoOperation(t *testing.T) {
+	p := HTTPRequestPayload{
+		Method: "DELETE", URL: HTTPURLForTest("https://api.github.com/repos/alice/x"),
+		Draft: &HTTPDraft{Operation: "op", Rule: "rule"},
+	}
+	assert.Equal(t, "DELETE https://api.github.com/repos/alice/x", p.Summary())
 }

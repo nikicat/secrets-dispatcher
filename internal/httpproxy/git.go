@@ -60,7 +60,7 @@ func (p *gitProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
 	}
 	o, params, ok := firstOperation(p.ops, r, func(o gitOperation) bool { return o.service == service })
 	if !ok {
-		return nil, true, noOperationError{what: "git " + string(service), path: r.URL.Path}
+		return nil, true, r.noOperation("git "+string(service), gitKey, service)
 	}
 	return []invocation{{o.Operation, append(params, pushParams...), shown}}, true, nil
 }

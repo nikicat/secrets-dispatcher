@@ -17,14 +17,20 @@ import (
 
 // An HTTP request to an API's host, with its whole body.
 type httpRequest struct {
-	*http.Request
-	host approval.HTTPHost
-	body []byte
+	method approval.HTTPMethod
+	url    approval.HTTPURL
+	header http.Header
+	body   []byte
 }
 
 // Returns the HTTP request with its whole body. It reads req's body and puts it
-// back, so that req can still be sent. Errors when the body cannot be read.
+// back, so that req can still be sent. Errors when the method does not parse
+// or the body cannot be read.
 func newHTTPRequest(req *http.Request) (httpRequest, error) {
+	var method approval.HTTPMethod
+	if err := method.UnmarshalText([]byte(req.Method)); err != nil {
+		return httpRequest{}, err
+	}
 	// ponytail: buffers the whole body, as ADR 0014 accepts; cap it if a push
 	// outgrows memory.
 	body, err := io.ReadAll(req.Body)
@@ -32,7 +38,12 @@ func newHTTPRequest(req *http.Request) (httpRequest, error) {
 		return httpRequest{}, fmt.Errorf("reading the body: %w", err)
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
-	return httpRequest{req, approval.HTTPURL{URL: *req.URL}.HTTPHost(), body}, nil
+	return httpRequest{method, approval.HTTPURL{URL: *req.URL}, req.Header, body}, nil
+}
+
+// Returns the approval payload of the HTTP request with its method and URL.
+func (r httpRequest) payload() approval.HTTPRequestPayload {
+	return approval.HTTPRequestPayload{Method: r.method, URL: r.url}
 }
 
 // Returns the body as JSON: a JSON body compacted, form fields as an object.
@@ -41,7 +52,7 @@ func (r httpRequest) json() json.RawMessage {
 	if len(r.body) == 0 {
 		return nil
 	}
-	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	mediaType, _, _ := mime.ParseMediaType(r.header.Get("Content-Type"))
 	switch {
 	case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
 		var b bytes.Buffer
@@ -72,7 +83,7 @@ func (r httpRequest) json() json.RawMessage {
 // other than gzip, or the gzip header does not parse.
 func (r httpRequest) decodedBody() (io.Reader, error) {
 	body := bytes.NewReader(r.body)
-	switch coding := r.Header.Get("Content-Encoding"); coding {
+	switch coding := r.header.Get("Content-Encoding"); coding {
 	case "":
 		return body, nil
 	case "gzip":
@@ -88,7 +99,7 @@ func (r httpRequest) decodedBody() (io.Reader, error) {
 
 // Checks whether the HTTP request is a POST to a path that ends in the suffix.
 func (r httpRequest) postsTo(suffix string) bool {
-	return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, suffix)
+	return r.method == http.MethodPost && strings.HasSuffix(r.url.Path, suffix)
 }
 
 // A thing that an HTTP request's host and path select, such as an operation.
@@ -209,10 +220,27 @@ type noOperationError struct {
 	// The HTTP request in words, without its path, such as "GraphQL mutation
 	// addComment".
 	what string
-	path string
+	// The operation to declare for the HTTP request (ADR 0019), named
+	// draftName.
+	draft Operation
 }
 
-func (e noOperationError) Error() string { return "no operation matches " + e.what + " " + e.path }
+func (e noOperationError) Error() string {
+	return "no operation matches " + e.what + " " + e.draft.URL.Path.String()
+}
+
+// Returns the noOperationError for the HTTP request. Its draft declares the
+// request's host and path, and the value that the protocol's key takes. The
+// value is of the type that the protocol's add decodes, and it marshals without
+// an error.
+func (r httpRequest) noOperation(what string, key protocolKey, value any) noOperationError {
+	draft := Operation{Name: draftName, URL: urlPattern{Host: HostPattern{r.url.HTTPHost()}, Path: literalPath(r.url.Path)}, protocol: key}
+	_ = draft.pattern.Encode(value)
+	return noOperationError{what, draft}
+}
+
+// The name of a drafted operation, which the user replaces.
+const draftName approval.OperationName = "TODO"
 
 // Returns the text as one of the valid values. Errors when it is none of them,
 // naming the valid values in sorted order.

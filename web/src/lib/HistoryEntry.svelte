@@ -1,5 +1,9 @@
 <script lang="ts">
-  import type { HistoryEntry as HistoryEntryType, MadeRule } from "./types";
+  import type {
+    HistoryEntry as HistoryEntryType,
+    MadeRule,
+    Resolution,
+  } from "./types";
   import ProcessChain from "./ProcessChain.svelte";
   import PropsTable, { type Rows } from "./PropsTable.svelte";
   import {
@@ -30,20 +34,15 @@
     onAutoApprove,
   }: Props = $props();
 
-  function resolutionClass(resolution: string): string {
-    switch (resolution) {
-      case "approved":
-        return "resolution-approved";
-      case "denied":
-        return "resolution-denied";
-      case "auto_approved":
-        return "resolution-auto-approved";
-      case "ignored":
-        return "resolution-ignored";
-      default:
-        return "resolution-other";
-    }
-  }
+  const resolutionClasses: Record<Resolution, string> = {
+    approved: "resolution-approved",
+    denied: "resolution-denied",
+    refused: "resolution-denied",
+    auto_approved: "resolution-auto-approved",
+    ignored: "resolution-ignored",
+    expired: "resolution-other",
+    cancelled: "resolution-other",
+  };
 
   type Attributes = Record<string, string>;
 
@@ -74,7 +73,7 @@
       <span class="history-type history-type--{entry.request.type}">
         {typeLabel(entry.request.type)}
       </span>
-      <span class="history-resolution {resolutionClass(entry.resolution)}"
+      <span class="history-resolution {resolutionClasses[entry.resolution]}"
         >{entry.resolution}</span
       >
       {#if count > 1}
@@ -96,6 +95,20 @@
     />
   </div>
   <PropsTable {rows} />
+  {#if request.type === "http_request" && request.data.draft}
+    <details class="draft">
+      <summary>Declare the operation</summary>
+      <h4>
+        Under <code>serve.http_apis</code> ›
+        <code>{request.data.draft.api}</code>
+        ›
+        <code>operations</code>
+      </h4>
+      <pre class="text-block draft-yaml">{request.data.draft.operation}</pre>
+      <h4>Under <code>serve.rules</code></h4>
+      <pre class="text-block draft-yaml">{request.data.draft.rule}</pre>
+    </details>
+  {/if}
   {#if entry.resolution === "cancelled" && autoApproveRule(request)}
     <button
       class="btn-auto-approve"
@@ -170,6 +183,16 @@
   .resolution-approved {
     color: var(--color-success);
     background-color: rgba(34, 197, 94, 0.1);
+  }
+
+  .draft h4 {
+    margin: 8px 0 4px;
+    font-size: 12px;
+  }
+
+  .draft-yaml {
+    margin: 0;
+    color: inherit;
   }
 
   .resolution-denied {

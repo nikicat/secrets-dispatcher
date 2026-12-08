@@ -141,8 +141,7 @@ export type OperationName = string;
 // Names a parameter of an operation (approval.ParamName).
 export type ParamName = string;
 
-// A body field as the names on the way to it, joined by dots
-// (approval.FieldPath).
+// Names a field that an approval shows (approval.FieldPath).
 export type FieldPath = string;
 
 // A parameter of an operation and its values (approval.Param).
@@ -151,51 +150,33 @@ export interface Param {
   values: string[];
 }
 
-// A body field that an operation's approval shows (approval.ShownField).
+// The parameters of an operation (approval.Params).
+export type Params = Param[];
+
+// An HTTP method, such as GET (approval.HTTPMethod).
+export type HTTPMethod = string;
+
+// A URL, as its text (approval.HTTPURL).
+export type HTTPURL = string;
+
+// A field that an operation's approval shows, with its value
+// (approval.ShownField).
 export interface ShownField {
   path: FieldPath;
   value: unknown;
 }
 
-// An HTTP request as the operation that it is (approval.HTTPRequestPayload,
-// ADR 0019).
+// The fields that an operation's approval shows (approval.ShownFields).
+export type ShownFields = ShownField[];
+
+// One operation that an HTTP request runs, as its approval shows it
+// (approval.HTTPRequestPayload, ADR 0019).
 export interface HTTPRequestPayload {
-  // The API's name, a dot, and the operation's name in the API.
   operation: OperationName;
-  // The path parameters.
-  params?: Param[];
-  shown?: ShownField[];
-  method: string;
-  url: string;
-  decoded?: DecodedBody;
-}
-
-// What a protocol decoder read in a request's body (approval.DecodedBody).
-export type DecodedBody =
-  | { type: "graphql"; data: GraphQLOperation }
-  | { type: "git_push"; data: GitRefUpdate[] };
-
-export type GraphQLOperationType = "query" | "mutation" | "subscription";
-
-// The name that a GraphQL document gives an operation
-// (approval.GraphQLOperationName).
-export type GraphQLOperationName = string;
-
-// The operation that a GraphQL request runs (approval.GraphQLOperation).
-export interface GraphQLOperation {
-  type: GraphQLOperationType;
-  name?: GraphQLOperationName;
-  variables?: unknown;
-}
-
-// The full name of a git ref, such as refs/heads/main (approval.GitRefName).
-export type GitRefName = string;
-
-// One ref that a git push updates (approval.GitRefUpdate).
-export interface GitRefUpdate {
-  ref: GitRefName;
-  old: ObjectHash;
-  new: ObjectHash;
+  params?: Params;
+  shown?: ShownFields;
+  method: HTTPMethod;
+  url: HTTPURL;
 }
 
 export interface SSHSignPayload {

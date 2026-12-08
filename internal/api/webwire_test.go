@@ -103,15 +103,17 @@ func goldenValues() []goldenValue {
 		approval.SignInfoForTest("repo", approval.SignedObject("object 8754a964a0ce1b6c5f7a88202174955bdcd58a98\ntype commit\ntag v1.0.0\ntagger Alice <a@x> 1700000000 +0000\n\nRelease v1.0.0\n")),
 		approval.SignInfoForTest("repo", approval.SignedObject("certificate version 0.1\npusher Alice <a@x> 1700000000 +0000\npushee https://example.com/repo.git\nnonce 1700000000-abc\n\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\n")),
 		approval.HTTPRequestPayload{
-			Op: "slack.chat.postMessage", Shown: []approval.ShownField{{Path: "channel", Value: []byte(`"C1"`)}, {Path: "text", Value: []byte(`"hi"`)}},
+			Op: "slack.chat.postMessage", Shown: approval.ShownFields{{Path: "channel", Value: []byte(`"C1"`)}, {Path: "text", Value: []byte(`"hi"`)}},
 			Method: "POST", URL: approval.HTTPURLForTest("https://slack.com/api/chat.postMessage"),
 		},
-		approval.HTTPRequestPayload{Op: "github.graphql", Method: "POST", URL: approval.HTTPURLForTest("https://api.github.com/graphql"),
-			Decoded: approval.GraphQLOperation{Type: approval.GraphQLMutation, Name: "AddComment", Variables: []byte(`{"body":"hi"}`)}},
 		approval.HTTPRequestPayload{
-			Op: "github.git.push", PathParams: approval.Params{{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"repo"}}},
+			Op: "github.git.push",
+			Parameters: approval.Params{
+				{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"repo"}}, {Name: approval.ParamRef, Values: []string{"refs/heads/main"}},
+			},
+			Shown:  approval.ShownFields{{Path: "ref updates", Value: []byte(`[{"ref":"refs/heads/main","old":"0000000000000000000000000000000000000000","new":"8754a964a0ce1b6c5f7a88202174955bdcd58a98"}]`)}},
 			Method: "POST", URL: approval.HTTPURLForTest("https://github.com/alice/repo.git/git-receive-pack"),
-			Decoded: approval.GitPush{{Ref: "refs/heads/main", Old: "0000000000000000000000000000000000000000", New: "8754a964a0ce1b6c5f7a88202174955bdcd58a98"}}},
+		},
 	}
 	senders := []approval.SenderInfo{local, sshAgent, remote}
 

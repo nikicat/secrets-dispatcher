@@ -28,14 +28,18 @@ type Keeper interface {
 	Store(ctx context.Context, props dbustypes.ItemProperties, value []byte, contentType string) error
 }
 
-func (p *Proxy) loadAPIs(ctx context.Context, cfgs []APIConfig) ([]API, error) {
-	var apis []API
+func (p *Proxy) loadAPIs(ctx context.Context, cfgs []APIConfig) (apis, error) {
+	var apis apis
 	for _, cfg := range cfgs {
 		ca, err := p.loadOrMakeCA(ctx, cfg)
 		if err != nil {
 			return nil, fmt.Errorf("%s: the proxy's CA: %w", cfg.Name, err)
 		}
-		apis = append(apis, API{APIConfig: cfg, CA: ca})
+		protocols, err := protocolsOf(cfg.Operations)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", cfg.Name, err)
+		}
+		apis = append(apis, API{APIConfig: cfg, CA: ca, protocols: protocols})
 	}
 	return apis, nil
 }

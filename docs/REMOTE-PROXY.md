@@ -91,7 +91,12 @@ serve:
         - name: issues.comment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{number}/comments"}
           show: [body]                     # body fields the approval shows
-        - {name: git.fetch, request: {method: POST, host: github.com, path: "/{owner}/{repo}/git-upload-pack"}}
+        - name: issues.addComment          # one root field of a GraphQL document
+          request: {host: api.github.com, graphql: {mutation: addComment}}
+          show: [input.body]               # read from the field's arguments
+        - {name: graphql.read, request: {host: api.github.com, graphql: {query: "*"}}}
+        - {name: git.fetch, request: {host: github.com, path: "/{owner}/{repo}/git-upload-pack", git: fetch}}
+        - {name: git.push, request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}}
         - {name: git.refs, request: {method: GET, host: github.com, path: "/{owner}/{repo}/info/refs"}}
 ```
 
@@ -124,20 +129,28 @@ Keep the client secret as private as a token. Anyone on the server who reaches
 the forwarded port and has it can make requests that you or a rule may approve.
 To revoke it, delete its item and restart the daemon, which makes a new one.
 
-Each request is named by the first of its API's operations that it matches
-([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)). A path
-segment written `{name}` is a parameter and matches one whole segment. It shows
-up as an `http_request` approval from `remote:myserver`, with the operation, its
-parameters and the body fields that the operation shows. A rule can match
-those too, naming the operation as `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)), for example to let fetches through
-and ask about comments outside your own repositories:
+Each HTTP request is named by the first of its API's operations that it
+matches ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)). A
+path segment written `{name}` is a parameter and matches one whole segment. A
+POST to a path that ends in `/graphql`, `/git-upload-pack` or
+`/git-receive-pack` matches only operations with a `graphql` or `git` key. If
+its GraphQL document or its push commands do not parse, the proxy refuses it
+with 400. Each root field that a GraphQL document selects is its own operation,
+with its own approval. A push has the refs that it updates as the `ref`
+parameter. Its approval also shows each ref's old and new object.
+
+Each approval shows up as an `http_request` from `remote:myserver`, with the
+operation, its parameters and the fields that the operation shows. A rule can
+match the operation and its parameters, naming the operation as
+`<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)). For example, these
+rules let fetches through and ask about comments outside your own repositories:
 
 ```yaml
 serve:
   rules:
     - client: "remote:myserver"
       action: approve
-      operation: "github.git.*"
+      operation: [github.git.fetch, github.git.refs]
     - client: "remote:myserver"
       action: approve
       operation: github.issues.comment

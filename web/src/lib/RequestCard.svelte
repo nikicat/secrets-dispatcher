@@ -212,7 +212,6 @@
       </details>
     </div>
   {:else if request.type === "http_request"}
-    {@const decoded = request.data.decoded}
     <div class="items">
       <h4>Operation</h4>
       {@render attributesTable({
@@ -222,37 +221,9 @@
         ),
         request: `${request.data.method} ${request.data.url}`,
       })}
-      {#if decoded?.type === "graphql"}
-        {@render attributesTable({
-          graphql: [decoded.data.type, decoded.data.name]
-            .filter(Boolean)
-            .join(" "),
-        })}
-        {#if decoded.data.variables !== undefined}
-          <pre class="text-block http-body">{JSON.stringify(
-              decoded.data.variables,
-              null,
-              2,
-            )}</pre>
-        {/if}
-      {:else if decoded?.type === "git_push"}
-        <h4>Refs to Update</h4>
-        {@render attributesTable(
-          Object.fromEntries(
-            decoded.data.map((u) => [
-              u.ref,
-              `${u.old.slice(0, 12)} → ${u.new.slice(0, 12)}`,
-            ]),
-          ),
-        )}
-      {/if}
       {#each request.data.shown ?? [] as field (field.path)}
         <h4>{field.path}</h4>
-        <pre class="text-block http-body">{JSON.stringify(
-            field.value,
-            null,
-            2,
-          )}</pre>
+        <pre class="text-block">{JSON.stringify(field.value, null, 2)}</pre>
       {/each}
     </div>
   {:else if request.type === "ssh_sign"}
@@ -476,8 +447,7 @@
     margin: 0 0 8px 0;
   }
 
-  .no-criteria,
-  .no-items {
+  .no-criteria {
     font-size: 13px;
     color: var(--color-text-muted);
     font-style: italic;

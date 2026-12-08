@@ -39,8 +39,8 @@ func TestHistoryEntryRoundTrip(t *testing.T) {
 		{Payload: approval.SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}}, SenderInfo: sender},
 		approval.CommitSignRequestForTest(sender, "repo", "a.go"),
 		{Payload: approval.HTTPRequestPayload{
-			Op: "github.issues.comment", PathParams: approval.Params{{Name: "owner", Values: []string{"alice"}}},
-			Shown: []approval.ShownField{{Path: "body", Value: []byte(`"hi"`)}}, Method: "POST", URL: approval.HTTPURLForTest("https://api.github.com/repos/alice/x/issues/1/comments"),
+			Op: "github.issues.comment", Parameters: approval.Params{{Name: "owner", Values: []string{"alice"}}},
+			Shown: approval.ShownFields{{Path: "body", Value: []byte(`"hi"`)}}, Method: "POST", URL: approval.HTTPURLForTest("https://api.github.com/repos/alice/x/issues/1/comments"),
 		}, SenderInfo: sender},
 	} {
 		t.Run(string(info.Type()), func(t *testing.T) {

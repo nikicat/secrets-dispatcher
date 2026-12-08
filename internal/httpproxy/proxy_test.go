@@ -1,12 +1,14 @@
 package httpproxy
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"math/big"
@@ -40,30 +42,23 @@ var testRoutes = []Route{
 	{Path: approval.MustGlob("/api/**"), Auth: Bearer},
 }
 
-// The operations of the API that the tests proxy. Those of GET requests are
+// The operations of the API that the tests proxy. Those that only read are
 // named get.*.
-var testOperations = []Operation{
-	operation("get.search", "GET", "/api/search"),
-	operation("get.user", "GET", "/api/user"),
-	operation("get.refs", "GET", "/repo.git/info/refs"),
-	operation("get.release", "GET", "/public/{file}"),
-	operation("mint", "POST", "/api/mint"),
-	{Name: "chat.post", Request: RequestPattern{Method: "POST", Path: pathTemplate("/api/chat.postMessage")}, Show: []approval.FieldPath{"text"}},
-}
+const testOperations = `
+- {name: get.search, request: {method: GET, path: /api/search}}
+- {name: get.user, request: {method: GET, path: /api/user}}
+- {name: get.refs, request: {method: GET, path: /repo.git/info/refs}}
+- {name: get.release, request: {method: GET, path: "/public/{file}"}}
+- {name: mint, request: {method: POST, path: /api/mint}}
+- {name: chat.post, request: {method: POST, path: /api/chat.postMessage}, show: [text]}
+- {name: get.viewer, request: {graphql: {query: viewer}}}
+- {name: comment, request: {graphql: {mutation: addComment}}, show: [input.body]}
+`
 
-// A valid API config, which a test copies and changes.
-var githubAPI = APIConfig{Name: "github", Hosts: hosts("github.com"), Routes: testRoutes, Operations: testOperations}
-
-func operation(name approval.OperationName, method approval.HTTPMethod, path string) Operation {
-	return Operation{Name: name, Request: RequestPattern{Method: method, Path: pathTemplate(path)}}
-}
-
-func pathTemplate(s string) PathTemplate {
-	var t PathTemplate
-	if err := t.UnmarshalText([]byte(s)); err != nil {
-		panic(err)
-	}
-	return t
+// Returns a valid API config, which a test may change. A function because
+// protocols register in init, after package variables load.
+func githubAPI() APIConfig {
+	return APIConfig{Name: "github", Hosts: hosts("github.com"), Routes: testRoutes, Operations: mustOperations(testOperations)}
 }
 
 // What the upstream server saw of each request.
@@ -89,7 +84,7 @@ func proxied(t *testing.T, srv *httptest.Server, host string, mgr *approval.Mana
 	upstreamRoots := x509.NewCertPool()
 	upstreamRoots.AddCert(srv.Certificate())
 
-	api := githubAPI
+	api := githubAPI()
 	api.Hosts = hosts(host)
 	backend := &fakeBackend{items: map[string][]byte{
 		upstreamAttributes(api.Name).String():                      []byte(token),
@@ -131,8 +126,8 @@ func rule(action approval.RuleAction, operation string) approval.ConfigRule {
 	return approval.ConfigRule{Action: action, Client: approval.MustGlob(string(remote)), Operation: approval.Globs{approval.MustGlob(operation)}}.Resolve()
 }
 
-// A manager whose one rule approves the operations of every GET.
-func approvingGETs() *approval.Manager {
+// Returns a manager whose one rule approves every operation that only reads.
+func approvingReads() *approval.Manager {
 	return approval.NewManagerForTest(approval.ManagerConfig{Rules: []approval.ConfigRule{
 		rule(approval.RuleApprove, "*.get.*"),
 	}})
@@ -149,7 +144,7 @@ func newRequest(t *testing.T, method, target string) *http.Request {
 // scheme. A Basic request keeps its user name.
 func TestApprovedRequestGoesUpstreamWithTheSecret(t *testing.T) {
 	srv, got := upstream(t)
-	c := proxied(t, srv, "127.0.0.1", approvingGETs())
+	c := proxied(t, srv, "127.0.0.1", approvingReads())
 
 	req := newRequest(t, "GET", srv.URL+"/api/search?q="+string(clientSecret))
 	req.Header.Set("Authorization", bearer(string(clientSecret)))
@@ -168,7 +163,7 @@ func TestApprovedRequestGoesUpstreamWithTheSecret(t *testing.T) {
 // its route's gets 401 with the route's challenge, and is never asked about.
 func TestWrongClientSecretIsUnauthorized(t *testing.T) {
 	srv, got := upstream(t)
-	mgr := approvingGETs()
+	mgr := approvingReads()
 	c := proxied(t, srv, "127.0.0.1", mgr)
 
 	for _, auth := range []string{"", bearer("sdp_bob"), "token " + string(clientSecret), basic("alice", string(clientSecret))} {
@@ -190,7 +185,7 @@ func TestWrongClientSecretIsUnauthorized(t *testing.T) {
 // came.
 func TestNoAuthRouteGoesAsItCame(t *testing.T) {
 	srv, got := upstream(t)
-	mgr := approvingGETs()
+	mgr := approvingReads()
 	c := proxied(t, srv, "127.0.0.1", mgr)
 
 	req := newRequest(t, "GET", srv.URL+"/public/release.tar.gz")
@@ -201,10 +196,49 @@ func TestNoAuthRouteGoesAsItCame(t *testing.T) {
 	assert.Len(t, mgr.History(), 1)
 }
 
+// A GraphQL request asks once per root field, each as its operation with the
+// fields that it shows. One whose root field is no operation, or whose body
+// does not decode, is refused unasked.
+func TestGraphQLAsksPerRootField(t *testing.T) {
+	srv, got := upstream(t)
+	mgr := approval.NewManagerForTest(approval.ManagerConfig{Rules: []approval.ConfigRule{
+		rule(approval.RuleApprove, "*.comment"),
+		rule(approval.RuleApprove, "*.get.*"),
+	}})
+	c := proxied(t, srv, "127.0.0.1", mgr)
+	post := func(query string) (int, string) {
+		body, _ := json.Marshal(map[string]string{"query": query})
+		req, err := http.NewRequest("POST", srv.URL+"/api/graphql", bytes.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", bearer(string(clientSecret)))
+		return send(t, c, req)
+	}
+
+	status, _ := post(`mutation { addComment(input: {body: "hi"}) { id } }`)
+	require.Equal(t, http.StatusOK, status)
+	<-got
+	status, _ = post(`{ viewer { login } me: viewer { id } }`)
+	require.Equal(t, http.StatusOK, status)
+	<-got
+	status, body := post(`mutation { addComment(input: {body: "hi"}) { id } deleteRepository(id: 1) }`)
+	assert.Equal(t, http.StatusForbidden, status)
+	assert.Contains(t, body, "github: no operation matches GraphQL mutation deleteRepository")
+	status, _ = post(`mutation {`)
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Empty(t, got)
+
+	history := mgr.History()
+	require.Len(t, history, 3, "one request asks once per root field")
+	payload := history[2].Request.Payload.(approval.HTTPRequestPayload) // the oldest
+	assert.Equal(t, approval.OperationName("github.comment"), payload.Op)
+	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, payload.Shown)
+}
+
 // A request to an API's host that no route matches is refused.
 func TestUnroutedRequestIsRefused(t *testing.T) {
 	srv, got := upstream(t)
-	c := proxied(t, srv, "127.0.0.1", approvingGETs())
+	c := proxied(t, srv, "127.0.0.1", approvingReads())
 
 	status, body := send(t, c, newRequest(t, "GET", srv.URL+"/other"))
 	assert.Equal(t, http.StatusForbidden, status)
@@ -216,14 +250,14 @@ func TestUnroutedRequestIsRefused(t *testing.T) {
 // nobody is asked (ADR 0019).
 func TestUnknownOperationIsRefused(t *testing.T) {
 	srv, got := upstream(t)
-	mgr := approvingGETs()
+	mgr := approvingReads()
 	c := proxied(t, srv, "127.0.0.1", mgr)
 
 	req := newRequest(t, "GET", srv.URL+"/api/unknown")
 	req.Header.Set("Authorization", bearer(string(clientSecret)))
 	status, body := send(t, c, req)
 	assert.Equal(t, http.StatusForbidden, status)
-	assert.Contains(t, body, "no operation of github")
+	assert.Contains(t, body, "github: no operation matches")
 	assert.Empty(t, got)
 	assert.Empty(t, mgr.History())
 }
@@ -258,9 +292,9 @@ func TestAuthorization(t *testing.T) {
 // every host of the API.
 func TestFirstMatchingRouteDecides(t *testing.T) {
 	api := APIConfig{Hosts: hosts("github.com", "api.github.com"), Routes: []Route{
-		{Host: approval.NewHTTPHost("api.github.com"), Auth: Token},
+		{Host: HostPattern{approval.NewHTTPHost("api.github.com")}, Auth: Token},
 		{Path: approval.MustGlob("/*/*/git-*"), Auth: Basic},
-		{Host: approval.NewHTTPHost("github.com"), Auth: NoAuth},
+		{Host: HostPattern{approval.NewHTTPHost("github.com")}, Auth: NoAuth},
 	}}
 	for _, tc := range []struct {
 		host, path string
@@ -319,7 +353,7 @@ func TestRequestWaitsForUser(t *testing.T) {
 		p := mgr.Pending()[0]
 		payload := p.Payload.(approval.HTTPRequestPayload)
 		assert.Equal(t, approval.OperationName("github.chat.post"), payload.Op)
-		assert.Equal(t, []approval.ShownField{{Path: "text", Value: []byte(`"hi"`)}}, payload.Shown)
+		assert.Equal(t, approval.ShownFields{{Path: "text", Value: []byte(`"hi"`)}}, payload.Shown)
 		assert.Equal(t, remote, p.SenderInfo.Client)
 		assert.NoError(t, mgr.Approve(p.ID))
 	}()
@@ -360,22 +394,12 @@ func TestAPIHostRefusesPlainHTTP(t *testing.T) {
 	assert.Zero(t, hits)
 }
 
-func TestBodyJSON(t *testing.T) {
-	assert.JSONEq(t, `{"a":"1","b":["2","3"]}`, string(bodyJSON("application/x-www-form-urlencoded", []byte("a=1&b=2&b=3"))))
-	assert.Equal(t, `{"query":"q"}`, string(bodyJSON("application/json; charset=utf-8", []byte(`{ "query": "q" }`))))
-	assert.Nil(t, bodyJSON("application/x-git-receive-pack-request", []byte("0000")))
-	assert.Nil(t, bodyJSON("application/json", []byte("{")))
-	assert.Nil(t, bodyJSON("application/json", nil))
-}
-
 func TestTwoAPIsOnOneHost(t *testing.T) {
-	mirror := githubAPI
+	mirror := githubAPI()
 	mirror.Name = "github-mirror"
-	at, err := ValidateAPIs([]APIConfig{githubAPI, mirror})
+	at, err := APIConfigs{githubAPI(), mirror}.Validate()
 	assert.EqualError(t, err, "host github.com belongs to github already")
 	assert.Equal(t, 1, at)
-	_, err = New(t.Context(), Config{Backend: &fakeBackend{items: map[string][]byte{}}, APIs: []APIConfig{githubAPI, mirror}})
-	assert.EqualError(t, err, "API 1: host github.com belongs to github already")
 }
 
 // Returns the API's CA, made for the hosts.
@@ -432,7 +456,7 @@ func TestCAWithOneNameTypeSignsNoOther(t *testing.T) {
 
 // A remote fetches the certificate of each API's CA from the proxy itself.
 func TestProxyServesEachAPICA(t *testing.T) {
-	px, err := New(t.Context(), Config{Backend: &fakeBackend{items: map[string][]byte{}}, APIs: []APIConfig{githubAPI}})
+	px, err := New(t.Context(), Config{Backend: &fakeBackend{items: map[string][]byte{}}, APIs: []APIConfig{githubAPI()}})
 	require.NoError(t, err)
 	h, err := px.Handler(t.Context(), remoteName)
 	require.NoError(t, err)
@@ -449,7 +473,7 @@ func TestProxyServesEachAPICA(t *testing.T) {
 }
 
 func TestAPIConfigValidate(t *testing.T) {
-	assert.NoError(t, githubAPI.Validate())
+	assert.NoError(t, githubAPI().Validate())
 	for want, edit := range map[string]func(*APIConfig){
 		"no name":                       func(c *APIConfig) { c.Name = "" },
 		"github: no hosts":              func(c *APIConfig) { c.Hosts = nil },
@@ -457,10 +481,10 @@ func TestAPIConfigValidate(t *testing.T) {
 		"github: no routes":             func(c *APIConfig) { c.Routes = nil },
 		"github: routes[0]: no auth":    func(c *APIConfig) { c.Routes = []Route{{}} },
 		"github: routes[0]: host api.github.com is not one of the API's hosts": func(c *APIConfig) {
-			c.Routes = []Route{{Host: approval.NewHTTPHost("api.github.com"), Auth: Token}}
+			c.Routes = []Route{{Host: HostPattern{approval.NewHTTPHost("api.github.com")}, Auth: Token}}
 		},
 	} {
-		c := githubAPI
+		c := githubAPI()
 		edit(&c)
 		assert.ErrorContains(t, c.Validate(), want)
 	}
@@ -481,7 +505,7 @@ func TestAPIFieldsUnmarshal(t *testing.T) {
 
 // A route marshals its host when it has one, and omits the zero host.
 func TestRouteMarshalsItsHost(t *testing.T) {
-	out, err := yaml.Marshal(Route{Host: approval.NewHTTPHost("api.github.com"), Auth: NoAuth})
+	out, err := yaml.Marshal(Route{Host: HostPattern{approval.NewHTTPHost("api.github.com")}, Auth: NoAuth})
 	require.NoError(t, err)
 	assert.Equal(t, "host: api.github.com\nauth: none\n", string(out))
 

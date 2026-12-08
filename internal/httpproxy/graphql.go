@@ -1,0 +1,194 @@
+package httpproxy
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/parser"
+
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
+)
+
+var _ protocol = (*graphQLProtocol)(nil)
+var _ urlMatcher = graphQLOperation{}
+
+const graphQLKey protocolKey = "graphql"
+
+func init() { registerProtocol(graphQLKey, func() protocol { return &graphQLProtocol{} }) }
+
+// GraphQL over HTTP. An operation names an operation type and a glob on root
+// fields, such as {mutation: addComment}. A document runs one operation per
+// root field that it selects (ADR 0019).
+type graphQLProtocol struct {
+	ops []graphQLOperation
+}
+
+type graphQLOperation struct {
+	Operation
+	opType graphQLOperationType
+	field  approval.Glob
+}
+
+// Errors when the operation's graphql value does not map one operation type to
+// a glob.
+func (p *graphQLProtocol) add(o Operation) error {
+	var spec map[graphQLOperationType]approval.Glob
+	if err := o.pattern.Decode(&spec); err != nil {
+		return err
+	}
+	if len(spec) != 1 {
+		return fmt.Errorf("%s must name one operation type", graphQLKey)
+	}
+	for opType, field := range spec {
+		p.ops = append(p.ops, graphQLOperation{o, opType, field})
+	}
+	return nil
+}
+
+// Returns what the GraphQL request runs, one invocation per root field that
+// the document selects.
+func (p *graphQLProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
+	if !r.postsTo(graphQLPath) {
+		return nil, false, nil
+	}
+	fields, err := rootFields(r.json())
+	if err != nil {
+		return nil, true, fmt.Errorf("reading the GraphQL request: %w", err)
+	}
+	invs := make([]invocation, len(fields))
+	for i, f := range fields {
+		o, params, ok := firstOperation(p.ops, r, func(o graphQLOperation) bool { return o.opType == f.opType && o.field.Matches(string(f.field)) })
+		if !ok {
+			return nil, true, noOperationError{what: "GraphQL " + f.String(), path: r.URL.Path}
+		}
+		invs[i] = invocation{o.Operation, params, o.shown(f.args)}
+	}
+	return invs, true, nil
+}
+
+// A root field that a GraphQL operation selects, such as mutation addComment.
+type rootField struct {
+	opType graphQLOperationType
+	// The root field's name, not its alias.
+	field graphQLFieldName
+	// The field's arguments as a JSON object, variables filled in.
+	args json.RawMessage
+}
+
+func (f rootField) String() string { return string(f.opType) + " " + string(f.field) }
+
+// The name of a GraphQL field, such as addComment.
+type graphQLFieldName string
+
+type graphQLOperationType string
+
+const (
+	graphQLQuery        graphQLOperationType = "query"
+	graphQLMutation     graphQLOperationType = "mutation"
+	graphQLSubscription graphQLOperationType = "subscription"
+)
+
+var graphQLOperationTypes = []graphQLOperationType{graphQLQuery, graphQLMutation, graphQLSubscription}
+
+// Errors when the text names no GraphQL operation type.
+func (t *graphQLOperationType) UnmarshalText(text []byte) (err error) {
+	*t, err = oneOf("GraphQL operation type", text, graphQLOperationTypes)
+	return err
+}
+
+// The path suffix that GraphQL requests are known by, since a server
+// dispatches on the path (ADR 0014).
+const graphQLPath = "/graphql"
+
+// Returns the root fields of the operation that a GraphQL-over-HTTP body runs.
+// Errors when the body is not one operation that a server would run, or
+// selects a fragment at its root.
+func rootFields(body json.RawMessage) ([]rootField, error) {
+	b, err := parseGraphQLBody(body)
+	if err != nil {
+		return nil, err
+	}
+	op, err := b.operation()
+	if err != nil {
+		return nil, err
+	}
+	var selected []rootField
+	for _, sel := range op.SelectionSet {
+		// ponytail: a fragment at the root is refused; expand it if a client
+		// sends one.
+		f, ok := sel.(*ast.Field)
+		if !ok {
+			return nil, errors.New("a fragment at the root")
+		}
+		args := map[string]any{}
+		for _, a := range f.Arguments {
+			if args[a.Name], err = a.Value.Value(b.variables); err != nil {
+				return nil, err
+			}
+		}
+		data, err := json.Marshal(args)
+		if err != nil {
+			return nil, err
+		}
+		selected = append(selected, rootField{graphQLOperationType(op.Operation), graphQLFieldName(f.Name), data})
+	}
+	return selected, nil
+}
+
+type graphQLBody struct {
+	query         string
+	operationName string
+	variables     map[string]any
+}
+
+// Errors when the body is no JSON object with a query, or its operation name
+// or variables have the wrong JSON type.
+func parseGraphQLBody(body json.RawMessage) (graphQLBody, error) {
+	// A map, since a struct would take "Query" for "query" and the server would
+	// not.
+	var fields map[string]json.RawMessage
+	b := graphQLBody{variables: map[string]any{}}
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return graphQLBody{}, errors.New("the body is no JSON object")
+	}
+	if err := json.Unmarshal(fields["query"], &b.query); err != nil {
+		return graphQLBody{}, errors.New("no query")
+	}
+	if raw, ok := fields["operationName"]; ok && json.Unmarshal(raw, &b.operationName) != nil {
+		return graphQLBody{}, errors.New("the operation name is no string")
+	}
+	if raw, ok := fields["variables"]; ok && string(raw) != "null" {
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		if err := d.Decode(&b.variables); err != nil {
+			return graphQLBody{}, errors.New("the variables are no JSON object")
+		}
+	}
+	return b, nil
+}
+
+// Returns the operation that a server runs for the body, and fills the
+// variables that the body leaves out with their defaults. Errors when the
+// query does not parse or does not name one operation to run.
+func (b *graphQLBody) operation() (*ast.OperationDefinition, error) {
+	doc, err := parser.ParseQuery(&ast.Source{Input: b.query})
+	if err != nil {
+		return nil, err
+	}
+	if b.operationName == "" && len(doc.Operations) != 1 {
+		return nil, errors.New("the request names no operation, and the document does not hold exactly one")
+	}
+	op := doc.Operations.ForName(b.operationName)
+	if op == nil {
+		return nil, fmt.Errorf("no operation %q", b.operationName)
+	}
+	for _, def := range op.VariableDefinitions {
+		if _, ok := b.variables[def.Variable]; !ok && def.DefaultValue != nil {
+			b.variables[def.Variable], _ = def.DefaultValue.Value(nil)
+		}
+	}
+	return op, nil
+}

@@ -129,7 +129,7 @@ func TestRuleMatchesHTTPOperations(t *testing.T) {
 	req := func(op OperationName, owner ...string) RequestInfo {
 		p := HTTPRequestPayload{Op: op}
 		if owner != nil {
-			p.PathParams = Params{{Name: "owner", Values: owner}, {Name: "repo", Values: []string{"x"}}}
+			p.Parameters = Params{{Name: "owner", Values: owner}, {Name: "repo", Values: []string{"x"}}}
 		}
 		return RequestInfo{Payload: p, SenderInfo: remote}
 	}
@@ -145,7 +145,7 @@ func TestRuleMatchesHTTPOperations(t *testing.T) {
 // A parameter with several values matches an approve rule when every value
 // matches, and a deny rule when any does (ADR 0005).
 func TestRuleParamWithSeveralValues(t *testing.T) {
-	push := HTTPRequestPayload{Op: "github.git.push", Decoded: GitPush{{Ref: "refs/tags/v1"}, {Ref: "refs/heads/main"}}}
+	push := HTTPRequestPayload{Op: "github.git.push", Parameters: Params{{Name: ParamRef, Values: []string{"refs/tags/v1", "refs/heads/main"}}}}
 	matches := func(action RuleAction) bool {
 		r := ConfigRule{Action: action, Client: MustGlob("*"), Params: map[ParamName]Globs{ParamRef: {MustGlob("refs/heads/main")}}}.Resolve()
 		return r.matches(RequestInfo{Payload: push})

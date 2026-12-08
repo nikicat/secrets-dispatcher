@@ -432,7 +432,7 @@ func TestAutoApproveRule_SSHSignCoversKeyAndHost(t *testing.T) {
 func TestAutoApproveRule_HTTPCoversOperationAndParams(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	call := func(op OperationName, owner string) RequestInfo {
-		return RequestInfo{Payload: HTTPRequestPayload{Op: op, PathParams: Params{{Name: "owner", Values: []string{owner}}}}, SenderInfo: ghSender}
+		return RequestInfo{Payload: HTTPRequestPayload{Op: op, Parameters: Params{{Name: "owner", Values: []string{owner}}}}, SenderInfo: ghSender}
 	}
 	mgr.AddRuleForTest(&Request{RequestInfo: call("github.repos.get", "alice")})
 

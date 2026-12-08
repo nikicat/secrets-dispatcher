@@ -71,7 +71,6 @@ serve:
 
 	assert.Equal(t, ListenAddr("127.0.0.1:5555"), cfg.Listen)
 	assert.Equal(t, LogLevel("warn"), cfg.Serve.LogLevel)
-	// Unset fields should be zero values
 	assert.Empty(t, cfg.StateDir)
 	assert.Nil(t, cfg.Serve.Notifications)
 	assert.Zero(t, cfg.Serve.HistoryLimit)
@@ -162,7 +161,7 @@ serve:
         - {host: github.com, auth: none}
 `).Load()
 	require.NoError(t, err)
-	assert.Equal(t, []httpproxy.APIConfig{githubAPI}, cfg.Serve.HTTPAPIs)
+	assert.Equal(t, httpproxy.APIConfigs{githubAPI}, cfg.Serve.HTTPAPIs)
 }
 
 // An API's name and a route's auth each fail the load when they are malformed.
@@ -393,7 +392,7 @@ var githubAPI = httpproxy.APIConfig{
 	Hosts: []approval.HTTPHost{approval.NewHTTPHost("github.com")},
 	Routes: []httpproxy.Route{
 		{Path: approval.MustGlob("/*/*/git-*"), Auth: httpproxy.Basic},
-		{Host: approval.NewHTTPHost("github.com"), Auth: httpproxy.NoAuth},
+		{Host: httpproxy.HostPattern{HTTPHost: approval.NewHTTPHost("github.com")}, Auth: httpproxy.NoAuth},
 	},
 }
 
@@ -434,7 +433,7 @@ func TestResolveValidates(t *testing.T) {
 			name: "HTTP API without routes",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				ServeLists:     ServeLists{HTTPAPIs: []httpproxy.APIConfig{{Name: "github", Hosts: githubAPI.Hosts}}},
+				ServeLists:     ServeLists{HTTPAPIs: httpproxy.APIConfigs{{Name: "github", Hosts: githubAPI.Hosts}}},
 			}},
 			wantErr: "http_apis[0]: github: no routes",
 		},
@@ -442,7 +441,7 @@ func TestResolveValidates(t *testing.T) {
 			name: "two HTTP APIs with one name",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				ServeLists:     ServeLists{HTTPAPIs: []httpproxy.APIConfig{githubAPI, githubAPI}},
+				ServeLists:     ServeLists{HTTPAPIs: httpproxy.APIConfigs{githubAPI, githubAPI}},
 			}},
 			wantErr: `http_apis[1]: duplicate name "github"`,
 		},

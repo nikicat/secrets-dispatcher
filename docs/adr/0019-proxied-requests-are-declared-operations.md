@@ -17,9 +17,10 @@ all.
 
 - **An API declares its operations.** An operation has a name, the requests it
   covers, and the body fields that its approval shows. A request is described
-  by its method, its host, a path template whose `{name}` segments are the
-  operation's parameters, and at most one protocol field: a GraphQL root field
-  with its operation type, or a git fetch or push.
+  by its host, a path template whose `{name}` segments are the operation's
+  parameters, and exactly one protocol key. The key is `method` for a plain
+  HTTP request, `graphql` for a GraphQL root field with its operation type, or
+  `git` for a git fetch or push.
 
   ```yaml
   operations:
@@ -30,16 +31,22 @@ all.
       request: {host: api.github.com, graphql: {mutation: addComment}}
       show: [input.body]
     - name: git.push
-      request: {host: github.com, path: "/{owner}/{repo}.git/git-receive-pack", git: push}
+      request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}
   ```
 
 - **The protocol decoders feed operations, not rules.** The GraphQL decoder
   gives the operation type and the root fields that a document selects. A
   document that selects several root fields is one operation per root field.
   The git decoder gives the refs that a push updates, as the `ref` parameter
-  with one value per ref.
-- **The approval shows the API, the operation, its parameters and its `show`
-  fields.** There is no generic view of a request.
+  with one value per ref. A push also shows each ref's old and new object as a
+  shown field, since the `ref` parameter cannot tell a new ref, a deleted one
+  or a forced update.
+- **A request whose body does not decode is refused.** When a protocol claims
+  an HTTP request but cannot decode its body, the proxy answers 400. It fails
+  closed, so no request reaches the API without its meaning.
+- **The approval shows the API, the operation, its parameters, its `show`
+  fields and any field that a protocol decoder adds.** There is no generic
+  view of a request.
 - **A request that matches no operation is refused unasked.** The daemon shows
   a desktop notification about the refusal. The web UI shows the request as a
   draft operation and rule to fill in. Finding out what the request means may

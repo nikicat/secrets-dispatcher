@@ -24,7 +24,7 @@ export const status: StatusResponse = {
       "socket_path": "/run/laptop.sock"
     }
   ],
-  "pending_count": 12
+  "pending_count": 11
 };
 
 export const pendingList: PendingListResponse = {
@@ -641,57 +641,8 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "github.graphql mutation AddComment",
-      "description": "Operation: github.graphql\nRequest: POST https://api.github.com/graphql\nGraphQL: mutation AddComment\nVariables:\n  {\n    \"body\": \"hi\"\n  }",
-      "data": {
-        "operation": "github.graphql",
-        "method": "POST",
-        "url": "https://api.github.com/graphql",
-        "decoded": {
-          "type": "graphql",
-          "data": {
-            "type": "mutation",
-            "name": "AddComment",
-            "variables": {
-              "body": "hi"
-            }
-          }
-        }
-      },
-      "choices": [
-        {
-          "id": "approve"
-        },
-        {
-          "id": "auto_approve",
-          "rule": {
-            "action": "approve",
-            "client": "ssh-agent",
-            "process": {
-              "invoker": "/usr/bin/gh"
-            },
-            "operation": [
-              "github.graphql"
-            ]
-          }
-        },
-        {
-          "id": "deny"
-        }
-      ],
-      "expires_at": "2026-11-21T12:01:00Z"
-    },
-    {
-      "id": "req-11",
-      "created_at": "2026-11-21T12:00:00Z",
-      "type": "http_request",
-      "requester": {
-        "type": "remote",
-        "name": "laptop",
-        "connection_pid": 7
-      },
-      "summary": "github.git.push owner=alice repo=repo refs/heads/main",
-      "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nRequest: POST https://github.com/alice/repo.git/git-receive-pack\nRef updates:\n  0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+      "summary": "github.git.push owner=alice repo=repo ref=refs/heads/main",
+      "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nref: refs/heads/main\nref updates:\n  [\n    {\n      \"ref\": \"refs/heads/main\",\n      \"old\": \"0000000000000000000000000000000000000000\",\n      \"new\": \"8754a964a0ce1b6c5f7a88202174955bdcd58a98\"\n    }\n  ]\nRequest: POST https://github.com/alice/repo.git/git-receive-pack",
       "data": {
         "operation": "github.git.push",
         "params": [
@@ -706,24 +657,56 @@ export const pendingList: PendingListResponse = {
             "values": [
               "repo"
             ]
+          },
+          {
+            "name": "ref",
+            "values": [
+              "refs/heads/main"
+            ]
+          }
+        ],
+        "shown": [
+          {
+            "path": "ref updates",
+            "value": [
+              {
+                "ref": "refs/heads/main",
+                "old": "0000000000000000000000000000000000000000",
+                "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
+              }
+            ]
           }
         ],
         "method": "POST",
-        "url": "https://github.com/alice/repo.git/git-receive-pack",
-        "decoded": {
-          "type": "git_push",
-          "data": [
-            {
-              "ref": "refs/heads/main",
-              "old": "0000000000000000000000000000000000000000",
-              "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
-            }
-          ]
-        }
+        "url": "https://github.com/alice/repo.git/git-receive-pack"
       },
       "choices": [
         {
           "id": "approve"
+        },
+        {
+          "id": "auto_approve",
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "github.git.push"
+            ],
+            "params": {
+              "owner": [
+                "alice"
+              ],
+              "ref": [
+                "refs/heads/main"
+              ],
+              "repo": [
+                "repo"
+              ]
+            }
+          }
         },
         {
           "id": "deny"
@@ -1358,57 +1341,8 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "github.graphql mutation AddComment",
-      "description": "Operation: github.graphql\nRequest: POST https://api.github.com/graphql\nGraphQL: mutation AddComment\nVariables:\n  {\n    \"body\": \"hi\"\n  }",
-      "data": {
-        "operation": "github.graphql",
-        "method": "POST",
-        "url": "https://api.github.com/graphql",
-        "decoded": {
-          "type": "graphql",
-          "data": {
-            "type": "mutation",
-            "name": "AddComment",
-            "variables": {
-              "body": "hi"
-            }
-          }
-        }
-      },
-      "choices": [
-        {
-          "id": "approve"
-        },
-        {
-          "id": "auto_approve",
-          "rule": {
-            "action": "approve",
-            "client": "ssh-agent",
-            "process": {
-              "invoker": "/usr/bin/gh"
-            },
-            "operation": [
-              "github.graphql"
-            ]
-          }
-        },
-        {
-          "id": "deny"
-        }
-      ],
-      "expires_at": "2026-11-21T12:01:00Z"
-    },
-    {
-      "id": "req-11",
-      "created_at": "2026-11-21T12:00:00Z",
-      "type": "http_request",
-      "requester": {
-        "type": "remote",
-        "name": "laptop",
-        "connection_pid": 7
-      },
-      "summary": "github.git.push owner=alice repo=repo refs/heads/main",
-      "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nRequest: POST https://github.com/alice/repo.git/git-receive-pack\nRef updates:\n  0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+      "summary": "github.git.push owner=alice repo=repo ref=refs/heads/main",
+      "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nref: refs/heads/main\nref updates:\n  [\n    {\n      \"ref\": \"refs/heads/main\",\n      \"old\": \"0000000000000000000000000000000000000000\",\n      \"new\": \"8754a964a0ce1b6c5f7a88202174955bdcd58a98\"\n    }\n  ]\nRequest: POST https://github.com/alice/repo.git/git-receive-pack",
       "data": {
         "operation": "github.git.push",
         "params": [
@@ -1423,24 +1357,56 @@ export const snapshot: WSMessage = {
             "values": [
               "repo"
             ]
+          },
+          {
+            "name": "ref",
+            "values": [
+              "refs/heads/main"
+            ]
+          }
+        ],
+        "shown": [
+          {
+            "path": "ref updates",
+            "value": [
+              {
+                "ref": "refs/heads/main",
+                "old": "0000000000000000000000000000000000000000",
+                "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
+              }
+            ]
           }
         ],
         "method": "POST",
-        "url": "https://github.com/alice/repo.git/git-receive-pack",
-        "decoded": {
-          "type": "git_push",
-          "data": [
-            {
-              "ref": "refs/heads/main",
-              "old": "0000000000000000000000000000000000000000",
-              "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
-            }
-          ]
-        }
+        "url": "https://github.com/alice/repo.git/git-receive-pack"
       },
       "choices": [
         {
           "id": "approve"
+        },
+        {
+          "id": "auto_approve",
+          "rule": {
+            "action": "approve",
+            "client": "ssh-agent",
+            "process": {
+              "invoker": "/usr/bin/gh"
+            },
+            "operation": [
+              "github.git.push"
+            ],
+            "params": {
+              "owner": [
+                "alice"
+              ],
+              "ref": [
+                "refs/heads/main"
+              ],
+              "repo": [
+                "repo"
+              ]
+            }
+          }
         },
         {
           "id": "deny"
@@ -2104,60 +2070,8 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "github.graphql mutation AddComment",
-        "description": "Operation: github.graphql\nRequest: POST https://api.github.com/graphql\nGraphQL: mutation AddComment\nVariables:\n  {\n    \"body\": \"hi\"\n  }",
-        "data": {
-          "operation": "github.graphql",
-          "method": "POST",
-          "url": "https://api.github.com/graphql",
-          "decoded": {
-            "type": "graphql",
-            "data": {
-              "type": "mutation",
-              "name": "AddComment",
-              "variables": {
-                "body": "hi"
-              }
-            }
-          }
-        },
-        "choices": [
-          {
-            "id": "approve"
-          },
-          {
-            "id": "auto_approve",
-            "rule": {
-              "action": "approve",
-              "client": "ssh-agent",
-              "process": {
-                "invoker": "/usr/bin/gh"
-              },
-              "operation": [
-                "github.graphql"
-              ]
-            }
-          },
-          {
-            "id": "deny"
-          }
-        ]
-      },
-      "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
-    },
-    {
-      "request": {
-        "id": "req-11",
-        "created_at": "2026-11-21T12:00:00Z",
-        "type": "http_request",
-        "requester": {
-          "type": "remote",
-          "name": "laptop",
-          "connection_pid": 7
-        },
-        "summary": "github.git.push owner=alice repo=repo refs/heads/main",
-        "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nRequest: POST https://github.com/alice/repo.git/git-receive-pack\nRef updates:\n  0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+        "summary": "github.git.push owner=alice repo=repo ref=refs/heads/main",
+        "description": "Operation: github.git.push\nowner: alice\nrepo: repo\nref: refs/heads/main\nref updates:\n  [\n    {\n      \"ref\": \"refs/heads/main\",\n      \"old\": \"0000000000000000000000000000000000000000\",\n      \"new\": \"8754a964a0ce1b6c5f7a88202174955bdcd58a98\"\n    }\n  ]\nRequest: POST https://github.com/alice/repo.git/git-receive-pack",
         "data": {
           "operation": "github.git.push",
           "params": [
@@ -2172,24 +2086,56 @@ export const snapshot: WSMessage = {
               "values": [
                 "repo"
               ]
+            },
+            {
+              "name": "ref",
+              "values": [
+                "refs/heads/main"
+              ]
+            }
+          ],
+          "shown": [
+            {
+              "path": "ref updates",
+              "value": [
+                {
+                  "ref": "refs/heads/main",
+                  "old": "0000000000000000000000000000000000000000",
+                  "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
+                }
+              ]
             }
           ],
           "method": "POST",
-          "url": "https://github.com/alice/repo.git/git-receive-pack",
-          "decoded": {
-            "type": "git_push",
-            "data": [
-              {
-                "ref": "refs/heads/main",
-                "old": "0000000000000000000000000000000000000000",
-                "new": "8754a964a0ce1b6c5f7a88202174955bdcd58a98"
-              }
-            ]
-          }
+          "url": "https://github.com/alice/repo.git/git-receive-pack"
         },
         "choices": [
           {
             "id": "approve"
+          },
+          {
+            "id": "auto_approve",
+            "rule": {
+              "action": "approve",
+              "client": "ssh-agent",
+              "process": {
+                "invoker": "/usr/bin/gh"
+              },
+              "operation": [
+                "github.git.push"
+              ],
+              "params": {
+                "owner": [
+                  "alice"
+                ],
+                "ref": [
+                  "refs/heads/main"
+                ],
+                "repo": [
+                  "repo"
+                ]
+              }
+            }
           },
           {
             "id": "deny"

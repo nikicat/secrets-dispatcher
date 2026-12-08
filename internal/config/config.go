@@ -138,7 +138,7 @@ func (cfg *Settings) validate() error {
 	if i := strs.FirstRepeat(s.Remotes, func(r RemoteConfig) approval.RemoteName { return r.Name }); i >= 0 {
 		return fmt.Errorf("remotes[%d]: duplicate name %q", i, s.Remotes[i].Name)
 	}
-	if i, err := httpproxy.ValidateAPIs(s.HTTPAPIs); err != nil {
+	if i, err := s.HTTPAPIs.Validate(); err != nil {
 		return fmt.Errorf("http_apis[%d]: %w", i, err)
 	}
 
@@ -246,7 +246,7 @@ type ServeLists struct {
 	TrustedSigners []approval.TrustedSigner `yaml:"trusted_signers,omitempty"`
 	Remotes        []RemoteConfig           `yaml:"remotes,omitempty"`
 	// The APIs whose requests the HTTP proxy attaches secrets to (ADR 0014).
-	HTTPAPIs []httpproxy.APIConfig `yaml:"http_apis,omitempty"`
+	HTTPAPIs httpproxy.APIConfigs `yaml:"http_apis,omitempty"`
 }
 
 // A remote host. The daemon serves it a signing socket (ADR 0011) and, when

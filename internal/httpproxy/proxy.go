@@ -4,19 +4,15 @@
 package httpproxy
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -45,34 +41,43 @@ const (
 
 var authSchemes = []AuthScheme{NoAuth, Bearer, Token, Basic}
 
-// Errors when the scheme is not one of authSchemes.
-func (a *AuthScheme) UnmarshalText(text []byte) error {
-	if !slices.Contains(authSchemes, AuthScheme(text)) {
-		return fmt.Errorf("unknown auth %q: must be one of %v", text, authSchemes)
-	}
-	*a = AuthScheme(text)
-	return nil
+// Errors when the text names no auth scheme.
+func (a *AuthScheme) UnmarshalText(text []byte) (err error) {
+	*a, err = oneOf("auth", text, authSchemes)
+	return err
+}
+
+// The host a request must have. The zero pattern matches every host of the API.
+type HostPattern struct{ approval.HTTPHost }
+
+// Checks whether a request to the host matches.
+func (p HostPattern) admits(host approval.HTTPHost) bool {
+	return p.IsZero() || p.HTTPHost == host
+}
+
+// Checks whether the pattern matches only hosts among the API's hosts.
+func (p HostPattern) in(hosts []approval.HTTPHost) bool {
+	return p.IsZero() || slices.Contains(hosts, p.HTTPHost)
 }
 
 // A set of requests to an API that authenticate the same way (ADR 0014).
 type Route struct {
-	// The zero host matches every host of the API.
-	Host approval.HTTPHost `yaml:"host,omitempty"`
+	Host HostPattern `yaml:"host,omitempty"`
 	// Matched against the URL's path. The zero glob matches every path.
 	Path approval.Glob `yaml:"path,omitempty"`
 	Auth AuthScheme    `yaml:"auth"`
 }
 
 func (r Route) matches(host approval.HTTPHost, path string) bool {
-	return (r.Host.IsZero() || r.Host == host) && r.Path.Admits(path)
+	return r.Host.admits(host) && r.Path.Admits(path)
 }
 
 // An API as the config declares it. An API is declared, not coded (ADR 0014).
 type APIConfig struct {
 	Name  approval.HTTPAPIName `yaml:"name"`
 	Hosts []approval.HTTPHost  `yaml:"hosts"`
-	// The first route that matches a request decides it. A request that none
-	// matches is refused.
+	// The first route that matches a request decides it (ADR 0014). A request
+	// that none matches is refused.
 	Routes []Route `yaml:"routes"`
 	// The attributes of the backend item that holds the upstream secret, when
 	// it is not the dispatcher's own item for the API, such as the item that
@@ -97,7 +102,7 @@ func (c APIConfig) Validate() error {
 		switch {
 		case r.Auth == "":
 			return fmt.Errorf("%s: routes[%d]: no auth", c.Name, i)
-		case !r.Host.IsZero() && !slices.Contains(c.Hosts, r.Host):
+		case !r.Host.in(c.Hosts):
 			return fmt.Errorf("%s: routes[%d]: host %s is not one of the API's hosts", c.Name, i, r.Host)
 		}
 	}
@@ -112,19 +117,7 @@ func (c APIConfig) Validate() error {
 	return nil
 }
 
-// Returns the first operation that a request with the method to the host and
-// path is, with its parameters, or false.
-func (c APIConfig) operation(method string, host approval.HTTPHost, path string) (Operation, approval.Params, bool) {
-	for _, o := range c.Operations {
-		if params, ok := o.Request.match(method, host, path); ok {
-			return o, params, true
-		}
-	}
-	return Operation{}, nil, false
-}
-
-// Returns the first route that matches a request to the host and path, or
-// false.
+// Returns the route that decides a request to the host and path, or false.
 func (c APIConfig) route(host approval.HTTPHost, path string) (Route, bool) {
 	i := slices.IndexFunc(c.Routes, func(r Route) bool { return r.matches(host, path) })
 	if i < 0 {
@@ -141,11 +134,13 @@ func (c APIConfig) secretAttributes() dbustypes.Attributes {
 	return upstreamAttributes(c.Name)
 }
 
-// Errors when an API fails Validate, when two APIs share a name, or when a
+type APIConfigs []APIConfig
+
+// Errors when an API fails APIConfig.Validate, when two APIs share a name, or when a
 // host belongs to two APIs. A name picks the API's CA and backend items, and a
 // host picks the CA that its certificates come from, so both must be unique
 // (ADR 0014). at is the index of the failing API.
-func ValidateAPIs(apis []APIConfig) (at int, err error) {
+func (apis APIConfigs) Validate() (at int, err error) {
 	for i, a := range apis {
 		if err := a.Validate(); err != nil {
 			return i, err
@@ -169,13 +164,14 @@ func ValidateAPIs(apis []APIConfig) (at int, err error) {
 type API struct {
 	APIConfig
 	// The API's own CA. It signs only for Hosts (ADR 0014).
-	CA tls.Certificate
+	CA        tls.Certificate
+	protocols protocolSet
 }
 
 type Config struct {
 	Backend Keeper
 	Manager *approval.Manager
-	APIs    []APIConfig
+	APIs    APIConfigs
 	// The roots that upstream servers' certificates are checked against. Nil
 	// means the system's.
 	RootCAs *x509.CertPool
@@ -186,21 +182,17 @@ type Config struct {
 type Proxy struct {
 	backend   Keeper
 	manager   *approval.Manager
-	apis      []API
+	apis      apis
 	byHost    map[approval.HTTPHost]*API
 	transport *http.Transport
 	caCerts   http.Handler
 }
 
-// Returns the proxy for the APIs in cfg, each with its CA. A CA that is
-// missing, unreadable or that checkScope rejects is replaced. The new CA is
-// stored in the backend, and every remote must trust it anew (ADR 0014). Errors
-// as ValidateAPIs does, and when the backend cannot be read or written, as when
-// it is locked.
+// Returns the proxy for the APIs in cfg. An API whose stored CA is missing,
+// broken or unfit for its hosts gets a new one, which each remote must trust
+// anew (ADR 0014). Expects APIs that pass APIConfigs.Validate, as the config
+// checks when it loads.
 func New(ctx context.Context, cfg Config) (*Proxy, error) {
-	if at, err := ValidateAPIs(cfg.APIs); err != nil {
-		return nil, fmt.Errorf("API %d: %w", at, err)
-	}
 	p := &Proxy{
 		backend: cfg.Backend,
 		manager: cfg.Manager,
@@ -212,8 +204,8 @@ func New(ctx context.Context, cfg Config) (*Proxy, error) {
 	if p.apis, err = p.loadAPIs(ctx, cfg.APIs); err != nil {
 		return nil, err
 	}
-	p.byHost = byHost(p.apis)
-	p.caCerts = caCertificates(p.apis)
+	p.byHost = p.apis.byHost()
+	p.caCerts = p.apis.caCertificates()
 	return p, nil
 }
 
@@ -248,9 +240,11 @@ func (p *Proxy) Handler(ctx context.Context, remote approval.RemoteName) (http.H
 	return server, nil
 }
 
+type apis []API
+
 // Returns a handler that serves each API's CA certificate at /ca/<api>.pem
 // (ADR 0014).
-func caCertificates(apis []API) http.Handler {
+func (apis apis) caCertificates() http.Handler {
 	mux := http.NewServeMux()
 	for _, a := range apis {
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.CA.Leaf.Raw})
@@ -263,7 +257,7 @@ func caCertificates(apis []API) http.Handler {
 }
 
 // Returns a map from each host to the API it belongs to.
-func byHost(apis []API) map[approval.HTTPHost]*API {
+func (apis apis) byHost() map[approval.HTTPHost]*API {
 	byHost := map[approval.HTTPHost]*API{}
 	for i := range apis {
 		for _, h := range apis[i].Hosts {
@@ -278,37 +272,56 @@ func (p *Proxy) api(hostport string) *API {
 	return p.byHost[approval.HTTPURL{Host: hostport}.HTTPHost()]
 }
 
-// Asks for approval of a request to an API's host as the operation that it is.
-// Returns the request to send upstream, or the response that refuses it. A
-// request that is no operation of the API is refused (ADR 0019). On a route
-// with auth, the request sent upstream is a copy that carries the upstream
-// secret (ADR 0014). A request to any other host goes on as it came.
+// Returns the HTTP request to send upstream, or the response that refuses it.
 func (h remoteHandler) handle(req *http.Request) (*http.Request, *http.Response) {
+	upstream, err := h.forward(req)
+	if err == nil {
+		return upstream, nil
+	}
+	r := refusal{status: http.StatusBadGateway, reason: err.Error()}
+	errors.As(err, &r)
+	return req, r.response(req)
+}
+
+// Asks for approval of the operations that an HTTP request to an API's host
+// runs (ADR 0019). Returns the HTTP request to send upstream. On a route with
+// auth, that is a copy that carries the upstream secret. A request to a host
+// that no API lists goes on as it came (ADR 0014). Errors with a refusal when
+// the request may not go upstream.
+func (h remoteHandler) forward(req *http.Request) (*http.Request, error) {
 	host := approval.HTTPURL{URL: *req.URL}.HTTPHost()
 	api := h.byHost[host]
 	if api == nil {
 		return req, nil
 	}
 	if req.URL.Scheme != "https" {
-		return req, refuse(req, http.StatusForbidden, "an API's host takes only HTTPS")
+		return nil, refusal{status: http.StatusForbidden, reason: "an API's host takes only HTTPS"}
 	}
 	route, ok := api.route(host, req.URL.Path)
 	if !ok {
-		return req, refuse(req, http.StatusForbidden, "no route of "+string(api.Name)+" matches the request")
+		return nil, refusal{status: http.StatusForbidden, reason: "no route of " + string(api.Name) + " matches the request"}
 	}
 	var auth authorization
 	if route.Auth != NoAuth {
 		if auth, ok = route.Auth.parse(req.Header.Get("Authorization")); !ok || !h.secrets[api.Name].matches(auth.credential) {
-			return req, unauthorized(req, route.Auth)
+			return nil, refusal{status: http.StatusUnauthorized, reason: "the client secret is missing or wrong", challenge: route.Auth.challenge()}
 		}
 	}
-	op, params, ok := api.operation(req.Method, host, req.URL.Path)
-	if !ok {
-		// ponytail: refused unasked; T390d8 adds the notification and the draft.
-		return req, refuse(req, http.StatusForbidden, "no operation of "+string(api.Name)+" matches the request")
+	r, err := newHTTPRequest(req)
+	var payloads []approval.HTTPRequestPayload
+	if err == nil {
+		payloads, err = api.payloads(r)
 	}
-	if refusal := h.approve(req, api.Name, op, params); refusal != nil {
-		return req, refusal
+	var none noOperationError
+	switch {
+	case errors.As(err, &none):
+		// ponytail: refused unasked; T390d8 adds the notification and the draft.
+		return nil, refusal{status: http.StatusForbidden, reason: string(api.Name) + ": " + none.Error()}
+	case err != nil:
+		return nil, refusal{status: http.StatusBadRequest, reason: err.Error()}
+	}
+	if err := h.approve(req.Context(), payloads); err != nil {
+		return nil, err
 	}
 	if route.Auth == NoAuth {
 		return req, nil
@@ -316,89 +329,61 @@ func (h remoteHandler) handle(req *http.Request) (*http.Request, *http.Response)
 	secret, err := h.backend.Read(req.Context(), api.secretAttributes())
 	if err != nil {
 		slog.Error("reading the upstream secret", "api", api.Name, "error", err)
-		return req, refuse(req, http.StatusBadGateway, "the upstream secret is unavailable")
+		return nil, refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
 	}
 	upstream := req.Clone(req.Context())
 	upstream.Header.Set("Authorization", auth.with(string(secret)))
 	return upstream, nil
 }
 
-func (h remoteHandler) approve(req *http.Request, api approval.HTTPAPIName, op Operation, params approval.Params) *http.Response {
-	payload, err := payloadOf(req, api, op, params)
-	if err != nil {
-		return refuse(req, http.StatusBadRequest, err.Error())
-	}
-	info := approval.RequestInfo{Payload: payload, SenderInfo: approval.SenderInfo{Client: h.client}}
-	if _, err := h.manager.RequireApproval(req.Context(), info); err != nil {
-		return refuse(req, http.StatusForbidden, err.Error())
+// Asks for approval of each payload in turn. Errors with a refusal on the
+// first one that is not approved.
+func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) error {
+	for _, payload := range payloads {
+		info := approval.RequestInfo{Payload: payload, SenderInfo: approval.SenderInfo{Client: h.client}}
+		if _, err := h.manager.RequireApproval(ctx, info); err != nil {
+			return refusal{status: http.StatusForbidden, reason: err.Error()}
+		}
 	}
 	return nil
 }
 
-// Returns the response that asks the client to authenticate in the scheme.
-func unauthorized(req *http.Request, scheme AuthScheme) *http.Response {
-	resp := refuse(req, http.StatusUnauthorized, "the client secret is missing or wrong")
-	resp.Header.Set("WWW-Authenticate", scheme.challenge())
+type refusal struct {
+	status int
+	reason string
+	// The WWW-Authenticate value that asks the client to authenticate, or empty.
+	challenge string
+}
+
+func (r refusal) Error() string { return r.reason }
+
+func (r refusal) response(req *http.Request) *http.Response {
+	resp := goproxy.NewResponse(req, goproxy.ContentTypeText, r.status, "secrets-dispatcher: "+r.reason+"\n")
+	if r.challenge != "" {
+		resp.Header.Set("WWW-Authenticate", r.challenge)
+	}
 	return resp
 }
 
-func refuse(req *http.Request, status int, reason string) *http.Response {
-	return goproxy.NewResponse(req, goproxy.ContentTypeText, status, "secrets-dispatcher: "+reason+"\n")
-}
-
-// Returns the request to the API as an approval shows it: the operation, its
-// parameters and the body fields that it shows (ADR 0019). Reads the whole
-// body and puts it back.
-func payloadOf(req *http.Request, api approval.HTTPAPIName, op Operation, params approval.Params) (approval.HTTPRequestPayload, error) {
-	// ponytail: buffers the whole body, as ADR 0014 accepts; cap it if a push
-	// outgrows memory.
-	body, err := io.ReadAll(req.Body)
+// Returns one approval payload for each operation that the HTTP request runs
+// (ADR 0019). Errors as the API's protocols do when the body does not decode,
+// or when the HTTP request runs something that is none of the API's operations.
+func (a *API) payloads(r httpRequest) ([]approval.HTTPRequestPayload, error) {
+	invs, err := a.protocols.invocations(r)
 	if err != nil {
-		return approval.HTTPRequestPayload{}, fmt.Errorf("reading the body: %w", err)
+		return nil, err
 	}
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	asJSON := bodyJSON(req.Header.Get("Content-Type"), body)
-	return approval.HTTPRequestPayload{
-		Op:         approval.OperationName(string(api) + "." + string(op.Name)),
-		PathParams: params,
-		Shown:      op.shown(asJSON),
-		Method:     approval.HTTPMethod(req.Method),
-		URL:        approval.HTTPURL{URL: *req.URL},
-		Decoded:    decode(req, body, asJSON),
-	}, nil
-}
-
-// Returns the body as JSON: a JSON body compacted, form fields as an object.
-// Returns nil when the body is empty, does not parse, or is of another type.
-func bodyJSON(contentType string, body []byte) json.RawMessage {
-	if len(body) == 0 {
-		return nil
+	payloads := make([]approval.HTTPRequestPayload, len(invs))
+	for i, inv := range invs {
+		payloads[i] = approval.HTTPRequestPayload{
+			Op:         approval.OperationName(string(a.Name) + "." + string(inv.op.Name)),
+			Parameters: inv.params,
+			Shown:      inv.shown,
+			Method:     approval.HTTPMethod(r.Method),
+			URL:        approval.HTTPURL{URL: *r.URL},
+		}
 	}
-	mediaType, _, _ := mime.ParseMediaType(contentType)
-	switch {
-	case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
-		var b bytes.Buffer
-		if json.Compact(&b, body) != nil {
-			return nil
-		}
-		return b.Bytes()
-	case mediaType == "application/x-www-form-urlencoded":
-		form, err := url.ParseQuery(string(body))
-		if err != nil {
-			return nil
-		}
-		fields := map[string]any{}
-		for k, v := range form {
-			if len(v) == 1 {
-				fields[k] = v[0]
-			} else {
-				fields[k] = v
-			}
-		}
-		data, _ := json.Marshal(fields)
-		return data
-	}
-	return nil
+	return payloads, nil
 }
 
 // An Authorization value that a client sent, split into its parts.

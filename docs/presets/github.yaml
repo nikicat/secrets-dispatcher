@@ -11,10 +11,12 @@ serve:
         - {host: github.com, auth: none}
       operations:
         # Reads
+        - {name: meta.root, request: {method: GET, host: api.github.com, path: /}}
         - {name: users.getAuthenticated, request: {method: GET, host: api.github.com, path: /user}}
         - {name: rateLimit.get, request: {method: GET, host: api.github.com, path: /rate_limit}}
         - {name: repos.listForAuthenticatedUser, request: {method: GET, host: api.github.com, path: /user/repos}}
         - {name: repos.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}"}}
+        - {name: repos.getBranchProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection"}}
         - {name: repos.listReleases, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}}
         - {name: repos.getLatestRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/latest"}}
         - {name: repos.getReleaseByTag, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/tags/{tag}"}}
@@ -113,4 +115,4 @@ serve:
     - name: github-reads
       action: approve
       client: "remote:*"
-      operation: ["github.*.get*", "github.*.list*", "github.*.download*", "github.search.*", github.graphql.query, github.git.fetch, github.git.refs]
+      operation: ["github.*.get*", "github.*.list*", "github.*.download*", "github.search.*", github.meta.root, github.graphql.query, github.git.fetch, github.git.refs]

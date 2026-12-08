@@ -620,3 +620,18 @@ ssh:
 		})
 	}
 }
+
+// Every preset in docs/presets loads and resolves as a config file.
+func TestPresetsAreValidConfigs(t *testing.T) {
+	presets, err := filepath.Glob("../../docs/presets/*.yaml")
+	require.NoError(t, err)
+	require.NotEmpty(t, presets)
+	for _, p := range presets {
+		t.Run(filepath.Base(p), func(t *testing.T) {
+			cfg, err := File{path: p}.Load()
+			require.NoError(t, err)
+			_, err = cfg.Resolve()
+			require.NoError(t, err)
+		})
+	}
+}

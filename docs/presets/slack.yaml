@@ -1,0 +1,51 @@
+# Slack's Web API through the HTTP proxy (docs/REMOTE-PROXY.md).
+# Each method is declared as a POST, as Slack's clients send it.
+#
+# Store the token once in the dispatcher's own item:
+#   secret-tool store --label="slack API token" application secrets-dispatcher purpose http-proxy-upstream api slack
+serve:
+  http_apis:
+    - name: slack
+      hosts: [slack.com]
+      routes:
+        - {path: "/api/*", auth: bearer}
+      operations:
+        # Reads
+        - {name: auth.test, request: {method: POST, path: /api/auth.test}}
+        - {name: conversations.list, request: {method: POST, path: /api/conversations.list}}
+        - {name: conversations.info, request: {method: POST, path: /api/conversations.info}, show: [channel]}
+        - {name: conversations.history, request: {method: POST, path: /api/conversations.history}, show: [channel]}
+        - {name: conversations.replies, request: {method: POST, path: /api/conversations.replies}, show: [channel, ts]}
+        - {name: users.info, request: {method: POST, path: /api/users.info}, show: [user]}
+        - {name: users.list, request: {method: POST, path: /api/users.list}}
+        - {name: search.messages, request: {method: POST, path: /api/search.messages}, show: [query]}
+
+        # Writes
+        - {name: chat.postMessage, request: {method: POST, path: /api/chat.postMessage}, show: [channel, text, thread_ts]}
+        - {name: chat.update, request: {method: POST, path: /api/chat.update}, show: [channel, ts, text]}
+        - {name: chat.delete, request: {method: POST, path: /api/chat.delete}, show: [channel, ts]}
+        - {name: reactions.add, request: {method: POST, path: /api/reactions.add}, show: [channel, timestamp, name]}
+
+        # New tokens
+        - {name: oauth.access, request: {method: POST, path: /api/oauth.access}}
+        - {name: oauth.v2.access, request: {method: POST, path: /api/oauth.v2.access}}
+        - {name: oauth.v2.exchange, request: {method: POST, path: /api/oauth.v2.exchange}}
+        - {name: openid.connect.token, request: {method: POST, path: /api/openid.connect.token}}
+        - {name: tooling.tokens.rotate, request: {method: POST, path: /api/tooling.tokens.rotate}}
+
+  rules:
+    - name: slack-new-tokens
+      action: deny
+      operation: [slack.oauth.*, slack.openid.connect.token, slack.tooling.tokens.rotate]
+    - name: slack-reads
+      action: approve
+      client: "remote:*"
+      operation:
+        - slack.auth.test
+        - slack.conversations.list
+        - slack.conversations.info
+        - slack.conversations.history
+        - slack.conversations.replies
+        - slack.users.info
+        - slack.users.list
+        - slack.search.messages

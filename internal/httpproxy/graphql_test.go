@@ -58,8 +58,7 @@ func TestGraphQLRunsOperations(t *testing.T) {
 - {name: graphql.post, request: {method: POST, path: /graphql}}
 `)
 	post := func(query string) ([]invocation, error) {
-		body, _ := json.Marshal(map[string]string{"query": query})
-		return run(t, ops, "POST", "https://api.github.com/graphql", "application/json", string(body))
+		return run(t, ops, "POST", "https://api.github.com/graphql", "application/json", graphQLRequest(t, query))
 	}
 
 	invs, err := post(`mutation { addComment(input: {body: "hi"}) { id } }`)
@@ -81,4 +80,12 @@ func TestGraphQLRunsOperations(t *testing.T) {
 	_, err = run(t, ops, "POST", "https://api.github.com/graphql", "application/graphql", "{ a }")
 	assert.Error(t, err, "a body that is no JSON")
 	assert.NotErrorAs(t, err, &noOperationError{})
+}
+
+// Returns the JSON body of a GraphQL request that runs the query.
+func graphQLRequest(t *testing.T, query string) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]string{"query": query})
+	require.NoError(t, err)
+	return string(b)
 }

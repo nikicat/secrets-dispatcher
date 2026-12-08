@@ -3,7 +3,7 @@ MAKEFLAGS += -j
 .PHONY: all build install deps-frontend frontend embed-frontend backend backend-dev backend-go notifstub notifprobe clean test test-go test-e2e test-e2e-all test-e2e-browser \
 	test-e2e-gnome test-e2e-gnome-container test-e2e-gnome-vm demo playwright-install dev version release pre-commit screenshots \
 	check check-embed check-go check-go-fmt check-go-vet check-go-staticcheck check-go-gopls check-frontend check-frontend-fmt check-frontend-lint \
-	fmt fmt-go fmt-frontend
+	check-python check-python-lint check-python-fmt check-python-types fmt fmt-go fmt-frontend fmt-python
 
 all: build
 
@@ -197,11 +197,13 @@ pre-commit: check test
 # --- Checks (linters, formatters, static analysis) ---
 
 # Run all checks
-check: check-go check-frontend
+check: check-go check-frontend check-python
 
 # The files that the checks cover, as paths from the repo root
-GO_FILES ?= $(wildcard $(shell git ls-files -co --exclude-standard '*.go'))
+tracked_files = $(wildcard $(shell git ls-files -co --exclude-standard '$(1)'))
+GO_FILES ?= $(call tracked_files,*.go)
 WEB_FILES ?= web/.
+PY_FILES ?= $(call tracked_files,*.py)
 
 GO_PKGS = $(sort $(patsubst %/,./%,$(dir $(GO_FILES))))
 
@@ -243,10 +245,27 @@ check-frontend-fmt: deps-frontend
 check-frontend-lint: deps-frontend
 	$(PNPM) exec eslint --no-warn-ignored $(patsubst web/%,%,$(WEB_FILES))
 
+# The Python tools, pinned and run through uvx
+RUFF = uvx ruff@0.17.6
+# --python-version matches target-version in ruff.toml
+MYPY = uvx --with types-PyYAML==6.0.12.20261206 mypy@2.4.1 --python-version 3.14
+
+# All Python checks (ruff.toml)
+check-python: $(if $(PY_FILES),check-python-lint check-python-fmt check-python-types)
+
+check-python-lint:
+	$(RUFF) check $(PY_FILES)
+
+check-python-fmt:
+	$(RUFF) format --check $(PY_FILES)
+
+check-python-types:
+	$(MYPY) --strict $(PY_FILES)
+
 # --- Auto-formatters ---
 
 # Format all code
-fmt: fmt-go fmt-frontend
+fmt: fmt-go fmt-frontend fmt-python
 
 # Format Go code
 fmt-go:
@@ -255,3 +274,8 @@ fmt-go:
 # Format frontend code
 fmt-frontend: deps-frontend
 	$(PNPM) fmt
+
+# Format and fix Python code
+fmt-python:
+	$(RUFF) check --fix $(PY_FILES)
+	$(RUFF) format $(PY_FILES)

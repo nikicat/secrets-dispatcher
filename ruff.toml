@@ -1,0 +1,9 @@
+# Lints and formats the Python scripts (make check-python).
+line-length = 120
+# The python3 of Ubuntu 26.04, which CI runs on.
+target-version = "py314"
+
+[lint]
+# The defaults, plus imports, modern syntax, likely bugs, simpler forms, and
+# missing annotations, which ruff reports in the editor before mypy runs.
+extend-select = ["W", "I", "UP", "B", "FURB", "SIM", "ANN"]

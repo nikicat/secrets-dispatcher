@@ -1,0 +1,116 @@
+# GitHub for gh and git through the HTTP proxy (docs/REMOTE-PROXY.md).
+serve:
+  http_apis:
+    - name: github
+      hosts: [github.com, api.github.com]
+      secret: {service: "gh:github.com"} # the item that `gh auth login` keeps
+      routes:
+        - {host: api.github.com, auth: token}
+        - {host: github.com, path: "/*/*/git-*", auth: basic}
+        - {host: github.com, path: "/*/*/info/refs", auth: basic}
+        - {host: github.com, auth: none}
+      operations:
+        # Reads
+        - {name: users.getAuthenticated, request: {method: GET, host: api.github.com, path: /user}}
+        - {name: rateLimit.get, request: {method: GET, host: api.github.com, path: /rate_limit}}
+        - {name: repos.listForAuthenticatedUser, request: {method: GET, host: api.github.com, path: /user/repos}}
+        - {name: repos.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}"}}
+        - {name: repos.listReleases, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}}
+        - {name: repos.getLatestRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/latest"}}
+        - {name: repos.getReleaseByTag, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/tags/{tag}"}}
+        - {name: repos.getReleaseAsset, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/assets/{asset_id}"}}
+        - {name: issues.listForRepo, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues"}}
+        - {name: issues.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}"}}
+        - {name: issues.listComments, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/comments"}}
+        - {name: pulls.list, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls"}}
+        - {name: pulls.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}}
+        - {name: pulls.listFiles, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/files"}}
+        - {name: pulls.listReviewComments, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/comments"}}
+        - {name: actions.listWorkflowRunsForRepo, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs"}}
+        - {name: actions.getWorkflowRun, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}"}}
+        - {name: actions.listJobsForWorkflowRun, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/jobs"}}
+        - {name: actions.downloadJobLogsForWorkflowRun, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/actions/jobs/{job_id}/logs"}}
+        - {name: checks.listForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/check-runs"}}
+        - {name: activity.listNotificationsForAuthenticatedUser, request: {method: GET, host: api.github.com, path: /notifications}}
+        - {name: search.issuesAndPullRequests, request: {method: GET, host: api.github.com, path: /search/issues}}
+        - {name: search.repos, request: {method: GET, host: api.github.com, path: /search/repositories}}
+        - {name: graphql.query, request: {host: api.github.com, graphql: {query: "*"}}}
+        - {name: git.fetch, request: {host: github.com, path: "/{owner}/{repo}/git-upload-pack", git: fetch}}
+        - {name: git.refs, request: {method: GET, host: github.com, path: "/{owner}/{repo}/info/refs"}}
+
+        # Writes
+        - name: issues.create
+          request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues"}
+          show: [title, body]
+        - name: issues.update
+          request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}"}
+          show: [state, title, body]
+        - name: issues.createComment
+          request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/comments"}
+          show: [body]
+        - name: pulls.create
+          request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls"}
+          show: [title, head, base]
+        - name: pulls.merge
+          request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/merge"}
+          show: [merge_method]
+        - name: repos.createRelease
+          request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}
+          show: [tag_name, name]
+        - {name: repos.delete, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}"}}
+        - {name: actions.reRunWorkflow, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"}}
+        - {name: actions.cancelWorkflowRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/cancel"}}
+        - name: repos.createDeployKey
+          request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/keys"}
+          show: [title, key, read_only]
+        - name: gists.create
+          request: {method: POST, host: api.github.com, path: /gists}
+          show: [description, public]
+        - name: graphql.addComment
+          request: {host: api.github.com, graphql: {mutation: addComment}}
+          show: [input.body]
+        - name: graphql.createIssue
+          request: {host: api.github.com, graphql: {mutation: createIssue}}
+          show: [input.title, input.body]
+        - {name: graphql.closeIssue, request: {host: api.github.com, graphql: {mutation: closeIssue}}}
+        - name: graphql.createPullRequest
+          request: {host: api.github.com, graphql: {mutation: createPullRequest}}
+          show: [input.title, input.baseRefName, input.headRefName]
+        - name: graphql.mergePullRequest
+          request: {host: api.github.com, graphql: {mutation: mergePullRequest}}
+          show: [input.mergeMethod]
+        - {name: graphql.closePullRequest, request: {host: api.github.com, graphql: {mutation: closePullRequest}}}
+        - name: graphql.addPullRequestReview
+          request: {host: api.github.com, graphql: {mutation: addPullRequestReview}}
+          show: [input.event, input.body]
+        - {name: git.push, request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}}
+
+        # New tokens and keys
+        - {name: apps.createInstallationAccessToken, request: {method: POST, host: api.github.com, path: "/app/installations/{installation_id}/access_tokens"}}
+        - {name: apps.resetToken, request: {method: PATCH, host: api.github.com, path: "/applications/{client_id}/token"}}
+        - {name: apps.scopeToken, request: {method: POST, host: api.github.com, path: "/applications/{client_id}/token/scoped"}}
+        - {name: actions.createRegistrationTokenForRepo, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runners/registration-token"}}
+        - {name: actions.createRegistrationTokenForOrg, request: {method: POST, host: api.github.com, path: "/orgs/{org}/actions/runners/registration-token"}}
+        - {name: actions.generateRunnerJitconfigForRepo, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runners/generate-jitconfig"}}
+        - {name: users.createPublicSshKeyForAuthenticatedUser, request: {method: POST, host: api.github.com, path: /user/keys}}
+        - {name: oauth.accessToken, request: {method: POST, host: github.com, path: /login/oauth/access_token}}
+        - {name: oauth.deviceCode, request: {method: POST, host: github.com, path: /login/device/code}}
+
+  rules:
+    - name: github-new-tokens
+      action: deny
+      operation:
+        - github.apps.createInstallationAccessToken
+        - github.apps.resetToken
+        - github.apps.scopeToken
+        - github.actions.createRegistrationTokenForRepo
+        - github.actions.createRegistrationTokenForOrg
+        - github.actions.generateRunnerJitconfigForRepo
+        - github.users.createPublicSshKeyForAuthenticatedUser
+        - github.oauth.*
+    # Of the REST operations, this rule passes the search group and those whose
+    # name, after the group, starts with get, list or download.
+    - name: github-reads
+      action: approve
+      client: "remote:*"
+      operation: ["github.*.get*", "github.*.list*", "github.*.download*", "github.search.*", github.graphql.query, github.git.fetch, github.git.refs]

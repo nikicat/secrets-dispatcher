@@ -169,3 +169,19 @@ skill, a Claude Code skill in this repo (`.claude/skills/secrets-rule`), can
 find out what the request does and fill in the draft. Requests to other hosts
 pass through the proxy unasked. After you change an API's hosts and restart the
 daemon, it makes a new CA for that API, so run step 3 on the server again.
+
+### GitHub and Slack presets
+
+[presets/github.yaml](presets/github.yaml) and
+[presets/slack.yaml](presets/slack.yaml) declare a GitHub API for gh and git
+and a Slack API for its Web API, with rules. Reads pass, writes wait for your
+approval, and the endpoints that make a new token are denied. Paste each list
+under `serve:` into your config, and narrow the rules' `client` to your
+remotes.
+
+Each preset is a hand-picked set of operations. A GitHub REST operation is
+named by its operation id in GitHub's REST spec, so `repos/get-latest-release`
+is `repos.getLatestRelease`. A Slack operation is named by its Web API method.
+To add an operation, take it from a refused request's draft in the web UI's
+history. Then run `scripts/check-presets.py` to check it against the services'
+published specs.

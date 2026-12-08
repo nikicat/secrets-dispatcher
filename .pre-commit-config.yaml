@@ -3,8 +3,8 @@
 # A change to a check's own configuration runs that check on every file.
 # svelte-check and check-embed always cover all of web/.
 #
-# The hooks run the host's go and pnpm. go.mod pins staticcheck and gopls, and
-# pnpm-lock.yaml pins the web tools.
+# The hooks run the host's go, pnpm and uvx. go.mod pins staticcheck and gopls,
+# pnpm-lock.yaml pins the web tools, and the Makefile pins ruff and mypy.
 repos:
   - repo: local
     hooks:
@@ -36,6 +36,20 @@ repos:
         pass_filenames: false
         files: ^(Makefile$|web/)
         exclude: ^web/(src|tests)/
+
+      - id: check-python
+        name: make check-python (changed files)
+        entry: sh -c 'make check-python PY_FILES="$*"' --
+        language: system
+        types: [python]
+        require_serial: true
+
+      - id: check-python-all
+        name: make check-python (all files)
+        entry: make check-python
+        language: system
+        pass_filenames: false
+        files: ^(ruff\.toml|Makefile)$
 
       - id: check-embed
         name: make check-embed

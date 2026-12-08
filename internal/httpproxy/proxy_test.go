@@ -1,14 +1,12 @@
 package httpproxy
 
 import (
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"io"
 	"math/big"
@@ -77,17 +75,21 @@ func upstream(t *testing.T) (*httptest.Server, chan seen) {
 	return srv, got
 }
 
-// Starts the proxy in front of srv, with the API on the given host, and
-// returns a client that sends through it and trusts the API's CA and srv's
-// certificate.
+// Starts the proxy as serveProxy does, for the test API on the given host.
 func proxied(t *testing.T, srv *httptest.Server, host string, mgr *approval.Manager) *http.Client {
-	upstreamRoots := x509.NewCertPool()
-	upstreamRoots.AddCert(srv.Certificate())
-
 	api := githubAPI()
 	api.Hosts = hosts(host)
+	return serveProxy(t, srv, api, mgr, nil)
+}
+
+// Starts the proxy for the API in front of srv and returns a client that sends
+// through it and trusts the API's CA and srv's certificate. A non-nil setup
+// changes the proxy before it serves.
+func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval.Manager, setup func(*Proxy)) *http.Client {
+	upstreamRoots := x509.NewCertPool()
+	upstreamRoots.AddCert(srv.Certificate())
 	backend := &fakeBackend{items: map[string][]byte{
-		upstreamAttributes(api.Name).String():                      []byte(token),
+		api.secretAttributes().String():                            []byte(token),
 		clientSecretItem(remoteName, api.Name).Attributes.String(): []byte(clientSecret),
 	}}
 	px, err := New(t.Context(), Config{
@@ -97,6 +99,9 @@ func proxied(t *testing.T, srv *httptest.Server, host string, mgr *approval.Mana
 		RootCAs: upstreamRoots,
 	})
 	require.NoError(t, err)
+	if setup != nil {
+		setup(px)
+	}
 	h, err := px.Handler(t.Context(), remoteName)
 	require.NoError(t, err)
 	p := httptest.NewServer(h)
@@ -109,6 +114,15 @@ func proxied(t *testing.T, srv *httptest.Server, host string, mgr *approval.Mana
 		Proxy:           http.ProxyURL(proxyURL),
 		TLSClientConfig: &tls.Config{RootCAs: clientRoots},
 	}, Timeout: 10 * time.Second}
+}
+
+// Waits for one request to be pending and returns it. Fails the test without
+// stopping it, so a goroutine may call it.
+func waitPending(t *testing.T, mgr *approval.Manager) (approval.Pending, bool) {
+	if !assert.Eventually(t, func() bool { return len(mgr.Pending()) == 1 }, 5*time.Second, 10*time.Millisecond) {
+		return approval.Pending{}, false
+	}
+	return mgr.Pending()[0], true
 }
 
 func send(t *testing.T, c *http.Client, req *http.Request) (int, string) {
@@ -207,8 +221,7 @@ func TestGraphQLAsksPerRootField(t *testing.T) {
 	}})
 	c := proxied(t, srv, "127.0.0.1", mgr)
 	post := func(query string) (int, string) {
-		body, _ := json.Marshal(map[string]string{"query": query})
-		req, err := http.NewRequest("POST", srv.URL+"/api/graphql", bytes.NewReader(body))
+		req, err := http.NewRequest("POST", srv.URL+"/api/graphql", strings.NewReader(graphQLRequest(t, query)))
 		require.NoError(t, err)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", bearer(string(clientSecret)))
@@ -392,10 +405,10 @@ func TestRequestWaitsForUser(t *testing.T) {
 	c := proxied(t, srv, "127.0.0.1", mgr)
 
 	go func() {
-		if !assert.Eventually(t, func() bool { return len(mgr.Pending()) == 1 }, 5*time.Second, 10*time.Millisecond) {
+		p, ok := waitPending(t, mgr)
+		if !ok {
 			return
 		}
-		p := mgr.Pending()[0]
 		payload := p.Payload.(approval.HTTPRequestPayload)
 		assert.Equal(t, approval.OperationName("github.chat.post"), payload.Op)
 		assert.Equal(t, approval.ShownFields{{Path: "text", Value: []byte(`"hi"`)}}, payload.Shown)

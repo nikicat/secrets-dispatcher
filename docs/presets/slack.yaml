@@ -12,6 +12,7 @@ serve:
       operations:
         # Reads
         - {name: auth.test, request: {method: POST, path: /api/auth.test}}
+        - {name: team.info, request: {method: POST, path: /api/team.info}}
         - {name: conversations.list, request: {method: POST, path: /api/conversations.list}}
         - {name: conversations.info, request: {method: POST, path: /api/conversations.info}, show: [channel]}
         - {name: conversations.history, request: {method: POST, path: /api/conversations.history}, show: [channel]}
@@ -19,12 +20,55 @@ serve:
         - {name: users.info, request: {method: POST, path: /api/users.info}, show: [user]}
         - {name: users.list, request: {method: POST, path: /api/users.list}}
         - {name: search.messages, request: {method: POST, path: /api/search.messages}, show: [query]}
+        - {name: stars.list, request: {method: POST, path: /api/stars.list}}
+        - {name: saved.list, request: {method: POST, path: /api/saved.list}}
+        - {name: messages.list, request: {method: POST, path: /api/messages.list}}
+        - {name: client.counts, request: {method: POST, path: /api/client.counts}}
+        - {name: conversations.members, request: {method: POST, path: /api/conversations.members}, show: [channel]}
+        - {name: chat.getPermalink, request: {method: POST, path: /api/chat.getPermalink}, show: [channel, message_ts]}
+        - {name: chat.scheduledMessages.list, request: {method: POST, path: /api/chat.scheduledMessages.list}}
+        - {name: drafts.list, request: {method: POST, path: /api/drafts.list}}
+        - {name: emoji.list, request: {method: POST, path: /api/emoji.list}}
+        - {name: files.list, request: {method: POST, path: /api/files.list}}
+        - {name: files.info, request: {method: POST, path: /api/files.info}, show: [file]}
+        - {name: search.modules, request: {method: POST, path: /api/search.modules}}
+        - {name: subscriptions.thread.getView, request: {method: POST, path: /api/subscriptions.thread.getView}}
+        - {name: team.profile.get, request: {method: POST, path: /api/team.profile.get}}
+        - {name: usergroups.list, request: {method: POST, path: /api/usergroups.list}}
+        - {name: usergroups.users.list, request: {method: POST, path: /api/usergroups.users.list}, show: [usergroup]}
+        - {name: users.lookupByEmail, request: {method: POST, path: /api/users.lookupByEmail}, show: [email]}
+        - {name: canvases.sections.lookup, request: {method: POST, path: /api/canvases.sections.lookup}, show: [canvas_id]}
 
         # Writes
         - {name: chat.postMessage, request: {method: POST, path: /api/chat.postMessage}, show: [channel, text, thread_ts]}
         - {name: chat.update, request: {method: POST, path: /api/chat.update}, show: [channel, ts, text]}
         - {name: chat.delete, request: {method: POST, path: /api/chat.delete}, show: [channel, ts]}
         - {name: reactions.add, request: {method: POST, path: /api/reactions.add}, show: [channel, timestamp, name]}
+        - {name: canvases.create, request: {method: POST, path: /api/canvases.create}, show: [title]}
+        - {name: canvases.edit, request: {method: POST, path: /api/canvases.edit}, show: [canvas_id]}
+        - {name: chat.scheduleMessage, request: {method: POST, path: /api/chat.scheduleMessage}, show: [channel, text, post_at]}
+        - {name: chat.deleteScheduledMessage, request: {method: POST, path: /api/chat.deleteScheduledMessage}, show: [channel, scheduled_message_id]}
+        - {name: conversations.invite, request: {method: POST, path: /api/conversations.invite}, show: [channel, users]}
+        - {name: conversations.join, request: {method: POST, path: /api/conversations.join}, show: [channel]}
+        - {name: conversations.kick, request: {method: POST, path: /api/conversations.kick}, show: [channel, user]}
+        - {name: conversations.leave, request: {method: POST, path: /api/conversations.leave}, show: [channel]}
+        - {name: conversations.mark, request: {method: POST, path: /api/conversations.mark}, show: [channel, ts]}
+        - {name: conversations.open, request: {method: POST, path: /api/conversations.open}, show: [users]}
+        - {name: drafts.create, request: {method: POST, path: /api/drafts.create}}
+        - {name: drafts.delete, request: {method: POST, path: /api/drafts.delete}}
+        - {name: emoji.add, request: {method: POST, path: /api/emoji.add}, show: [name, url]}
+        - {name: emoji.remove, request: {method: POST, path: /api/emoji.remove}, show: [name]}
+        - {name: reactions.remove, request: {method: POST, path: /api/reactions.remove}, show: [channel, timestamp, name]}
+        - {name: files.getUploadURLExternal, request: {method: POST, path: /api/files.getUploadURLExternal}, show: [filename]}
+        - {name: files.completeUploadExternal, request: {method: POST, path: /api/files.completeUploadExternal}, show: [channel_id]}
+        - {name: saved.add, request: {method: POST, path: /api/saved.add}}
+        - {name: saved.update, request: {method: POST, path: /api/saved.update}}
+        - {name: saved.delete, request: {method: POST, path: /api/saved.delete}}
+        - {name: usergroups.create, request: {method: POST, path: /api/usergroups.create}, show: [name, handle]}
+        - {name: usergroups.update, request: {method: POST, path: /api/usergroups.update}, show: [usergroup, name]}
+        - {name: usergroups.enable, request: {method: POST, path: /api/usergroups.enable}, show: [usergroup]}
+        - {name: usergroups.disable, request: {method: POST, path: /api/usergroups.disable}, show: [usergroup]}
+        - {name: usergroups.users.update, request: {method: POST, path: /api/usergroups.users.update}, show: [usergroup, users]}
 
         # New tokens
         - {name: oauth.access, request: {method: POST, path: /api/oauth.access}}
@@ -42,6 +86,7 @@ serve:
       client: "remote:*"
       operation:
         - slack.auth.test
+        - slack.team.info
         - slack.conversations.list
         - slack.conversations.info
         - slack.conversations.history
@@ -49,3 +94,21 @@ serve:
         - slack.users.info
         - slack.users.list
         - slack.search.messages
+        - slack.stars.list
+        - slack.saved.list
+        - slack.messages.list
+        - slack.client.counts
+        - slack.conversations.members
+        - slack.chat.getPermalink
+        - slack.chat.scheduledMessages.list
+        - slack.drafts.list
+        - slack.emoji.list
+        - slack.files.list
+        - slack.files.info
+        - slack.search.modules
+        - slack.subscriptions.thread.getView
+        - slack.team.profile.get
+        - slack.usergroups.list
+        - slack.usergroups.users.list
+        - slack.users.lookupByEmail
+        - slack.canvases.sections.lookup

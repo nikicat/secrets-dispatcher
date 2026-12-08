@@ -54,6 +54,9 @@ serve:
         - name: pulls.create
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls"}
           show: [title, head, base]
+        - name: pulls.update
+          request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
+          show: [title, body, base, state]
         - name: pulls.merge
           request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/merge"}
           show: [merge_method]
@@ -83,6 +86,9 @@ serve:
         - name: graphql.mergePullRequest
           request: {host: api.github.com, graphql: {mutation: mergePullRequest}}
           show: [input.mergeMethod]
+        - name: graphql.updatePullRequest
+          request: {host: api.github.com, graphql: {mutation: updatePullRequest}}
+          show: [input.title, input.body, input.baseRefName, input.state]
         - {name: graphql.closePullRequest, request: {host: api.github.com, graphql: {mutation: closePullRequest}}}
         - name: graphql.addPullRequestReview
           request: {host: api.github.com, graphql: {mutation: addPullRequestReview}}

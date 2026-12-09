@@ -62,8 +62,7 @@ func TestPathTemplateMatchesEscapedSlash(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// A last {name*} takes the rest of the path, one or more non-empty segments,
-// joined with slashes.
+// Pins ADR 0019's {name*} parameter.
 func TestPathTemplateMatchesRest(t *testing.T) {
 	tmpl := pathTemplate("/repos/{owner}/{repo}/contents/{path*}")
 	for path, want := range map[string]string{
@@ -86,8 +85,7 @@ func TestRequestPathKeepsRawPath(t *testing.T) {
 	assert.Equal(t, requestPath{"x", "{n}", "heads/fix"}, mustPath("/x/{n}/heads%2Ffix"))
 }
 
-// A path template fails to load unless it starts with a slash and each brace
-// is a whole {name} segment with a name used once.
+// A path template fails to load for each error that PathTemplate.UnmarshalText names.
 func TestPathTemplateRejects(t *testing.T) {
 	for text, want := range map[string]string{
 		"repos/{owner}":           "does not start with /",

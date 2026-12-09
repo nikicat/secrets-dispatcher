@@ -255,6 +255,21 @@ func (h *Handler) approvalButtons(req *approval.Request) []Button {
 	return append(buttons, Button{actionDeny, "Deny"})
 }
 
+// Returns the notification that offers a temporary rule for a request that
+// timed out.
+func followUpMessage(req *approval.Request) Message {
+	invoker := req.SenderInfo.InvokerName()
+	if invoker == "" {
+		invoker = "client"
+	}
+	return Message{
+		Summary: fmt.Sprintf("%s timed out", invoker),
+		Body:    fmt.Sprintf("Approve similar requests for %s?", ruleDurationLabel),
+		Icon:    "dialog-question",
+		Buttons: []Button{{actionAddRule, "Add rule"}, {actionDismiss, "Dismiss"}},
+	}
+}
+
 func (h *Handler) sendNotification(req *approval.Request) {
 	title, icon := notificationMeta(req.Type())
 	id, err := h.notifier.Notify(Message{Summary: title, Body: h.formatBody(req), Icon: icon, Buttons: h.approvalButtons(req)})
@@ -283,17 +298,7 @@ func (h *Handler) handleCancelled(req *approval.Request) {
 		return
 	}
 
-	// Send a follow-up "Add rule?" notification
-	invoker := req.SenderInfo.InvokerName()
-	if invoker == "" {
-		invoker = "client"
-	}
-	newID, err := h.notifier.Notify(Message{
-		Summary: fmt.Sprintf("%s timed out", invoker),
-		Body:    fmt.Sprintf("Approve similar requests for %s?", ruleDurationLabel),
-		Icon:    "dialog-question",
-		Buttons: []Button{{actionAddRule, "Add rule"}, {actionDismiss, "Dismiss"}},
-	})
+	newID, err := h.notifier.Notify(followUpMessage(req))
 	if err != nil {
 		slog.Error("failed to send add-rule notification", "error", err, req.ID.LogAttr())
 		return

@@ -73,11 +73,19 @@ func (m *mockNotifier) lastClosed() NotificationID {
 	return m.closed[len(m.closed)-1]
 }
 
-// An Approver that records its decisions.
+// An Approver that records its decisions and the rules it is asked to add.
 type mockApprover struct {
 	mu      sync.Mutex
 	decided map[approval.RequestID]approval.Decision
+	rules   []ruleCall
 	err     error
+}
+
+// One call that adds a rule. AddRuleFromCancelled leaves by empty.
+type ruleCall struct {
+	id approval.RequestID
+	by approval.Surface
+	d  approval.RuleDuration
 }
 
 // Returns the configured error.
@@ -100,12 +108,22 @@ func (a *mockApprover) Decide(id approval.RequestID, d approval.Decision) error 
 	return nil
 }
 
-func (a *mockApprover) AddRuleFromCancelled(approval.RequestID, approval.RuleDuration) error {
-	return a.fail()
+func (a *mockApprover) AddRuleFromCancelled(id approval.RequestID, d approval.RuleDuration) error {
+	return a.addRule(ruleCall{id: id, d: d})
 }
 
-func (a *mockApprover) ApproveAndAddRule(approval.RequestID, approval.Surface, approval.RuleDuration) error {
-	return a.fail()
+func (a *mockApprover) ApproveAndAddRule(id approval.RequestID, by approval.Surface, d approval.RuleDuration) error {
+	return a.addRule(ruleCall{id: id, by: by, d: d})
+}
+
+func (a *mockApprover) addRule(c ruleCall) error {
+	if err := a.fail(); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.rules = append(a.rules, c)
+	return nil
 }
 
 // Returns a handler whose notifications fire immediately.
@@ -537,6 +555,29 @@ func TestHandler_ListenActions_Deny(t *testing.T) {
 	runAction(h, "action-deny-1", actionDeny)
 
 	assert.Equal(t, map[approval.RequestID]approval.Decision{"action-deny-1": approval.Denial(approval.SurfaceNotification)}, approver.decided)
+}
+
+func TestHandler_ListenActions_ApproveAndAddRule(t *testing.T) {
+	h, _, approver := newTestHandler()
+
+	req := secretRequest("action-approve-rule-1")
+	req.SenderInfo = approval.LocalSenderForTest("gh", "/usr/bin/gh")
+	h.RequestCreated(approval.Pending{Request: req})
+	runAction(h, req.ID, actionApproveAndAddRule)
+
+	assert.Equal(t, []ruleCall{{id: req.ID, by: approval.SurfaceNotification, d: approval.MustParseRuleDuration(2 * time.Minute)}}, approver.rules)
+}
+
+func TestHandler_ListenActions_AddRule(t *testing.T) {
+	h, _, approver := newTestHandler()
+
+	req := secretRequest("action-add-rule-1")
+	req.SenderInfo = approval.LocalSenderForTest("gh", "/usr/bin/gh")
+	h.RequestCreated(approval.Pending{Request: req})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionCancelled})
+	runAction(h, req.ID, actionAddRule)
+
+	assert.Equal(t, []ruleCall{{id: req.ID, d: approval.MustParseRuleDuration(2 * time.Minute)}}, approver.rules)
 }
 
 func TestHandler_ListenActions_DefaultOpensURL(t *testing.T) {

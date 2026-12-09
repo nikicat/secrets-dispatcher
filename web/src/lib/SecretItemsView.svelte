@@ -1,13 +1,12 @@
 <script lang="ts">
-  import type { RequestRecord } from "./types";
-  import { secretObjects, secretsHeadings } from "./payload";
+  import {
+    secretObjects,
+    secretsHeadings,
+    type SecretItemsRequest,
+  } from "./payload";
   import PropsTable from "./PropsTable.svelte";
 
-  let {
-    request,
-  }: {
-    request: Extract<RequestRecord, { type: keyof typeof secretsHeadings }>;
-  } = $props();
+  let { request }: { request: SecretItemsRequest } = $props();
 
   let copiedPath = $state<string | null>(null);
 

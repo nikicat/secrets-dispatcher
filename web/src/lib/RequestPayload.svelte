@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RequestRecord } from "./types";
+  import { isSecretItems } from "./payload";
   import GPGSignView from "./GPGSignView.svelte";
   import HTTPRequestView from "./HTTPRequestView.svelte";
   import SSHSignView from "./SSHSignView.svelte";
@@ -17,6 +18,6 @@
   <HTTPRequestView data={request.data} />
 {:else if request.type === "ssh_sign"}
   <SSHSignView data={request.data} />
-{:else}
+{:else if isSecretItems(request)}
   <SecretItemsView {request} />
 {/if}

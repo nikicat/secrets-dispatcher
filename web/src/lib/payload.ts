@@ -28,16 +28,24 @@ export const signerLabels: Record<GPGSignInfo["kind"], string> = {
   push: "Pusher",
 };
 
-// The heading over the secrets of a request type without a view of its own.
-export const secretsHeadings: Record<
-  Exclude<RequestType, "search" | "gpg_sign" | "http_request" | "ssh_sign">,
-  string
-> = {
+// A request that names secret items.
+export type SecretItemsRequest = Extract<
+  RequestRecord,
+  { type: "get_secret" | "unlock" | "write" | "delete" }
+>;
+
+export const secretsHeadings: Record<SecretItemsRequest["type"], string> = {
   get_secret: "Requested Secrets",
   unlock: "Requested Secrets",
   write: "Items to Write",
   delete: "Items to Delete",
 };
+
+export function isSecretItems(
+  request: RequestRecord,
+): request is SecretItemsRequest {
+  return request.type in secretsHeadings;
+}
 
 // Returns the type's label, or the type's own name for a type that a newer
 // daemon sends (ADR 0016).

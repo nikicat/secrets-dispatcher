@@ -18,9 +18,9 @@ type Formatter interface {
 	FormatPending(entries []PendingEntry) error
 	FormatEntry(e Entry) error
 	FormatHistory(entries []HistoryEntry) error
-	// Writes the resolution that the given decision gave the request with the
+	// Writes the resolution that the given verdict gave the request with the
 	// given ID.
-	FormatDecision(d Decision, id approval.RequestID) error
+	FormatVerdict(v Verdict, id approval.RequestID) error
 }
 
 // Writes each value as one line of JSON.
@@ -32,11 +32,11 @@ func (f JSONFormatter) FormatPending(entries []PendingEntry) error { return f.en
 func (f JSONFormatter) FormatEntry(e Entry) error                  { return f.encode(e) }
 func (f JSONFormatter) FormatHistory(entries []HistoryEntry) error { return f.encode(entries) }
 
-func (f JSONFormatter) FormatDecision(d Decision, id approval.RequestID) error {
+func (f JSONFormatter) FormatVerdict(v Verdict, id approval.RequestID) error {
 	return f.encode(struct {
 		Status approval.Resolution `json:"status"`
 		ID     approval.RequestID  `json:"id"`
-	}{d.resolution(), id})
+	}{v.resolution(), id})
 }
 
 // Writes lists as tables and single entries as labelled fields.
@@ -331,7 +331,7 @@ func formatAgo(t time.Time) string {
 	return ago.String() + " ago"
 }
 
-func (f TextFormatter) FormatDecision(d Decision, id approval.RequestID) error {
-	fmt.Fprintf(f.W, "Request %s: %s\n", id, d.resolution())
+func (f TextFormatter) FormatVerdict(v Verdict, id approval.RequestID) error {
+	fmt.Fprintf(f.W, "Request %s: %s\n", id, v.resolution())
 	return nil
 }

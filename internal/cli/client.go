@@ -86,9 +86,9 @@ func (c *Client) Find(ctx context.Context, prefix IDPrefix) (Entry, error) {
 	return matchID(prefix, candidates)
 }
 
-// What the user decides about a pending request.
-type Decision interface {
-	// Returns the action on the request that makes the decision.
+// What the user posts about a pending request: approve or deny.
+type Verdict interface {
+	// Returns the action on the request that posts the verdict.
 	action() apiclient.Action
 	resolution() approval.Resolution
 }
@@ -105,8 +105,8 @@ func (Deny) action() apiclient.Action           { return apiclient.ActionDeny }
 func (Deny) resolution() approval.Resolution    { return approval.ResolutionDenied }
 
 // Resolves the pending request that the given prefix names with the given
-// decision, and returns the request's ID. The prefix matches as matchID does.
-func (c *Client) Resolve(ctx context.Context, prefix IDPrefix, d Decision) (approval.RequestID, error) {
+// verdict, and returns the request's ID. The prefix matches as matchID does.
+func (c *Client) Resolve(ctx context.Context, prefix IDPrefix, v Verdict) (approval.RequestID, error) {
 	requests, err := c.Pending(ctx)
 	if err != nil {
 		return "", err
@@ -116,7 +116,7 @@ func (c *Client) Resolve(ctx context.Context, prefix IDPrefix, d Decision) (appr
 		return "", err
 	}
 
-	if err := c.api.PostAction(ctx, req.Record().ID, d.action()); err != nil {
+	if err := c.api.PostAction(ctx, req.Record().ID, v.action()); err != nil {
 		return "", err
 	}
 	return req.Record().ID, nil

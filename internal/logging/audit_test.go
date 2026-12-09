@@ -71,21 +71,21 @@ func TestHTTPRequest(t *testing.T) {
 		return rec
 	}
 
-	l.HTTPForwarded(req, nil, 404)
+	l.HTTP(req, nil).Forwarded(404)
 	assert.Equal(t, want("ok", map[string]any{"status": 404.0}), record())
 
-	l.HTTPRefused(req, nil, 401, "no")
+	l.HTTP(req, nil).Refused(401, "no")
 	assert.Equal(t, want("denied", map[string]any{"status": 401.0, "reason": "no"}), record())
 
-	l.HTTPRefused(req, nil, 502, "down")
+	l.HTTP(req, nil).Refused(502, "down")
 	assert.Equal(t, want("error", map[string]any{"status": 502.0, "reason": "down"}), record())
 
-	l.HTTPFailed(req, nil, errors.New("reset"))
+	l.HTTP(req, nil).Failed(errors.New("reset"))
 	assert.Equal(t, want("error", map[string]any{"error": "reset"}), record())
 }
 
-// A D-Bus call's and an HTTP request's records list the requests that they
-// made, in order, and leave out the empty ID of a disabled manager.
+// A D-Bus call's and an HTTP request's records list the approval requests that
+// they made, in order, and leave out the empty ID of a disabled manager.
 func TestRequestIDs(t *testing.T) {
 	l, record := recordingLogger(t)
 
@@ -99,6 +99,6 @@ func TestRequestIDs(t *testing.T) {
 	l.Call("OpenSession").End(nil)
 	assert.NotContains(t, record(), "request_ids")
 
-	l.HTTPForwarded(httptest.NewRequest("GET", "https://api.example/x", nil), []approval.RequestID{"c", "d"}, 200)
+	l.HTTP(httptest.NewRequest("GET", "https://api.example/x", nil), []approval.RequestID{"c", "d"}).Forwarded(200)
 	assert.Equal(t, []any{"c", "d"}, record()["request_ids"])
 }

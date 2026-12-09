@@ -296,7 +296,7 @@ func TestRequestsAreRecorded(t *testing.T) {
 	assert.Contains(t, records[0], "method=GET url=https://"+srv.Listener.Addr().String()+"/api/search result=ok status=200")
 	assert.NotContains(t, records[0], "secret")
 	assert.Contains(t, records[1], "result=denied status=403 reason=")
-	// The approved request names the request that it made.
+	// The record names the approval request that the HTTP request made.
 	id := regexp.MustCompile(`request_ids=\[([0-9a-f-]{36})\]$`).FindStringSubmatch(records[0])
 	require.NotNil(t, id, "record %q names no request", records[0])
 	assert.Contains(t, log.String(), "msg=\"request created\" request_id="+id[1])

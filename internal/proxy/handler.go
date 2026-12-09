@@ -71,8 +71,7 @@ type caller struct {
 	h      *handler
 	name   sender.UniqueName
 	sender approval.SenderInfo
-	// The audit record of the call, which names the requests that it makes.
-	rec *logging.Call
+	rec    *logging.Call
 }
 
 // Returns the caller of the given message, whose call rec records.

@@ -101,8 +101,8 @@ requester and each shown field cut to 100 characters, never the description.
 ended a pending request (`expiry`, `cancelled`, `shutdown`), or what settled a
 request at once (`burst`, `trusted_signer`, ...). The deciders of
 [decision.go](../internal/approval/decision.go) list every name. The
-transport's `dbus_call` and `http_request` lines list the requests that the call
-made in `request_ids`.
+transport's `dbus_call` and `http_request` lines list the approval requests that
+the call made in `request_ids`.
 
 `serve --log-format json` (or `serve.log_format: json`) writes one JSON object
 per line instead.

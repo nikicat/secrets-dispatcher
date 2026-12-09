@@ -162,6 +162,6 @@ func (e HistoryEntry) logAttrs() []slog.Attr {
 	attrs := append([]slog.Attr{
 		slog.String("request_id", string(e.Request.ID)),
 		slog.String("resolution", string(e.Decision.resolution)),
-	}, e.Decision.by.logAttrs()...)
+	}, e.Decision.By().variant().logAttrs()...)
 	return append(attrs, slog.Duration("waited", e.ResolvedAt.Sub(e.Request.CreatedAt)))
 }

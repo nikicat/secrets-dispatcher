@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,10 +21,18 @@ func (d Decision) Resolution() Resolution { return d.resolution }
 func (d Decision) By() Decider { return Decider{d.by} }
 
 // Checks whether the decision ends a pending request, rather than settling a request at once.
-func (d Decision) EndsPending() bool { return d.by.endsPending() }
+func (d Decision) EndsPending() bool { return d.By().variant().endsPending() }
 
 // Who or what decided a request, as the API's wire carries it.
-type Decider struct{ decider }
+type Decider struct{ by decider }
+
+// Returns the decider. The zero value's is an empty otherDecider.
+func (d Decider) variant() decider {
+	if d.by == nil {
+		return otherDecider{}
+	}
+	return d.by
+}
 
 // Names who or what decided a request.
 type decider interface {
@@ -88,31 +97,42 @@ const (
 // A rule, by its label.
 type ruleDecider RuleLabel
 
+// A decider of a kind or name that a newer daemon sends and this build does
+// not know. A frontend still shows its name (ADR 0016).
+type otherDecider deciderWire
+
 func (Surface) endsPending() bool       { return true }
 func (ender) endsPending() bool         { return true }
 func (settler) endsPending() bool       { return false }
 func (ruleDecider) endsPending() bool   { return false }
+func (otherDecider) endsPending() bool  { return false }
 func (s Surface) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
 func (e ender) logAttrs() []slog.Attr   { return []slog.Attr{slog.String("by", string(e))} }
 func (s settler) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
 func (r ruleDecider) logAttrs() []slog.Attr {
 	return []slog.Attr{slog.String("by", string(kindRule)), slog.String("rule", string(r))}
 }
-func (s Surface) wire() deciderWire     { return deciderWire{Kind: kindUser, Surface: s} }
-func (e ender) wire() deciderWire       { return deciderWire{Kind: kindEnded, Name: string(e)} }
-func (s settler) wire() deciderWire     { return deciderWire{Kind: kindSettled, Name: string(s)} }
-func (r ruleDecider) wire() deciderWire { return deciderWire{Kind: kindRule, Rule: RuleLabel(r)} }
-func (s Surface) label() string         { return "via " + string(s) }
-func (e ender) label() string           { return string(e) }
-func (s settler) label() string         { return string(s) }
-func (r ruleDecider) label() string     { return "rule " + string(r) }
+func (o otherDecider) logAttrs() []slog.Attr {
+	return []slog.Attr{slog.String("by", string(o.Kind)), slog.String("name", o.label())}
+}
+func (s Surface) wire() deciderWire      { return deciderWire{Kind: kindUser, Surface: s} }
+func (e ender) wire() deciderWire        { return deciderWire{Kind: kindEnded, Name: string(e)} }
+func (s settler) wire() deciderWire      { return deciderWire{Kind: kindSettled, Name: string(s)} }
+func (r ruleDecider) wire() deciderWire  { return deciderWire{Kind: kindRule, Rule: RuleLabel(r)} }
+func (o otherDecider) wire() deciderWire { return deciderWire(o) }
+func (s Surface) label() string          { return "via " + string(s) }
+func (e ender) label() string            { return string(e) }
+func (s settler) label() string          { return string(s) }
+func (r ruleDecider) label() string      { return "rule " + string(r) }
+func (o otherDecider) label() string     { return cmp.Or(o.Name, string(o.Surface)) }
 
 // Returns the text that the web UI and the CLI show for the decider.
-func (d Decider) Label() string { return d.label() }
+func (d Decider) Label() string { return d.variant().label() }
 
-func (d Decider) MarshalJSON() ([]byte, error) { return json.Marshal(d.wire()) }
+func (d Decider) MarshalJSON() ([]byte, error) { return json.Marshal(d.variant().wire()) }
 
-// Parses the decider by its kind. Errors on an unknown kind or name.
+// Parses the decider by its kind, and one of a kind or name that this build
+// does not know as an otherDecider. Errors on a rule decider without a rule.
 func (d *Decider) UnmarshalJSON(b []byte) error {
 	var w deciderWire
 	if err := json.Unmarshal(b, &w); err != nil {
@@ -120,17 +140,18 @@ func (d *Decider) UnmarshalJSON(b []byte) error {
 	}
 	parse, ok := deciderParsers[w.Kind]
 	if !ok {
-		return fmt.Errorf("unknown decider kind %q", w.Kind)
+		d.by = otherDecider(w)
+		return nil
 	}
 	dec, err := parse(w)
-	d.decider = dec
+	d.by = dec
 	return err
 }
 
 // Parses a decider of each kind from its wire.
 var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 	kindUser: func(w deciderWire) (decider, error) {
-		return oneOf([]Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}, w.Surface)
+		return oneOf([]Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}, w.Surface, w), nil
 	},
 	kindRule: func(w deciderWire) (decider, error) {
 		if w.Rule == "" {
@@ -139,22 +160,22 @@ var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 		return ruleDecider(w.Rule), nil
 	},
 	kindSettled: func(w deciderWire) (decider, error) {
-		return oneOf([]settler{byBurst, byTrustedSigner, byNoSecret, byNoOperation, byChromeDummy}, settler(w.Name))
+		return oneOf([]settler{byBurst, byTrustedSigner, byNoSecret, byNoOperation, byChromeDummy}, settler(w.Name), w), nil
 	},
 	kindEnded: func(w deciderWire) (decider, error) {
-		return oneOf([]ender{byExpiry, byCancelled, byShutdown}, ender(w.Name))
+		return oneOf([]ender{byExpiry, byCancelled, byShutdown}, ender(w.Name), w), nil
 	},
 }
 
-// Returns d when known has it. Errors otherwise.
+// Returns d when known has it, and the otherDecider of its wire otherwise.
 func oneOf[D interface {
 	~string
 	decider
-}](known []D, d D) (decider, error) {
+}](known []D, d D, w deciderWire) decider {
 	if !slices.Contains(known, d) {
-		return nil, fmt.Errorf("unknown decider %q", d)
+		return otherDecider(w)
 	}
-	return d, nil
+	return d
 }
 
 // Returns the user's approval through the given surface.

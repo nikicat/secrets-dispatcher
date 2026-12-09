@@ -52,7 +52,7 @@ func TestBatchGetSecrets_DenyRuleFiresOnAnyItem(t *testing.T) {
 	}
 	rule, ok := mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: batch}, SenderInfo: SenderInfo{Client: ClientLocal}})
 	require.True(t, ok, "deny rule scoped to 'login' must fire on a batch containing a 'login' item")
-	assert.Equal(t, "deny-login", rule.Label)
+	assert.Equal(t, RuleLabel("deny-login"), rule.Label)
 }
 
 // An approve rule fires only when every item of the batch is in its scope
@@ -77,5 +77,5 @@ func TestBatchGetSecrets_ApproveRuleRequiresEveryItem(t *testing.T) {
 	}
 	rule, ok := mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: allPublic}, SenderInfo: SenderInfo{Client: ClientLocal}})
 	require.True(t, ok, "approve rule scoped to 'public' should cover an all-'public' batch")
-	assert.Equal(t, "approve-public", rule.Label)
+	assert.Equal(t, RuleLabel("approve-public"), rule.Label)
 }

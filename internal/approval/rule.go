@@ -39,7 +39,7 @@ type Rule struct {
 // every client for a deny rule and only the session bus for any other;
 // Resolve fills them in.
 type ConfigRule struct {
-	Name string `yaml:"name,omitempty" json:"name,omitempty"`
+	Name RuleLabel `yaml:"name,omitempty" json:"name,omitempty"`
 	Rule `yaml:",inline"`
 }
 
@@ -59,15 +59,19 @@ type burstRule struct {
 	expiresAt time.Time
 }
 
-// The rule that decided a request, with the name that logs and errors give it:
-// a config rule's name, or the ID of a rule that an approval made.
+// The name that logs, errors and History give the rule that decided a request:
+// a config rule's name, or the ID of a rule that an approval made. Names may
+// repeat.
+type RuleLabel string
+
+// The rule that decided a request, with its label.
 type RuleMatch struct {
 	Rule
-	Label string
+	Label RuleLabel
 }
 
 func (r RuleMatch) LogValue() slog.Value {
-	return slog.GroupValue(slog.String("rule", r.Label), slog.Any("action", r.Action), slog.Any("operation", r.Operation))
+	return slog.GroupValue(slog.String("rule", string(r.Label)), slog.Any("action", r.Action), slog.Any("operation", r.Operation))
 }
 
 func (r MadeRule) LogValue() slog.Value {
@@ -349,7 +353,7 @@ func (m *Manager) AddAutoApproveRule(req *Request) (MadeRule, error) {
 // made, then one from the config.
 func (m *Manager) CheckRules(info RequestInfo) (RuleMatch, bool) {
 	if rule, ok := m.CheckApprovalRules(info); ok {
-		return RuleMatch{rule.Rule, string(rule.ID)}, true
+		return RuleMatch{rule.Rule, RuleLabel(rule.ID)}, true
 	}
 	i := slices.IndexFunc(m.configRules, func(r ConfigRule) bool { return r.matches(info) })
 	if i < 0 {

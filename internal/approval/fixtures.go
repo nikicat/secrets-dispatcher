@@ -86,7 +86,7 @@ func NewManagerForTest(cfg ManagerConfig) *Manager {
 }
 
 // Returns the message of the error that a deny rule with the given name gives.
-func DeniedByRuleForTest(rule string) string {
+func DeniedByRuleForTest(rule RuleLabel) string {
 	return ruleError(ErrDeniedByRule, rule).Error()
 }
 

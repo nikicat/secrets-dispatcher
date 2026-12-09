@@ -13,6 +13,10 @@ export type RequestID = string;
 // The ID of a rule that an approval made (approval.RuleID).
 export type RuleID = string;
 
+// The name of the rule that decided a request: a config rule's name, or a
+// RuleID (approval.RuleLabel).
+export type RuleLabel = string;
+
 // The name of the client that a request came through (approval.ClientName).
 export type ClientName = string;
 
@@ -297,8 +301,8 @@ export interface HistoryEntry {
   request: RequestRecord;
   resolution: Resolution;
   resolved_at: Timestamp;
-  // The label of the rule that settled the request, when one did.
-  rule?: string;
+  // Absent when no rule settled the request.
+  rule?: RuleLabel;
 }
 
 export interface TrustedSigner {
@@ -332,7 +336,7 @@ export interface Rule {
 }
 
 // A rule from the config file (approval.ConfigRule).
-export type ConfigRule = Rule & { name?: string };
+export type ConfigRule = Rule & { name?: RuleLabel };
 
 // A rule that "approve and auto-approve" made, which expires
 // (approval.MadeRule).

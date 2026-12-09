@@ -164,7 +164,7 @@ type History[D any] struct {
 	Request    Record[D]           `json:"request"`
 	Resolution approval.Resolution `json:"resolution"`
 	ResolvedAt time.Time           `json:"resolved_at"`
-	Rule       string              `json:"rule,omitempty"`
+	Rule       approval.RuleLabel  `json:"rule,omitempty"`
 }
 
 type HistoryEntry = History[approval.Payload]

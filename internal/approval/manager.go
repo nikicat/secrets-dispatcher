@@ -456,7 +456,7 @@ func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) error {
 }
 
 // Returns err wrapped with the name of the rule that caused it.
-func ruleError(err error, rule string) error {
+func ruleError(err error, rule RuleLabel) error {
 	return fmt.Errorf("%w: %s", err, rule)
 }
 

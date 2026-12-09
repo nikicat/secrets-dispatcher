@@ -940,7 +940,7 @@ func TestCheckTrustRules(t *testing.T) {
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: ghChain},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-gh-search", rule.Label)
+		assert.Equal(t, RuleLabel("approve-gh-search"), rule.Label)
 	})
 
 	t.Run("no match wrong request type", func(t *testing.T) {
@@ -962,7 +962,7 @@ func TestCheckTrustRules(t *testing.T) {
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: chromeChain},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "ignore-chrome-write", rule.Label)
+		assert.Equal(t, RuleLabel("ignore-chrome-write"), rule.Label)
 	})
 
 	t.Run("no match wrong collection", func(t *testing.T) {
@@ -984,7 +984,7 @@ func TestCheckTrustRules(t *testing.T) {
 			SenderInfo: gopassSender,
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-all-from-unit", rule.Label)
+		assert.Equal(t, RuleLabel("approve-all-from-unit"), rule.Label)
 	})
 
 	t.Run("match label glob", func(t *testing.T) {
@@ -996,7 +996,7 @@ func TestCheckTrustRules(t *testing.T) {
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "random-app", PID: 999}}},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-by-label", rule.Label)
+		assert.Equal(t, RuleLabel("approve-by-label"), rule.Label)
 	})
 
 	t.Run("match search attributes", func(t *testing.T) {
@@ -1005,7 +1005,7 @@ func TestCheckTrustRules(t *testing.T) {
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "app", PID: 1}}},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-search-attrs", rule.Label)
+		assert.Equal(t, RuleLabel("approve-search-attrs"), rule.Label)
 	})
 
 	t.Run("match item attributes", func(t *testing.T) {
@@ -1018,7 +1018,7 @@ func TestCheckTrustRules(t *testing.T) {
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "nm-applet", PID: 500}}},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-by-attributes", rule.Label)
+		assert.Equal(t, RuleLabel("approve-by-attributes"), rule.Label)
 	})
 
 	t.Run("match item attributes with glob", func(t *testing.T) {
@@ -1038,7 +1038,7 @@ func TestCheckTrustRules(t *testing.T) {
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "kubectl", PID: 1}}},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-glob-attrs", rule.Label)
+		assert.Equal(t, RuleLabel("approve-glob-attrs"), rule.Label)
 		// Non-matching value
 		items[0].Attributes["username"] = "other/path"
 		rule, ok = m.CheckRules(RequestInfo{
@@ -1055,7 +1055,7 @@ func TestCheckTrustRules(t *testing.T) {
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: ghChain},
 		})
 		require.True(t, ok, "no rule matched")
-		assert.Equal(t, "approve-gh-search", rule.Label)
+		assert.Equal(t, RuleLabel("approve-gh-search"), rule.Label)
 	})
 
 	t.Run("empty rules", func(t *testing.T) {
@@ -1181,7 +1181,7 @@ func TestTrustRules_RequireApproval_Deny(t *testing.T) {
 
 	assert.Equal(t, []eventKind{evDenied}, obs.Kinds())
 	assert.Equal(t, []Resolution{ResolutionDenied}, historyResolutions(mgr))
-	assert.Equal(t, "deny-epiphany", mgr.History()[0].Rule)
+	assert.Equal(t, RuleLabel("deny-epiphany"), mgr.History()[0].Rule)
 }
 
 func TestTrustRules_RequireApproval_NoMatch(t *testing.T) {
@@ -1427,7 +1427,7 @@ func TestCheckTrustRules_Client(t *testing.T) {
 	cases := []struct {
 		client ClientName
 		typ    RequestType
-		want   string
+		want   RuleLabel
 	}{
 		{"symbiosis", RequestTypeGetSecret, "symbiosis"},
 		{ClientLocal, RequestTypeGetSecret, ""},
@@ -1443,7 +1443,7 @@ func TestCheckTrustRules_Client(t *testing.T) {
 	}
 	for _, c := range cases {
 		rule, ok := mgr.CheckRules(RequestInfo{Payload: PayloadForTest(c.typ), SenderInfo: SenderInfo{Client: c.client}})
-		got := ""
+		var got RuleLabel
 		if ok {
 			got = rule.Label
 		}

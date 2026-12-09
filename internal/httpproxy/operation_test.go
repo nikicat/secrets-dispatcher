@@ -149,11 +149,18 @@ func TestOperationRejects(t *testing.T) {
 }
 
 // A template may read a declared name inside {{with}} of its parent, through $,
-// and through a variable.
+// and through a variable, which a branch may shadow or assign.
 func TestOperationAcceptsNestedRead(t *testing.T) {
 	var op Operation
 	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`), &op))
 	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{$x := .input}}{{$x.body}}"}`), &op))
+	for _, summary := range []string{
+		`{{$y := .input}}{{with .title}}{{$y := .}}{{.}}{{else}}{{$y.body}}{{end}}`,
+		`{{$y := .title}}{{with .input}}{{$y = .}}{{end}}{{$y.body}}`,
+		`{{$y := .title}}{{if true}}{{$y = .input}}{{end}}{{$y.body}}`,
+	} {
+		assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], summary: '`+summary+`'}`), &op), summary)
+	}
 }
 
 // An operation shows the body fields it names that the body has.

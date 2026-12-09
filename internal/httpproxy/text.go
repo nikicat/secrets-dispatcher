@@ -141,13 +141,18 @@ func (d textDot) field(chain []string) (textDot, bool) {
 	return d, true
 }
 
-// The variables in scope where a template reads them, $ among them, by name.
-type textVars map[string]textDot
+// The variables in scope at a point of a template, by name. $ is one of them.
+type textVars map[string]*textDot
 
-// Sets the variables that the pipeline declares or assigns to value.
+// Declares the variables that the pipeline declares, each set to value. A
+// variable that the pipeline assigns with = may hold anything after it.
 func (v textVars) declare(p *parse.PipeNode, value textDot) {
 	for _, d := range p.Decl {
-		v[d.Ident[0]] = value
+		if p.IsAssign {
+			*v[d.Ident[0]] = anyDot
+		} else {
+			v[d.Ident[0]] = &value
+		}
 	}
 }
 
@@ -161,7 +166,7 @@ type textCheck struct {
 // Checks the template t run with dot, which is also its $.
 func (c textCheck) template(t *template.Template, dot textDot) error {
 	c.stack = append(c.stack, t.Name())
-	return c.list(t.Tree.Root, dot, textVars{"$": dot})
+	return c.list(t.Tree.Root, dot, textVars{"$": &dot})
 }
 
 func (c textCheck) list(l *parse.ListNode, dot textDot, vars textVars) error {
@@ -207,8 +212,8 @@ func (c textCheck) call(name string, dot textDot) error {
 	return c.template(t, dot)
 }
 
-// Checks a branch. Its body reads the dot and variable that scope makes of the
-// pipeline's value, and its else reads the outer dot.
+// Checks a branch. Its body reads the dot and the variable that scope makes of
+// the pipeline's value. Its else reads the outer dot and the same variable.
 func (c textCheck) branch(b *parse.BranchNode, dot textDot, vars textVars, scope func(value textDot) (dot, variable textDot)) error {
 	value, err := c.pipe(b.Pipe, dot, vars)
 	if err != nil {
@@ -217,7 +222,7 @@ func (c textCheck) branch(b *parse.BranchNode, dot textDot, vars textVars, scope
 	in, variable := scope(value)
 	vars = maps.Clone(vars)
 	vars.declare(b.Pipe, variable)
-	if err := c.list(b.List, in, vars); err != nil {
+	if err := c.list(b.List, in, maps.Clone(vars)); err != nil {
 		return err
 	}
 	return c.list(b.ElseList, dot, vars)
@@ -252,7 +257,7 @@ func (c textCheck) arg(n parse.Node, dot textDot, vars textVars) (textDot, error
 	case *parse.FieldNode:
 		return c.read(dot, n.Ident, n)
 	case *parse.VariableNode:
-		return c.read(vars[n.Ident[0]], n.Ident[1:], n)
+		return c.read(*vars[n.Ident[0]], n.Ident[1:], n)
 	case *parse.ChainNode:
 		_, err := c.arg(n.Node, dot, vars)
 		return anyDot, err

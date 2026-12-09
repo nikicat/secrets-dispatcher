@@ -3,6 +3,8 @@ package httpproxy
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"text/template"
 	"text/template/parse"
@@ -105,14 +107,13 @@ func (o Operation) text(d textData) (approval.OperationText, error) {
 	return approval.OperationText{Summary: summary, Description: description}, nil
 }
 
-// Errors when the template, named name, reads in any branch a field chain that
-// data does not have.
+// Errors when the template reads a field chain that data does not have, in any
+// branch or template it calls. The error starts with name.
 func (t textTemplate) check(name string, data textData) error {
 	if t.IsZero() {
 		return nil
 	}
-	root := textDot{names: data}
-	return textCheck{name, root}.list(t.tmpl.Tree.Root, root)
+	return textCheck{name: name, tmpl: t.tmpl}.template(t.tmpl, textDot{names: data})
 }
 
 // What dot holds where a template reads it: names, a value when names is nil,
@@ -140,64 +141,97 @@ func (d textDot) field(chain []string) (textDot, bool) {
 	return d, true
 }
 
-// A walk of a template's parse tree that checks its field chains.
-type textCheck struct {
-	name string
-	root textDot
+// The variables in scope where a template reads them, $ among them, by name.
+type textVars map[string]textDot
+
+// Sets the variables that the pipeline declares or assigns to value.
+func (v textVars) declare(p *parse.PipeNode, value textDot) {
+	for _, d := range p.Decl {
+		v[d.Ident[0]] = value
+	}
 }
 
-func (c textCheck) list(l *parse.ListNode, dot textDot) error {
+// A walk of a template's parse tree that checks its field chains.
+type textCheck struct {
+	name  string
+	tmpl  *template.Template
+	stack []string
+}
+
+// Checks the template t run with dot, which is also its $.
+func (c textCheck) template(t *template.Template, dot textDot) error {
+	c.stack = append(c.stack, t.Name())
+	return c.list(t.Tree.Root, dot, textVars{"$": dot})
+}
+
+func (c textCheck) list(l *parse.ListNode, dot textDot, vars textVars) error {
 	if l == nil {
 		return nil
 	}
 	for _, n := range l.Nodes {
-		if err := c.node(n, dot); err != nil {
+		if err := c.node(n, dot, vars); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c textCheck) node(n parse.Node, dot textDot) error {
+func (c textCheck) node(n parse.Node, dot textDot, vars textVars) error {
 	switch n := n.(type) {
 	case *parse.ActionNode:
-		_, err := c.pipe(n.Pipe, dot)
+		value, err := c.pipe(n.Pipe, dot, vars)
+		vars.declare(n.Pipe, value)
 		return err
 	case *parse.TemplateNode:
-		_, err := c.pipe(n.Pipe, dot)
-		return err
+		value, err := c.pipe(n.Pipe, dot, vars)
+		if err != nil {
+			return err
+		}
+		return c.call(n.Name, value)
 	case *parse.IfNode:
-		return c.branch(&n.BranchNode, dot, func(textDot) textDot { return dot })
+		return c.branch(&n.BranchNode, dot, vars, func(value textDot) (textDot, textDot) { return dot, value })
 	case *parse.WithNode:
-		return c.branch(&n.BranchNode, dot, func(value textDot) textDot { return value })
+		return c.branch(&n.BranchNode, dot, vars, func(value textDot) (textDot, textDot) { return value, value })
 	case *parse.RangeNode:
-		return c.branch(&n.BranchNode, dot, func(textDot) textDot { return anyDot })
+		return c.branch(&n.BranchNode, dot, vars, func(textDot) (textDot, textDot) { return anyDot, anyDot })
 	}
 	return nil
 }
 
-// Checks a branch whose body has the dot that body makes of the pipeline's
-// value; its else keeps the outer dot.
-func (c textCheck) branch(b *parse.BranchNode, dot textDot, body func(value textDot) textDot) error {
-	value, err := c.pipe(b.Pipe, dot)
+// Checks the template called name with dot, unless the walk is already in it.
+func (c textCheck) call(name string, dot textDot) error {
+	t := c.tmpl.Lookup(name)
+	if t == nil || slices.Contains(c.stack, name) {
+		return nil
+	}
+	return c.template(t, dot)
+}
+
+// Checks a branch. Its body reads the dot and variable that scope makes of the
+// pipeline's value, and its else reads the outer dot.
+func (c textCheck) branch(b *parse.BranchNode, dot textDot, vars textVars, scope func(value textDot) (dot, variable textDot)) error {
+	value, err := c.pipe(b.Pipe, dot, vars)
 	if err != nil {
 		return err
 	}
-	if err := c.list(b.List, body(value)); err != nil {
+	in, variable := scope(value)
+	vars = maps.Clone(vars)
+	vars.declare(b.Pipe, variable)
+	if err := c.list(b.List, in, vars); err != nil {
 		return err
 	}
-	return c.list(b.ElseList, dot)
+	return c.list(b.ElseList, dot, vars)
 }
 
 // Returns what the pipeline yields when it is one argument, or anything.
-func (c textCheck) pipe(p *parse.PipeNode, dot textDot) (textDot, error) {
+func (c textCheck) pipe(p *parse.PipeNode, dot textDot, vars textVars) (textDot, error) {
 	value := anyDot
 	if p == nil {
 		return value, nil
 	}
 	for _, cmd := range p.Cmds {
 		for _, a := range cmd.Args {
-			v, err := c.arg(a, dot)
+			v, err := c.arg(a, dot, vars)
 			if err != nil {
 				return anyDot, err
 			}
@@ -211,21 +245,20 @@ func (c textCheck) pipe(p *parse.PipeNode, dot textDot) (textDot, error) {
 
 // Returns what the argument reads, or anything when that is not known before
 // the template runs.
-func (c textCheck) arg(n parse.Node, dot textDot) (textDot, error) {
+func (c textCheck) arg(n parse.Node, dot textDot, vars textVars) (textDot, error) {
 	switch n := n.(type) {
 	case *parse.DotNode:
 		return dot, nil
 	case *parse.FieldNode:
 		return c.read(dot, n.Ident, n)
 	case *parse.VariableNode:
-		if n.Ident[0] == "$" {
-			return c.read(c.root, n.Ident[1:], n)
-		}
+		return c.read(vars[n.Ident[0]], n.Ident[1:], n)
 	case *parse.ChainNode:
-		_, err := c.arg(n.Node, dot)
+		_, err := c.arg(n.Node, dot, vars)
 		return anyDot, err
 	case *parse.PipeNode:
-		_, err := c.pipe(n, dot)
+		value, err := c.pipe(n, dot, vars)
+		vars.declare(n, value)
 		return anyDot, err
 	}
 	return anyDot, nil

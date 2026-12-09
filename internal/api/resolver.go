@@ -89,8 +89,13 @@ func (r *Resolver) signGPG(sign *approval.GPGSignInfo, call proxy.UpstreamCallCo
 // Errors as Manager.ApproveGPGSign does.
 func (r *Resolver) approveGPGSign(id approval.RequestID, req approval.GPGSignRequest, d approval.Decision) (approval.GPGResult, error) {
 	res := r.signGPG(req.Sign, proxy.PromptedCall(req.Info()))
-	if !res.Succeeded() {
-		slog.Error("gpg signing failed", "gpg", res)
-	}
+	logGPGFailure(id, req, res)
 	return res, r.Manager.ApproveGPGSign(id, res, d)
+}
+
+// Logs a failed gpg result for the given request. A success logs nothing.
+func logGPGFailure(id approval.RequestID, req approval.GPGSignRequest, res approval.GPGResult) {
+	if !res.Succeeded() {
+		slog.Error("gpg signing failed", "request_id", id, "gpg", res, req.LogAttrs())
+	}
 }

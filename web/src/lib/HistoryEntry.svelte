@@ -18,7 +18,7 @@
   interface Props {
     entry: HistoryEntryType;
     count?: number;
-    // Whether the details start open.
+    // True if the details start open. False otherwise.
     open?: boolean;
     tick: number;
     madeRules: MadeRule[];

@@ -243,7 +243,6 @@
     border-color: var(--color-text-muted);
   }
 
-  /* GPG sign card styles */
   .gpg-sign-content {
     margin-bottom: 16px;
   }

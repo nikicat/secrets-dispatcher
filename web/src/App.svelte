@@ -11,6 +11,9 @@
     TrustedSigner,
     RuleAction,
     RequestID,
+    RuleID,
+    Timestamp,
+    Path,
   } from "./lib/types";
   import { exchangeToken, getStatus, createRule, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
@@ -58,7 +61,7 @@
   );
 
   // Single-request mode: when opened from a desktop notification
-  let focusRequestId = $state<string | null>(null);
+  let focusRequestId = $state<RequestID | null>(null);
   let focusRequestGone = $state(false); // true when the focused request was cancelled/expired
 
   // Auto-approve duration from the snapshot (seconds); no request shows before it
@@ -67,7 +70,10 @@
   // Notification delay from server config
   let notificationDelayMS = $state(0);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- holds timer handles; nothing renders it
-  let pendingNotifications = new Map<string, ReturnType<typeof setTimeout>>();
+  let pendingNotifications = new Map<
+    RequestID,
+    ReturnType<typeof setTimeout>
+  >();
 
   // Tick counter for auto-approve rule timer display (increments every second)
   let tick = $state(0);
@@ -77,7 +83,7 @@
     return client.transport === "socket" ? client.socket_path : "session bus";
   }
 
-  function cancelPendingNotification(id: string) {
+  function cancelPendingNotification(id: RequestID) {
     const timer = pendingNotifications.get(id);
     if (timer !== undefined) {
       clearTimeout(timer);
@@ -271,7 +277,7 @@
     localStorage.setItem("configRulesOpen", configRulesOpen ? "true" : "false");
   }
 
-  function formatRelativeTime(dateString: string): string {
+  function formatRelativeTime(dateString: Timestamp): string {
     const date = new Date(dateString);
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
@@ -295,7 +301,7 @@
     return `${diffDay} day${diffDay !== 1 ? "s" : ""} ago`;
   }
 
-  function formatAbsoluteTime(dateString: string): string {
+  function formatAbsoluteTime(dateString: Timestamp): string {
     const date = new Date(dateString);
     const h = String(date.getHours()).padStart(2, "0");
     const m = String(date.getMinutes()).padStart(2, "0");
@@ -303,13 +309,13 @@
     return `${h}:${m}:${s}`;
   }
 
-  function formatTime(dateString: string): string {
+  function formatTime(dateString: Timestamp): string {
     return useAbsoluteTime
       ? formatAbsoluteTime(dateString)
       : formatRelativeTime(dateString);
   }
 
-  async function handleAutoApprove(requestId: string) {
+  async function handleAutoApprove(requestId: RequestID) {
     try {
       await createRule(requestId);
       // Rule update will arrive via WebSocket
@@ -318,7 +324,7 @@
     }
   }
 
-  async function handleDeleteRule(ruleId: string) {
+  async function handleDeleteRule(ruleId: RuleID) {
     try {
       await deleteRule(ruleId);
       madeRules = madeRules.filter((r) => r.id !== ruleId);
@@ -327,13 +333,13 @@
     }
   }
 
-  function basename(path: string): string {
+  function basename(path: Path): string {
     const slash = path.lastIndexOf("/");
     return slash >= 0 ? path.slice(slash + 1) : path;
   }
 
   // Takes `_tick` only so that the template re-renders the countdown every second.
-  function formatRuleExpiry(expiresAt: string, _tick: number): string {
+  function formatRuleExpiry(expiresAt: Timestamp, _tick: number): string {
     const diff = new Date(expiresAt).getTime() - Date.now();
     if (diff <= 0) return "expired";
     const min = Math.floor(diff / 60000);

@@ -7,13 +7,13 @@ import {
   type TestBackend,
   testCommit,
 } from "./fixtures/test-utils.mts";
-import type { HistoryEntry } from "../src/lib/types.ts";
+import type { HistoryEntry, RequestID } from "../src/lib/types.ts";
 
 let backend: TestBackend;
 
 const appService = { invoker: { name: "app.service", pid: 1000 } };
 
-const appAutoApproved = (id: string) =>
+const appAutoApproved = (id: RequestID) =>
   historyEntry("auto_approved", { id, requester: appService });
 
 // Opens the only history item's details and returns them.

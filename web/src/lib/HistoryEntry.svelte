@@ -3,7 +3,9 @@
   import type {
     HistoryEntry as HistoryEntryType,
     MadeRule,
+    RequestID,
     Resolution,
+    Timestamp,
   } from "./types";
   import ProcessChain from "./ProcessChain.svelte";
   import PropsTable, { type Rows } from "./PropsTable.svelte";
@@ -23,9 +25,9 @@
     open?: boolean;
     tick: number;
     madeRules: MadeRule[];
-    formatTime: (dateString: string) => string;
+    formatTime: (dateString: Timestamp) => string;
     toggleTimeFormat: () => void;
-    onAutoApprove: (requestId: string) => void;
+    onAutoApprove: (requestId: RequestID) => void;
   }
 
   let {

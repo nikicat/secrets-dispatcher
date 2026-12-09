@@ -281,7 +281,6 @@ test("a history item opens to its details", async ({ page }) => {
   ).toBeVisible();
 });
 
-// A history item's details stay open while the page changes around it.
 test.describe("open details survive updates", () => {
   test("a request that arrives", async ({ page }) => {
     const sendToPage = await backend.openWithHistory(page, [

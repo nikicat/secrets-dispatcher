@@ -99,8 +99,9 @@ func TestLoadIgnoresAutoApproveDuration(t *testing.T) {
 	defer slog.SetDefault(slog.Default())
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 
-	_, err := yamlFile(t, "serve:\n  auto_approve_duration: 5m\n").Load()
+	cfg, err := yamlFile(t, "serve:\n  auto_approve_duration: 5m\n").Load()
 	require.NoError(t, err)
+	cfg.Serve.WarnIgnoredKeys()
 	assert.Contains(t, logs.String(), "serve.auto_approve_duration is ignored")
 }
 

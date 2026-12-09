@@ -110,7 +110,6 @@ func (f File) Load() (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("parsing config %s: %w", f, err)
 	}
-	cfg.Serve.warnIgnoredKeys()
 	return &cfg, nil
 }
 

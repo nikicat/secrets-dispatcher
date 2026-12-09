@@ -539,6 +539,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 	}
 
 	setDefaultLogger(settings.Serve.LogLevel, settings.Serve.LogFormat)
+	cfg.Serve.WarnIgnoredKeys()
 
 	// The function run cancels ctx only after Run returns. Stopping this
 	// AfterFunc first means a return without a signal logs nothing.

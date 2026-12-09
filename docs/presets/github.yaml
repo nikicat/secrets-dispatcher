@@ -272,9 +272,7 @@ serve:
         - github.actions.generateRunnerJitconfigForRepo
         - github.users.createPublicSshKeyForAuthenticatedUser
         - github.oauth.*
-    # Of the REST operations, this rule passes the search group and those whose
-    # name, after the group, starts with get, list or download.
     - name: github-reads
       action: approve
       client: "remote:*"
-      operation: ["github.*.get*", "github.*.list*", "github.*.download*", "github.search.*", github.meta.root, github.graphql.query, github.git.fetch, github.git.refs]
+      operation: ["github.*.get*", "github.*.list*", "github.*.download*", "github.search.*", github.meta.root, github.repos.compareCommits, github.graphql.query, github.git.fetch, github.git.refs]

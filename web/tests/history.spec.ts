@@ -286,6 +286,7 @@ test("a history item opens to its details", async ({ page }) => {
   await expect(details.getByText("deny-comments")).not.toBeVisible();
   await details.getByText("Details", { exact: true }).click();
   await expect(details.getByText("deny-comments")).toBeVisible();
+  await expect(details.getByRole("row", { name: /^resolved / })).toBeVisible();
   await expect(
     details.getByText(
       "POST https://api.github.com/repos/alice/x/issues/1/comments",

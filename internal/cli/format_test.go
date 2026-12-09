@@ -129,7 +129,7 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 }
 
 // A request of a kind that a newer daemon sends shows its requester's name, its
-// summary and its choices (ADR 0016).
+// summary, its choices and its data (ADR 0016).
 func TestFormatEntry_UnknownKinds(t *testing.T) {
 	var entry PendingEntry
 	require.NoError(t, json.Unmarshal([]byte(`{"id":"abc","type":"http","summary":"GET api.github.com",
@@ -141,4 +141,10 @@ func TestFormatEntry_UnknownKinds(t *testing.T) {
 	assert.Contains(t, out, "Requester: r2\n")
 	assert.Contains(t, out, "Summary:   GET api.github.com\n")
 	assert.Contains(t, out, "Choices:   approve, auto_approve, maybe\n")
+	assert.Contains(t, out, "Data:\n  host: api.github.com\n")
+}
+
+// Integers in a request's data print as themselves, not in e-notation.
+func TestDataYAML_Integers(t *testing.T) {
+	assert.Equal(t, "pid: 1234567\n", dataYAML(json.RawMessage(`{"pid":1234567}`)))
 }

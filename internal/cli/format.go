@@ -231,7 +231,7 @@ func (d *details) block(label, text string) {
 // (ADR 0016), or "" when it is empty or does not decode.
 func dataYAML(data json.RawMessage) string {
 	var v any
-	if json.Unmarshal(data, &v) != nil || v == nil {
+	if yaml.Unmarshal(data, &v) != nil || v == nil {
 		return ""
 	}
 	var b strings.Builder

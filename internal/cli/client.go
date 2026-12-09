@@ -24,8 +24,7 @@ func NewClient(serverAddr config.ListenAddr, token config.AuthToken) *Client {
 	return &Client{api: apiclient.New(serverAddr.BaseURL(), token, &http.Client{Timeout: 10 * time.Second})}
 }
 
-// A request as the daemon's API sends it (ADR 0016), with its data kept as
-// JSON, which the CLI shows only in its JSON output.
+// A request as the daemon's API sends it (ADR 0016), with its data kept as JSON.
 type RequestRecord = api.Record[json.RawMessage]
 
 type PendingEntry struct{ api.Pending[json.RawMessage] }

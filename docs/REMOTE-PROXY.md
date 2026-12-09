@@ -135,8 +135,10 @@ path segment written `{name}` is a parameter and matches one whole segment. A
 slash that the client escapes as `%2F` stays inside the parameter, and the
 parameter holds the unescaped value. So `/repos/{owner}/{repo}/git/refs/{ref}`
 matches a ref such as `heads/fix/y` sent as `heads%2Ffix%2Fy`. A last segment
-written `{name*}` takes the rest of the path, slashes included, so
-`/repos/{owner}/{repo}/contents/{path*}` matches `contents/app/package.json`. A
+written `{name*}` takes the rest of the path, slashes included. So
+`/repos/{owner}/{repo}/contents/{path*}` matches
+`/repos/alice/x/contents/app/package.json`, and its `path` parameter holds
+`app/package.json`. A rule names that parameter `path`, without the star. A
 POST to a path that ends in `/graphql`, `/git-upload-pack` or
 `/git-receive-pack` matches only operations with a `graphql` or `git` key. If
 its GraphQL document or its push commands do not parse, the proxy refuses it

@@ -90,6 +90,7 @@ type settler string
 
 const (
 	byBurst         settler = "burst"
+	byDisabled      settler = "disabled"
 	byTrustedSigner settler = "trusted_signer"
 	byNoSecret      settler = "no_secret"
 	byNoOperation   settler = "no_operation"
@@ -167,7 +168,7 @@ var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 		return ruleDecider(w.Rule), nil
 	},
 	kindSettled: func(w deciderWire) (decider, error) {
-		return oneOf([]settler{byBurst, byTrustedSigner, byNoSecret, byNoOperation, byChromeDummy}, settler(w.Name), w), nil
+		return oneOf([]settler{byBurst, byDisabled, byTrustedSigner, byNoSecret, byNoOperation, byChromeDummy}, settler(w.Name), w), nil
 	},
 	kindEnded: func(w deciderWire) (decider, error) {
 		return oneOf([]ender{byExpiry, byCancelled, byShutdown}, ender(w.Name), w), nil
@@ -203,6 +204,8 @@ var (
 	decisionExpired  = Decision{ResolutionExpired, byExpiry}
 	decisionShutdown = Decision{ResolutionCancelled, byShutdown}
 	decisionBurst    = Decision{ResolutionApproved, byBurst}
+	// Approves every request of a disabled manager.
+	decisionDisabled = Decision{ResolutionApproved, byDisabled}
 	// Approves a call that reveals no secret (ADR 0018).
 	decisionNoSecret = Decision{ResolutionApproved, byNoSecret}
 	// Refuses a request that matches no declared operation (ADR 0019).

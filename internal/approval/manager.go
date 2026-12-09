@@ -182,13 +182,14 @@ func (m *Manager) GetHistoryEntry(requestID RequestID) (HistoryEntry, bool) {
 }
 
 // Blocks until the user decides, unless a rule decides first (ADR 0004).
-// Returns the request's ID, empty when the manager is disabled, and reports
-// whether the user approved at a prompt. Errors with ErrDenied, ErrTimeout,
-// ErrDeniedByRule, ErrIgnored or the context's error. History and the
-// observers may learn of the end only after it returns.
+// Returns the request's ID, and reports whether the user approved at a prompt.
+// Errors with ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the
+// context's error. History and the observers may learn of the end only after
+// it returns.
 func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id RequestID, prompted bool, err error) {
 	if m.disabled {
-		return "", false, nil
+		// Logged, but kept out of History, which it would flood (ADR 0004).
+		return m.settledEntry(info, decisionDisabled).Request.ID, false, nil
 	}
 
 	if m.dropsChromeDummyWrite(info) {

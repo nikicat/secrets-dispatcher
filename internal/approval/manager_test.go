@@ -140,9 +140,11 @@ func TestManager_Concurrent(t *testing.T) {
 func TestManager_Disabled(t *testing.T) {
 	mgr := NewDisabledManager()
 
-	// Should auto-approve immediately
-	_, _, err := mgr.RequireApproval(context.Background(), getSecretRequest())
+	// Should auto-approve immediately, with a request kept out of History
+	id, _, err := mgr.RequireApproval(context.Background(), getSecretRequest())
 	assert.NoError(t, err, "disabled manager should auto-approve")
+	assert.NotEmpty(t, id)
+	assert.Empty(t, mgr.History())
 
 	assert.Zero(t, mgr.PendingCount(), "disabled manager should have no pending requests")
 }

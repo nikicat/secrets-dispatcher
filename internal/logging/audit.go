@@ -129,13 +129,11 @@ func (r *HTTPRecord) end(res result, attrs ...slog.Attr) {
 	r.l.record(r.req.Context(), "http_request", subject, res, r.requests, attrs...)
 }
 
-// Writes one audit record of what the subject attributes name. An empty request
-// ID, which a disabled manager gives, is left out.
+// Writes one audit record of what the subject attributes name.
 func (l *Logger) record(ctx context.Context, msg string, subject []slog.Attr, res result, requests []approval.RequestID, attrs ...slog.Attr) {
 	all := append([]slog.Attr{slog.String("client", string(l.client))}, subject...)
 	all = append(all, slog.String("result", string(res)))
 	all = append(all, attrs...)
-	requests = slices.DeleteFunc(slices.Clone(requests), func(id approval.RequestID) bool { return id == "" })
 	if len(requests) > 0 {
 		all = append(all, slog.Any("request_ids", requests))
 	}

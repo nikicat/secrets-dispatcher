@@ -301,6 +301,7 @@ export type Decider = { label: string } & (
       kind: "settled";
       name:
         | "burst"
+        | "disabled"
         | "trusted_signer"
         | "no_secret"
         | "no_operation"

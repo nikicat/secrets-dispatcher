@@ -99,7 +99,8 @@ requester and each shown field cut to 100 characters, never the description.
 `by` in `request resolved` names who decided: the surface the user answered on
 (`notification`, `web`, `cli`), `rule` with the rule's label in `rule`, what
 ended a pending request (`expiry`, `cancelled`, `shutdown`), or what settled a
-request at once (`burst`, `trusted_signer`, ...). The deciders of
+request at once (`burst`, `disabled`,
+`trusted_signer`, ...). The deciders of
 [decision.go](../internal/approval/decision.go) list every name. The
 transport's `dbus_call` and `http_request` lines list the approval requests that
 the call made in `request_ids`.

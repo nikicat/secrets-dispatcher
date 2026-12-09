@@ -85,13 +85,12 @@ func TestHTTPRequest(t *testing.T) {
 }
 
 // A D-Bus call's and an HTTP request's records list the approval requests that
-// they made, in order, and leave out the empty ID of a disabled manager.
+// they made, in order.
 func TestRequestIDs(t *testing.T) {
 	l, record := recordingLogger(t)
 
 	c := l.Call("SearchItems")
 	c.Request("a")
-	c.Request("")
 	c.Request("b")
 	c.End(nil)
 	assert.Equal(t, []any{"a", "b"}, record()["request_ids"])

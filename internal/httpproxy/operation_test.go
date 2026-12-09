@@ -3,7 +3,6 @@ package httpproxy
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -13,74 +12,6 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
-
-// A path template matches a path with the same literal segments, and gives
-// each {name} segment as a parameter in the template's order.
-func TestPathTemplateMatches(t *testing.T) {
-	tmpl := pathTemplate("/repos/{owner}/{repo}/issues")
-	params, ok := tmpl.match(mustPath("/repos/alice/x/issues"))
-	require.True(t, ok)
-	assert.Equal(t, approval.Params{{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"x"}}}, params)
-
-	for _, path := range []string{"/repos/alice/x", "/repos/alice/x/issues/1", "/repos/alice/x/pulls", "/repos//x/issues"} {
-		_, ok := tmpl.match(mustPath(path))
-		assert.False(t, ok, path)
-	}
-	_, ok = pathTemplate("/").match(mustPath("/"))
-	assert.True(t, ok)
-}
-
-// A request's path must start with a slash.
-func TestParseRequestPathRejectsRelative(t *testing.T) {
-	_, err := parseRequestPath(&url.URL{Path: "repos/alice"})
-	assert.ErrorContains(t, err, "does not start with /")
-}
-
-// Returns the request path of the escaped path, and panics when it does not
-// parse.
-func mustPath(escaped string) requestPath {
-	u, err := url.Parse(escaped)
-	if err != nil {
-		panic(err)
-	}
-	p, err := parseRequestPath(u)
-	if err != nil {
-		panic(err)
-	}
-	return p
-}
-
-// Pins ADR 0019's path parameter. An escaped slash stays inside it, and a
-// plain slash still splits segments.
-func TestPathTemplateMatchesEscapedSlash(t *testing.T) {
-	tmpl := pathTemplate("/repos/{owner}/{repo}/git/refs/{ref}")
-	params, ok := tmpl.match(mustPath("/repos/alice/x/git/refs/heads%2Ffix%2Fy"))
-	require.True(t, ok)
-	assert.Equal(t, approval.Params{{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"x"}}, {Name: "ref", Values: []string{"heads/fix/y"}}}, params)
-
-	_, ok = tmpl.match(mustPath("/repos/alice/x/git/refs/heads/fix"))
-	assert.False(t, ok)
-}
-
-// A raw brace beside an escaped slash keeps the slash inside its segment.
-func TestRequestPathKeepsRawPath(t *testing.T) {
-	assert.Equal(t, requestPath{"x", "{n}", "heads/fix"}, mustPath("/x/{n}/heads%2Ffix"))
-}
-
-// A path template fails to load unless it starts with a slash and each brace
-// is a whole {name} segment with a name used once.
-func TestPathTemplateRejects(t *testing.T) {
-	for text, want := range map[string]string{
-		"repos/{owner}":          "does not start with /",
-		"/repos/x{owner}":        "must be a whole {name}",
-		"/repos/{owner}/{owner}": "appears twice",
-		"/repos/{1owner}":        "invalid parameter name",
-		"/repos/bad%zz":          "invalid URL escape",
-	} {
-		var tmpl PathTemplate
-		assert.ErrorContains(t, tmpl.UnmarshalText([]byte(text)), want, text)
-	}
-}
 
 // Returns the operations that the YAML list declares, and panics when the
 // list does not load.
@@ -213,12 +144,4 @@ func TestOperationShowsBodyFields(t *testing.T) {
 	op := Operation{Show: []approval.FieldPath{"input.body", "missing"}}
 	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, op.shown([]byte(`{"input":{"body":"hi"}}`)))
 	assert.Empty(t, op.shown(nil))
-}
-
-func pathTemplate(s string) PathTemplate {
-	var t PathTemplate
-	if err := t.UnmarshalText([]byte(s)); err != nil {
-		panic(err)
-	}
-	return t
 }

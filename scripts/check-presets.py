@@ -64,9 +64,16 @@ def operations(preset: str) -> list[Operation]:
     return ops
 
 
-def params_blank(path: str) -> str:
-    """Returns the path with each {name} as {}, so templates compare by shape."""
-    return re.sub(r"\{[^}]+\}", "{}", path)
+class TemplatePath(str):
+    """A path whose {name} segments are parameters, in a preset or in GitHub's spec."""
+
+    def shape(self) -> str:
+        """Returns the path with each {name} as {}, so templates compare by shape."""
+        return re.sub(r"\{[^}]+\}", "{}", self)
+
+    def spec_spelling(self) -> str:
+        """Returns the path as the spec spells it, with each {name*} written {name}."""
+        return re.sub(r"\{([^}]+)\*\}", r"{\1}", self)
 
 
 def operation_name(operation_id: str) -> str:
@@ -78,7 +85,7 @@ def operation_name(operation_id: str) -> str:
 def rest_operations() -> dict[tuple[str, str], SpecOperation]:
     """Returns GitHub's REST operations by their method and blanked path."""
     return {
-        (method.upper(), params_blank(path)): SpecOperation(path, operation_name(op["operationId"]))
+        (method.upper(), TemplatePath(path).shape()): SpecOperation(path, operation_name(op["operationId"]))
         for path, methods in json.loads(fetch(GITHUB_REST))["paths"].items()
         for method, op in methods.items()
         if isinstance(op, dict) and "operationId" in op
@@ -107,10 +114,11 @@ def check_github(ops: list[Operation]) -> Iterator[str]:
             if op_type == "mutation" and field not in mutations:
                 yield f"{o['name']}: no mutation {field}"
         elif r.get("host") == "api.github.com" and "method" in r:
-            found = rest.get((r["method"], params_blank(r["path"])))
+            path = TemplatePath(r["path"])
+            found = rest.get((r["method"], path.shape()))
             if not found:
                 yield f"{o['name']}: no {r['method']} {r['path']}"
-            elif found != SpecOperation(r["path"], o["name"]):
+            elif found != SpecOperation(path.spec_spelling(), o["name"]):
                 yield f"{o['name']} {r['path']}: the spec has {found.name} {found.path}"
 
 

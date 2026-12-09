@@ -76,7 +76,7 @@ func CommitSignRequestForTest(sender SenderInfo, repo RepoName, staged ...RepoPa
 }
 
 // How long the rules that tests add last.
-const RuleDurationForTest = 2 * time.Minute
+var RuleDurationForTest = MustParseRuleDuration(2 * time.Minute)
 
 // Returns a manager made from the given config. Unless the config sets its
 // own, requests wait 5 minutes, so none expires mid-test, and History keeps

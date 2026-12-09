@@ -100,11 +100,11 @@ func (a *mockApprover) Decide(id approval.RequestID, d approval.Decision) error 
 	return nil
 }
 
-func (a *mockApprover) AddRuleFromCancelled(approval.RequestID, time.Duration) error {
+func (a *mockApprover) AddRuleFromCancelled(approval.RequestID, approval.RuleDuration) error {
 	return a.fail()
 }
 
-func (a *mockApprover) ApproveAndAddRule(approval.RequestID, approval.Surface, time.Duration) error {
+func (a *mockApprover) ApproveAndAddRule(approval.RequestID, approval.Surface, approval.RuleDuration) error {
 	return a.fail()
 }
 

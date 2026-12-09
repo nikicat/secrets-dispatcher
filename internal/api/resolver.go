@@ -2,7 +2,6 @@ package api
 
 import (
 	"log/slog"
-	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
@@ -33,7 +32,7 @@ func (r *Resolver) Decide(id approval.RequestID, d approval.Decision) error {
 		return approval.ErrNotFound
 	}
 
-	if sign, ok := pending.GPGSign(); ok && d.Resolution() == approval.ResolutionApproved {
+	if sign, ok := pending.GPGSign(); ok && d.Resolution().Approves() {
 		_, err := r.approveGPGSign(id, sign, d)
 		return err
 	}
@@ -43,18 +42,15 @@ func (r *Resolver) Decide(id approval.RequestID, d approval.Decision) error {
 
 // Adds a temporary rule made from the cancelled request, as
 // approval.Manager.AddRuleFromCancelled does, errors included.
-func (r *Resolver) AddRuleFromCancelled(requestID approval.RequestID, ttl time.Duration) error {
-	return r.Manager.AddRuleFromCancelled(requestID, ttl)
+func (r *Resolver) AddRuleFromCancelled(requestID approval.RequestID, d approval.RuleDuration) error {
+	return r.Manager.AddRuleFromCancelled(requestID, d)
 }
 
 // Approves the pending request with the given ID and adds a temporary
-// rule for ttl, as Manager.ApproveAndAddRule does, with the same errors. A
+// rule for d, as Manager.ApproveAndAddRule does, with the same errors. A
 // gpg_sign request is approved with gpg's result, and a failed signature
 // earns no rule (ADR 0004).
-func (r *Resolver) ApproveAndAddRule(id approval.RequestID, by approval.Surface, ttl time.Duration) error {
-	if err := approval.CheckRuleDuration(ttl); err != nil {
-		return err
-	}
+func (r *Resolver) ApproveAndAddRule(id approval.RequestID, by approval.Surface, d approval.RuleDuration) error {
 	pending, ok := r.Manager.GetPending(id)
 	if !ok {
 		return approval.ErrNotFound
@@ -68,11 +64,11 @@ func (r *Resolver) ApproveAndAddRule(id approval.RequestID, by approval.Surface,
 		if err != nil || !res.Succeeded() {
 			return err
 		}
-		_, err = r.Manager.AddRuleFor(pending.Request, ttl)
+		_, err = r.Manager.AddRuleFor(pending.Request, d)
 		return err
 	}
 
-	return r.Manager.ApproveAndAddRule(id, by, ttl)
+	return r.Manager.ApproveAndAddRule(id, by, d)
 }
 
 // Signs the given object with the real gpg, and reports a slow gpg as

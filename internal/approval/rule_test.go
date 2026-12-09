@@ -76,15 +76,14 @@ func TestAddRuleFromCancelled_OnlyCancelledRequestsEarnARule(t *testing.T) {
 	})
 }
 
-// A rule's duration must be above 0 and at most MaxRuleDuration.
-func TestAddRuleFor_DurationBounds(t *testing.T) {
+func TestParseRuleDuration_Bounds(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Minute, MaxRuleDuration + time.Second} {
+		_, err := ParseRuleDuration(d)
+		assert.ErrorIs(t, err, ErrRuleDuration, d)
+	}
 	mgr := NewManagerForTest(ManagerConfig{})
 	req := &Request{Payload: GetSecretPayload{}, SenderInfo: ghSender}
-	for _, ttl := range []time.Duration{0, -time.Minute, MaxRuleDuration + time.Second} {
-		_, err := mgr.AddRuleFor(req, ttl)
-		assert.ErrorIs(t, err, ErrRuleDuration, ttl)
-	}
-	rule, err := mgr.AddRuleFor(req, MaxRuleDuration)
+	rule, err := mgr.AddRuleFor(req, MustParseRuleDuration(MaxRuleDuration))
 	require.NoError(t, err)
 	assert.WithinDuration(t, time.Now().Add(MaxRuleDuration), rule.ExpiresAt, time.Second)
 }
@@ -174,7 +173,7 @@ func TestRule_Expiry(t *testing.T) {
 			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 			SenderInfo: ghSender,
 		}
-		_, err := mgr.AddRuleFor(req, 50*time.Millisecond)
+		_, err := mgr.AddRuleFor(req, MustParseRuleDuration(50*time.Millisecond))
 		require.NoError(t, err)
 
 		time.Sleep(60 * time.Millisecond)
@@ -322,9 +321,9 @@ func TestRule_DedupNeverShortensExpiry(t *testing.T) {
 			SenderInfo: ghSender,
 		}
 
-		long, err := mgr.AddRuleFor(req, 8*time.Hour)
+		long, err := mgr.AddRuleFor(req, MustParseRuleDuration(8*time.Hour))
 		require.NoError(t, err)
-		short, err := mgr.AddRuleFor(req, time.Minute)
+		short, err := mgr.AddRuleFor(req, MustParseRuleDuration(time.Minute))
 		require.NoError(t, err)
 
 		assert.Equal(t, long.ID, short.ID, "expected same rule ID")

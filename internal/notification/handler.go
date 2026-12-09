@@ -17,15 +17,15 @@ import (
 // Resolves approval requests.
 type Approver interface {
 	Decide(id approval.RequestID, d approval.Decision) error
-	AddRuleFromCancelled(requestID approval.RequestID, ttl time.Duration) error
-	ApproveAndAddRule(id approval.RequestID, by approval.Surface, ttl time.Duration) error
+	AddRuleFromCancelled(requestID approval.RequestID, d approval.RuleDuration) error
+	ApproveAndAddRule(id approval.RequestID, by approval.Surface, d approval.RuleDuration) error
 }
 
 // How long a rule made from a notification lasts, since its buttons take no input.
-const ruleDuration = 2 * time.Minute
+var ruleDuration = approval.MustParseRuleDuration(2 * time.Minute)
 
 // The rule duration as notifications show it.
-var ruleDurationLabel = formatDurationShort(ruleDuration)
+var ruleDurationLabel = formatDurationShort(ruleDuration.Duration())
 
 // The desktop notification surface for approving requests (ADR 0007).
 type Handler struct {

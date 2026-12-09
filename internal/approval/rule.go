@@ -262,23 +262,47 @@ func (a RuleAction) outcome() (Resolution, error) {
 // The longest a temporary rule may last (ADR 0004).
 const MaxRuleDuration = 24 * time.Hour
 
-// The error of a temporary rule's duration out of bounds.
 var ErrRuleDuration = fmt.Errorf("rule duration must be above 0 and at most %s", MaxRuleDuration)
 
-// Errors with ErrRuleDuration unless ttl is above 0 and at most
-// MaxRuleDuration.
-func CheckRuleDuration(ttl time.Duration) error {
-	if ttl <= 0 || ttl > MaxRuleDuration {
-		return fmt.Errorf("%w: %s", ErrRuleDuration, ttl)
+// How long a temporary rule lasts, always within the bound that
+// ParseRuleDuration checks.
+type RuleDuration struct{ d time.Duration }
+
+// Errors with ErrRuleDuration when d is out of bounds.
+func ParseRuleDuration(d time.Duration) (RuleDuration, error) {
+	if d <= 0 || d > MaxRuleDuration {
+		return RuleDuration{}, fmt.Errorf("%w: %s", ErrRuleDuration, d)
 	}
-	return nil
+	return RuleDuration{d}, nil
 }
 
-// Adds the rule, which an approval made, to expire after ttl, and returns
-// it. When an equal rule exists, keeps the later of the two expiries, so a
+// Returns the rule duration that d is. Panics when it is out of bounds.
+func MustParseRuleDuration(d time.Duration) RuleDuration {
+	parsed, err := ParseRuleDuration(d)
+	if err != nil {
+		panic(err)
+	}
+	return parsed
+}
+
+func (d RuleDuration) Duration() time.Duration { return d.d }
+
+// Errors with ErrRuleDuration when the Go duration text, such as "10m", is out
+// of bounds.
+func (d *RuleDuration) UnmarshalText(text []byte) error {
+	parsed, err := time.ParseDuration(string(text))
+	if err != nil {
+		return err
+	}
+	*d, err = ParseRuleDuration(parsed)
+	return err
+}
+
+// Adds the rule, which an approval made, to expire after d, and returns it.
+// When an equal rule exists, keeps the later of the two expiries, so a
 // second grant never shortens a rule.
-func (m *Manager) addMadeRule(rule Rule, ttl time.Duration) MadeRule {
-	expires := time.Now().Add(ttl)
+func (m *Manager) addMadeRule(rule Rule, d RuleDuration) MadeRule {
+	expires := time.Now().Add(d.d)
 	msg := "rule added"
 	m.rulesMu.Lock()
 	var made MadeRule
@@ -346,17 +370,14 @@ func (m *Manager) burstCovers(info RequestInfo) bool {
 	})
 }
 
-// Adds the temporary rule that the request earns, for ttl, and returns it.
-// Errors as CheckRuleDuration and Request.ApprovingRule do.
-func (m *Manager) AddRuleFor(req *Request, ttl time.Duration) (MadeRule, error) {
-	if err := CheckRuleDuration(ttl); err != nil {
-		return MadeRule{}, err
-	}
+// Adds the temporary rule that the request earns, for d, and returns it.
+// Errors as Request.ApprovingRule does.
+func (m *Manager) AddRuleFor(req *Request, d RuleDuration) (MadeRule, error) {
 	rule, err := req.ApprovingRule()
 	if err != nil {
 		return MadeRule{}, err
 	}
-	return m.addMadeRule(rule, ttl), nil
+	return m.addMadeRule(rule, d), nil
 }
 
 // Returns the first rule that decides the request: a rule that an approval
@@ -410,15 +431,15 @@ func (m *Manager) ListConfigRules() []ConfigRule {
 }
 
 // Adds the temporary rule made from the cancelled request with the given ID,
-// for ttl. A denied or expired request earns none (ADR 0004). Errors with
+// for d. A denied or expired request earns none (ADR 0004). Errors with
 // ErrNotFound when no cancelled request has that ID, and as AddRuleFor does
 // otherwise.
-func (m *Manager) AddRuleFromCancelled(id RequestID, ttl time.Duration) error {
+func (m *Manager) AddRuleFromCancelled(id RequestID, d RuleDuration) error {
 	entry, ok := m.GetHistoryEntry(id)
 	if !ok || entry.Decision.Resolution() != ResolutionCancelled {
 		return ErrNotFound
 	}
-	_, err := m.AddRuleFor(entry.Request, ttl)
+	_, err := m.AddRuleFor(entry.Request, d)
 	return err
 }
 

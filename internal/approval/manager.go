@@ -274,11 +274,19 @@ func logResolved(entry HistoryEntry) {
 }
 
 // Ends the pending request with the given id as d decides it, and runs settle
-// before its waiter and the observers hear of the end. Errors with ErrNotFound
-// when no such request is pending, and with admit's error, which keeps it
-// pending.
+// before its waiter and the observers hear of the end. An approval also makes
+// the burst rules for the sender's connection (ADR 0004). Errors with
+// ErrNotFound when no such request is pending, and with admit's error, which
+// keeps it pending.
 func (m *Manager) resolve(id RequestID, d Decision, admit func(*Request) error, settle func(*Request)) error {
-	return m.end(id, func(req *Request) HistoryEntry { return req.historyEntry(d) }, admit, settle)
+	return m.end(id, func(req *Request) HistoryEntry { return req.historyEntry(d) }, admit, func(req *Request) {
+		if d.Resolution().Approves() {
+			m.addBurstRulesFor(req)
+		}
+		if settle != nil {
+			settle(req)
+		}
+	})
 }
 
 // Ends the pending request as resolve does, with the History entry that entry
@@ -332,28 +340,19 @@ func (m *Manager) Pending() []Pending {
 // makes the rule for the sender's connection (ADR 0004). Errors with
 // ErrNotFound when no such request is pending.
 func (m *Manager) Decide(id RequestID, d Decision) error {
-	var settle func(*Request)
-	if d.Resolution() == ResolutionApproved {
-		settle = m.addBurstRulesFor
-	}
-	return m.resolve(id, d, nil, settle)
+	return m.resolve(id, d, nil, nil)
 }
 
-// Approves the request through the given surface as Decide does, errors
-// included, and adds the temporary rule it earns for ttl (ADR 0004).
-// Errors, approving nothing, as CheckRuleDuration does, and with
-// ErrNoApprovingRule unless Request.HasApprovingRule holds.
-func (m *Manager) ApproveAndAddRule(id RequestID, by Surface, ttl time.Duration) error {
-	if err := CheckRuleDuration(ttl); err != nil {
+// Approves the pending request through the surface by, as Decide does, and
+// adds the temporary rule it earns for d (ADR 0004). Errors as Decide does.
+// Errors with ErrNoApprovingRule, approving nothing, when the request earns no
+// rule.
+func (m *Manager) ApproveAndAddRule(id RequestID, by Surface, d RuleDuration) error {
+	var rule Rule
+	return m.resolve(id, Approval(by), func(req *Request) (err error) {
+		rule, err = req.ApprovingRule()
 		return err
-	}
-	return m.resolve(id, Approval(by), func(req *Request) error {
-		_, err := req.ApprovingRule()
-		return err
-	}, func(req *Request) {
-		m.addBurstRulesFor(req)
-		m.AddRuleFor(req, ttl) //nolint:errcheck // admit checked it
-	})
+	}, func(*Request) { m.addMadeRule(rule, d) })
 }
 
 // Ends every pending request as cancelled by the daemon's shutdown.

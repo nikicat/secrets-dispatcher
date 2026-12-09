@@ -316,6 +316,7 @@ test.describe("Approve and auto-approve", () => {
       request,
       resolution: "cancelled",
       resolved_at: new Date().toISOString(),
+      by: { kind: "ended", name: "cancelled" },
     });
     await backend.openWith(page, {
       rewrite: (s) => ({

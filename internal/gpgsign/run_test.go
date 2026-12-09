@@ -145,15 +145,14 @@ func TestSignOutcomeReport(t *testing.T) {
 		outcome SignOutcome
 		want    ExitStatus
 	}{
-		{"approved", SignOutcome{signed{approval.ResolutionApproved, approval.GPGRan{Signature: []byte("SIG")}}}, exitOK},
-		{"auto-approved", SignOutcome{signed{approval.ResolutionAutoApproved, approval.GPGRan{}}}, exitOK},
-		{"approved, gpg failed", SignOutcome{signed{approval.ResolutionApproved, approval.GPGRan{ExitCode: 3}}}, 3},
-		{"denied", SignOutcome{unsigned{approval.ResolutionDenied}}, exitRefused},
-		{"cancelled", SignOutcome{unsigned{approval.ResolutionCancelled}}, exitRefused},
-		{"expired", SignOutcome{unsigned{approval.ResolutionExpired}}, exitRefused},
+		{"approved", SignOutcome{signed{"approved", approval.GPGRan{Signature: []byte("SIG")}}}, exitOK},
+		{"approved, gpg failed", SignOutcome{signed{"approved", approval.GPGRan{ExitCode: 3}}}, 3},
+		{"denied", SignOutcome{unsigned{"denied"}}, exitRefused},
+		{"cancelled", SignOutcome{unsigned{"cancelled"}}, exitRefused},
+		{"expired", SignOutcome{unsigned{"expired"}}, exitRefused},
 		{"unknown", SignOutcome{unsigned{"bogus"}}, exitSystemError},
-		{"approved without gpg output", SignOutcome{unsigned{approval.ResolutionApproved}}, exitSystemError},
-		{"gpg not found", SignOutcome{signed{approval.ResolutionApproved, approval.GPGNotRun{Reason: approval.GPGNotFound}}}, 2},
+		{"approved without gpg output", SignOutcome{unsigned{"approved"}}, exitSystemError},
+		{"gpg not found", SignOutcome{signed{"approved", approval.GPGNotRun{Reason: approval.GPGNotFound}}}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

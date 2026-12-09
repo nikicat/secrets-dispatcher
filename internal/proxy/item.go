@@ -27,7 +27,7 @@ func (itemObjects) parse(path dbus.ObjectPath) (secretPath, bool) {
 func (i *ItemHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, dbusErr *dbus.Error) {
 	rec := i.logger.Call("Item.Delete", slog.Any("item", dbustypes.PathOf(msg)))
 	defer func() { rec.End(dbusErr) }()
-	caller, release := i.startApprovalCaller(msg)
+	caller, release := i.startApprovalCaller(rec, msg)
 	defer release()
 
 	obj, dbusErr := caller.called(itemObjects{}, msg)
@@ -52,7 +52,7 @@ func (i *ItemHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, dbusErr 
 func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (_ dbustypes.Secret, dbusErr *dbus.Error) {
 	rec := i.logger.Call("Item.GetSecret", slog.Any("item", dbustypes.PathOf(msg)))
 	defer func() { rec.End(dbusErr) }()
-	caller, release := i.startApprovalCaller(msg)
+	caller, release := i.startApprovalCaller(rec, msg)
 	defer release()
 
 	obj, dbusErr := caller.called(itemObjects{}, msg)
@@ -82,14 +82,14 @@ func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (_ db
 func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) (dbusErr *dbus.Error) {
 	rec := i.logger.Call("Item.SetSecret", slog.Any("item", dbustypes.PathOf(msg)))
 	defer func() { rec.End(dbusErr) }()
-	caller, release := i.startApprovalCaller(msg)
+	caller, release := i.startApprovalCaller(rec, msg)
 	defer release()
 
 	obj, dbusErr := caller.called(itemObjects{}, msg)
 	if dbusErr != nil {
 		return dbusErr
 	}
-	upstreamCall, send, dbusErr := caller.requireWrite(caller.itemInfo(obj), rec)
+	upstreamCall, send, dbusErr := caller.requireWrite(caller.itemInfo(obj))
 	if !send {
 		return dbusErr
 	}

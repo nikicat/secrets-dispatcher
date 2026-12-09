@@ -45,12 +45,12 @@ func TestFormatTables_Layout(t *testing.T) {
 		pending)
 
 	history := render(t, func(f TextFormatter) error {
-		return f.FormatHistory([]HistoryEntry{historyEntry(RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, approval.ResolutionAutoApproved, time.Now().Add(time.Hour))})
+		return f.FormatHistory([]HistoryEntry{historyEntry(RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, approval.DecisionForTest("approved", `{"kind":"rule","rule":"gh-reads"}`), time.Now().Add(time.Hour))})
 	})
 	assert.Equal(t, ""+
-		"ID        REQUESTER                 PID    UID  TYPE          RESULT      SUMMARY               RESOLVED\n"+
-		"--------  --------------------  -------  -----  ------------  ----------  --------------------  --------\n"+
-		"abc       -                           -      -  get_secret    auto_appr…  -                     just now\n",
+		"ID        REQUESTER                 PID    UID  TYPE          RESULT      BY                SUMMARY               RESOLVED\n"+
+		"--------  --------------------  -------  -----  ------------  ----------  ----------------  --------------------  --------\n"+
+		"abc       -                           -      -  get_secret    approved    rule gh-reads     -                     just now\n",
 		history)
 
 	cyrillic := RequestRecord{
@@ -121,7 +121,7 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 		{"remote:laptop", "Requester: remote:laptop (remote host)\n"},
 	} {
 		t.Run(string(tc.client), func(t *testing.T) {
-			entry := historyEntry(RequestRecord{ID: "abc", Requester: requesterForTest(tc.client, "ssh", 0, 1000)}, "", time.Time{})
+			entry := historyEntry(RequestRecord{ID: "abc", Requester: requesterForTest(tc.client, "ssh", 0, 1000)}, approval.Approval(approval.SurfaceWeb), time.Time{})
 			out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 			assert.Contains(t, out, tc.want)
 		})

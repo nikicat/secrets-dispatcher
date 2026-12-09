@@ -70,32 +70,24 @@ func TestCreate_GPGSign_Expiry(t *testing.T) {
 // Approving, denying or cancelling a gpg_sign request ends it with that
 // resolution, in its end event and in History, and it is no longer pending.
 func TestCreate_GPGSign_Resolve(t *testing.T) {
-	tests := []struct {
-		resolve func(*Manager, RequestID) error
-		want    Resolution
-	}{
-		{(*Manager).Approve, ResolutionApproved},
-		{(*Manager).Deny, ResolutionDenied},
-		{(*Manager).Cancel, ResolutionCancelled},
-	}
-	for _, tt := range tests {
-		t.Run(string(tt.want), func(t *testing.T) {
+	for _, d := range []Decision{Approval(SurfaceCLI), Denial(SurfaceCLI), DecisionCancelled} {
+		t.Run(string(d.Resolution()), func(t *testing.T) {
 			mgr, obs := newObservedManager(ManagerConfig{})
 
 			id := mgr.Create(sampleGPGSignRequest())
 
-			require.NoError(t, tt.resolve(mgr, id))
+			require.NoError(t, mgr.Decide(id, d))
 
 			events := obs.Events()
 			require.Len(t, events, 2, "expected created and end events")
 			assert.Equal(t, evCreated, events[0].Type)
-			assert.Equal(t, eventKind(tt.want), events[1].Type)
+			assert.Equal(t, eventKind(d.Resolution()), events[1].Type)
 			_, ok := mgr.GetPending(id)
 			assert.False(t, ok, "resolved request %q is still pending", id)
 
 			history := mgr.History()
 			require.Len(t, history, 1)
-			assert.Equal(t, tt.want, history[0].Resolution)
+			assert.Equal(t, d, history[0].Decision)
 		})
 	}
 }
@@ -133,17 +125,16 @@ func TestCreate_GPGSign_Concurrent(t *testing.T) {
 	assert.Equal(t, n, mgr.PendingCount(), "pending requests")
 }
 
-// The record ends as auto-approved rather than approved, so History shows it
-// as auto_approved, and nothing stays pending.
+// The record ends approved by the trusted signer, and nothing stays pending.
 func TestRecordAutoApprovedGPGSign_Resolution(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{})
 
 	res := GPGRan{Signature: []byte("sig"), Status: []byte("status")}
-	id := mgr.RecordAutoApprovedGPGSign(sampleGPGSignRequest(), res)
+	id := mgr.RecordAutoApprovedGPGSign(sampleGPGSignRequest(), res, DecisionTrustedSigner)
 	require.NotEmpty(t, id, "request ID")
 
 	events := obs.Events()
-	ev := findEvent(events, evAutoApproved)
+	ev := findEvent(events, settled(ResolutionApproved))
 	require.NotNil(t, ev, "expected an auto-approved end, got events: %v", events)
 	assert.Equal(t, id, ev.Request.ID, "event request ID")
 
@@ -151,7 +142,7 @@ func TestRecordAutoApprovedGPGSign_Resolution(t *testing.T) {
 
 	history := mgr.History()
 	require.Len(t, history, 1)
-	assert.Equal(t, ResolutionAutoApproved, history[0].Resolution)
+	assert.Equal(t, DecisionTrustedSigner, history[0].Decision)
 	assert.Equal(t, res, history[0].GPGOutput())
 }
 
@@ -167,25 +158,25 @@ func TestGPGSignInfoSubject_LongCyrillicLine(t *testing.T) {
 	assert.Equal(t, maxSummaryRunes-len("repo: "), utf8.RuneCountInString(subject), "subject runes")
 }
 
-// Only ApproveGPGSign leaves gpg's result on the History entry; a request
-// that ends any other way carries none.
-func TestHistoryEntryGPGOutput(t *testing.T) {
+// ApproveGPGSign leaves gpg's result on the History entry.
+func TestApproveGPGSign_KeepsGPGOutput(t *testing.T) {
 	res := GPGRan{Signature: []byte("sig")}
-	for _, tc := range []struct {
-		name string
-		end  func(*Manager, RequestID) error
-		want GPGResult
-	}{
-		{"approved with gpg", func(m *Manager, id RequestID) error { return m.ApproveGPGSign(id, res) }, res},
-		{"denied", (*Manager).Deny, nil},
-		{"cancelled", (*Manager).Cancel, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	mgr := NewManagerForTest(ManagerConfig{})
+	require.NoError(t, mgr.ApproveGPGSign(mgr.Create(sampleGPGSignRequest()), res, Approval(SurfaceCLI)))
+	history := mgr.History()
+	require.Len(t, history, 1)
+	assert.Equal(t, res, history[0].GPGOutput())
+}
+
+// A request that ends without ApproveGPGSign carries no gpg result.
+func TestHistoryEntryGPGOutput(t *testing.T) {
+	for _, d := range []Decision{Denial(SurfaceCLI), DecisionCancelled} {
+		t.Run(string(d.Resolution()), func(t *testing.T) {
 			mgr := NewManagerForTest(ManagerConfig{})
-			require.NoError(t, tc.end(mgr, mgr.Create(sampleGPGSignRequest())))
+			require.NoError(t, mgr.Decide(mgr.Create(sampleGPGSignRequest()), d))
 			history := mgr.History()
 			require.Len(t, history, 1)
-			assert.Equal(t, tc.want, history[0].GPGOutput())
+			assert.Nil(t, history[0].GPGOutput())
 		})
 	}
 }
@@ -223,7 +214,7 @@ func TestAwait_GPGSignExpiry(t *testing.T) {
 
 		got := mgr.Await(t.Context(), sampleGPGSignRequest())
 
-		assert.Equal(t, ResolutionExpired, got.Resolution)
+		assert.Equal(t, ResolutionExpired, got.Decision.Resolution())
 		assert.Nil(t, got.GPGOutput())
 		assert.Zero(t, mgr.PendingCount())
 	})

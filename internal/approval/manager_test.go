@@ -18,7 +18,7 @@ func TestManager_RequireApproval_Approved(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 
 		_, err := call.wait()
 		assert.NoError(t, err, "RequireApproval")
@@ -30,7 +30,7 @@ func TestManager_RequireApproval_Denied(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Deny(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Denial(SurfaceCLI)))
 
 		_, err := call.wait()
 		assert.Equal(t, ErrDenied, err)
@@ -75,7 +75,7 @@ func TestManager_Cancel_Success(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Cancel(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), DecisionCancelled))
 
 		_, err := call.wait()
 		// Cancel resolves the request as cancelled, which RequireApproval reports as ErrDenied.
@@ -88,19 +88,19 @@ func TestManager_Cancel_Success(t *testing.T) {
 func TestManager_Cancel_NotFound(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
-	assert.Equal(t, ErrNotFound, mgr.Cancel("nonexistent-id"))
+	assert.Equal(t, ErrNotFound, mgr.Decide("nonexistent-id", DecisionCancelled))
 }
 
 func TestManager_Approve_NotFound(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
-	assert.Equal(t, ErrNotFound, mgr.Approve("nonexistent-id"))
+	assert.Equal(t, ErrNotFound, mgr.Decide("nonexistent-id", Approval(SurfaceCLI)))
 }
 
 func TestManager_Deny_NotFound(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
-	assert.Equal(t, ErrNotFound, mgr.Deny("nonexistent-id"))
+	assert.Equal(t, ErrNotFound, mgr.Decide("nonexistent-id", Denial(SurfaceCLI)))
 }
 
 func TestManager_Concurrent(t *testing.T) {
@@ -115,9 +115,9 @@ func TestManager_Concurrent(t *testing.T) {
 
 		for i, req := range waitPending(t, mgr, numRequests) {
 			if i%2 == 0 {
-				require.NoError(t, mgr.Approve(req.ID))
+				require.NoError(t, mgr.Decide(req.ID, Approval(SurfaceCLI)))
 			} else {
-				require.NoError(t, mgr.Deny(req.ID))
+				require.NoError(t, mgr.Decide(req.ID, Denial(SurfaceCLI)))
 			}
 		}
 
@@ -141,7 +141,7 @@ func TestManager_Disabled(t *testing.T) {
 	mgr := NewDisabledManager()
 
 	// Should auto-approve immediately
-	_, err := mgr.RequireApproval(context.Background(), getSecretRequest())
+	_, _, err := mgr.RequireApproval(context.Background(), getSecretRequest())
 	assert.NoError(t, err, "disabled manager should auto-approve")
 
 	assert.Zero(t, mgr.PendingCount(), "disabled manager should have no pending requests")
@@ -174,28 +174,29 @@ func TestManager_CleanupAfterApproval(t *testing.T) {
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
 		reqID := waitPendingID(t, mgr)
-		require.NoError(t, mgr.Approve(reqID))
+		require.NoError(t, mgr.Decide(reqID, Approval(SurfaceCLI)))
 		call.wait()
 
 		assert.Zero(t, mgr.PendingCount(), "request should be cleaned up after approval")
 
-		assert.Equal(t, ErrNotFound, mgr.Approve(reqID), "second approval")
+		assert.Equal(t, ErrNotFound, mgr.Decide(reqID, Approval(SurfaceCLI)), "second approval")
 	})
 }
 
-// The kind of request event that testObserver received: created, or ended
-// with the resolution of the same name.
+// The kind of request event that testObserver received: created, a pending
+// request ended with the resolution of the same name, or a request settled at once.
 type eventKind string
 
 const (
-	evCreated      eventKind = "created"
-	evApproved               = eventKind(ResolutionApproved)
-	evDenied                 = eventKind(ResolutionDenied)
-	evExpired                = eventKind(ResolutionExpired)
-	evCancelled              = eventKind(ResolutionCancelled)
-	evAutoApproved           = eventKind(ResolutionAutoApproved)
-	evIgnored                = eventKind(ResolutionIgnored)
+	evCreated   eventKind = "created"
+	evApproved            = eventKind(ResolutionApproved)
+	evDenied              = eventKind(ResolutionDenied)
+	evExpired             = eventKind(ResolutionExpired)
+	evCancelled           = eventKind(ResolutionCancelled)
 )
+
+// Returns the kind of a request's end that settled it at once with the resolution.
+func settled(r Resolution) eventKind { return "settled " + eventKind(r) }
 
 type testEvent struct {
 	Type    eventKind
@@ -214,7 +215,11 @@ func (o *testObserver) RequestCreated(p Pending) {
 }
 
 func (o *testObserver) RequestEnded(e HistoryEntry) {
-	o.add(testEvent{eventKind(e.Resolution), e.Request})
+	kind := eventKind(e.Decision.Resolution())
+	if !e.Decision.EndsPending() {
+		kind = settled(e.Decision.Resolution())
+	}
+	o.add(testEvent{kind, e.Request})
 }
 
 func (o *testObserver) add(e testEvent) {
@@ -261,7 +266,7 @@ func TestManager_Observer_Approved(t *testing.T) {
 		mgr, obs := newObservedManager(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
 		assert.Equal(t, []eventKind{evCreated, evApproved}, obs.Kinds())
@@ -273,7 +278,7 @@ func TestManager_Observer_Denied(t *testing.T) {
 		mgr, obs := newObservedManager(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Deny(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Denial(SurfaceCLI)))
 		call.wait()
 
 		assert.Equal(t, []eventKind{evCreated, evDenied}, obs.Kinds())
@@ -284,7 +289,7 @@ func TestManager_Observer_Expired(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr, obs := newObservedManager(ManagerConfig{Timeout: 100 * time.Millisecond})
 
-		_, _ = mgr.RequireApproval(context.Background(), getSecretRequest())
+		_, _, _ = mgr.RequireApproval(context.Background(), getSecretRequest())
 
 		synctest.Wait()
 		assert.Equal(t, []eventKind{evCreated, evExpired}, obs.Kinds())
@@ -296,7 +301,7 @@ func TestManager_Observer_CancelMethod(t *testing.T) {
 		mgr, obs := newObservedManager(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Cancel(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), DecisionCancelled))
 		call.wait()
 
 		assert.Equal(t, []eventKind{evCreated, evCancelled}, obs.Kinds())
@@ -363,9 +368,10 @@ func TestManager_Observer_ConcurrentSubscribe(t *testing.T) {
 	}
 	wg.Wait()
 
-	require.NoError(t, mgr.Passthrough(getSecretRequest()))
+	_, err := mgr.Passthrough(getSecretRequest())
+	require.NoError(t, err)
 	for i, obs := range observers {
-		assert.Equal(t, []eventKind{evAutoApproved}, obs.Kinds(), "observer %d", i)
+		assert.Equal(t, []eventKind{settled(ResolutionApproved)}, obs.Kinds(), "observer %d", i)
 	}
 }
 
@@ -375,12 +381,12 @@ func TestHistory_RecordsApproved(t *testing.T) {
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
 		reqID := waitPendingID(t, mgr)
-		require.NoError(t, mgr.Approve(reqID))
+		require.NoError(t, mgr.Decide(reqID, Approval(SurfaceCLI)))
 		call.wait()
 
 		history := mgr.History()
 		require.Len(t, history, 1)
-		assert.Equal(t, ResolutionApproved, history[0].Resolution)
+		assert.Equal(t, ResolutionApproved, history[0].Decision.Resolution())
 		assert.Equal(t, reqID, history[0].Request.ID)
 	})
 }
@@ -390,7 +396,7 @@ func TestHistory_RecordsDenied(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Deny(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Denial(SurfaceCLI)))
 		call.wait()
 
 		assert.Equal(t, []Resolution{ResolutionDenied}, historyResolutions(mgr))
@@ -417,7 +423,7 @@ func TestHistory_LimitEnforced(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 100 * time.Millisecond, HistoryMax: historyMax})
 
 		for i := 0; i < historyMax+3; i++ {
-			_, _ = mgr.RequireApproval(context.Background(), getSecretRequest())
+			_, _, _ = mgr.RequireApproval(context.Background(), getSecretRequest())
 		}
 		synctest.Wait()
 
@@ -431,7 +437,7 @@ func TestHistory_NewestFirst(t *testing.T) {
 
 		for range 3 {
 			call := startApproval(context.Background(), mgr, getSecretRequest())
-			require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+			require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 			call.wait()
 
 			// Small delay to ensure different timestamps
@@ -455,7 +461,7 @@ func TestApprovalCache_SameSenderItemAutoApproved(t *testing.T) {
 		info.SenderInfo = busSender(":1.100")
 
 		call := startApproval(context.Background(), mgr, info)
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
 		// A second request from the same sender for the same item, within the window,
@@ -474,7 +480,7 @@ func TestApprovalCache_Expired(t *testing.T) {
 		info.SenderInfo = busSender(":1.100")
 
 		call := startApproval(context.Background(), mgr, info)
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
 		time.Sleep(60 * time.Millisecond)
@@ -491,7 +497,7 @@ func TestApprovalCache_DifferentSender(t *testing.T) {
 		info.SenderInfo = busSender(":1.100")
 
 		call := startApproval(context.Background(), mgr, info)
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
 		info.SenderInfo = busSender(":1.999")
@@ -509,10 +515,10 @@ func TestApprovalCache_WriteApprovesReads(t *testing.T) {
 		write := RequestInfo{Payload: WritePayload{Object: item}, SenderInfo: sender}
 
 		call := startApproval(context.Background(), mgr, write)
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
-		prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: sender})
+		_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: sender})
 		require.NoError(t, err)
 		assert.False(t, prompted, "the read should be answered from the cache")
 
@@ -529,7 +535,7 @@ func TestApprovalCache_DeleteBypassesCache(t *testing.T) {
 
 		// Approving a GetSecret request first fills the cache.
 		call := startApproval(context.Background(), mgr, info)
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
 		_, err := requireAsProxy(context.Background(), mgr, info)
@@ -550,7 +556,7 @@ func TestApprovalCache_WriteBypassesCache(t *testing.T) {
 
 		// Approving a GetSecret request first fills the cache.
 		call := startApproval(context.Background(), mgr, info)
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
 		info.Payload = WritePayload{Object: info.Payload.(GetSecretPayload).Objects[0]}
@@ -566,7 +572,7 @@ func TestApprovalCache_SearchNotCached(t *testing.T) {
 		info := RequestInfo{Payload: SearchPayload{Attributes: map[string]string{"service": "gh"}}, SenderInfo: busSender(":1.100")}
 
 		call := startApproval(context.Background(), mgr, info)
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
 		requirePrompts(t, mgr, info)
@@ -584,7 +590,7 @@ func TestCacheItemForSender_AutoApprovesRead(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
-		_, err := mgr.RequireApproval(ctx, RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: caller})
+		_, _, err := mgr.RequireApproval(ctx, RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: caller})
 		assert.NoError(t, err, "GetSecret should be auto-approved after CacheItemForSender")
 	})
 }
@@ -678,7 +684,7 @@ func TestReleaseClient_ApprovalsStayWithTheirClaim(t *testing.T) {
 			id := mgr.Create(read(first.Sender(":1.5")))
 			mgr.ReleaseClient(first)
 			next := claim(t, mgr, "vm")
-			require.NoError(t, mgr.Approve(id))
+			require.NoError(t, mgr.Decide(id, Approval(SurfaceCLI)))
 			return next
 		}},
 	} {
@@ -700,7 +706,7 @@ func TestApprovalCache_DifferentItem(t *testing.T) {
 		info.SenderInfo = busSender(":1.100")
 
 		call := startApproval(context.Background(), mgr, info)
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
 		info.Payload = GetSecretPayload{Objects: SecretObjects{{Path: "/test/item2"}}}
@@ -717,7 +723,7 @@ func TestManager_EventOrder_CancelledContext(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel() // pre-cancel so select fires ctx.Done() immediately
 
-		_, _ = mgr.RequireApproval(ctx, getSecretRequest())
+		_, _, _ = mgr.RequireApproval(ctx, getSecretRequest())
 
 		require.Equal(t, []eventKind{evCreated, evCancelled}, obs.Kinds(), "iteration %d", i)
 	}
@@ -759,15 +765,15 @@ func TestDropsChromeDummyWrite(t *testing.T) {
 func TestRequireApproval_ChromeDummyWriteIgnored(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{IgnoreChromeDummy: true})
 
-	prompted, err := mgr.RequireApproval(t.Context(), RequestInfo{Payload: WritePayload{Object: chromeDummyItem()}, SenderInfo: SenderInfo{Client: "test-client"}})
+	_, prompted, err := mgr.RequireApproval(t.Context(), RequestInfo{Payload: WritePayload{Object: chromeDummyItem()}, SenderInfo: SenderInfo{Client: "test-client"}})
 	require.ErrorIs(t, err, ErrIgnored)
 	assert.False(t, prompted)
 
-	assert.Equal(t, []eventKind{evIgnored}, obs.Kinds())
+	assert.Equal(t, []eventKind{settled(ResolutionIgnored)}, obs.Kinds())
 
 	history := mgr.History()
 	require.Len(t, history, 1)
-	assert.Equal(t, ResolutionIgnored, history[0].Resolution)
+	assert.Equal(t, ResolutionIgnored, history[0].Decision.Resolution())
 	assert.Equal(t, ClientName("test-client"), history[0].Request.SenderInfo.Client)
 
 	assert.Zero(t, mgr.PendingCount(), "ignored request should not be pending")
@@ -1127,15 +1133,15 @@ func TestTrustRules_RequireApproval_Approve(t *testing.T) {
 		}),
 	})
 
-	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    SearchPayload{},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}},
 	})
 	require.NoError(t, err, "expected auto-approved")
 	assert.Zero(t, mgr.PendingCount(), "trust rule approve should not create pending request")
 
-	assert.Equal(t, []eventKind{evAutoApproved}, obs.Kinds())
-	assert.Equal(t, []Resolution{ResolutionAutoApproved}, historyResolutions(mgr))
+	assert.Equal(t, []eventKind{settled(ResolutionApproved)}, obs.Kinds())
+	assert.Equal(t, []Resolution{ResolutionApproved}, historyResolutions(mgr))
 }
 
 func TestTrustRules_RequireApproval_Ignore(t *testing.T) {
@@ -1150,14 +1156,14 @@ func TestTrustRules_RequireApproval_Ignore(t *testing.T) {
 		}),
 	})
 
-	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    WritePayload{Object: chromeDummyItem()},
 		SenderInfo: SenderInfo{Client: ClientLocal},
 	})
 	require.ErrorIs(t, err, ErrIgnored)
 	assert.Zero(t, mgr.PendingCount(), "trust rule ignore should not create pending request")
 
-	assert.Equal(t, []eventKind{evIgnored}, obs.Kinds())
+	assert.Equal(t, []eventKind{settled(ResolutionIgnored)}, obs.Kinds())
 	assert.Equal(t, []Resolution{ResolutionIgnored}, historyResolutions(mgr))
 }
 
@@ -1172,16 +1178,16 @@ func TestTrustRules_RequireApproval_Deny(t *testing.T) {
 		}),
 	})
 
-	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "1")}},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "epiphany-search", PID: 1}}},
 	})
 	require.ErrorIs(t, err, ErrDeniedByRule)
 	assert.Zero(t, mgr.PendingCount(), "trust rule deny should not create pending request")
 
-	assert.Equal(t, []eventKind{evDenied}, obs.Kinds())
+	assert.Equal(t, []eventKind{settled(ResolutionDenied)}, obs.Kinds())
 	assert.Equal(t, []Resolution{ResolutionDenied}, historyResolutions(mgr))
-	assert.Equal(t, RuleLabel("deny-epiphany"), mgr.History()[0].Rule)
+	assert.Equal(t, "rule deny-epiphany", mgr.History()[0].Decision.By().Label())
 }
 
 func TestTrustRules_RequireApproval_NoMatch(t *testing.T) {
@@ -1198,7 +1204,7 @@ func TestTrustRules_RequireApproval_NoMatch(t *testing.T) {
 		})
 
 		// A request that no rule matches goes pending and times out.
-		_, err := mgr.RequireApproval(context.Background(), RequestInfo{
+		_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
 			Payload:    GetSecretPayload{Objects: SecretObjects{{Path: "/test/item"}}},
 			SenderInfo: SenderInfo{ProcessChain: []procutil.Process{{Name: "curl", PID: 1}}},
 		})
@@ -1217,7 +1223,7 @@ func TestTrustRules_DefaultActionIsApprove(t *testing.T) {
 		}),
 	})
 
-	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "test", PID: 1}}},
 	})
@@ -1240,7 +1246,7 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 		})
 
 		// A matching working directory in the process chain approves the request.
-		_, err := mgr.RequireApproval(context.Background(), RequestInfo{
+		_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
 			Payload: GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "x")}},
 			SenderInfo: SenderInfo{
 				Client: ClientLocal,
@@ -1253,7 +1259,7 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 		require.NoError(t, err, "expected CWD match")
 
 		// A working directory that does not match leaves the request to time out.
-		_, err = mgr.RequireApproval(context.Background(), RequestInfo{
+		_, _, err = mgr.RequireApproval(context.Background(), RequestInfo{
 			Payload: GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "x")}},
 			SenderInfo: SenderInfo{
 				Client: ClientLocal,
@@ -1268,7 +1274,7 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 
 func TestRequireApproval_AutoApproved_Disabled(t *testing.T) {
 	mgr := NewDisabledManager()
-	prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{}})
+	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{}})
 	require.NoError(t, err)
 	assert.False(t, prompted, "disabled manager should return prompted=false")
 }
@@ -1281,7 +1287,7 @@ func TestRequireApproval_AutoApproved_Cache(t *testing.T) {
 	// Manually cache
 	mgr.CacheItemForSender(caller, items[0].Path)
 
-	prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: caller})
+	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: caller})
 	require.NoError(t, err)
 	assert.False(t, prompted, "cache hit should return prompted=false")
 }
@@ -1295,7 +1301,7 @@ func TestRequireApproval_AutoApproved_TrustRule(t *testing.T) {
 		}}),
 	})
 
-	prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{{Path: "/test/item"}}},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}},
 	})
@@ -1311,7 +1317,7 @@ func TestRequireApproval_AutoApproved_AutoApproveRule(t *testing.T) {
 		SenderInfo: ghSender,
 	})
 
-	prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i2")}},
 		SenderInfo: ghSender,
 	})
@@ -1324,7 +1330,7 @@ func TestRequireApproval_NotAutoApproved_ManualApproval(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Approve(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 
 		prompted, err := call.wait()
 		require.NoError(t, err)
@@ -1339,16 +1345,18 @@ func TestPassthrough(t *testing.T) {
 	caller := ClientClaim{Name: "test-client"}.Sender(":1.42")
 	caller.Invoker = &procutil.Invoker{Name: "app.service", PID: 123}
 
-	require.NoError(t, mgr.Passthrough(RequestInfo{Payload: SearchPayload{Attributes: searchAttrs}, SenderInfo: caller}))
+	id, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{Attributes: searchAttrs}, SenderInfo: caller})
+	require.NoError(t, err)
 
 	events := obs.Events()
 	require.Len(t, events, 1)
-	assert.Equal(t, evAutoApproved, events[0].Type)
+	assert.Equal(t, settled(ResolutionApproved), events[0].Type)
 	assert.Equal(t, RequestTypeSearch, events[0].Request.Type())
 
 	history := mgr.History()
 	require.Len(t, history, 1)
-	assert.Equal(t, ResolutionAutoApproved, history[0].Resolution)
+	assert.Equal(t, id, history[0].Request.ID)
+	assert.Equal(t, decisionNoSecret, history[0].Decision)
 	assert.Equal(t, ClientName("test-client"), history[0].Request.SenderInfo.Client)
 	assert.Equal(t, caller.Sender, history[0].Request.SenderInfo.Sender)
 	search, _ := history[0].Request.Search()
@@ -1360,7 +1368,8 @@ func TestPassthrough(t *testing.T) {
 	mgr2 := NewManagerForTest(ManagerConfig{})
 
 	unlockItems := SecretObjects{{Path: "/org/freedesktop/secrets/collection/login", Label: "Login"}}
-	require.NoError(t, mgr2.Passthrough(RequestInfo{Payload: UnlockPayload{Objects: unlockItems}, SenderInfo: caller}))
+	_, err = mgr2.Passthrough(RequestInfo{Payload: UnlockPayload{Objects: unlockItems}, SenderInfo: caller})
+	require.NoError(t, err)
 
 	history2 := mgr2.History()
 	require.Len(t, history2, 1)
@@ -1374,13 +1383,14 @@ func TestPassthrough_DenyRule(t *testing.T) {
 		{Name: "approve-search", Action: RuleApprove, Operation: Globs{MustGlob("secret.search")}},
 	})})
 
-	err := mgr.Passthrough(RequestInfo{Payload: UnlockPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}})
+	_, err := mgr.Passthrough(RequestInfo{Payload: UnlockPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}})
 	require.ErrorIs(t, err, ErrDeniedByRule)
 	assert.EqualError(t, err, DeniedByRuleForTest("no-unlock"))
-	assert.Equal(t, ResolutionDenied, mgr.History()[0].Resolution)
+	assert.Equal(t, ResolutionDenied, mgr.History()[0].Decision.Resolution())
 
-	require.NoError(t, mgr.Passthrough(RequestInfo{Payload: SearchPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}}))
-	assert.Equal(t, ResolutionAutoApproved, mgr.History()[0].Resolution)
+	_, err = mgr.Passthrough(RequestInfo{Payload: SearchPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}})
+	require.NoError(t, err)
+	assert.Equal(t, Decision{ResolutionApproved, ruleDecider("approve-search")}, mgr.History()[0].Decision)
 }
 
 func TestRequireApproval_NotAutoApproved_Denied(t *testing.T) {
@@ -1388,7 +1398,7 @@ func TestRequireApproval_NotAutoApproved_Denied(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
 		call := startApproval(context.Background(), mgr, getSecretRequest())
-		require.NoError(t, mgr.Deny(waitPendingID(t, mgr)))
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Denial(SurfaceCLI)))
 
 		prompted, err := call.wait()
 		require.Equal(t, ErrDenied, err)
@@ -1402,7 +1412,6 @@ func TestResolution_Approves(t *testing.T) {
 		want       bool
 	}{
 		{ResolutionApproved, true},
-		{ResolutionAutoApproved, true},
 		{ResolutionDenied, false},
 		{ResolutionExpired, false},
 		{ResolutionCancelled, false},
@@ -1479,7 +1488,7 @@ func TestManager_RequireApproval_ExpiryEndsRequestOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
 
-		_, err := mgr.RequireApproval(t.Context(), getSecretRequest())
+		_, _, err := mgr.RequireApproval(t.Context(), getSecretRequest())
 
 		require.ErrorIs(t, err, ErrTimeout)
 		assert.Zero(t, mgr.PendingCount())
@@ -1494,7 +1503,7 @@ func TestManager_ResolvedRequestDoesNotExpire(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
 		id := mgr.Create(sampleGPGSignRequest())
 
-		require.NoError(t, mgr.Deny(id))
+		require.NoError(t, mgr.Decide(id, Denial(SurfaceCLI)))
 		time.Sleep(60 * time.Millisecond)
 
 		assert.Equal(t, []Resolution{ResolutionDenied}, historyResolutions(mgr))
@@ -1527,10 +1536,10 @@ func (o *onEnded) RequestEnded(e HistoryEntry) { o.f(e) }
 func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		approve func(*Manager, RequestID) error
+		approve func(*Manager, RequestID, Surface) error
 		settled func(*Manager, RequestInfo) bool
 	}{
-		{"burst rule", (*Manager).Approve, (*Manager).burstCovers},
+		{"burst rule", func(m *Manager, id RequestID, by Surface) error { return m.Decide(id, Approval(by)) }, (*Manager).burstCovers},
 		{"auto-approve rule", (*Manager).ApproveAndAutoApprove, func(m *Manager, info RequestInfo) bool {
 			_, ok := m.CheckApprovalRules(info)
 			return ok
@@ -1546,7 +1555,7 @@ func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 				var settled bool
 				mgr.Subscribe(&onEnded{f: func(HistoryEntry) { settled = tc.settled(mgr, info) }})
 				call := startApproval(t.Context(), mgr, info)
-				require.NoError(t, tc.approve(mgr, waitPendingID(t, mgr)))
+				require.NoError(t, tc.approve(mgr, waitPendingID(t, mgr), SurfaceCLI))
 				call.wait()
 				assert.True(t, settled, "observers heard of the end before the approval settled")
 			})

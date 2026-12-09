@@ -34,7 +34,7 @@ func busSender(name sender.UniqueName) SenderInfo {
 func historyResolutions(mgr *Manager) []Resolution {
 	var out []Resolution
 	for _, e := range mgr.History() {
-		out = append(out, e.Resolution)
+		out = append(out, e.Decision.Resolution())
 	}
 	return out
 }
@@ -49,7 +49,8 @@ type approvalCall struct {
 // Calls RequireApproval in a new goroutine.
 // Requires approval of info as the proxy does.
 func requireAsProxy(ctx context.Context, mgr *Manager, info RequestInfo) (bool, error) {
-	return mgr.RequireApproval(ctx, info)
+	_, prompted, err := mgr.RequireApproval(ctx, info)
+	return prompted, err
 }
 
 func startApproval(ctx context.Context, mgr *Manager, info RequestInfo) *approvalCall {

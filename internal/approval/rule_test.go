@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
-	"github.com/nikicat/secrets-dispatcher/internal/procutil"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"log/slog"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRequestAutoApproveRule_RefusesRequestWithoutExe(t *testing.T) {
@@ -37,12 +38,12 @@ func TestApproveAndAutoApprove_LeavesRequestWithoutExePending(t *testing.T) {
 
 		id := waitPendingID(t, mgr)
 
-		require.ErrorIs(t, mgr.ApproveAndAutoApprove(id), ErrNotAutoApprovable)
+		require.ErrorIs(t, mgr.ApproveAndAutoApprove(id, SurfaceCLI), ErrNotAutoApprovable)
 		_, ok := mgr.GetPending(id)
 		require.True(t, ok, "request was resolved, want it still pending")
 		assert.Empty(t, mgr.ListMadeRules())
 
-		require.NoError(t, mgr.Approve(id))
+		require.NoError(t, mgr.Decide(id, Approval(SurfaceCLI)))
 		_, err := call.wait()
 		assert.NoError(t, err, "RequireApproval")
 	})
@@ -51,23 +52,23 @@ func TestApproveAndAutoApprove_LeavesRequestWithoutExePending(t *testing.T) {
 func TestAddRuleFromCancelled_OnlyCancelledRequestsEarnARule(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
-		end := func(resolve func(RequestID) error) RequestID {
+		end := func(d Decision) RequestID {
 			call := startApproval(context.Background(), mgr, RequestInfo{
 				Payload:    GetSecretPayload{},
 				SenderInfo: ghSender,
 			})
 			id := waitPendingID(t, mgr)
-			require.NoError(t, resolve(id))
+			require.NoError(t, mgr.Decide(id, d))
 			call.wait()
 			return id
 		}
 
-		denied := end(mgr.Deny)
+		denied := end(Denial(SurfaceCLI))
 		assert.ErrorIs(t, mgr.AddRuleFromCancelled(denied), ErrNotFound)
 		assert.ErrorIs(t, mgr.AddRuleFromCancelled("unknown"), ErrNotFound)
 		assert.Empty(t, mgr.ListMadeRules())
 
-		cancelled := end(mgr.Cancel)
+		cancelled := end(DecisionCancelled)
 		require.NoError(t, mgr.AddRuleFromCancelled(cancelled))
 		rules := mgr.ListMadeRules()
 		require.Len(t, rules, 1)
@@ -188,7 +189,7 @@ func TestAutoApproveRule_IntegrationWithRequireApproval(t *testing.T) {
 
 	retry := ItemInCollectionForTest("default", "i99")
 	retry.Attributes = item.Attributes
-	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{retry}},
 		SenderInfo: ghSender,
 	})

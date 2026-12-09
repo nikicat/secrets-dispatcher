@@ -578,7 +578,6 @@ func (c serveCmd) Run(ctx context.Context) error {
 		Auth:              auth,
 		Chains:            chains,
 		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),
-		TestMode:          c.APIOnly,
 	}, down)
 	if err != nil {
 		return fmt.Errorf("create API server: %w", err)
@@ -595,6 +594,8 @@ func (c serveCmd) Run(ctx context.Context) error {
 		"url", apiServer.Addr().BaseURL(),
 		"cookie_file", stateDir.Cookie())
 	defer shutdownAPI(apiServer)
+	// Before the API shuts down, which waits for the requests that wait for the user.
+	defer d.approvals.Close()
 
 	if c.APIOnly {
 		slog.Info("running in API-only mode (no D-Bus proxy)")

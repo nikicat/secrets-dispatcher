@@ -24,7 +24,6 @@ type Handlers struct {
 	clientProvider ClientProvider
 	chains         sender.ChainReader
 	auth           *Auth
-	testMode       bool
 }
 
 func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
@@ -33,7 +32,6 @@ func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
 		clientProvider: provider,
 		auth:           cfg.Auth,
 		chains:         cfg.Chains,
-		testMode:       cfg.TestMode,
 	}
 }
 
@@ -50,25 +48,34 @@ func (h *Handlers) HandlePendingList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) HandleApprove(w http.ResponseWriter, r *http.Request) {
-	resolvePending(w, r, h.resolver.Approve, ActionApproved)
+	h.resolvePending(w, r, approval.Approval, ActionApproved)
 }
 
 func (h *Handlers) HandleApproveAndAutoApprove(w http.ResponseWriter, r *http.Request) {
-	resolvePending(w, r, h.resolver.ApproveAndAutoApprove, ActionApproved)
+	writeResolved(w, h.resolver.ApproveAndAutoApprove(pendingID(r), h.auth.surface(r)), ActionApproved)
 }
 
 func (h *Handlers) HandleDeny(w http.ResponseWriter, r *http.Request) {
-	resolvePending(w, r, h.resolver.Deny, ActionDenied)
+	h.resolvePending(w, r, approval.Denial, ActionDenied)
 }
 
 func (h *Handlers) HandleCancel(w http.ResponseWriter, r *http.Request) {
-	resolvePending(w, r, h.resolver.Manager.Cancel, ActionCancelled)
+	h.resolvePending(w, r, approval.Cancellation, ActionCancelled)
 }
 
-// Runs resolve on the pending request that the path names, and writes status or
-// the error.
-func resolvePending(w http.ResponseWriter, r *http.Request, resolve func(approval.RequestID) error, status ActionStatus) {
-	if err := resolve(approval.RequestID(r.PathValue("id"))); err != nil {
+// Ends the pending request that the path names with the decision of r's surface.
+func (h *Handlers) resolvePending(w http.ResponseWriter, r *http.Request, decide func(approval.Surface) approval.Decision, status ActionStatus) {
+	writeResolved(w, h.resolver.Decide(pendingID(r), decide(h.auth.surface(r))), status)
+}
+
+// Returns the ID of the pending request that r's path names.
+func pendingID(r *http.Request) approval.RequestID {
+	return approval.RequestID(r.PathValue("id"))
+}
+
+// Writes status, or the error of resolving a pending request.
+func writeResolved(w http.ResponseWriter, err error, status ActionStatus) {
+	if err != nil {
 		writeResolveError(w, err, "request not found or expired")
 		return
 	}
@@ -197,21 +204,4 @@ func (h *Handlers) HandleAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, ActionResponse{Status: ActionAuthenticated})
-}
-
-// Adds a history entry. Answers 404 unless test mode is on.
-func (h *Handlers) HandleTestInjectHistory(w http.ResponseWriter, r *http.Request) {
-	if !h.testMode {
-		writeError(w, "not found", http.StatusNotFound)
-		return
-	}
-
-	var entry HistoryEntry
-	if !decodeBody(w, r, &entry) {
-		return
-	}
-
-	h.resolver.Manager.AddHistoryEntry(entryOf(entry))
-
-	writeJSON(w, ActionResponse{Status: ActionCreated})
 }

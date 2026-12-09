@@ -86,7 +86,7 @@ func TestProxyAgent_SignApproved(t *testing.T) {
 		assert.Equal(t, testKeyComment, payload.Comment)
 		assert.Equal(t, "example.com", payload.Destination)
 
-		require.NoError(t, sign.mgr.Approve(sign.req.ID))
+		require.NoError(t, sign.mgr.Decide(sign.req.ID, approval.Approval(approval.SurfaceCLI)))
 
 		result := <-sign.result
 		require.NoError(t, result.err, "sign after approval failed")
@@ -98,7 +98,7 @@ func TestProxyAgent_SignDenied(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sign := startSign(t, t.Context(), "")
 
-		require.NoError(t, sign.mgr.Deny(sign.req.ID))
+		require.NoError(t, sign.mgr.Decide(sign.req.ID, approval.Denial(approval.SurfaceCLI)))
 
 		result := <-sign.result
 		require.Error(t, result.err, "expected error after denial")

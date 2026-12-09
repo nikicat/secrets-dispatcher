@@ -18,6 +18,7 @@ import {
 } from "@playwright/test";
 import type {
   Choice,
+  Decider,
   HistoryEntry,
   SecretObject,
   MadeRule,
@@ -236,18 +237,31 @@ export function expiresIn(ms: number): string {
   return new Date(Date.now() + ms).toISOString();
 }
 
+// The decider of a history entry that historyEntry makes, by its resolution.
+const deciderOf: Record<Resolution, Decider> = {
+  approved: { kind: "user", surface: "web" },
+  denied: { kind: "user", surface: "web" },
+  expired: { kind: "ended", name: "expiry" },
+  cancelled: { kind: "ended", name: "cancelled" },
+  ignored: { kind: "settled", name: "chrome_dummy" },
+  refused: { kind: "settled", name: "no_operation" },
+};
+
 /**
- * Returns a history entry that ended now as the resolution says, of a request
- * that has the given fields over pendingRequest's defaults.
+ * Returns a history entry that ended now as the resolution says, by the given
+ * decider, of a request that has the given fields over
+ * pendingRequest's defaults.
  */
 export function historyEntry(
   resolution: Resolution,
   fields: RequestFields = {},
+  by: Decider = deciderOf[resolution],
 ): HistoryEntry {
   return {
     request: pendingRequest(fields),
     resolution,
     resolved_at: new Date().toISOString(),
+    by,
   };
 }
 

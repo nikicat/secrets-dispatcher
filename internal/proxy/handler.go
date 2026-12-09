@@ -71,12 +71,14 @@ type caller struct {
 	h      *handler
 	name   sender.UniqueName
 	sender approval.SenderInfo
+	// The audit record of the call, which names the requests that it makes.
+	rec *logging.Call
 }
 
-// Returns the caller of the given message.
-func (h *handler) caller(msg dbus.Message) caller {
+// Returns the caller of the given message, whose call rec records.
+func (h *handler) caller(rec *logging.Call, msg dbus.Message) caller {
 	name := senderOf(msg)
-	return caller{h: h, name: name, sender: h.resolver.Resolve(name)}
+	return caller{h: h, name: name, sender: h.resolver.Resolve(name), rec: rec}
 }
 
 // Returns the sessions that the caller opened.
@@ -181,7 +183,9 @@ func (c caller) called(set pathSet[secretPath], msg dbus.Message) (approval.Secr
 // matches.
 func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, *dbus.Error) {
 	info.SenderInfo = c.sender
-	if err := c.h.approval.Passthrough(info); err != nil {
+	id, err := c.h.approval.Passthrough(info)
+	c.rec.Request(id)
+	if err != nil {
 		return nil, dbustypes.ErrAccessDenied(err.Error())
 	}
 	return RequestCall(info), nil
@@ -194,11 +198,11 @@ type approvalCaller struct {
 	ctx context.Context
 }
 
-// Returns the approval caller of the given message, and the function that ends
-// its context once the call is served.
-func (h *handler) startApprovalCaller(msg dbus.Message) (approvalCaller, func()) {
+// Returns the approval caller of the given message, whose call rec records, and
+// the function that ends its context once the call is served.
+func (h *handler) startApprovalCaller(rec *logging.Call, msg dbus.Message) (approvalCaller, func()) {
 	ctx, release := h.tracker.contextForSender(context.Background(), senderOf(msg))
-	return approvalCaller{caller: h.caller(msg), ctx: ctx}, release
+	return approvalCaller{caller: h.caller(rec, msg), ctx: ctx}, release
 }
 
 // Requires the call's sender to get the user's approval of the given request,
@@ -207,23 +211,31 @@ func (h *handler) startApprovalCaller(msg dbus.Message) (approvalCaller, func())
 // request is refused.
 func (c approvalCaller) requireApproval(payload approval.Payload) (UpstreamCallContext, *dbus.Error) {
 	info := approval.RequestInfo{SenderInfo: c.sender, Payload: payload}
-	prompted, err := c.h.approval.RequireApproval(c.ctx, info)
+	prompted, err := c.approve(info)
 	return upstreamCallFor(info, prompted, err)
 }
 
 // Requires approval of a write of the given item, as requireApproval does.
 // Reports whether to send the write upstream. An ignore rule drops the write
-// (ADR 0005): send is false with no error, so that the call succeeds, and rec
-// records it as ignored.
-func (c approvalCaller) requireWrite(item approval.SecretObject, rec *logging.Call) (call UpstreamCallContext, send bool, dbusErr *dbus.Error) {
+// (ADR 0005): send is false with no error, so that the call succeeds, and the
+// call's record records it as ignored.
+func (c approvalCaller) requireWrite(item approval.SecretObject) (call UpstreamCallContext, send bool, dbusErr *dbus.Error) {
 	info := approval.RequestInfo{SenderInfo: c.sender, Payload: approval.WritePayload{Object: item}}
-	prompted, err := c.h.approval.RequireApproval(c.ctx, info)
+	prompted, err := c.approve(info)
 	if errors.Is(err, approval.ErrIgnored) {
-		rec.Ignore()
+		c.rec.Ignore()
 		return nil, false, nil
 	}
 	call, dbusErr = upstreamCallFor(info, prompted, err)
 	return call, dbusErr == nil, dbusErr
+}
+
+// Runs approval.Manager.RequireApproval on info, and adds the request to the
+// call's record.
+func (c approvalCaller) approve(info approval.RequestInfo) (prompted bool, err error) {
+	id, prompted, err := c.h.approval.RequireApproval(c.ctx, info)
+	c.rec.Request(id)
+	return prompted, err
 }
 
 // Returns the context of the upstream call that an approved request is for.

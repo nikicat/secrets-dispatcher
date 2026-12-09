@@ -171,3 +171,35 @@ func TestHandleAuthRejectsReplayedToken(t *testing.T) {
 	handlers.HandleAuth(rr2, req2)
 	assert.Equal(t, http.StatusUnauthorized, rr2.Code, "replayed token must be rejected")
 }
+
+// A request resolved through the API names what authenticated it: the session
+// cookie is the web UI, and the bearer token is the CLI.
+func TestAuth_SurfaceDecides(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		authorize func(*http.Request, *Auth)
+		want      approval.Surface
+	}{
+		{"cookie", func(r *http.Request, a *Auth) { r.Header.Set("Cookie", mintSession(t, a)) }, approval.SurfaceWeb},
+		{"bearer", func(r *http.Request, a *Auth) { a.Token().Authorize(r.Header) }, approval.SurfaceCLI},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := approval.NewManagerForTest(approval.ManagerConfig{})
+			handlers := testHandlers(t, mgr)
+			pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
+			mux := http.NewServeMux()
+			handlers.register(mux)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/deny", nil)
+			tc.authorize(req, handlers.auth)
+
+			rr := httptest.NewRecorder()
+			handlers.auth.Middleware(mux).ServeHTTP(rr, req)
+
+			requireStatus(t, rr, http.StatusOK)
+			pending.wait(t)
+			entry, ok := mgr.GetHistoryEntry(pending.ID)
+			require.True(t, ok)
+			assert.Equal(t, approval.Denial(tc.want), entry.Decision)
+		})
+	}
+}

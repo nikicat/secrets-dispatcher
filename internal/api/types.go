@@ -58,18 +58,6 @@ func convertRequest(req *approval.Request) RequestRecord {
 	}
 }
 
-// Returns the request that convertRequest was given, with the sender that
-// approval.Requester.SenderInfo returns. Summary, Description and Choices are
-// ignored, since convertRequest derives them.
-func requestOf(r RequestRecord) *approval.Request {
-	return &approval.Request{
-		ID:         r.ID,
-		CreatedAt:  r.CreatedAt,
-		SenderInfo: r.Requester.SenderInfo(),
-		Payload:    r.Data,
-	}
-}
-
 // The payload decoders by request type.
 var payloadDecoders = map[approval.RequestType]func([]byte) (approval.Payload, error){
 	approval.RequestTypeGetSecret: decodePayload[approval.GetSecretPayload],
@@ -164,7 +152,7 @@ type History[D any] struct {
 	Request    Record[D]           `json:"request"`
 	Resolution approval.Resolution `json:"resolution"`
 	ResolvedAt time.Time           `json:"resolved_at"`
-	Rule       approval.RuleLabel  `json:"rule,omitempty"`
+	By         approval.Decider    `json:"by"`
 }
 
 type HistoryEntry = History[approval.Payload]
@@ -173,16 +161,10 @@ type HistoryEntry = History[approval.Payload]
 func convertHistoryEntry(entry approval.HistoryEntry) HistoryEntry {
 	return HistoryEntry{
 		Request:    convertRequest(entry.Request),
-		Resolution: entry.Resolution,
+		Resolution: entry.Decision.Resolution(),
 		ResolvedAt: entry.ResolvedAt,
-		Rule:       entry.Rule,
+		By:         entry.Decision.By(),
 	}
-}
-
-// Returns the entry that convertHistoryEntry was given, as requestOf returns
-// its request.
-func entryOf(e HistoryEntry) approval.HistoryEntry {
-	return approval.HistoryEntry{Request: requestOf(e.Request), Resolution: e.Resolution, ResolvedAt: e.ResolvedAt, Rule: e.Rule}
 }
 
 // The body of GET /api/v1/log.

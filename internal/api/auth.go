@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/expiryset"
 	"github.com/nikicat/secrets-dispatcher/internal/randhex"
@@ -82,6 +83,14 @@ func (a *Auth) checkRequest(r *http.Request) error {
 		return nil
 	}
 	return a.checkBearer(r)
+}
+
+// Returns SurfaceWeb for a request with a live session cookie, and SurfaceCLI otherwise.
+func (a *Auth) surface(r *http.Request) approval.Surface {
+	if a.ValidateSession(r) {
+		return approval.SurfaceWeb
+	}
+	return approval.SurfaceCLI
 }
 
 // The Bearer credential in a request is not the master token.

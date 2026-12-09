@@ -350,6 +350,8 @@ func (e HistoryEntry) GPGOutput() GPGResult { return e.gpgResult }
 
 func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
 
+func (*GPGSignInfo) shown() ShownFields { return nil }
+
 func (i *GPGSignInfo) Summary() string { return summaryLine(i.summaryText()) }
 
 // Returns the repository name and the object's subject.
@@ -390,10 +392,10 @@ func (r GPGSignRequest) LogAttrs() slog.Attr {
 	)
 }
 
-// Records the gpg_sign request as approved without a prompt, and stores the
+// Records the gpg_sign request as d settled it without a prompt, and stores the
 // given gpg result on it. Returns the request's ID.
-func (m *Manager) RecordAutoApprovedGPGSign(info RequestInfo, res GPGResult) RequestID {
-	entry := info.settledNow(ResolutionAutoApproved)
+func (m *Manager) RecordAutoApprovedGPGSign(info RequestInfo, res GPGResult, d Decision) RequestID {
+	entry := m.newRequest(info).historyEntry(d)
 	entry.gpgResult = res
 	m.publishEnd(entry)
 	return entry.Request.ID

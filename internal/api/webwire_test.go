@@ -120,6 +120,7 @@ func goldenValues() []goldenValue {
 
 	var requests []PendingRequest
 	var history []HistoryEntry
+	var first *approval.Request
 	for i, p := range payloads {
 		req := &approval.Request{
 			ID:         approval.RequestID(fmt.Sprintf("req-%d", i)),
@@ -127,8 +128,11 @@ func goldenValues() []goldenValue {
 			Payload:    p,
 			SenderInfo: senders[i%len(senders)],
 		}
+		if first == nil {
+			first = req
+		}
 		requests = append(requests, convertPending(approval.Pending{Request: req, ExpiresAt: at.Add(time.Minute)}))
-		history = append(history, convertHistoryEntry(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionApproved, ResolvedAt: at}))
+		history = append(history, convertHistoryEntry(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb), ResolvedAt: at}))
 	}
 
 	globs := func(texts ...string) approval.Globs {
@@ -189,11 +193,12 @@ func goldenValues() []goldenValue {
 		},
 	}}
 	values = append(values, goldenValue{"historyEntryRefused", "WSMessage", WSMessage{historyEntryMsg{
-		convertHistoryEntry(approval.HistoryEntry{Request: refused, Resolution: approval.ResolutionRefused, ResolvedAt: at}),
+		convertHistoryEntry(approval.HistoryEntry{Request: refused, Decision: approval.DecisionForTest("refused", `{"kind":"settled","name":"no_operation"}`), ResolvedAt: at}),
 	}}})
-	end := approval.HistoryEntry{Request: requestOf(requests[0].Record), ResolvedAt: at}
-	for _, res := range []approval.Resolution{approval.ResolutionApproved, approval.ResolutionExpired, approval.ResolutionCancelled} {
-		end.Resolution = res
+	end := approval.HistoryEntry{Request: first, ResolvedAt: at}
+	for _, d := range []approval.Decision{approval.Approval(approval.SurfaceWeb), approval.DecisionForTest("expired", `{"kind":"ended","name":"expiry"}`), approval.DecisionCancelled} {
+		end.Decision = d
+		res := d.Resolution()
 		values = append(values, goldenValue{"request" + strings.ToUpper(string(res[0])) + string(res[1:]), "WSMessage", endedMessages(end)[0]})
 	}
 	return values

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
@@ -70,15 +71,34 @@ func TestHTTPRequest(t *testing.T) {
 		return rec
 	}
 
-	l.HTTPForwarded(req, 404)
+	l.HTTPForwarded(req, nil, 404)
 	assert.Equal(t, want("ok", map[string]any{"status": 404.0}), record())
 
-	l.HTTPRefused(req, 401, "no")
+	l.HTTPRefused(req, nil, 401, "no")
 	assert.Equal(t, want("denied", map[string]any{"status": 401.0, "reason": "no"}), record())
 
-	l.HTTPRefused(req, 502, "down")
+	l.HTTPRefused(req, nil, 502, "down")
 	assert.Equal(t, want("error", map[string]any{"status": 502.0, "reason": "down"}), record())
 
-	l.HTTPFailed(req, errors.New("reset"))
+	l.HTTPFailed(req, nil, errors.New("reset"))
 	assert.Equal(t, want("error", map[string]any{"error": "reset"}), record())
+}
+
+// A D-Bus call's and an HTTP request's records list the requests that they
+// made, in order, and leave out the empty ID of a disabled manager.
+func TestRequestIDs(t *testing.T) {
+	l, record := recordingLogger(t)
+
+	c := l.Call("SearchItems")
+	c.Request("a")
+	c.Request("")
+	c.Request("b")
+	c.End(nil)
+	assert.Equal(t, []any{"a", "b"}, record()["request_ids"])
+
+	l.Call("OpenSession").End(nil)
+	assert.NotContains(t, record(), "request_ids")
+
+	l.HTTPForwarded(httptest.NewRequest("GET", "https://api.example/x", nil), []approval.RequestID{"c", "d"}, 200)
+	assert.Equal(t, []any{"c", "d"}, record()["request_ids"])
 }

@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -444,7 +447,7 @@ func TestProxyItemDeleteNoAutoApprove(t *testing.T) {
 		return ap.client.Object(dbustypes.BusName, itemPath).Call(dbustypes.ItemInterface.Member("GetSecret"), 0, sessionPath)
 	})
 
-	require.NoError(t, ap.mgr.Approve(ap.events.pending(t).ID), "approve GetSecret")
+	require.NoError(t, ap.mgr.Decide(ap.events.pending(t).ID, approval.Approval(approval.SurfaceCLI)), "approve GetSecret")
 	require.NoError(t, awaitCall(t, gotSecret).Err, "GetSecret")
 
 	// Now try Delete — it should still require approval (not use cache)
@@ -456,7 +459,7 @@ func TestProxyItemDeleteNoAutoApprove(t *testing.T) {
 	req := ap.events.pending(t)
 	assert.Equal(t, approval.RequestTypeDelete, req.Type())
 
-	require.NoError(t, ap.mgr.Approve(req.ID), "approve Delete")
+	require.NoError(t, ap.mgr.Decide(req.ID, approval.Approval(approval.SurfaceCLI)), "approve Delete")
 	assert.NoError(t, awaitCall(t, deleted).Err, "Delete returned error after approval")
 }
 
@@ -521,7 +524,7 @@ func TestProxyCreateItemIgnoresChromeDummy(t *testing.T) {
 	// History should have one entry with "ignored" resolution
 	history := ap.mgr.History()
 	require.Len(t, history, 1)
-	assert.Equal(t, approval.ResolutionIgnored, history[0].Resolution)
+	assert.Equal(t, approval.ResolutionIgnored, history[0].Decision.Resolution())
 
 	// Backend should NOT have received the CreateItem (item count unchanged)
 	assert.Equal(t, initialItemCount, ap.mock.ItemCount(), "backend item count changed")
@@ -544,13 +547,13 @@ func TestProxySetSecretIgnoresChromeDummy(t *testing.T) {
 	assert.Zero(t, ap.mgr.PendingCount())
 	history := ap.mgr.History()
 	require.Len(t, history, 1)
-	require.Equal(t, approval.ResolutionIgnored, history[0].Resolution)
+	require.Equal(t, approval.ResolutionIgnored, history[0].Decision.Resolution())
 
 	// The backend still holds the old value.
 	got := startCall(func() *dbus.Call {
 		return serviceObj.Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{itemPath}, sessionPath)
 	})
-	require.NoError(t, ap.mgr.Approve(ap.events.pending(t).ID), "approve")
+	require.NoError(t, ap.mgr.Decide(ap.events.pending(t).ID, approval.Approval(approval.SurfaceCLI)), "approve")
 	var secrets map[dbus.ObjectPath]dbustypes.Secret
 	require.NoError(t, awaitCall(t, got).Store(&secrets), "GetSecrets")
 	assert.Equal(t, "old", string(secrets[itemPath].Value), "backend value")
@@ -776,14 +779,14 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 				assert.Equal(t, ap.client.Names()[0], string(*req.SenderInfo.Sender))
 			}
 			assert.Equal(t, testClient, req.SenderInfo.Client)
-			require.NoError(t, ap.mgr.Deny(req.ID), "deny")
+			require.NoError(t, ap.mgr.Decide(req.ID, approval.Denial(approval.SurfaceCLI)), "deny")
 			requireDBusError(t, awaitCall(t, done).Err, dbustypes.AccessDenied)
 
 			// A second request ends cancelled when its client disconnects.
 			cancelled := startCall(call)
 			id := ap.events.pending(t).ID
 			ap.client.Close()
-			assert.Equal(t, approval.ResolutionCancelled, ap.events.end(t, id).Resolution)
+			assert.Equal(t, approval.ResolutionCancelled, ap.events.end(t, id).Decision.Resolution())
 			assert.Error(t, awaitCall(t, cancelled).Err)
 
 			// A third request, from a new client, succeeds once approved.
@@ -791,7 +794,7 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 			t.Cleanup(func() { client.Close() })
 			session = openPlainSession(t, client.Object(dbustypes.BusName, dbustypes.ServicePath))
 			approved := startCall(func() *dbus.Call { return tc.call(client, item, session) })
-			require.NoError(t, ap.mgr.Approve(ap.events.pending(t).ID), "approve")
+			require.NoError(t, ap.mgr.Decide(ap.events.pending(t).ID, approval.Approval(approval.SurfaceCLI)), "approve")
 			assert.NoError(t, awaitCall(t, approved).Err)
 		})
 	}
@@ -830,27 +833,27 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 		history := ap.mgr.History()
 		require.NotEmpty(t, history)
 		require.Equal(t, typ, history[0].Request.Type())
-		require.Equal(t, res, history[0].Resolution)
+		require.Equal(t, res, history[0].Decision.Resolution())
 		require.Zero(t, ap.mgr.PendingCount(), "requests pending")
 	}
 
 	denied := map[string]string{"xdg:schema": deniedSchema}
 	t.Run("ServiceSearchDenied", func(t *testing.T) {
 		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
-		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
+		requireLatest(t, approval.RequestTypeSearch, "denied")
 	})
 	t.Run("CollectionSearchDenied", func(t *testing.T) {
 		requireDenied(t, coll.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
-		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
+		requireLatest(t, approval.RequestTypeSearch, "denied")
 	})
 	t.Run("UnlockDenied", func(t *testing.T) {
 		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath}), approval.DeniedByRuleForTest("deny-unlock"))
-		requireLatest(t, approval.RequestTypeUnlock, approval.ResolutionDenied)
+		requireLatest(t, approval.RequestTypeUnlock, "denied")
 	})
 	t.Run("SearchAllowed", func(t *testing.T) {
 		call := service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"xdg:schema": "org.gnome.keyring.Note"})
 		require.NoError(t, call.Err, "SearchItems")
-		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionAutoApproved)
+		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionApproved)
 	})
 }
 
@@ -917,10 +920,39 @@ func TestAliasMovedDuringPrompt(t *testing.T) {
 
 	moved := service.Call(dbustypes.ServiceInterface.Member("SetAlias"), 0, "default", dbustypes.CollectionRef{Name: "login"}.Path())
 	require.NoError(t, moved.Err, "SetAlias")
-	require.NoError(t, ap.mgr.Approve(req.ID), "approve")
+	require.NoError(t, ap.mgr.Decide(req.ID, approval.Approval(approval.SurfaceCLI)), "approve")
 
 	item := requireCreatedItem(t, awaitCall(t, done))
 	ref, ok := dbustypes.ParseItemPath(item)
 	require.True(t, ok, "item path %s", item)
 	assert.Equal(t, dbustypes.CollectionRef{Name: "default"}, ref)
+}
+
+// A call's dbus_call record names the requests that the call made, prompted or
+// not.
+func TestDBusCallRecordNamesItsRequests(t *testing.T) {
+	logs := testutil.CaptureLogs(t, slog.LevelInfo)
+	env := newTestEnv(t)
+	ap := env.startApprovalProxy(approval.ManagerConfig{})
+	itemPath := ap.mock.AddItem("Secret", map[string]string{"app": "test"}, []byte("secret"))
+	sessionPath := openPlainSession(t, ap.client.Object(dbustypes.BusName, dbustypes.ServicePath))
+
+	gotSecret := startCall(func() *dbus.Call {
+		return ap.client.Object(dbustypes.BusName, itemPath).Call(dbustypes.ItemInterface.Member("GetSecret"), 0, sessionPath)
+	})
+	read := ap.events.pending(t)
+	require.NoError(t, ap.mgr.Decide(read.ID, approval.Approval(approval.SurfaceCLI)))
+	require.NoError(t, awaitCall(t, gotSecret).Err, "GetSecret")
+	search := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath).Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"app": "test"})
+	require.NoError(t, search.Err, "SearchItems")
+
+	records := map[string]string{}
+	for line := range strings.Lines(logs.String()) {
+		if strings.Contains(line, "msg=dbus_call") {
+			records[regexp.MustCompile(`method=(\S+)`).FindStringSubmatch(line)[1]] = line
+		}
+	}
+	assert.Contains(t, records["Item.GetSecret"], "request_ids=["+string(read.ID)+"]")
+	assert.Contains(t, records["SearchItems"], "request_ids=["+string(ap.mgr.History()[0].Request.ID)+"]")
+	assert.NotContains(t, records["OpenSession"], "request_ids")
 }

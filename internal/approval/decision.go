@@ -1,0 +1,200 @@
+package approval
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+)
+
+// How a request ended, and who or what decided it.
+type Decision struct {
+	resolution Resolution
+	by         decider
+}
+
+func (d Decision) Resolution() Resolution { return d.resolution }
+
+// Returns who or what made the decision.
+func (d Decision) By() Decider { return Decider{d.by} }
+
+// Checks whether the decision ends a pending request, rather than settling a request at once.
+func (d Decision) EndsPending() bool { return d.by.endsPending() }
+
+// Who or what decided a request, as the API's wire carries it.
+type Decider struct{ decider }
+
+// Names who or what decided a request.
+type decider interface {
+	// Checks whether it decides a pending request, rather than settling a request at once.
+	endsPending() bool
+	// Returns the attributes that name the decider in a "request resolved" line.
+	logAttrs() []slog.Attr
+	// Returns the decider as the API's wire carries it.
+	wire() deciderWire
+	// Returns the text that the web UI and the CLI show for the decider.
+	label() string
+}
+
+// A decider on the API's wire: its kind, and the one field that the kind names it by.
+type deciderWire struct {
+	Kind    deciderKind `json:"kind"`
+	Surface Surface     `json:"surface,omitempty"`
+	Rule    RuleLabel   `json:"rule,omitempty"`
+	Name    string      `json:"name,omitempty"`
+}
+
+type deciderKind string
+
+const (
+	kindUser    deciderKind = "user"
+	kindRule    deciderKind = "rule"
+	kindSettled deciderKind = "settled"
+	kindEnded   deciderKind = "ended"
+)
+
+// A surface through which the user decides a request (ADR 0007).
+type Surface string
+
+const (
+	SurfaceNotification Surface = "notification"
+	// An API request authenticated by the session cookie.
+	SurfaceWeb Surface = "web"
+	// An API request authenticated by the bearer token.
+	SurfaceCLI Surface = "cli"
+)
+
+// A decider, neither the user nor a rule, that ends a pending request.
+type ender string
+
+const (
+	byExpiry    ender = "expiry"
+	byCancelled ender = "cancelled"
+	byShutdown  ender = "shutdown"
+)
+
+// A decider, other than a rule, that settles a request at once.
+type settler string
+
+const (
+	byBurst         settler = "burst"
+	byTrustedSigner settler = "trusted_signer"
+	byNoSecret      settler = "no_secret"
+	byNoOperation   settler = "no_operation"
+	byChromeDummy   settler = "chrome_dummy"
+)
+
+// A rule, by its label.
+type ruleDecider RuleLabel
+
+func (Surface) endsPending() bool       { return true }
+func (ender) endsPending() bool         { return true }
+func (settler) endsPending() bool       { return false }
+func (ruleDecider) endsPending() bool   { return false }
+func (s Surface) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
+func (e ender) logAttrs() []slog.Attr   { return []slog.Attr{slog.String("by", string(e))} }
+func (s settler) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
+func (r ruleDecider) logAttrs() []slog.Attr {
+	return []slog.Attr{slog.String("by", string(kindRule)), slog.String("rule", string(r))}
+}
+func (s Surface) wire() deciderWire     { return deciderWire{Kind: kindUser, Surface: s} }
+func (e ender) wire() deciderWire       { return deciderWire{Kind: kindEnded, Name: string(e)} }
+func (s settler) wire() deciderWire     { return deciderWire{Kind: kindSettled, Name: string(s)} }
+func (r ruleDecider) wire() deciderWire { return deciderWire{Kind: kindRule, Rule: RuleLabel(r)} }
+func (s Surface) label() string         { return "via " + string(s) }
+func (e ender) label() string           { return string(e) }
+func (s settler) label() string         { return string(s) }
+func (r ruleDecider) label() string     { return "rule " + string(r) }
+
+// Returns the text that the web UI and the CLI show for the decider.
+func (d Decider) Label() string { return d.label() }
+
+func (d Decider) MarshalJSON() ([]byte, error) { return json.Marshal(d.wire()) }
+
+// Parses the decider by its kind. Errors on an unknown kind or name.
+func (d *Decider) UnmarshalJSON(b []byte) error {
+	var w deciderWire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	parse, ok := deciderParsers[w.Kind]
+	if !ok {
+		return fmt.Errorf("unknown decider kind %q", w.Kind)
+	}
+	dec, err := parse(w)
+	d.decider = dec
+	return err
+}
+
+// Parses a decider of each kind from its wire.
+var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
+	kindUser: func(w deciderWire) (decider, error) {
+		return oneOf([]Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}, w.Surface)
+	},
+	kindRule: func(w deciderWire) (decider, error) {
+		if w.Rule == "" {
+			return nil, errors.New("rule decider without a rule")
+		}
+		return ruleDecider(w.Rule), nil
+	},
+	kindSettled: func(w deciderWire) (decider, error) {
+		return oneOf([]settler{byBurst, byTrustedSigner, byNoSecret, byNoOperation, byChromeDummy}, settler(w.Name))
+	},
+	kindEnded: func(w deciderWire) (decider, error) {
+		return oneOf([]ender{byExpiry, byCancelled, byShutdown}, ender(w.Name))
+	},
+}
+
+// Returns d when known has it. Errors otherwise.
+func oneOf[D interface {
+	~string
+	decider
+}](known []D, d D) (decider, error) {
+	if !slices.Contains(known, d) {
+		return nil, fmt.Errorf("unknown decider %q", d)
+	}
+	return d, nil
+}
+
+// Returns the user's approval through the given surface.
+func Approval(by Surface) Decision { return Decision{ResolutionApproved, by} }
+
+// Returns the user's denial through the given surface.
+func Denial(by Surface) Decision { return Decision{ResolutionDenied, by} }
+
+// Returns DecisionCancelled, for a request that its client withdrew through any surface.
+func Cancellation(Surface) Decision { return DecisionCancelled }
+
+var (
+	// Ends a request that its client withdrew or went away from.
+	DecisionCancelled = Decision{ResolutionCancelled, byCancelled}
+	// Approves a gpg_sign request that a trusted_signers entry matches (ADR 0005).
+	DecisionTrustedSigner = Decision{ResolutionApproved, byTrustedSigner}
+
+	decisionExpired  = Decision{ResolutionExpired, byExpiry}
+	decisionShutdown = Decision{ResolutionCancelled, byShutdown}
+	decisionBurst    = Decision{ResolutionApproved, byBurst}
+	// Approves a call that reveals no secret (ADR 0018).
+	decisionNoSecret = Decision{ResolutionApproved, byNoSecret}
+	// Refuses a request that matches no declared operation (ADR 0019).
+	decisionNoOperation = Decision{ResolutionRefused, byNoOperation}
+	// Drops a Chrome dummy secret write (ADR 0018).
+	decisionChromeDummy = Decision{ResolutionIgnored, byChromeDummy}
+)
+
+// Returns the decision that the rule makes, and its action's error wrapped
+// with the rule's label.
+func (r RuleMatch) decide() (Decision, error) {
+	res, err := r.Action.outcome()
+	if err != nil {
+		err = ruleError(err, r.Label)
+	}
+	return Decision{res, ruleDecider(r.Label)}, err
+}
+
+// Returns the decision of a rule that an approval made, which approves.
+func (r MadeRule) Decision() Decision {
+	d, _ := r.match().decide()
+	return d
+}

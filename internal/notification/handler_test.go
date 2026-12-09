@@ -73,12 +73,11 @@ func (m *mockNotifier) lastClosed() NotificationID {
 	return m.closed[len(m.closed)-1]
 }
 
-// An Approver that records its approve and deny calls.
+// An Approver that records its decisions.
 type mockApprover struct {
-	mu       sync.Mutex
-	approved []approval.RequestID
-	denied   []approval.RequestID
-	err      error
+	mu      sync.Mutex
+	decided map[approval.RequestID]approval.Decision
+	err     error
 }
 
 // Returns the configured error.
@@ -88,21 +87,24 @@ func (a *mockApprover) fail() error {
 	return a.err
 }
 
-// Appends the given ID to the given record, or returns the configured error.
-func (a *mockApprover) record(calls *[]approval.RequestID, id approval.RequestID) error {
+func (a *mockApprover) Decide(id approval.RequestID, d approval.Decision) error {
 	if err := a.fail(); err != nil {
 		return err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	*calls = append(*calls, id)
+	if a.decided == nil {
+		a.decided = map[approval.RequestID]approval.Decision{}
+	}
+	a.decided[id] = d
 	return nil
 }
 
-func (a *mockApprover) Approve(id approval.RequestID) error            { return a.record(&a.approved, id) }
-func (a *mockApprover) Deny(id approval.RequestID) error               { return a.record(&a.denied, id) }
-func (a *mockApprover) AddRuleFromCancelled(approval.RequestID) error  { return a.fail() }
-func (a *mockApprover) ApproveAndAutoApprove(approval.RequestID) error { return a.fail() }
+func (a *mockApprover) AddRuleFromCancelled(approval.RequestID) error { return a.fail() }
+
+func (a *mockApprover) ApproveAndAutoApprove(approval.RequestID, approval.Surface) error {
+	return a.fail()
+}
 
 // Returns a handler whose notifications fire immediately.
 func newTestHandler() (*Handler, *mockNotifier, *mockApprover) {
@@ -171,7 +173,7 @@ func refuse(h *Handler, id approval.RequestID) {
 	req := &approval.Request{ID: id, Payload: approval.HTTPRequestPayload{
 		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"), Draft: &approval.HTTPDraft{},
 	}}
-	h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionRefused})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionForTest("refused", `{"kind":"settled","name":"no_operation"}`)})
 }
 
 func TestHandler_RequestCreated(t *testing.T) {
@@ -229,32 +231,32 @@ func TestHandler_RequestResolved_ClosesNotification(t *testing.T) {
 	require.Equal(t, 1, mock.notifyCount())
 
 	// Approve should close it
-	h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionApproved})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
 
 	assert.Equal(t, 1, mock.closeCount())
 	assert.Equal(t, NotificationID(1), mock.lastClosed())
 }
 
 func TestHandler_AllResolutionTypes(t *testing.T) {
-	resolutions := []approval.Resolution{
-		approval.ResolutionApproved,
-		approval.ResolutionDenied,
-		approval.ResolutionExpired,
-		approval.ResolutionCancelled,
-		approval.ResolutionAutoApproved,
-		approval.ResolutionIgnored,
+	decisions := []approval.Decision{
+		approval.Approval(approval.SurfaceWeb),
+		approval.Denial(approval.SurfaceWeb),
+		approval.DecisionForTest("expired", `{"kind":"ended","name":"expiry"}`),
+		approval.DecisionCancelled,
+		approval.DecisionTrustedSigner,
+		approval.DecisionForTest("ignored", `{"kind":"settled","name":"chrome_dummy"}`),
 	}
 
-	for _, resolution := range resolutions {
-		t.Run(string(resolution), func(t *testing.T) {
+	for _, decision := range decisions {
+		t.Run(string(decision.Resolution())+" by "+decision.By().Label(), func(t *testing.T) {
 			h, mock, _ := newTestHandler()
 
 			req := secretRequest("test-req")
 
 			h.RequestCreated(approval.Pending{Request: req})
-			h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: resolution})
+			h.RequestEnded(approval.HistoryEntry{Request: req, Decision: decision})
 
-			assert.Equal(t, 1, mock.closeCount(), "notification should be closed for %v", resolution)
+			assert.Equal(t, 1, mock.closeCount(), "notification should be closed for %v", decision.By())
 		})
 	}
 }
@@ -265,7 +267,7 @@ func TestHandler_ResolveWithoutCreate(t *testing.T) {
 	req := &approval.Request{ID: "unknown"}
 
 	// Should not panic or call close
-	h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionApproved})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
 
 	assert.Zero(t, mock.closeCount(), "should not close unknown notification")
 }
@@ -523,7 +525,7 @@ func TestHandler_ListenActions_Approve(t *testing.T) {
 	h.RequestCreated(approval.Pending{Request: secretRequest("action-approve-1")})
 	runAction(h, "action-approve-1", actionApprove)
 
-	assert.Equal(t, []approval.RequestID{"action-approve-1"}, approver.approved)
+	assert.Equal(t, map[approval.RequestID]approval.Decision{"action-approve-1": approval.Approval(approval.SurfaceNotification)}, approver.decided)
 }
 
 func TestHandler_ListenActions_Deny(t *testing.T) {
@@ -532,7 +534,7 @@ func TestHandler_ListenActions_Deny(t *testing.T) {
 	h.RequestCreated(approval.Pending{Request: secretRequest("action-deny-1")})
 	runAction(h, "action-deny-1", actionDeny)
 
-	assert.Equal(t, []approval.RequestID{"action-deny-1"}, approver.denied)
+	assert.Equal(t, map[approval.RequestID]approval.Decision{"action-deny-1": approval.Denial(approval.SurfaceNotification)}, approver.decided)
 }
 
 func TestHandler_ListenActions_DefaultOpensURL(t *testing.T) {
@@ -545,8 +547,7 @@ func TestHandler_ListenActions_DefaultOpensURL(t *testing.T) {
 	runAction(h, "action-default-1", actionDefault)
 
 	assert.Equal(t, "http://127.0.0.1:8484/?request=action-default-1", opened)
-	assert.Empty(t, approver.approved, "default action should not approve")
-	assert.Empty(t, approver.denied, "default action should not deny")
+	assert.Empty(t, approver.decided, "default action should not decide")
 }
 
 func TestHandler_RefusedRequestNotifies(t *testing.T) {
@@ -619,7 +620,7 @@ func TestHandler_ListenActions_UnknownNotification(t *testing.T) {
 
 	runAction(h, "unknown", actionApprove)
 
-	assert.Empty(t, approver.approved, "should not approve unknown notification")
+	assert.Empty(t, approver.decided, "should not decide an unknown notification")
 }
 
 // Checks that an approver error is logged, not propagated.
@@ -647,7 +648,7 @@ func TestHandler_ReverseMapCleanup(t *testing.T) {
 
 	require.True(t, hasReverse, "reverse map should contain entry after creation")
 
-	h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionApproved})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
 
 	_, hasNotif := notificationOf(h, "cleanup-1")
 	_, hasReverse = requestOf(h, nID)
@@ -666,7 +667,7 @@ func TestHandler_DelayedNotification_SuppressesQuickCancel(t *testing.T) {
 
 		require.Zero(t, mock.notifyCount(), "notifications during delay")
 
-		h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionCancelled})
+		h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionCancelled})
 
 		passDelay()
 
@@ -696,7 +697,7 @@ func TestHandler_DelayedNotification_ResolvedDuringDelay(t *testing.T) {
 		req := secretRequest("resolve-during-delay-1")
 
 		h.RequestCreated(approval.Pending{Request: req})
-		h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionApproved})
+		h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
 
 		passDelay()
 
@@ -716,7 +717,7 @@ func TestHandler_DelayedNotification_CancelledAfterShown(t *testing.T) {
 		passDelay()
 		require.Equal(t, 1, mock.notifyCount(), "notifications after delay")
 
-		h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionCancelled})
+		h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionCancelled})
 
 		assert.Equal(t, 2, mock.notifyCount(), "notifications (original + follow-up)")
 		assert.Equal(t, 1, mock.closeCount(), "close calls for original notification")
@@ -776,7 +777,7 @@ func TestHandler_CancelledRemoteRequest_NoFollowUp(t *testing.T) {
 	req.SenderInfo = approval.RemoteSenderForTest("gh")
 
 	h.RequestCreated(approval.Pending{Request: req})
-	h.RequestEnded(approval.HistoryEntry{Request: req, Resolution: approval.ResolutionCancelled})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionCancelled})
 
 	assert.Equal(t, 1, mock.notifyCount(), "notifications (no follow-up)")
 	assert.Equal(t, 1, mock.closeCount(), "closes")

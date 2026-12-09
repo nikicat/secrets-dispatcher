@@ -70,9 +70,9 @@ func TestAPIWire(t *testing.T) {
 
 			t.Run("history", func(t *testing.T) {
 				got := decodeAsCLI[historyList](t, api.HistoryResponse{
-					Entries: []api.HistoryEntry{{Request: apiRecord, Resolution: approval.ResolutionApproved, ResolvedAt: wireResolved}},
+					Entries: []api.HistoryEntry{{Request: apiRecord, Resolution: "approved", By: approval.Approval(approval.SurfaceWeb).By(), ResolvedAt: wireResolved}},
 				})
-				assert.Equal(t, historyListOf(historyEntry(want, "approved", wireResolved)), got)
+				assert.Equal(t, historyListOf(historyEntry(want, approval.Approval(approval.SurfaceWeb), wireResolved)), got)
 			})
 		})
 	}

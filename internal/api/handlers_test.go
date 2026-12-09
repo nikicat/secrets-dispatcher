@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -93,7 +92,7 @@ func (p pendingRequest) wait(t *testing.T) error {
 func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.SecretObject) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		_, err := mgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}, SenderInfo: approval.SenderInfo{Client: testClient}})
+		_, _, err := mgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}, SenderInfo: approval.SenderInfo{Client: testClient}})
 		done <- err
 	}()
 	return done
@@ -259,7 +258,7 @@ func TestHandleLog_WithHistory(t *testing.T) {
 
 	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item", Label: "Test Item"})
 
-	require.NoError(t, mgr.Approve(pending.ID))
+	require.NoError(t, mgr.Decide(pending.ID, approval.Approval(approval.SurfaceCLI)))
 	require.NoError(t, pending.wait(t))
 
 	rr := serve(handlers, http.MethodGet, "/api/v1/log", nil)
@@ -270,6 +269,7 @@ func TestHandleLog_WithHistory(t *testing.T) {
 
 	entry := resp.Entries[0]
 	assert.Equal(t, approval.ResolutionApproved, entry.Resolution)
+	assert.Equal(t, approval.Approval(approval.SurfaceCLI).By(), entry.By)
 	assert.Equal(t, pending.ID, entry.Request.ID)
 	assert.Equal(t, testClient, entry.Request.Requester.SenderInfo().Client)
 }
@@ -292,21 +292,6 @@ func TestWriteJSON_Unencodable(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
 	assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
 	assert.Equal(t, `{"error":"failed to encode response"}`+"\n", rr.Body.String())
-}
-
-// POST /api/v1/test/history refuses an entry whose resolution is not one of the
-// approval.Resolution constants, and History stays empty.
-func TestHandleTestInjectHistory_UnknownResolution(t *testing.T) {
-	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
-	h := testHandlers(t, mgr)
-	h.testMode = true
-	body := `{"request":{"id":"r1","items":[],"type":"get_secret"},"resolution":"bogus","resolved_at":"2026-11-21T00:00:00Z"}`
-
-	rr := httptest.NewRecorder()
-	h.HandleTestInjectHistory(rr, httptest.NewRequest(http.MethodPost, "/api/v1/test/history", strings.NewReader(body)))
-
-	require.Equal(t, http.StatusBadRequest, rr.Code)
-	require.Empty(t, mgr.History())
 }
 
 // The client reads the message of an error answer that the API writes.

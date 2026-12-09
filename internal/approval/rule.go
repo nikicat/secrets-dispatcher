@@ -256,7 +256,7 @@ func (a RuleAction) outcome() (Resolution, error) {
 	case RuleDeny:
 		return ResolutionDenied, ErrDeniedByRule
 	}
-	return ResolutionAutoApproved, nil
+	return ResolutionApproved, nil
 }
 
 // The default lifetime of a rule that "approve and auto-approve" makes
@@ -352,7 +352,7 @@ func (m *Manager) AddAutoApproveRule(req *Request) (MadeRule, error) {
 // made, then one from the config.
 func (m *Manager) CheckRules(info RequestInfo) (RuleMatch, bool) {
 	if rule, ok := m.CheckApprovalRules(info); ok {
-		return RuleMatch{rule.Rule, RuleLabel(rule.ID)}, true
+		return rule.match(), true
 	}
 	i := slices.IndexFunc(m.configRules, func(r ConfigRule) bool { return r.matches(info) })
 	if i < 0 {
@@ -360,6 +360,9 @@ func (m *Manager) CheckRules(info RequestInfo) (RuleMatch, bool) {
 	}
 	return RuleMatch{m.configRules[i].Rule, m.configRules[i].Name}, true
 }
+
+// Returns the rule as the request that it decides names it.
+func (r MadeRule) match() RuleMatch { return RuleMatch{r.Rule, RuleLabel(r.ID)} }
 
 // Returns the first active rule that an approval made and that decides the
 // request.
@@ -401,7 +404,7 @@ func (m *Manager) ListConfigRules() []ConfigRule {
 // and as Request.AutoApproveRule does otherwise.
 func (m *Manager) AddRuleFromCancelled(id RequestID) error {
 	entry, ok := m.GetHistoryEntry(id)
-	if !ok || entry.Resolution != ResolutionCancelled {
+	if !ok || entry.Decision.Resolution() != ResolutionCancelled {
 		return ErrNotFound
 	}
 	_, err := m.AddAutoApproveRule(entry.Request)

@@ -117,7 +117,7 @@ func (rc realClients) cmd(dir string, name string, args ...string) *exec.Cmd {
 // the test when the command succeeds.
 func (rc realClients) runDenied(t *testing.T, dir string, name string, args ...string) {
 	t.Helper()
-	answerNext(t, rc.mgr, (*approval.Manager).Deny)
+	answerNext(t, rc.mgr, approval.Denial(approval.SurfaceCLI))
 	out, err := rc.cmd(dir, name, args...).CombinedOutput()
 	require.Error(t, err, "%s %v succeeded although the user denied it: %s", name, args, out)
 }
@@ -127,7 +127,7 @@ func (rc realClients) runDenied(t *testing.T, dir string, name string, args ...s
 func (rc realClients) operations() []string {
 	var ops []string
 	for _, e := range rc.mgr.History() {
-		ops = append(ops, string(e.Request.Payload.Operation())+" "+string(e.Resolution))
+		ops = append(ops, string(e.Request.Payload.Operation())+" "+string(e.Decision.Resolution()))
 	}
 	slices.Reverse(ops) // History is newest first
 	return ops
@@ -151,13 +151,13 @@ func TestRealGitThroughGitHubPreset(t *testing.T) {
 	rc.run(t, work, "git", "commit", "--quiet", "--allow-empty", "-m", "second")
 
 	rc.runDenied(t, work, "git", "push", "--quiet")
-	answerNext(t, rc.mgr, (*approval.Manager).Approve)
+	answerNext(t, rc.mgr, approval.Approval(approval.SurfaceCLI))
 	rc.run(t, work, "git", "push", "--quiet")
 	assert.Equal(t, rc.run(t, work, "git", "rev-parse", "HEAD"), rc.run(t, bare, "git", "rev-parse", "main"))
 
 	ops := rc.operations()
-	assert.Contains(t, ops, "github.git.refs auto_approved")
-	assert.Contains(t, ops, "github.git.fetch auto_approved")
+	assert.Contains(t, ops, "github.git.refs approved")
+	assert.Contains(t, ops, "github.git.fetch approved")
 	assert.Contains(t, ops, "github.git.push denied")
 	assert.Contains(t, ops, "github.git.push approved")
 }
@@ -171,5 +171,5 @@ func TestRealGhThroughGitHubPreset(t *testing.T) {
 
 	rc.runDenied(t, dir, "gh", "api", "-X", "POST", "repos/alice/x/issues", "-f", "title=hi")
 
-	assert.Equal(t, []string{"github.users.getAuthenticated auto_approved", "github.issues.create denied"}, rc.operations())
+	assert.Equal(t, []string{"github.users.getAuthenticated approved", "github.issues.create denied"}, rc.operations())
 }

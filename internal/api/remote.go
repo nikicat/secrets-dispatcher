@@ -2,7 +2,6 @@ package api
 
 import (
 	"fmt"
-	"log/slog"
 	"net/http"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -36,10 +35,7 @@ func (rs *remoteSigner) handleSign(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := approval.GPGSignRequest{Sign: sign, Sender: approval.SenderInfo{Client: rs.name.Client()}}
-	resolved := rs.handlers.resolver.Manager.Await(r.Context(), req.Info())
-	slog.Info("remote gpg sign request resolved",
-		"request_id", resolved.Request.ID, "remote", rs.name, "resolution", resolved.Resolution, req.LogAttrs())
-	writeJSON(w, gpgsign.OutcomeOf(resolved))
+	writeJSON(w, gpgsign.OutcomeOf(rs.handlers.resolver.Manager.Await(r.Context(), req.Info())))
 }
 
 // Opens the named remote's HTTP proxy socket (ADR 0014), which serves h.

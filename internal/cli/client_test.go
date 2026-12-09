@@ -28,10 +28,10 @@ func pendingEntry(r RequestRecord, expires time.Time) PendingEntry {
 	return PendingEntry{api.Pending[json.RawMessage]{Record: r, ExpiresAt: expires}}
 }
 
-// Returns a History entry of the given request, resolved as res at the given
-// time.
-func historyEntry(r RequestRecord, res approval.Resolution, at time.Time) HistoryEntry {
-	return HistoryEntry{api.History[json.RawMessage]{Request: r, Resolution: res, ResolvedAt: at}}
+// Returns a History entry of the given request, ended by the given decision at
+// the given time.
+func historyEntry(r RequestRecord, d approval.Decision, at time.Time) HistoryEntry {
+	return HistoryEntry{api.History[json.RawMessage]{Request: r, Resolution: d.Resolution(), By: d.By(), ResolvedAt: at}}
 }
 
 // Returns the API's pending list of the given entries.
@@ -79,7 +79,7 @@ func TestClient_Pending(t *testing.T) {
 }
 
 func TestClient_History(t *testing.T) {
-	entry := historyEntry(RequestRecord{ID: "req-456", Type: approval.RequestTypeGetSecret}, approval.ResolutionApproved, time.Now())
+	entry := historyEntry(RequestRecord{ID: "req-456", Type: approval.RequestTypeGetSecret}, approval.Approval(approval.SurfaceWeb), time.Now())
 
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v1/log", r.URL.Path)
@@ -190,7 +190,7 @@ func TestClient_Find_History(t *testing.T) {
 			json.NewEncoder(w).Encode(pendingList{})
 		case "/api/v1/log":
 			json.NewEncoder(w).Encode(historyListOf(
-				historyEntry(RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Summary: "old"}, approval.ResolutionApproved, resolvedAt),
+				historyEntry(RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Summary: "old"}, approval.Approval(approval.SurfaceWeb), resolvedAt),
 			))
 		}
 	})

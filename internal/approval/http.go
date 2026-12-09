@@ -3,6 +3,7 @@ package approval
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -107,6 +108,18 @@ func (f ShownField) Text() string {
 
 type ShownFields []ShownField
 
+// The most characters of a shown field's value in the log.
+const maxLoggedFieldRunes = 100
+
+// Returns each field's text, cut to maxLoggedFieldRunes, under its path.
+func (fs ShownFields) LogValue() slog.Value {
+	attrs := make([]slog.Attr, len(fs))
+	for i, f := range fs {
+		attrs[i] = slog.String(string(f.Path), strs.Truncate(f.Text(), maxLoggedFieldRunes))
+	}
+	return slog.GroupValue(attrs...)
+}
+
 // One operation that an HTTP request runs, as its approval shows it. An HTTP
 // request that runs none of its API's operations is refused unasked, and its
 // payload carries a Draft instead of an operation (ADR 0019).
@@ -149,6 +162,8 @@ func (HTTPRequestPayload) Type() RequestType          { return RequestTypeHTTP }
 func (p HTTPRequestPayload) Operation() OperationName { return p.Op }
 
 func (p HTTPRequestPayload) Params() Params { return p.Parameters }
+
+func (p HTTPRequestPayload) shown() ShownFields { return p.Shown }
 
 // Returns the operation's summary text, or else the operation and its
 // parameters, or the HTTP method and endpoint when the request runs no operation.

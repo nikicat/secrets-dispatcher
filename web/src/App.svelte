@@ -352,12 +352,21 @@
     return historyGroupParts(e).join("\0") as HistoryGroupKey;
   }
 
-  // Repeated auto-approvals share one card. Every other entry gets its own.
+  // Repeated requests settled at once share one card. Every other entry gets
+  // its own.
   function historyGroupParts(e: HistoryEntry): string[] {
-    if (e.resolution !== "auto_approved") return ["entry", e.request.id];
+    if (e.by.kind !== "rule" && e.by.kind !== "settled")
+      return ["entry", e.request.id];
     const paths = secretObjects(e.request).map((o) => o.path);
     const items = paths.length ? paths : [e.request.summary];
-    return ["auto", e.request.type, e.request.requester.name, ...items];
+    return [
+      "auto",
+      e.resolution,
+      JSON.stringify(e.by),
+      e.request.type,
+      e.request.requester.name,
+      ...items,
+    ];
   }
 
   let pendingNewestFirst = $derived(

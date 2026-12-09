@@ -178,43 +178,38 @@ func TestWaitForResolution(t *testing.T) {
 	}{
 		{
 			name: "approved",
-			msgs: []any{resolved(approval.ResolutionApproved, approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")})},
-			want: SignOutcome{signed{approval.ResolutionApproved, approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")}}},
-		},
-		{
-			name: "auto-approved",
-			msgs: []any{resolved(approval.ResolutionAutoApproved, approval.GPGRan{Signature: sig})},
-			want: SignOutcome{signed{approval.ResolutionAutoApproved, approval.GPGRan{Signature: sig}}},
+			msgs: []any{resolved("approved", approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")})},
+			want: SignOutcome{signed{"approved", approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")}}},
 		},
 		{
 			name: "approved, gpg failed",
-			msgs: []any{resolved(approval.ResolutionApproved, approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2})},
-			want: SignOutcome{signed{approval.ResolutionApproved, approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}}},
+			msgs: []any{resolved("approved", approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2})},
+			want: SignOutcome{signed{"approved", approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}}},
 		},
 		{
 			name: "denied",
-			msgs: []any{ended(wsmsg.RequestResolved, testRequestID, approval.ResolutionDenied)},
-			want: SignOutcome{unsigned{approval.ResolutionDenied}},
+			msgs: []any{ended(wsmsg.RequestResolved, testRequestID, "denied")},
+			want: SignOutcome{unsigned{"denied"}},
 		},
 		{
 			name: "expired",
-			msgs: []any{ended(wsmsg.RequestExpired, testRequestID, approval.ResolutionExpired)},
-			want: SignOutcome{unsigned{approval.ResolutionExpired}},
+			msgs: []any{ended(wsmsg.RequestExpired, testRequestID, "expired")},
+			want: SignOutcome{unsigned{"expired"}},
 		},
 		{
 			name: "cancelled",
-			msgs: []any{ended(wsmsg.RequestCancelled, testRequestID, approval.ResolutionCancelled)},
-			want: SignOutcome{unsigned{approval.ResolutionCancelled}},
+			msgs: []any{ended(wsmsg.RequestCancelled, testRequestID, "cancelled")},
+			want: SignOutcome{unsigned{"cancelled"}},
 		},
 		{
 			name: "skips other requests and message types",
 			msgs: []any{
-				ended(wsmsg.RequestResolved, "other-req", approval.ResolutionDenied),
-				ended(wsmsg.RequestExpired, "other-req-2", approval.ResolutionExpired),
-				ended(wsmsg.Snapshot, testRequestID, approval.ResolutionApproved),
-				ended(wsmsg.RequestCancelled, testRequestID, approval.ResolutionCancelled),
+				ended(wsmsg.RequestResolved, "other-req", "denied"),
+				ended(wsmsg.RequestExpired, "other-req-2", "expired"),
+				ended(wsmsg.Snapshot, testRequestID, "approved"),
+				ended(wsmsg.RequestCancelled, testRequestID, "cancelled"),
 			},
-			want: SignOutcome{unsigned{approval.ResolutionCancelled}},
+			want: SignOutcome{unsigned{"cancelled"}},
 		},
 	}
 	for _, tt := range tests {
@@ -236,7 +231,7 @@ func TestWaitForResolution_BadSignature(t *testing.T) {
 func TestWaitForResolution_ContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := waitForTestResolution(t, ctx, ended(wsmsg.Snapshot, testRequestID, approval.ResolutionApproved))
+	_, err := waitForTestResolution(t, ctx, ended(wsmsg.Snapshot, testRequestID, "approved"))
 	assert.Error(t, err)
 }
 

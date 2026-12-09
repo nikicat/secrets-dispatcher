@@ -2,6 +2,7 @@ package approval
 
 import (
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -50,12 +51,6 @@ func (info RequestInfo) newRecord() *Request {
 	}
 }
 
-// Returns the History entry of a request that ends with res as it arrives,
-// without waiting for the user.
-func (info RequestInfo) settledNow(res Resolution) HistoryEntry {
-	return info.newRecord().historyEntry(res)
-}
-
 // Identifies one approval request for its whole life.
 type RequestID string
 
@@ -94,12 +89,11 @@ type pendingRequest struct {
 type Resolution string
 
 const (
-	ResolutionApproved     Resolution = "approved"
-	ResolutionDenied       Resolution = "denied"
-	ResolutionExpired      Resolution = "expired"
-	ResolutionCancelled    Resolution = "cancelled"
-	ResolutionAutoApproved Resolution = "auto_approved"
-	ResolutionIgnored      Resolution = "ignored"
+	ResolutionApproved  Resolution = "approved"
+	ResolutionDenied    Resolution = "denied"
+	ResolutionExpired   Resolution = "expired"
+	ResolutionCancelled Resolution = "cancelled"
+	ResolutionIgnored   Resolution = "ignored"
 	// A request refused unasked, since no rule or user can decide it
 	// (ADR 0019).
 	ResolutionRefused Resolution = "refused"
@@ -107,13 +101,11 @@ const (
 
 var resolutions = []Resolution{
 	ResolutionApproved, ResolutionDenied, ResolutionExpired,
-	ResolutionCancelled, ResolutionAutoApproved, ResolutionIgnored, ResolutionRefused,
+	ResolutionCancelled, ResolutionIgnored, ResolutionRefused,
 }
 
 // Checks whether the request was approved, by the user or by a rule.
-func (r Resolution) Approves() bool {
-	return r == ResolutionApproved || r == ResolutionAutoApproved
-}
+func (r Resolution) Approves() bool { return r == ResolutionApproved }
 
 // Returns nil when the resolution approves the request, ErrTimeout when the
 // request expired, and ErrDenied otherwise.
@@ -139,16 +131,37 @@ func (r *Resolution) UnmarshalText(text []byte) error {
 
 type HistoryEntry struct {
 	Request    *Request
-	Resolution Resolution
+	Decision   Decision
 	ResolvedAt time.Time
-	// Empty when no rule settled the request.
-	Rule RuleLabel
 	// Set only by ApproveGPGSign and RecordAutoApprovedGPGSign.
 	gpgResult GPGResult
 }
 
-// Returns the History entry that records the request as ending now with the
-// given resolution.
-func (r *Request) historyEntry(res Resolution) HistoryEntry {
-	return HistoryEntry{Request: r, Resolution: res, ResolvedAt: time.Now()}
+// Returns the History entry that records the request as ending now as d
+// decides it.
+func (r *Request) historyEntry(d Decision) HistoryEntry {
+	return HistoryEntry{Request: r, Decision: d, ResolvedAt: time.Now()}
+}
+
+// Returns the attributes of the request's "request created" line, which leave
+// out the description.
+func (r *Request) logAttrs() []slog.Attr {
+	return []slog.Attr{
+		slog.String("request_id", string(r.ID)),
+		slog.String("type", string(r.Type())),
+		slog.String("operation", string(r.Payload.Operation())),
+		slog.String("params", r.Payload.Params().String()),
+		slog.String("summary", r.Payload.Summary()),
+		slog.String("requester", r.SenderInfo.Requester().Variant().logText()),
+		slog.Any("shown", r.Payload.shown()),
+	}
+}
+
+// Returns the attributes of the request's "request resolved" line.
+func (e HistoryEntry) logAttrs() []slog.Attr {
+	attrs := append([]slog.Attr{
+		slog.String("request_id", string(e.Request.ID)),
+		slog.String("resolution", string(e.Decision.resolution)),
+	}, e.Decision.by.logAttrs()...)
+	return append(attrs, slog.Duration("waited", e.ResolvedAt.Sub(e.Request.CreatedAt)))
 }

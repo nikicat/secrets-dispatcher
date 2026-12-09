@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os/exec"
@@ -61,17 +60,15 @@ func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) 
 	req := approval.GPGSignRequest{Sign: sign, Sender: resolvePeerInfo(r.Context(), h.chains)}
 
 	if h.resolver.Manager.CheckTrustedSigner(req.Info()) {
-		h.signAndRecordAutoApproved(w, req, "trusted signer")
+		h.signAndRecordAutoApproved(w, req, approval.DecisionTrustedSigner)
 		return
 	}
 	if rule, ok := h.resolver.Manager.CheckApprovalRules(req.Info()); ok {
-		h.signAndRecordAutoApproved(w, req, fmt.Sprintf("rule %s", rule.ID))
+		h.signAndRecordAutoApproved(w, req, rule.Decision())
 		return
 	}
 
-	id := h.resolver.Manager.Create(req.Info())
-	slog.Info("gpg sign request created", "request_id", id, req.LogAttrs())
-	writeJSON(w, gpgsign.SignResponse{RequestID: id})
+	writeJSON(w, gpgsign.SignResponse{RequestID: h.resolver.Manager.Create(req.Info())})
 }
 
 // Decodes a gpg-sign request body. Errors as decodeBody does, and with 400
@@ -88,15 +85,13 @@ func decodeSignRequest(w http.ResponseWriter, r *http.Request) (*approval.GPGSig
 	return body.GPGSignInfo, true
 }
 
-// Signs the given request without a prompt, records it as auto-approved with
+// Signs the given request without a prompt, records it as d settled it with
 // what gpg produced, failure included, and responds with its ID.
-func (h *Handlers) signAndRecordAutoApproved(w http.ResponseWriter, req approval.GPGSignRequest, reason string) {
+func (h *Handlers) signAndRecordAutoApproved(w http.ResponseWriter, req approval.GPGSignRequest, d approval.Decision) {
 	res := h.resolver.signGPG(req.Sign, proxy.RequestCall(req.Info()))
+	id := h.resolver.Manager.RecordAutoApprovedGPGSign(req.Info(), res, d)
 	if !res.Succeeded() {
-		slog.Error("auto-approved gpg failed", "reason", reason, "gpg", res, req.LogAttrs())
+		slog.Error("auto-approved gpg failed", "request_id", id, "gpg", res, req.LogAttrs())
 	}
-
-	id := h.resolver.Manager.RecordAutoApprovedGPGSign(req.Info(), res)
-	slog.Info("gpg sign auto-approved", "request_id", id, "reason", reason, req.LogAttrs())
 	writeJSON(w, gpgsign.SignResponse{RequestID: id})
 }

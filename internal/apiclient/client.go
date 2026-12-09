@@ -22,14 +22,13 @@ type Credential interface {
 
 // The API's routes, which the server and its clients share.
 const (
-	PathStatus      = "/api/v1/status"
-	PathPending     = "/api/v1/pending"
-	PathLog         = "/api/v1/log"
-	PathWS          = "/api/v1/ws"
-	PathAuth        = "/api/v1/auth"
-	PathGPGSign     = "/api/v1/gpg-sign/request"
-	PathRules       = "/api/v1/rules"
-	PathTestHistory = "/api/v1/test/history"
+	PathStatus  = "/api/v1/status"
+	PathPending = "/api/v1/pending"
+	PathLog     = "/api/v1/log"
+	PathWS      = "/api/v1/ws"
+	PathAuth    = "/api/v1/auth"
+	PathGPGSign = "/api/v1/gpg-sign/request"
+	PathRules   = "/api/v1/rules"
 )
 
 // The last segment of a pending request's route that acts on it.

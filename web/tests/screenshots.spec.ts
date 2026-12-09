@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  historyEntry,
   pendingRequest,
   PROJECT_ROOT,
   secretItem,
@@ -10,6 +11,7 @@ import {
 } from "./fixtures/test-utils.mts";
 import type {
   HistoryEntry,
+  Decider,
   Resolution,
   ConfigRule,
   WSRequestCreatedMessage,
@@ -144,6 +146,7 @@ function makeHistory(): HistoryEntry[] {
   const resolutions: {
     id: string;
     resolution: Resolution;
+    by?: Decider;
     label: string;
     unit: string;
     collection: string;
@@ -159,7 +162,8 @@ function makeHistory(): HistoryEntry[] {
     },
     {
       id: "hist-2",
-      resolution: "auto_approved",
+      resolution: "approved",
+      by: { kind: "rule", rule: "Firefox" },
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",
@@ -167,7 +171,8 @@ function makeHistory(): HistoryEntry[] {
     },
     {
       id: "hist-3",
-      resolution: "auto_approved",
+      resolution: "approved",
+      by: { kind: "rule", rule: "Firefox" },
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",
@@ -175,7 +180,8 @@ function makeHistory(): HistoryEntry[] {
     },
     {
       id: "hist-4",
-      resolution: "auto_approved",
+      resolution: "approved",
+      by: { kind: "rule", rule: "Firefox" },
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",
@@ -201,15 +207,18 @@ function makeHistory(): HistoryEntry[] {
 
   for (const r of resolutions) {
     entries.push({
-      request: pendingRequest({
-        id: r.id,
-        ...secretKind(r.type, secretItem(r.collection, r.label)),
-        summary: r.label,
-        requester: {
-          invoker: { name: r.unit, pid: 10000 },
+      ...historyEntry(
+        r.resolution,
+        {
+          id: r.id,
+          ...secretKind(r.type, secretItem(r.collection, r.label)),
+          summary: r.label,
+          requester: {
+            invoker: { name: r.unit, pid: 10000 },
+          },
         },
-      }),
-      resolution: r.resolution,
+        r.by,
+      ),
       resolved_at: now,
     });
   }

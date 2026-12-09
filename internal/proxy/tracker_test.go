@@ -96,7 +96,7 @@ func TestTrackerDisconnectedClientRequestNotPending(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		items := approval.SecretObjects{{Path: "/test/item", Label: "Test"}}
-		_, err := approvalMgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}})
+		_, _, err := approvalMgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}})
 		done <- err
 	}()
 

@@ -1510,7 +1510,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -1587,7 +1591,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -1621,7 +1629,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -1696,7 +1708,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -1763,7 +1779,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -1792,7 +1812,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -1867,7 +1891,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -1940,7 +1968,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -1974,7 +2006,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -2050,7 +2086,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     },
     {
       "request": {
@@ -2155,7 +2195,11 @@ export const snapshot: WSMessage = {
         ]
       },
       "resolution": "approved",
-      "resolved_at": "2026-11-21T12:00:00Z"
+      "resolved_at": "2026-11-21T12:00:00Z",
+      "by": {
+        "kind": "user",
+        "surface": "web"
+      }
     }
   ],
   "config_rules": [
@@ -2406,7 +2450,11 @@ export const historyEntry: WSMessage = {
       ]
     },
     "resolution": "approved",
-    "resolved_at": "2026-11-21T12:00:00Z"
+    "resolved_at": "2026-11-21T12:00:00Z",
+    "by": {
+      "kind": "user",
+      "surface": "web"
+    }
   }
 };
 
@@ -2491,7 +2539,11 @@ export const historyEntryRefused: WSMessage = {
       ]
     },
     "resolution": "refused",
-    "resolved_at": "2026-11-21T12:00:00Z"
+    "resolved_at": "2026-11-21T12:00:00Z",
+    "by": {
+      "kind": "settled",
+      "name": "no_operation"
+    }
   }
 };
 

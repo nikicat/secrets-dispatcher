@@ -190,6 +190,7 @@ func (e HistoryEntry) String() string {
 	var d details
 	d.request(&e.Request)
 	d.field("Result", string(e.Resolution))
+	d.field("By", e.By.Label())
 	d.field("Resolved", fmt.Sprintf("%s (%s)", e.ResolvedAt.Format(time.RFC3339), formatAgo(e.ResolvedAt)))
 	return d.String()
 }
@@ -310,6 +311,7 @@ func (f TextFormatter) FormatHistory(entries []HistoryEntry) error {
 	t := requestTable(
 		[]column[HistoryEntry]{
 			{title: "RESULT", width: 10, value: func(e HistoryEntry) string { return string(e.Resolution) }},
+			{title: "BY", width: 16, value: func(e HistoryEntry) string { return e.By.Label() }},
 			{title: "SUMMARY", width: 20, value: func(e HistoryEntry) string { return e.Request.Summary }},
 		},
 		lastColumn[HistoryEntry]{title: "RESOLVED", value: func(e HistoryEntry) string { return formatAgo(e.ResolvedAt) }},

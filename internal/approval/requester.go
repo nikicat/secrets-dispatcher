@@ -2,6 +2,8 @@ package approval
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -24,6 +26,8 @@ type RequesterVariant interface {
 	// Returns the sender that the requester was made from, as
 	// SenderInfo.Requester takes it.
 	senderInfo() SenderInfo
+	// Returns the requester as its "request created" line names it.
+	logText() string
 }
 
 // Names a variant of Requester in its JSON.
@@ -66,6 +70,24 @@ func (ProcessRequester) kind() RequesterKind  { return RequesterProcess }
 func (SSHAgentRequester) kind() RequesterKind { return RequesterSSHAgent }
 func (RemoteRequester) kind() RequesterKind   { return RequesterRemote }
 func (r OtherRequester) kind() RequesterKind  { return r.Kind }
+
+func (r ProcessRequester) logText() string  { return chainText(r.Info) }
+func (r SSHAgentRequester) logText() string { return chainText(r.Info) }
+func (r RemoteRequester) logText() string   { return r.Name() }
+func (r OtherRequester) logText() string    { return r.Name() }
+
+// Returns the process chain, nearest first, as name[pid] words joined by
+// " ← ", or the display name when there is no chain.
+func chainText(info sender.Info) string {
+	if len(info.ProcessChain) == 0 {
+		return info.DisplayName()
+	}
+	words := make([]string, len(info.ProcessChain))
+	for i, p := range info.ProcessChain {
+		words[i] = fmt.Sprintf("%s[%d]", p.Name, p.PID)
+	}
+	return strings.Join(words, " ← ")
+}
 
 // A client that the daemon could not identify comes back as ClientLocal.
 func (r ProcessRequester) senderInfo() SenderInfo {

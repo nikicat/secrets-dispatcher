@@ -16,10 +16,9 @@ import (
 
 // Resolves approval requests.
 type Approver interface {
-	Approve(id approval.RequestID) error
-	Deny(id approval.RequestID) error
+	Decide(id approval.RequestID, d approval.Decision) error
 	AddRuleFromCancelled(requestID approval.RequestID) error
-	ApproveAndAutoApprove(id approval.RequestID) error
+	ApproveAndAutoApprove(id approval.RequestID, by approval.Surface) error
 }
 
 // The desktop notification surface for approving requests (ADR 0007).
@@ -150,11 +149,11 @@ func (h *Handler) handleAction(action Action) {
 		}
 		return
 	case actionApprove:
-		err = h.approver.Approve(reqID)
+		err = h.approver.Decide(reqID, approval.Approval(approval.SurfaceNotification))
 	case actionApproveAndAutoApprove:
-		err = h.approver.ApproveAndAutoApprove(reqID)
+		err = h.approver.ApproveAndAutoApprove(reqID, approval.SurfaceNotification)
 	case actionDeny:
-		err = h.approver.Deny(reqID)
+		err = h.approver.Decide(reqID, approval.Denial(approval.SurfaceNotification))
 	case actionAutoApprove:
 		err = h.approver.AddRuleFromCancelled(reqID)
 	case actionDismiss:
@@ -170,10 +169,7 @@ func (h *Handler) handleAction(action Action) {
 		} else {
 			slog.Error("failed to resolve request from notification", "action", action.ActionKey, "request_id", reqID, "error", err)
 		}
-		return
 	}
-
-	slog.Info("resolved request from notification", "action", action.ActionKey, "request_id", reqID)
 }
 
 func (h *Handler) RequestCreated(p approval.Pending) {
@@ -187,7 +183,7 @@ func (h *Handler) RequestCreated(p approval.Pending) {
 }
 
 func (h *Handler) RequestEnded(entry approval.HistoryEntry) {
-	switch entry.Resolution {
+	switch entry.Decision.Resolution() {
 	case approval.ResolutionCancelled:
 		h.handleCancelled(entry.Request)
 	case approval.ResolutionRefused:

@@ -281,24 +281,26 @@ func (p *Proxy) api(hostport string) *API {
 // Answers a refused request with its refusal, and has goproxy send any other
 // one upstream through roundTrip. Records the refusal.
 func (h remoteHandler) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
-	upstream, r := h.forward(req)
+	upstream, ids, r := h.forward(req)
 	if r != nil {
-		h.logger.HTTPRefused(req, r.status, r.reason)
+		h.logger.HTTPRefused(req, ids, r.status, r.reason)
 		return req, r.response(req)
 	}
-	ctx.RoundTripper = goproxy.RoundTripperFunc(h.roundTrip)
+	ctx.RoundTripper = goproxy.RoundTripperFunc(func(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+		return h.roundTrip(req, ctx, ids)
+	})
 	return upstream, nil
 }
 
-// Sends the request upstream as goproxy does, and records the response's status
-// or the error.
-func (h remoteHandler) roundTrip(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+// Sends the request, which made the given requests, upstream as goproxy does,
+// and records the response's status or the error.
+func (h remoteHandler) roundTrip(req *http.Request, ctx *goproxy.ProxyCtx, ids []approval.RequestID) (*http.Response, error) {
 	resp, err := ctx.Proxy.Tr.RoundTrip(req)
 	if err != nil {
-		h.logger.HTTPFailed(req, err)
+		h.logger.HTTPFailed(req, ids, err)
 		return nil, err
 	}
-	h.logger.HTTPForwarded(req, resp.StatusCode)
+	h.logger.HTTPForwarded(req, ids, resp.StatusCode)
 	return resp, nil
 }
 
@@ -306,28 +308,29 @@ func (h remoteHandler) roundTrip(req *http.Request, ctx *goproxy.ProxyCtx) (*htt
 // runs (ADR 0019). Returns the HTTP request to send upstream. On a route with
 // auth, that is a copy that carries the upstream secret. A request to a host
 // that no API lists goes on as it came (ADR 0014). Returns the refusal instead
-// when the request may not go upstream.
-func (h remoteHandler) forward(req *http.Request) (*http.Request, *refusal) {
+// when the request may not go upstream. Returns the IDs of the requests that it
+// made either way.
+func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.RequestID, *refusal) {
 	host := approval.HTTPURL{URL: *req.URL}.HTTPHost()
 	api := h.byHost[host]
 	if api == nil {
-		return req, nil
+		return req, nil, nil
 	}
 	if req.URL.Scheme != "https" {
-		return nil, &refusal{status: http.StatusForbidden, reason: "an API's host takes only HTTPS"}
+		return nil, nil, &refusal{status: http.StatusForbidden, reason: "an API's host takes only HTTPS"}
 	}
 	path, err := parseRequestPath(req.URL)
 	if err != nil {
-		return nil, &refusal{status: http.StatusBadRequest, reason: err.Error()}
+		return nil, nil, &refusal{status: http.StatusBadRequest, reason: err.Error()}
 	}
 	route, ok := api.route(host, path)
 	if !ok {
-		return nil, &refusal{status: http.StatusForbidden, reason: "no route of " + string(api.Name) + " matches the request"}
+		return nil, nil, &refusal{status: http.StatusForbidden, reason: "no route of " + string(api.Name) + " matches the request"}
 	}
 	var auth authorization
 	if route.Auth != NoAuth {
 		if auth, ok = route.Auth.parse(req.Header.Get("Authorization")); !ok || !h.secrets[api.Name].matches(auth.credential) {
-			return nil, &refusal{status: http.StatusUnauthorized, reason: "the client secret is missing or wrong", challenge: route.Auth.challenge()}
+			return nil, nil, &refusal{status: http.StatusUnauthorized, reason: "the client secret is missing or wrong", challenge: route.Auth.challenge()}
 		}
 	}
 	r, err := newHTTPRequest(req, path)
@@ -338,36 +341,39 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, *refusal) {
 	var none noOperationError
 	switch {
 	case errors.As(err, &none):
-		h.refuse(r, api, none.draft)
-		return nil, &refusal{status: http.StatusForbidden, reason: string(api.Name) + ": " + none.Error()}
+		return nil, []approval.RequestID{h.refuse(r, api, none.draft)}, &refusal{status: http.StatusForbidden, reason: string(api.Name) + ": " + none.Error()}
 	case err != nil:
-		return nil, &refusal{status: http.StatusBadRequest, reason: err.Error()}
+		return nil, nil, &refusal{status: http.StatusBadRequest, reason: err.Error()}
 	}
-	if refused := h.approve(req.Context(), payloads); refused != nil {
-		return nil, refused
+	ids, refused := h.approve(req.Context(), payloads)
+	if refused != nil {
+		return nil, ids, refused
 	}
 	if route.Auth == NoAuth {
-		return req, nil
+		return req, ids, nil
 	}
 	secret, err := h.backend.Read(req.Context(), api.secretAttributes())
 	if err != nil {
 		slog.Error("reading the upstream secret", "api", api.Name, "error", err)
-		return nil, &refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
+		return nil, ids, &refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
 	}
 	upstream := req.Clone(req.Context())
 	upstream.Header.Set("Authorization", auth.with(string(secret)))
-	return upstream, nil
+	return upstream, ids, nil
 }
 
-// Asks for approval of each payload in turn. Returns the refusal of the first
-// one that is not approved, or nil.
-func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) *refusal {
+// Asks for approval of each payload in turn. Returns the IDs of the requests
+// made, and the refusal of the first one that is not approved, or nil.
+func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) ([]approval.RequestID, *refusal) {
+	var ids []approval.RequestID
 	for _, payload := range payloads {
-		if _, err := h.manager.RequireApproval(ctx, h.info(payload)); err != nil {
-			return &refusal{status: http.StatusForbidden, reason: err.Error()}
+		id, _, err := h.manager.RequireApproval(ctx, h.info(payload))
+		ids = append(ids, id)
+		if err != nil {
+			return ids, &refusal{status: http.StatusForbidden, reason: err.Error()}
 		}
 	}
-	return nil
+	return ids, nil
 }
 
 // Returns the payload as a request from the remote's client (ADR 0014).
@@ -376,11 +382,11 @@ func (h remoteHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo 
 }
 
 // Records in History that the HTTP request is refused unasked, with a draft
-// that declares it (ADR 0019).
-func (h remoteHandler) refuse(r httpRequest, api *API, op Operation) {
+// that declares it (ADR 0019). Returns the request's ID.
+func (h remoteHandler) refuse(r httpRequest, api *API, op Operation) approval.RequestID {
 	payload := r.payload()
 	payload.Draft = api.draft(h.client, op)
-	h.manager.Refuse(h.info(payload))
+	return h.manager.Refuse(h.info(payload))
 }
 
 // Returns the draft that declares the operation and a rule that approves it

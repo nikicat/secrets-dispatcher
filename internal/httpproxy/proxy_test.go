@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -136,12 +137,12 @@ func waitPending(t *testing.T, mgr *approval.Manager) (approval.Pending, bool) {
 	return mgr.Pending()[0], true
 }
 
-// Answers the next request that waits for the user, with Manager.Approve or
-// Manager.Deny. Returns at once, so call it before the request is sent.
-func answerNext(t *testing.T, mgr *approval.Manager, answer func(*approval.Manager, approval.RequestID) error) {
+// Decides the next request that waits for the user as d. Returns at once, so
+// call it before the request is sent.
+func answerNext(t *testing.T, mgr *approval.Manager, d approval.Decision) {
 	go func() {
 		if p, ok := waitPending(t, mgr); ok {
-			assert.NoError(t, answer(mgr, p.ID))
+			assert.NoError(t, mgr.Decide(p.ID, d))
 		}
 	}()
 }
@@ -295,6 +296,10 @@ func TestRequestsAreRecorded(t *testing.T) {
 	assert.Contains(t, records[0], "method=GET url=https://"+srv.Listener.Addr().String()+"/api/search result=ok status=200")
 	assert.NotContains(t, records[0], "secret")
 	assert.Contains(t, records[1], "result=denied status=403 reason=")
+	// The approved request names the request that it made.
+	id := regexp.MustCompile(`request_ids=\[([0-9a-f-]{36})\]$`).FindStringSubmatch(records[0])
+	require.NotNil(t, id, "record %q names no request", records[0])
+	assert.Contains(t, log.String(), "msg=\"request created\" request_id="+id[1])
 }
 
 // A request to an API's host that no route matches is refused.
@@ -340,7 +345,7 @@ func TestUnknownOperationIsRefused(t *testing.T) {
 	assert.Empty(t, got)
 	history := mgr.History()
 	require.Len(t, history, 1)
-	assert.Equal(t, approval.ResolutionRefused, history[0].Resolution)
+	assert.Equal(t, approval.ResolutionRefused, history[0].Decision.Resolution())
 	payload := history[0].Request.Payload.(approval.HTTPRequestPayload)
 	assert.Equal(t, &approval.HTTPDraft{
 		API:       "github",
@@ -482,7 +487,7 @@ func TestRequestWaitsForUser(t *testing.T) {
 		assert.Equal(t, approval.OperationName("github.chat.post"), payload.Op)
 		assert.Equal(t, approval.ShownFields{{Path: "text", Value: []byte(`"hi"`)}}, payload.Shown)
 		assert.Equal(t, remote, p.SenderInfo.Client)
-		assert.NoError(t, mgr.Approve(p.ID))
+		assert.NoError(t, mgr.Decide(p.ID, approval.Approval(approval.SurfaceCLI)))
 	}()
 	req, err := http.NewRequest("POST", srv.URL+"/api/chat.postMessage", strings.NewReader("channel=C1&text=hi"))
 	require.NoError(t, err)

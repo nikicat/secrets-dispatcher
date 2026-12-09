@@ -6,6 +6,7 @@ package approval
 
 import (
 	"cmp"
+	"encoding/json"
 	"time"
 
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -88,6 +89,16 @@ func NewManagerForTest(cfg ManagerConfig) *Manager {
 // Returns the message of the error that a deny rule with the given name gives.
 func DeniedByRuleForTest(rule RuleLabel) string {
 	return ruleError(ErrDeniedByRule, rule).Error()
+}
+
+// Returns the decision of res by the decider that the given JSON names. Panics
+// when it names none.
+func DecisionForTest(res Resolution, by string) Decision {
+	var d Decider
+	if err := json.Unmarshal([]byte(by), &d); err != nil {
+		panic(err)
+	}
+	return Decision{res, d.decider}
 }
 
 // Returns the entry with the given gpg result, as ApproveGPGSign leaves it.

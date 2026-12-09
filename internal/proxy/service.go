@@ -43,7 +43,7 @@ func (s *Service) SearchItems(msg dbus.Message, attributes dbustypes.Attributes)
 	rec := s.logger.Call("SearchItems", slog.Any("attributes", attributes))
 	defer func() { rec.End(dbusErr) }()
 
-	upstreamCall, dbusErr := s.caller(msg).passthrough(searchRequest(attributes))
+	upstreamCall, dbusErr := s.caller(rec, msg).passthrough(searchRequest(attributes))
 	if dbusErr != nil {
 		return nil, nil, dbusErr
 	}
@@ -62,7 +62,7 @@ func (s *Service) SearchItems(msg dbus.Message, attributes dbustypes.Attributes)
 func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session dbus.ObjectPath) (_ map[dbus.ObjectPath]dbustypes.Secret, dbusErr *dbus.Error) {
 	rec := s.logger.Call("GetSecrets", slog.Any("items", items))
 	defer func() { rec.End(dbusErr) }()
-	caller, release := s.startApprovalCaller(msg)
+	caller, release := s.startApprovalCaller(rec, msg)
 	defer release()
 
 	infos, dbusErr := caller.objectInfos(items)
@@ -98,7 +98,7 @@ func (s *Service) Unlock(msg dbus.Message, objects []dbus.ObjectPath) (_ []dbus.
 	rec := s.logger.Call("Unlock", slog.Any("objects", objects))
 	defer func() { rec.End(dbusErr) }()
 
-	caller := s.caller(msg)
+	caller := s.caller(rec, msg)
 	infos, dbusErr := caller.objectInfos(objects)
 	if dbusErr != nil {
 		return nil, dbustypes.NoObject, dbusErr

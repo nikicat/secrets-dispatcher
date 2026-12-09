@@ -29,7 +29,7 @@ func TestResolverApproveAndAutoApprove_GPGSign(t *testing.T) {
 			r.GPGRunner = &fakeGPGRunner{res: tt.res}
 			id := mgr.Create(approval.CommitSignRequestForTest(local, "repo"))
 
-			require.NoError(t, r.ApproveAndAutoApprove(id))
+			require.NoError(t, r.ApproveAndAutoApprove(id, approval.SurfaceCLI))
 
 			_, ok := mgr.GetPending(id)
 			assert.False(t, ok, "the request is resolved")
@@ -46,7 +46,7 @@ func TestResolverApproveAndAutoApprove_GPGSignWithoutExe(t *testing.T) {
 	r.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG")}}
 	id := mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
 
-	require.ErrorIs(t, r.ApproveAndAutoApprove(id), approval.ErrNotAutoApprovable)
+	require.ErrorIs(t, r.ApproveAndAutoApprove(id, approval.SurfaceCLI), approval.ErrNotAutoApprovable)
 
 	_, ok := mgr.GetPending(id)
 	assert.True(t, ok, "the request stays pending")

@@ -14,7 +14,11 @@ let backend: TestBackend;
 const appService = { invoker: { name: "app.service", pid: 1000 } };
 
 const appAutoApproved = (id: RequestID) =>
-  historyEntry("auto_approved", { id, requester: appService });
+  historyEntry(
+    "approved",
+    { id, requester: appService },
+    { kind: "rule", rule: "app-reads" },
+  );
 
 // Opens the only history item's details and returns them.
 async function openDetails(page: Page) {
@@ -95,6 +99,7 @@ test.describe("Request History UI", () => {
             }),
             resolution: "ignored",
             resolved_at: resolvedAt,
+            by: { kind: "settled", name: "chrome_dummy" },
           },
         },
       ],
@@ -131,6 +136,7 @@ test.describe("Request History UI", () => {
         }),
         resolution: "ignored",
         resolved_at: resolvedAt,
+        by: { kind: "settled", name: "chrome_dummy" },
       },
     ]);
 
@@ -159,19 +165,52 @@ test.describe("Auto-Approved History Collapsing", () => {
 
   test("different invokers are not collapsed", async ({ page }) => {
     await backend.openWithHistory(page, [
-      historyEntry("auto_approved", {
-        id: "aa-1",
-        requester: { invoker: { name: "app-a.service", pid: 1000 } },
-      }),
-      historyEntry("auto_approved", {
-        id: "aa-2",
-        requester: { invoker: { name: "app-b.service", pid: 1000 } },
-      }),
+      historyEntry(
+        "approved",
+        {
+          id: "aa-1",
+          requester: { invoker: { name: "app-a.service", pid: 1000 } },
+        },
+        { kind: "rule", rule: "app-reads" },
+      ),
+      historyEntry(
+        "approved",
+        {
+          id: "aa-2",
+          requester: { invoker: { name: "app-b.service", pid: 1000 } },
+        },
+        { kind: "rule", rule: "app-reads" },
+      ),
     ]);
 
     await expect(page.getByText("Recent Activity (2)")).toBeVisible();
     await expect(page.locator(".history-entry")).toHaveCount(2);
     await expect(page.locator(".history-count")).toHaveCount(0);
+  });
+
+  test("a rule's denial and its approval are not collapsed", async ({
+    page,
+  }) => {
+    await backend.openWithHistory(page, [
+      appAutoApproved("aa-1"),
+      historyEntry(
+        "denied",
+        { id: "rd-1", requester: appService },
+        { kind: "rule", rule: "app-reads" },
+      ),
+      historyEntry(
+        "denied",
+        { id: "rd-2", requester: appService },
+        { kind: "rule", rule: "app-reads" },
+      ),
+    ]);
+
+    await expect(page.locator(".history-entry")).toHaveCount(2);
+    await expect(page.locator(".history-resolution")).toHaveText([
+      "approved",
+      "denied",
+    ]);
+    await expect(page.locator(".history-count")).toHaveText("×2");
   });
 
   test("non-consecutive auto-approved entries are still collapsed", async ({
@@ -204,6 +243,30 @@ test.describe("Auto-Approved History Collapsing", () => {
     await expect(page.locator(".history-entry")).toHaveCount(1);
     await expect(page.locator(".history-count")).toHaveText("×2");
   });
+});
+
+test("the badge names the decider beside the resolution", async ({ page }) => {
+  await backend.openWithHistory(page, [
+    historyEntry(
+      "approved",
+      { id: "by-web" },
+      { kind: "user", surface: "web" },
+    ),
+    historyEntry("denied", { id: "by-cli" }, { kind: "user", surface: "cli" }),
+    historyEntry(
+      "approved",
+      { id: "by-rule" },
+      { kind: "rule", rule: "gh-reads" },
+    ),
+    historyEntry("expired", { id: "by-expiry" }),
+  ]);
+
+  await expect(page.locator(".history-decider")).toHaveText([
+    "via web",
+    "via cli",
+    "rule gh-reads",
+    "expiry",
+  ]);
 });
 
 // A refused HTTP request shows the operation and the rule to declare for it,
@@ -244,8 +307,9 @@ test("a refused HTTP request shows what to declare", async ({ page }) => {
 // it, and when it ended.
 test("a history item opens to its details", async ({ page }) => {
   await backend.openWithHistory(page, [
-    {
-      ...historyEntry("denied", {
+    historyEntry(
+      "denied",
+      {
         id: "denied-1",
         type: "http_request",
         data: {
@@ -253,14 +317,15 @@ test("a history item opens to its details", async ({ page }) => {
           method: "POST",
           url: "https://api.github.com/repos/alice/x/issues/1/comments",
         },
-      }),
-      rule: "deny-comments",
-    },
+      },
+      { kind: "rule", rule: "deny-comments" },
+    ),
   ]);
 
-  await expect(page.getByText("deny-comments")).not.toBeVisible();
   const details = await openDetails(page);
-  await expect(details.getByText("deny-comments")).toBeVisible();
+  await expect(
+    details.getByText("deny-comments", { exact: true }),
+  ).toBeVisible();
   await expect(details.getByRole("row", { name: /^resolved / })).toBeVisible();
   await expect(
     details.getByText(

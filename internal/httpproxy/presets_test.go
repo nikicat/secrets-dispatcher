@@ -100,7 +100,7 @@ type presetCase struct {
 // Returns how the request of a case with this outcome ends in the history.
 func (o presetOutcome) resolution() approval.Resolution {
 	if o == passes {
-		return approval.ResolutionAutoApproved
+		return approval.ResolutionApproved
 	}
 	return approval.ResolutionDenied
 }
@@ -116,7 +116,7 @@ func (p presetProxy) check(t *testing.T, tc presetCase) {
 		req.Header.Set("Content-Type", tc.contentType)
 	}
 	if tc.want == waits {
-		answerNext(t, p.mgr, (*approval.Manager).Deny)
+		answerNext(t, p.mgr, approval.Denial(approval.SurfaceCLI))
 	}
 	status, _ := send(t, p.client, req)
 
@@ -132,7 +132,7 @@ func (p presetProxy) check(t *testing.T, tc presetCase) {
 	if tc.summary != "" {
 		assert.Equal(t, tc.summary, entry.Request.Payload.Summary())
 	}
-	assert.Equal(t, tc.want.resolution(), entry.Resolution, tc.op)
+	assert.Equal(t, tc.want.resolution(), entry.Decision.Resolution(), tc.op)
 	assert.Empty(t, p.got, tc.op)
 }
 

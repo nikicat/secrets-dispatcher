@@ -87,8 +87,19 @@ one line of key=value fields, which systemd-journald keeps when the dispatcher
 runs as the user service. The journal adds its own timestamp:
 
 ```
-INF dbus_call client=local method=GetSecrets result=ok items=[/org/freedesktop/secrets/collection/login/12]
+INF request created request_id=73da74fa-… type=get_secret operation=secret.read params="item=/org/freedesktop/secrets/collection/login/12 collection=login label=gh token" summary="gh token" requester="gh[4242] ← fish[4100]"
+INF request resolved request_id=73da74fa-… resolution=approved by=web waited=4.2s
+INF dbus_call client=local method=GetSecrets result=ok items=[/org/freedesktop/secrets/collection/login/12] request_ids=[73da74fa-…]
 ```
+
+The Manager writes `request created` and `request resolved` for every request
+of every kind, a rule's or an instant one included. `request created` names the
+operation, its parameters, the summary, the requester and each shown field cut
+to 100 characters, never the description. `by` in `request resolved` is
+`notification`, `web`, `cli`, `rule` (with `rule`), `expiry`, `burst`,
+`cancelled`, `shutdown`, `trusted_signer`, `no_secret`, `no_operation` or
+`chrome_dummy`. The transport's `dbus_call` and `http_request` lines list the
+requests that the call made in `request_ids`.
 
 `serve --log-format json` (or `serve.log_format: json`) writes one JSON object
 per line instead.

@@ -78,7 +78,7 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 	assert.Equal(t, approval.ClientName("remote:alice-laptop"), req.SenderInfo.Client)
 	assert.Empty(t, req.SenderInfo.ProcessChain, "a remote request has no local process chain")
 	assert.Equal(t, "fix: remote", requireGPGSign(t, req).Signed().Subject(), "display stays bound to the signed bytes")
-	require.NoError(t, rh.h.resolver.Approve(req.ID))
+	require.NoError(t, rh.h.resolver.Decide(req.ID, approval.Approval(approval.SurfaceCLI)))
 
 	out := <-result
 	require.NoError(t, out.err)
@@ -87,27 +87,27 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 }
 
 func TestRemoteSign_ClientReadsEveryResolution(t *testing.T) {
-	cases := []struct {
-		want    approval.Resolution
-		timeout time.Duration
-		resolve func(rh *remoteHarness, id approval.RequestID) error
-	}{
-		{approval.ResolutionApproved, remoteTimeout, func(rh *remoteHarness, id approval.RequestID) error { return rh.h.resolver.Approve(id) }},
-		{approval.ResolutionDenied, remoteTimeout, func(rh *remoteHarness, id approval.RequestID) error { return rh.h.resolver.Deny(id) }},
-		{approval.ResolutionCancelled, remoteTimeout, func(rh *remoteHarness, id approval.RequestID) error { return rh.mgr.Cancel(id) }},
-		{approval.ResolutionExpired, 500 * time.Millisecond, func(*remoteHarness, approval.RequestID) error { return nil }},
-	}
-	for _, c := range cases {
-		t.Run(string(c.want), func(t *testing.T) {
-			rh := newRemoteHarnessExpiring(t, c.timeout)
+	for _, d := range []approval.Decision{approval.Approval(approval.SurfaceCLI), approval.Denial(approval.SurfaceCLI), approval.DecisionCancelled} {
+		t.Run(string(d.Resolution()), func(t *testing.T) {
+			rh := newRemoteHarness(t)
 			result := rh.signAsync(t, context.Background())
-			require.NoError(t, c.resolve(rh, rh.waitPending(t).ID))
+			require.NoError(t, rh.h.resolver.Decide(rh.waitPending(t).ID, d))
 			out := <-result
 			require.NoError(t, out.err)
-			assert.Equal(t, c.want, out.res.Result())
-			assert.Equal(t, c.want == approval.ResolutionApproved, out.res.GPG() != nil, "a gpg result only on approval")
+			assert.Equal(t, d.Resolution(), out.res.Result())
+			assert.Equal(t, d.Resolution() == approval.ResolutionApproved, out.res.GPG() != nil, "a gpg result only on approval")
 		})
 	}
+}
+
+func TestRemoteSign_ClientReadsExpiry(t *testing.T) {
+	rh := newRemoteHarnessExpiring(t, 500*time.Millisecond)
+	result := rh.signAsync(t, context.Background())
+	rh.waitPending(t)
+	out := <-result
+	require.NoError(t, out.err)
+	assert.Equal(t, approval.ResolutionExpired, out.res.Result())
+	assert.Nil(t, out.res.GPG())
 }
 
 func TestRemoteSign_DroppedConnectionCancelsRequest(t *testing.T) {
@@ -118,8 +118,9 @@ func TestRemoteSign_DroppedConnectionCancelsRequest(t *testing.T) {
 	rh.waitPending(t)
 	cancel()
 	assert.ErrorIs(t, (<-result).err, context.Canceled)
-	require.Eventually(t, func() bool { return len(rh.mgr.Pending()) == 0 }, 2*time.Second, 10*time.Millisecond)
-	assert.Equal(t, approval.ResolutionCancelled, rh.mgr.History()[0].Resolution)
+	require.Eventually(t, func() bool { return len(rh.mgr.History()) == 1 }, 2*time.Second, 10*time.Millisecond)
+	assert.Empty(t, rh.mgr.Pending())
+	assert.Equal(t, approval.DecisionCancelled, rh.mgr.History()[0].Decision)
 }
 
 func TestRemoteSign_ShutdownKeepsItsDeadline(t *testing.T) {
@@ -133,7 +134,7 @@ func TestRemoteSign_ShutdownKeepsItsDeadline(t *testing.T) {
 	assert.ErrorIs(t, rh.server.Shutdown(ctx), context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), time.Second, "a pending remote request must not hold up shutdown")
 
-	require.NoError(t, rh.h.resolver.Deny(req.ID))
+	require.NoError(t, rh.h.resolver.Decide(req.ID, approval.Denial(approval.SurfaceCLI)))
 	require.NoError(t, (<-result).err)
 }
 

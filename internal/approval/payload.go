@@ -25,6 +25,9 @@ type Payload interface {
 	// Returns the values of the operation's parameters that rules match
 	// (ADR 0020).
 	Params() Params
+	// Returns the fields that the approval shows besides the parameters
+	// (ADR 0019).
+	shown() ShownFields
 }
 
 // The most characters of a summary (ADR 0016).
@@ -131,6 +134,7 @@ type GetSecretPayload struct {
 }
 
 func (GetSecretPayload) Type() RequestType        { return RequestTypeGetSecret }
+func (GetSecretPayload) shown() ShownFields       { return nil }
 func (p GetSecretPayload) Summary() string        { return p.Objects.summary() }
 func (GetSecretPayload) Operation() OperationName { return OperationSecretRead }
 func (p GetSecretPayload) Params() Params         { return p.Objects.params() }
@@ -141,6 +145,7 @@ type UnlockPayload struct {
 }
 
 func (UnlockPayload) Type() RequestType        { return RequestTypeUnlock }
+func (UnlockPayload) shown() ShownFields       { return nil }
 func (p UnlockPayload) Summary() string        { return p.Objects.summary() }
 func (UnlockPayload) Operation() OperationName { return OperationSecretUnlock }
 func (p UnlockPayload) Params() Params         { return p.Objects.params() }
@@ -152,6 +157,7 @@ type WritePayload struct {
 }
 
 func (WritePayload) Type() RequestType        { return RequestTypeWrite }
+func (WritePayload) shown() ShownFields       { return nil }
 func (p WritePayload) Summary() string        { return summaryLine(p.Object.DisplayLabel()) }
 func (WritePayload) Operation() OperationName { return OperationSecretWrite }
 func (p WritePayload) Params() Params         { return p.objects().params() }
@@ -164,6 +170,7 @@ type DeletePayload struct {
 }
 
 func (DeletePayload) Type() RequestType        { return RequestTypeDelete }
+func (DeletePayload) shown() ShownFields       { return nil }
 func (p DeletePayload) Summary() string        { return summaryLine(p.Object.DisplayLabel()) }
 func (DeletePayload) Operation() OperationName { return OperationSecretDelete }
 func (p DeletePayload) Params() Params         { return p.objects().params() }
@@ -174,7 +181,8 @@ type SearchPayload struct {
 	Attributes dbustypes.Attributes `json:"attributes,omitempty"`
 }
 
-func (SearchPayload) Type() RequestType { return RequestTypeSearch }
+func (SearchPayload) Type() RequestType  { return RequestTypeSearch }
+func (SearchPayload) shown() ShownFields { return nil }
 
 // Returns the attributes searched for, or "all" when there are none.
 func (p SearchPayload) Summary() string {
@@ -203,7 +211,8 @@ type SSHSignPayload struct {
 	Destination string `json:"destination,omitempty"`
 }
 
-func (SSHSignPayload) Type() RequestType { return RequestTypeSSHSign }
+func (SSHSignPayload) Type() RequestType  { return RequestTypeSSHSign }
+func (SSHSignPayload) shown() ShownFields { return nil }
 
 // Returns the key's comment, or else its fingerprint, and the host when known.
 func (p SSHSignPayload) Summary() string {

@@ -187,7 +187,7 @@ func TestWSHandler_RequestResolved(t *testing.T) {
 	done := startRequest(t.Context(), f.mgr, approval.SecretObject{Path: "/test/item"})
 
 	created := readMsg[requestCreatedMsg](f, conn)
-	f.mgr.Approve(created.Request.ID)
+	f.mgr.Decide(created.Request.ID, approval.Approval(approval.SurfaceCLI))
 
 	msg := readMsg[requestResolvedMsg](f, conn)
 
@@ -205,7 +205,7 @@ func TestWSHandler_HistoryEntryIsTheStoredEntry(t *testing.T) {
 	done := startRequest(t.Context(), f.mgr, approval.SecretObject{Path: "/test/item"})
 
 	created := readMsg[requestCreatedMsg](f, conn)
-	f.mgr.Approve(created.Request.ID)
+	f.mgr.Decide(created.Request.ID, approval.Approval(approval.SurfaceCLI))
 	f.read(conn, wsmsg.RequestResolved)
 	msg := readMsg[historyEntryMsg](f, conn)
 	<-done
@@ -368,32 +368,40 @@ func TestWSHandler_MultipleConnections(t *testing.T) {
 	}
 }
 
-// Checks that the gpgsign thin client reads how the server resolved a gpg_sign
-// request: approved, denied or cancelled.
+// Checks that the gpgsign thin client reads a denied or cancelled gpg_sign request.
 func TestWSHandler_GPGSignClientReadsResolution(t *testing.T) {
-	signed := approval.GPGRan{Signature: []byte("SIG")}
-	tests := []struct {
-		resolve func(mgr *approval.Manager, id approval.RequestID) error
-		want    approval.Resolution
-		wantGPG approval.GPGResult
-	}{
-		{func(mgr *approval.Manager, id approval.RequestID) error { return mgr.ApproveGPGSign(id, signed) }, approval.ResolutionApproved, signed},
-		{(*approval.Manager).Deny, approval.ResolutionDenied, nil},
-		{(*approval.Manager).Cancel, approval.ResolutionCancelled, nil},
-	}
-	for _, tt := range tests {
-		t.Run(string(tt.want), func(t *testing.T) {
-			f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-			conn := f.dial()
-			f.read(conn, wsmsg.Snapshot)
-
-			id := f.mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
-			require.NoError(t, tt.resolve(f.mgr, id), "resolve request")
+	for _, d := range []approval.Decision{approval.Denial(approval.SurfaceCLI), approval.DecisionCancelled} {
+		t.Run(string(d.Resolution()), func(t *testing.T) {
+			f, conn, id := newGPGSignClient(t)
+			require.NoError(t, f.mgr.Decide(id, d), "resolve request")
 
 			outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)
 			require.NoError(t, err, "wait for resolution")
-			assert.Equal(t, tt.want, outcome.Result())
-			assert.Equal(t, tt.wantGPG, outcome.GPG())
+			assert.Equal(t, d.Resolution(), outcome.Result())
+			assert.Nil(t, outcome.GPG())
 		})
 	}
+}
+
+// Checks that the gpgsign thin client reads the signature of an approved
+// gpg_sign request.
+func TestWSHandler_GPGSignClientReadsSignature(t *testing.T) {
+	signed := approval.GPGRan{Signature: []byte("SIG")}
+	f, conn, id := newGPGSignClient(t)
+	require.NoError(t, f.mgr.ApproveGPGSign(id, signed, approval.Approval(approval.SurfaceCLI)), "approve request")
+
+	outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)
+	require.NoError(t, err, "wait for resolution")
+	assert.Equal(t, approval.ResolutionApproved, outcome.Result())
+	assert.Equal(t, signed, outcome.GPG())
+}
+
+// Returns a fixture, a connection that read its snapshot, and a pending
+// gpg_sign request.
+func newGPGSignClient(t *testing.T) (*wsFixture, *websocket.Conn, approval.RequestID) {
+	t.Helper()
+	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
+	conn := f.dial()
+	f.read(conn, wsmsg.Snapshot)
+	return f, conn, f.mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
 }

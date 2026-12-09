@@ -288,26 +288,31 @@ export type AuthState = "checking" | "authenticated" | "unauthenticated";
 
 // How a request ended (approval.Resolution).
 export type Resolution =
-  | "approved"
-  | "denied"
-  | "expired"
-  | "cancelled"
-  | "auto_approved"
-  | "ignored"
-  | "refused";
+  "approved" | "denied" | "expired" | "cancelled" | "ignored" | "refused";
 
 // The resolutions that a request_resolved message reports.
-export type ResolvedResult = Extract<
-  Resolution,
-  "approved" | "denied" | "auto_approved"
->;
+export type ResolvedResult = Extract<Resolution, "approved" | "denied">;
+
+// Who or what decided a request (approval.Decider).
+export type Decider =
+  | { kind: "user"; surface: "notification" | "web" | "cli" }
+  | { kind: "rule"; rule: RuleLabel }
+  | {
+      kind: "settled";
+      name:
+        | "burst"
+        | "trusted_signer"
+        | "no_secret"
+        | "no_operation"
+        | "chrome_dummy";
+    }
+  | { kind: "ended"; name: "expiry" | "cancelled" | "shutdown" };
 
 export interface HistoryEntry {
   request: RequestRecord;
   resolution: Resolution;
   resolved_at: Timestamp;
-  // Absent when no rule settled the request.
-  rule?: RuleLabel;
+  by: Decider;
 }
 
 export interface TrustedSigner {

@@ -23,26 +23,21 @@ func NewResolver(manager *approval.Manager, slowUpstream proxy.SlowUpstream) *Re
 	}
 }
 
-// Approves the pending request with the given ID. A gpg_sign request is approved with gpg's
-// result, failure included. Errors with approval.ErrNotFound when no request
-// with that id is pending.
-func (r *Resolver) Approve(id approval.RequestID) error {
+// Ends the pending request with the given ID with d. An approval of a gpg_sign
+// request signs first and carries gpg's result, failure included. Errors with
+// approval.ErrNotFound when no request with that id is pending.
+func (r *Resolver) Decide(id approval.RequestID, d approval.Decision) error {
 	pending, ok := r.Manager.GetPending(id)
 	if !ok {
 		return approval.ErrNotFound
 	}
 
-	if sign, ok := pending.GPGSign(); ok {
-		_, err := r.approveGPGSign(id, sign)
+	if sign, ok := pending.GPGSign(); ok && d.Resolution() == approval.ResolutionApproved {
+		_, err := r.approveGPGSign(id, sign, d)
 		return err
 	}
 
-	return r.Manager.Approve(id)
-}
-
-// Denies the pending request with the given ID.
-func (r *Resolver) Deny(id approval.RequestID) error {
-	return r.Manager.Deny(id)
+	return r.Manager.Decide(id, d)
 }
 
 // Adds an auto-approve rule made from the cancelled request with the given ID,
@@ -56,7 +51,7 @@ func (r *Resolver) AddRuleFromCancelled(requestID approval.RequestID) error {
 // rule, as Manager.ApproveAndAutoApprove does, with the same errors. A gpg_sign
 // request is approved with gpg's result, and a failed signature earns no rule
 // (ADR 0004).
-func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID) error {
+func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID, by approval.Surface) error {
 	pending, ok := r.Manager.GetPending(id)
 	if !ok {
 		return approval.ErrNotFound
@@ -66,7 +61,7 @@ func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID) error {
 		if !pending.AutoApprovable() {
 			return approval.ErrNotAutoApprovable
 		}
-		res, err := r.approveGPGSign(id, sign)
+		res, err := r.approveGPGSign(id, sign, approval.Approval(by))
 		if err != nil || !res.Succeeded() {
 			return err
 		}
@@ -74,7 +69,7 @@ func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID) error {
 		return err
 	}
 
-	return r.Manager.ApproveAndAutoApprove(id)
+	return r.Manager.ApproveAndAutoApprove(id, by)
 }
 
 // Signs the given object with the real gpg, and reports a slow gpg as
@@ -86,12 +81,12 @@ func (r *Resolver) signGPG(sign *approval.GPGSignInfo, call proxy.UpstreamCallCo
 }
 
 // Signs the given gpg_sign request, pending as id, with the real gpg, and
-// approves it with what the daemon got, failure included. Returns that result.
+// ends it with d and what the daemon got, failure included. Returns that result.
 // Errors as Manager.ApproveGPGSign does.
-func (r *Resolver) approveGPGSign(id approval.RequestID, req approval.GPGSignRequest) (approval.GPGResult, error) {
+func (r *Resolver) approveGPGSign(id approval.RequestID, req approval.GPGSignRequest, d approval.Decision) (approval.GPGResult, error) {
 	res := r.signGPG(req.Sign, proxy.PromptedCall(req.Info()))
 	if !res.Succeeded() {
 		slog.Error("gpg signing failed", "gpg", res)
 	}
-	return res, r.Manager.ApproveGPGSign(id, res)
+	return res, r.Manager.ApproveGPGSign(id, res, d)
 }

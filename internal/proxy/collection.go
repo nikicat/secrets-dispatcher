@@ -42,7 +42,7 @@ func (t collectionTree) object(msg dbus.Message, _ dbustypes.Interface) (dbus.Ob
 func (c *CollectionHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, dbusErr *dbus.Error) {
 	rec := c.logger.Call("Collection.Delete", slog.Any("collection", dbustypes.PathOf(msg)))
 	defer func() { rec.End(dbusErr) }()
-	caller, release := c.startApprovalCaller(msg)
+	caller, release := c.startApprovalCaller(rec, msg)
 	defer release()
 
 	obj, dbusErr := caller.called(collectionObjects{}, msg)
@@ -70,7 +70,7 @@ func (c *CollectionHandler) SearchItems(msg dbus.Message, attributes dbustypes.A
 	if dbusErr != nil {
 		return nil, dbusErr
 	}
-	upstreamCall, dbusErr := c.caller(msg).passthrough(searchRequest(attributes))
+	upstreamCall, dbusErr := c.caller(rec, msg).passthrough(searchRequest(attributes))
 	if dbusErr != nil {
 		return nil, dbusErr
 	}
@@ -90,7 +90,7 @@ func (c *CollectionHandler) SearchItems(msg dbus.Message, attributes dbustypes.A
 func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]dbus.Variant, secret dbustypes.Secret, replace bool) (item, prompt dbus.ObjectPath, dbusErr *dbus.Error) {
 	rec := c.logger.Call("Collection.CreateItem", slog.Any("collection", dbustypes.PathOf(msg)))
 	defer func() { rec.End(dbusErr) }()
-	caller, release := c.startApprovalCaller(msg)
+	caller, release := c.startApprovalCaller(rec, msg)
 	defer release()
 
 	obj, dbusErr := caller.called(collectionObjects{}, msg)
@@ -101,7 +101,7 @@ func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]d
 	if err != nil {
 		return dbustypes.NoObject, dbustypes.NoObject, dbustypes.AsDBusError(err)
 	}
-	upstreamCall, send, dbusErr := caller.requireWrite(itemInfo, rec)
+	upstreamCall, send, dbusErr := caller.requireWrite(itemInfo)
 	if !send {
 		return dbustypes.NoObject, dbustypes.NoObject, dbusErr
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/godbus/dbus/v5"
 
@@ -47,11 +48,26 @@ type Call struct {
 	method  string
 	attrs   []slog.Attr
 	ignored bool
+	// The requests that the call made, oldest first.
+	requests []approval.RequestID
 }
 
 // Starts the record of a call of the given method with the given arguments.
 func (l *Logger) Call(method string, args ...slog.Attr) *Call {
 	return &Call{l: l, method: method, attrs: args}
+}
+
+// Adds the request that the call made.
+func (c *Call) Request(id approval.RequestID) { c.requests = append(c.requests, id) }
+
+// Returns the attribute that lists the given requests, or none. An empty ID,
+// which a disabled manager gives, names no request.
+func requestIDs(ids []approval.RequestID) []slog.Attr {
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id approval.RequestID) bool { return id == "" })
+	if len(ids) == 0 {
+		return nil
+	}
+	return []slog.Attr{slog.Any("request_ids", ids)}
 }
 
 // Adds what the call returned.
@@ -81,37 +97,39 @@ func (c *Call) End(reply *dbus.Error) {
 	if reply != nil {
 		attrs = append(attrs, slog.String("error", reply.Error()))
 	}
-	c.l.LogAttrs(context.Background(), slog.LevelInfo, "dbus_call", attrs...)
+	c.l.LogAttrs(context.Background(), slog.LevelInfo, "dbus_call", append(attrs, requestIDs(c.requests)...)...)
 }
 
-// Records an HTTP request that got its upstream response.
-func (l *Logger) HTTPForwarded(req *http.Request, status int) {
-	l.httpRequest(req, resultOK, slog.Int("status", status))
+// Records an HTTP request that made the given requests and got its upstream
+// response.
+func (l *Logger) HTTPForwarded(req *http.Request, ids []approval.RequestID, status int) {
+	l.httpRequest(req, ids, resultOK, slog.Int("status", status))
 }
 
-// Records a refused HTTP request. Its result is denied when the status is 401
-// or 403, and error otherwise.
-func (l *Logger) HTTPRefused(req *http.Request, status int, reason string) {
+// Records a refused HTTP request that made the given requests. Its result is
+// denied when the status is 401 or 403, and error otherwise.
+func (l *Logger) HTTPRefused(req *http.Request, ids []approval.RequestID, status int, reason string) {
 	res := resultError
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		res = resultDenied
 	}
-	l.httpRequest(req, res, slog.Int("status", status), slog.String("reason", reason))
+	l.httpRequest(req, ids, res, slog.Int("status", status), slog.String("reason", reason))
 }
 
-// Records an HTTP request whose upstream round trip failed.
-func (l *Logger) HTTPFailed(req *http.Request, err error) {
-	l.httpRequest(req, resultError, slog.Any("error", err))
+// Records an HTTP request that made the given requests and whose upstream
+// round trip failed.
+func (l *Logger) HTTPFailed(req *http.Request, ids []approval.RequestID, err error) {
+	l.httpRequest(req, ids, resultError, slog.Any("error", err))
 }
 
 // Writes the audit record of one HTTP request, since every attempt is logged
 // (ADR 0004).
-func (l *Logger) httpRequest(req *http.Request, res result, attrs ...slog.Attr) {
+func (l *Logger) httpRequest(req *http.Request, ids []approval.RequestID, res result, attrs ...slog.Attr) {
 	attrs = append([]slog.Attr{
 		slog.String("client", string(l.client)),
 		slog.String("method", req.Method),
 		slog.String("url", approval.HTTPURL{URL: *req.URL}.Endpoint()),
 		slog.String("result", string(res)),
 	}, attrs...)
-	l.LogAttrs(req.Context(), slog.LevelInfo, "http_request", attrs...)
+	l.LogAttrs(req.Context(), slog.LevelInfo, "http_request", append(attrs, requestIDs(ids)...)...)
 }

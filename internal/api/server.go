@@ -38,8 +38,6 @@ type ServerConfig struct {
 	// How long browser clients wait before notifying of a new request. Zero
 	// notifies at once.
 	NotificationDelay time.Duration
-	// True if the test-only endpoints are served. False otherwise.
-	TestMode bool
 }
 
 // Creates an API server listening on cfg.Addr.
@@ -85,7 +83,6 @@ func (h *Handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+apiclient.PathStatus, h.HandleStatus)
 	mux.HandleFunc("GET "+apiclient.PathPending, h.HandlePendingList)
 	mux.HandleFunc("GET "+apiclient.PathLog, h.HandleLog)
-	mux.HandleFunc("POST "+apiclient.PathTestHistory, h.HandleTestInjectHistory)
 	mux.HandleFunc("POST "+apiclient.PathGPGSign, h.HandleGPGSignRequest)
 	mux.HandleFunc("GET "+apiclient.PathRules, h.HandleRuleList)
 	mux.HandleFunc("POST "+apiclient.PathRules, h.HandleRuleCreate)

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
-  pendingRequest,
+  historyEntry,
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
@@ -26,21 +26,7 @@ test.afterAll(async () => {
 
 test.describe("Timestamp Display Toggle", () => {
   test.beforeEach(async ({ page }) => {
-    const uniqueId = `test-${Date.now()}-${Math.random()
-      .toString(36)
-      .slice(2)}`;
-    const res = await backend.api("/api/v1/test/history", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        request: pendingRequest({ id: uniqueId }),
-        resolution: "approved",
-        resolved_at: new Date().toISOString(),
-      }),
-    });
-    expect(res.ok).toBe(true);
-
-    await backend.authenticate(page);
+    await backend.openWithHistory(page, [historyEntry("approved")]);
     await expect(page.locator(".history-entry").first()).toBeVisible();
   });
 

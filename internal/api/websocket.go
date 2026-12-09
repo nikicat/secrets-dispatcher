@@ -208,19 +208,17 @@ func (h *WSHandler) detach(wsc *wsConnection) {
 func endedMessages(entry approval.HistoryEntry) []WSMessage {
 	var msgs []WSMessage
 	end := gpgsign.RequestEndOf(entry)
-	switch entry.Resolution {
+	switch entry.Decision.Resolution() {
 	case approval.ResolutionApproved, approval.ResolutionDenied:
-		msgs = append(msgs, WSMessage{requestResolvedMsg{end}})
+		// A request settled at once was never pending, but a gpg_sign one carries
+		// the signature that the thin client waits for.
+		if entry.Decision.EndsPending() || entry.GPGOutput() != nil {
+			msgs = append(msgs, WSMessage{requestResolvedMsg{end}})
+		}
 	case approval.ResolutionExpired:
 		msgs = append(msgs, WSMessage{requestExpiredMsg{end}})
 	case approval.ResolutionCancelled:
 		msgs = append(msgs, WSMessage{requestCancelledMsg{end}})
-	case approval.ResolutionAutoApproved:
-		// A gpg_sign auto-approval carries the signature that the thin client
-		// waits for.
-		if entry.GPGOutput() != nil {
-			msgs = append(msgs, WSMessage{requestResolvedMsg{end}})
-		}
 	}
 	return append(msgs, WSMessage{historyEntryMsg{convertHistoryEntry(entry)}})
 }

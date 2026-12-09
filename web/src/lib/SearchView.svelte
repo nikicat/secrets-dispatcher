@@ -5,14 +5,12 @@
   let { data }: { data: SearchPayload } = $props();
 </script>
 
-<div class="search-criteria">
-  <h4>Search Criteria</h4>
-  {#if Object.keys(data.attributes ?? {}).length > 0}
-    <PropsTable rows={data.attributes ?? {}} />
-  {:else}
-    <p class="no-criteria">No search criteria specified</p>
-  {/if}
-</div>
+<h4>Search Criteria</h4>
+{#if Object.keys(data.attributes ?? {}).length > 0}
+  <PropsTable rows={data.attributes ?? {}} />
+{:else}
+  <p class="no-criteria">No search criteria specified</p>
+{/if}
 
 <style>
   .no-criteria {

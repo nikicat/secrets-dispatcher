@@ -98,7 +98,7 @@
     <span class="expires">Expires: {timeLeft}</span>
   </div>
 
-  <div class="payload"><RequestPayload {request} /></div>
+  <div class="card-payload"><RequestPayload {request} /></div>
 
   {#if error}
     <div class="error">{error}</div>
@@ -156,7 +156,7 @@
     margin-bottom: 16px;
   }
 
-  .payload {
+  .card-payload {
     margin-bottom: 16px;
   }
 

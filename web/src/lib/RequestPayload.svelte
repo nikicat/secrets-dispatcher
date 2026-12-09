@@ -10,14 +10,25 @@
   let { request }: { request: RequestRecord } = $props();
 </script>
 
-{#if request.type === "search"}
-  <SearchView data={request.data} />
-{:else if request.type === "gpg_sign"}
-  <GPGSignView info={request.data} />
-{:else if request.type === "http_request"}
-  <HTTPRequestView data={request.data} />
-{:else if request.type === "ssh_sign"}
-  <SSHSignView data={request.data} />
-{:else if isSecretItems(request)}
-  <SecretItemsView {request} />
-{/if}
+<div class="payload">
+  {#if request.type === "search"}
+    <SearchView data={request.data} />
+  {:else if request.type === "gpg_sign"}
+    <GPGSignView info={request.data} />
+  {:else if request.type === "http_request"}
+    <HTTPRequestView data={request.data} />
+  {:else if request.type === "ssh_sign"}
+    <SSHSignView data={request.data} />
+  {:else if isSecretItems(request)}
+    <SecretItemsView {request} />
+  {/if}
+</div>
+
+<style>
+  .payload :global(h4) {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    margin: 0 0 8px 0;
+  }
+</style>

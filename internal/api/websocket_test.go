@@ -46,11 +46,11 @@ type wsFixture struct {
 	url     string
 }
 
-// Serves a WSHandler over mgr, with a ClientProvider that reports one proxy
-// client, until the test ends.
-func newWSFixture(t *testing.T, mgr *approval.Manager) *wsFixture {
+// Serves a WSHandler over a default manager, with a ClientProvider that reports
+// one proxy client, until the test ends.
+func newWSFixture(t *testing.T) *wsFixture {
 	t.Helper()
-	return newWSFixtureWith(t, mgr, oneClient(testClient, "/test/socket"))
+	return newWSFixtureWith(t, approval.NewManagerForTest(approval.ManagerConfig{}), oneClient(testClient, "/test/socket"))
 }
 
 // Serves a WSHandler over mgr and provider until the test ends.
@@ -84,6 +84,14 @@ func (f *wsFixture) dial() *websocket.Conn {
 	return conn
 }
 
+// Opens a WebSocket and reads its snapshot.
+func (f *wsFixture) dialAfterSnapshot() *websocket.Conn {
+	f.t.Helper()
+	conn := f.dial()
+	f.read(conn, wsmsg.Snapshot)
+	return conn
+}
+
 // Reads the next message on conn and fails the test unless its type is want.
 // Returns the message's JSON.
 func (f *wsFixture) read(conn *websocket.Conn, want wsmsg.Type) []byte {
@@ -107,7 +115,7 @@ func readMsg[P wsPayload](f *wsFixture, conn *websocket.Conn) P {
 }
 
 func TestWSHandler_Unauthorized(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
+	f := newWSFixture(t)
 
 	_, _, err := websocket.Dial(f.ctx, f.url, nil)
 	assert.Error(t, err, "expected connection to fail without auth")
@@ -126,7 +134,7 @@ func TestWSHandler_Origin(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
+			f := newWSFixture(t)
 			origin := tt.origin(strings.TrimPrefix(f.url, "ws://"))
 			conn, resp, err := websocket.Dial(f.ctx, f.url, &websocket.DialOptions{
 				HTTPHeader: http.Header{
@@ -164,9 +172,8 @@ func TestWSHandler_Snapshot(t *testing.T) {
 }
 
 func TestWSHandler_RequestCreated(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f := newWSFixture(t)
+	conn := f.dialAfterSnapshot()
 
 	reqCtx, reqCancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer reqCancel()
@@ -180,9 +187,8 @@ func TestWSHandler_RequestCreated(t *testing.T) {
 }
 
 func TestWSHandler_RequestResolved(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f := newWSFixture(t)
+	conn := f.dialAfterSnapshot()
 
 	done := startRequest(t.Context(), f.mgr, approval.SecretObject{Path: "/test/item"})
 
@@ -198,9 +204,8 @@ func TestWSHandler_RequestResolved(t *testing.T) {
 }
 
 func TestWSHandler_HistoryEntryIsTheStoredEntry(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f := newWSFixture(t)
+	conn := f.dialAfterSnapshot()
 
 	done := startRequest(t.Context(), f.mgr, approval.SecretObject{Path: "/test/item"})
 
@@ -221,9 +226,8 @@ func TestWSHandler_HistoryEntryIsTheStoredEntry(t *testing.T) {
 
 func TestWSHandler_RequestExpired(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Timeout: 100 * time.Millisecond})
-	f := newWSFixture(t, mgr)
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f := newWSFixtureWith(t, mgr, oneClient(testClient, "/test/socket"))
+	conn := f.dialAfterSnapshot()
 
 	done := startRequest(t.Context(), mgr, approval.SecretObject{Path: "/test/item"})
 
@@ -234,9 +238,8 @@ func TestWSHandler_RequestExpired(t *testing.T) {
 }
 
 func TestWSHandler_RequestCancelled(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f := newWSFixture(t)
+	conn := f.dialAfterSnapshot()
 
 	reqCtx, reqCancel := context.WithCancel(t.Context())
 	done := startRequest(reqCtx, f.mgr, approval.SecretObject{Path: "/test/item"})
@@ -249,9 +252,8 @@ func TestWSHandler_RequestCancelled(t *testing.T) {
 }
 
 func TestWSHandler_BroadcastClient(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f := newWSFixture(t)
+	conn := f.dialAfterSnapshot()
 
 	client := proxy.SocketClient("new-client", "/new/socket")
 	f.handler.OnClientConnected(client)
@@ -301,7 +303,7 @@ func TestConvertRequest_EncodesChoices(t *testing.T) {
 }
 
 func TestWSHandler_SnapshotIncludesRules(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
+	f := newWSFixture(t)
 
 	// Add a rule before connecting
 	f.mgr.AddRuleForTest(ghSecretRequest())
@@ -315,9 +317,8 @@ func TestWSHandler_SnapshotIncludesRules(t *testing.T) {
 }
 
 func TestWSHandler_RuleAdded(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f := newWSFixture(t)
+	conn := f.dialAfterSnapshot()
 
 	req := ghSecretRequest()
 	get := req.Payload.(approval.GetSecretPayload)
@@ -335,9 +336,8 @@ func TestWSHandler_RuleAdded(t *testing.T) {
 }
 
 func TestWSHandler_RuleRemoved(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f := newWSFixture(t)
+	conn := f.dialAfterSnapshot()
 
 	ruleID := f.mgr.AddRuleForTest(ghSecretRequest())
 	f.read(conn, wsmsg.RuleAdded)
@@ -350,13 +350,11 @@ func TestWSHandler_RuleRemoved(t *testing.T) {
 }
 
 func TestWSHandler_MultipleConnections(t *testing.T) {
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
+	f := newWSFixture(t)
 
 	var conns []*websocket.Conn
 	for range 3 {
-		conn := f.dial()
-		f.read(conn, wsmsg.Snapshot)
-		conns = append(conns, conn)
+		conns = append(conns, f.dialAfterSnapshot())
 	}
 
 	f.handler.OnClientConnected(proxy.SocketClient("broadcast-client", "/broadcast"))
@@ -371,7 +369,9 @@ func TestWSHandler_MultipleConnections(t *testing.T) {
 func TestWSHandler_GPGSignClientReadsResolution(t *testing.T) {
 	for _, d := range []approval.Decision{approval.Denial(approval.SurfaceCLI), approval.DecisionCancelled} {
 		t.Run(string(d.Resolution()), func(t *testing.T) {
-			f, conn, id := newGPGSignClient(t)
+			f := newWSFixture(t)
+			conn := f.dialAfterSnapshot()
+			id := f.mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
 			require.NoError(t, f.mgr.Decide(id, d), "resolve request")
 
 			outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)
@@ -386,21 +386,13 @@ func TestWSHandler_GPGSignClientReadsResolution(t *testing.T) {
 // gpg_sign request.
 func TestWSHandler_GPGSignClientReadsSignature(t *testing.T) {
 	signed := approval.GPGRan{Signature: []byte("SIG")}
-	f, conn, id := newGPGSignClient(t)
+	f := newWSFixture(t)
+	conn := f.dialAfterSnapshot()
+	id := f.mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
 	require.NoError(t, f.mgr.ApproveGPGSign(id, signed, approval.Approval(approval.SurfaceCLI)), "approve request")
 
 	outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)
 	require.NoError(t, err, "wait for resolution")
 	assert.Equal(t, approval.ResolutionApproved, outcome.Result())
 	assert.Equal(t, signed, outcome.GPG())
-}
-
-// Returns a fixture, a connection that read its snapshot, and a pending
-// gpg_sign request.
-func newGPGSignClient(t *testing.T) (*wsFixture, *websocket.Conn, approval.RequestID) {
-	t.Helper()
-	f := newWSFixture(t, approval.NewManagerForTest(approval.ManagerConfig{}))
-	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
-	return f, conn, f.mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
 }

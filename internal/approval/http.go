@@ -96,7 +96,7 @@ type ShownField struct {
 	Value json.RawMessage `json:"value"`
 }
 
-// Returns the value as text: a JSON string bare, any other value as its JSON.
+// Returns a JSON string's value without its quotes, and any other value as its JSON text.
 func (f ShownField) Text() string {
 	var s string
 	if json.Unmarshal(f.Value, &s) == nil {

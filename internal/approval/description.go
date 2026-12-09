@@ -21,13 +21,14 @@ func (d *description) line(text string) {
 	d.lines = append(d.lines, strs.Truncate(text, maxDescriptionLineRunes))
 }
 
+// Adds a "label: value" line, or nothing when the value is empty.
 func (d *description) field(label, value string) {
 	if value != "" {
 		d.line(label + ": " + value)
 	}
 }
 
-// Writes each line of the text, leaving out empty lines.
+// Adds each line of the text, trimmed. Blank lines are left out.
 func (d *description) text(text string) {
 	for line := range strings.SplitSeq(text, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
@@ -36,8 +37,8 @@ func (d *description) text(text string) {
 	}
 }
 
-// Returns the lines, the last of maxDescriptionLines saying how many it leaves
-// out.
+// Returns the lines joined by line breaks. Past maxDescriptionLines lines, the
+// last line says how many it leaves out.
 func (d *description) String() string {
 	lines := d.lines
 	if len(lines) > maxDescriptionLines {
@@ -46,8 +47,6 @@ func (d *description) String() string {
 	return strings.Join(lines, "\n")
 }
 
-// Returns the collection of the first object, and each object's attributes,
-// after its label when there are several.
 func (s SecretObjects) description() string {
 	var d description
 	if len(s) > 0 && s[0].Collection != nil {
@@ -72,8 +71,8 @@ func (p UnlockPayload) Description() string    { return p.Objects.description() 
 func (p WritePayload) Description() string     { return p.objects().description() }
 func (p DeletePayload) Description() string    { return p.objects().description() }
 
-// Returns "" for attributes, which the summary names, and says so when it
-// searches every item.
+// Returns nothing when the search names attributes, since the summary shows
+// them. A search for every item says so.
 func (p SearchPayload) Description() string {
 	if len(p.Attributes) == 0 {
 		return "Searches every item."
@@ -101,8 +100,6 @@ func (i *GPGSignInfo) Description() string {
 	return d.String()
 }
 
-// Writes the author, the committer when it is someone else, and the staged
-// files.
 func (c SignedCommit) describe(d *description) {
 	d.field("Author", c.Author)
 	if c.Committer != c.Author {
@@ -113,13 +110,11 @@ func (c SignedCommit) describe(d *description) {
 	}
 }
 
-// Writes the tag's name and the tagger.
 func (t SignedTag) describe(d *description) {
 	d.field("Tag", string(t.Name))
 	d.field("Tagger", t.Tagger)
 }
 
-// Writes the pushee, the pusher and the ref updates.
 func (p SignedPush) describe(d *description) {
 	d.field("Pushee", string(p.Pushee))
 	d.field("Pusher", p.Pusher)

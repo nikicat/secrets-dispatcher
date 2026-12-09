@@ -147,13 +147,13 @@ func newTestHandlerWithDelay(delay time.Duration) (*Handler, *mockNotifier, *moc
 	return h, mock, approver
 }
 
-// Sends one action with the given key on the notification of the given request
+// Sends a click on the given action of the given request's notification
 // through Handler.ListenActions, and returns once it is handled.
-func runAction(h *Handler, requestID approval.RequestID, key actionKey) {
+func runAction(h *Handler, requestID approval.RequestID, a notificationAction) {
 	nID, _ := notificationOf(h, requestID)
 
 	actions := make(chan Action, 1)
-	actions <- Action{NotificationID: nID, ActionKey: key}
+	actions <- Action{NotificationID: nID, ActionKey: a.key}
 	close(actions)
 	h.ListenActions(context.Background(), actions)
 }
@@ -543,7 +543,7 @@ func TestHandler_ListenActions_Approve(t *testing.T) {
 	h, _, approver := newTestHandler()
 
 	h.RequestCreated(approval.Pending{Request: secretRequest("action-approve-1")})
-	runAction(h, "action-approve-1", actionApprove)
+	runAction(h, "action-approve-1", approveAction)
 
 	assert.Equal(t, map[approval.RequestID]approval.Decision{"action-approve-1": approval.Approval(approval.SurfaceNotification)}, approver.decided)
 }
@@ -552,7 +552,7 @@ func TestHandler_ListenActions_Deny(t *testing.T) {
 	h, _, approver := newTestHandler()
 
 	h.RequestCreated(approval.Pending{Request: secretRequest("action-deny-1")})
-	runAction(h, "action-deny-1", actionDeny)
+	runAction(h, "action-deny-1", denyAction)
 
 	assert.Equal(t, map[approval.RequestID]approval.Decision{"action-deny-1": approval.Denial(approval.SurfaceNotification)}, approver.decided)
 }
@@ -563,7 +563,7 @@ func TestHandler_ListenActions_ApproveAndAddRule(t *testing.T) {
 	req := secretRequest("action-approve-rule-1")
 	req.SenderInfo = approval.LocalSenderForTest("gh", "/usr/bin/gh")
 	h.RequestCreated(approval.Pending{Request: req})
-	runAction(h, req.ID, actionApproveAndAddRule)
+	runAction(h, req.ID, approveAndAddRuleAction)
 
 	assert.Equal(t, []ruleCall{{id: req.ID, by: approval.SurfaceNotification, d: approval.MustParseRuleDuration(2 * time.Minute)}}, approver.rules)
 }
@@ -575,7 +575,7 @@ func TestHandler_ListenActions_AddRule(t *testing.T) {
 	req.SenderInfo = approval.LocalSenderForTest("gh", "/usr/bin/gh")
 	h.RequestCreated(approval.Pending{Request: req})
 	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionCancelled})
-	runAction(h, req.ID, actionAddRule)
+	runAction(h, req.ID, addRuleAction)
 
 	assert.Equal(t, []ruleCall{{id: req.ID, d: approval.MustParseRuleDuration(2 * time.Minute)}}, approver.rules)
 }
@@ -587,7 +587,7 @@ func TestHandler_ListenActions_DefaultOpensURL(t *testing.T) {
 	h.openURL = func(u string) error { opened = u; return nil }
 
 	h.RequestCreated(approval.Pending{Request: secretRequest("action-default-1")})
-	runAction(h, "action-default-1", actionDefault)
+	runAction(h, "action-default-1", openAction)
 
 	assert.Equal(t, "http://127.0.0.1:8484/?request=action-default-1", opened)
 	assert.Empty(t, approver.decided, "default action should not decide")
@@ -603,8 +603,8 @@ func TestHandler_RefusedRequestNotifies(t *testing.T) {
 	msg := mock.onlyNotify(t)
 	assert.Equal(t, "Request refused", msg.Summary)
 	assert.Contains(t, msg.Body, "GET https://api.github.com/user")
-	assert.Equal(t, []Button{openButton}, msg.Buttons)
-	runAction(h, "refused-1", actionDefault)
+	assert.Equal(t, []Button{openAction.button()}, msg.Buttons)
+	runAction(h, "refused-1", openAction)
 	assert.Equal(t, "http://127.0.0.1:8484/?request=refused-1", opened)
 }
 
@@ -661,7 +661,7 @@ func TestHandler_ConcurrentRefusalsLeaveOne(t *testing.T) {
 func TestHandler_ListenActions_UnknownNotification(t *testing.T) {
 	h, _, approver := newTestHandler()
 
-	runAction(h, "unknown", actionApprove)
+	runAction(h, "unknown", approveAction)
 
 	assert.Empty(t, approver.decided, "should not decide an unknown notification")
 }
@@ -674,9 +674,22 @@ func TestHandler_ListenActions_ApproverError(t *testing.T) {
 	approver.err = fmt.Errorf("not found")
 
 	h.RequestCreated(approval.Pending{Request: secretRequest("err-1")})
-	runAction(h, "err-1", actionApprove)
+	runAction(h, "err-1", approveAction)
 
 	assert.Contains(t, logs.String(), "request_id=err-1")
+}
+
+// Checks that an add-rule click finding no cancelled request logs that, not a resolved request.
+func TestHandler_ListenActions_AddRuleNotFound(t *testing.T) {
+	logs := testutil.CaptureLogs(t, slog.LevelDebug)
+
+	h, _, approver := newTestHandler()
+	approver.err = approval.ErrNotFound
+	h.shown.track("gone-1", 1)
+	runAction(h, "gone-1", addRuleAction)
+
+	assert.Contains(t, logs.String(), "no cancelled request to make a rule from")
+	assert.NotContains(t, logs.String(), "already resolved")
 }
 
 func TestHandler_ReverseMapCleanup(t *testing.T) {

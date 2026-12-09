@@ -347,48 +347,36 @@
     return `${sec}s`;
   }
 
-  // Group all auto-approved history entries with matching type + invoker + items
   interface HistoryGroup {
     // Stays the same while the group gains entries, so its card keeps its state.
-    key: string;
+    key: HistoryGroupKey;
     entry: HistoryEntry;
     count: number;
   }
 
-  function autoApproveKey(e: HistoryEntry): string {
-    const type = e.request.type;
-    const invoker = e.request.requester.name;
-    const objects = secretObjects(e.request);
-    const items = objects.length
-      ? objects.map((o) => o.path).join("\0")
-      : e.request.summary;
-    return `${type}\0${invoker}\0${items}`;
+  // Identifies a Recent Activity card. It is a string so that Map.groupBy and
+  // {#each} compare it by value.
+  type HistoryGroupKey = string & { readonly __brand: "HistoryGroupKey" };
+
+  function historyGroupKey(e: HistoryEntry): HistoryGroupKey {
+    return historyGroupParts(e).join("\0") as HistoryGroupKey;
   }
 
-  let groupedHistory = $derived.by(() => {
-    const groups: HistoryGroup[] = [];
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- scratch map, local to this $derived.by
-    const keyIndex = new Map<string, number>();
-    for (const entry of history) {
-      if (entry.resolution === "auto_approved") {
-        const key = autoApproveKey(entry);
-        const idx = keyIndex.get(key);
-        if (idx !== undefined) {
-          groups[idx].count++;
-          continue;
-        }
-        keyIndex.set(key, groups.length);
-        groups.push({ key: `auto:${key}`, entry, count: 1 });
-        continue;
-      }
-      groups.push({
-        key: entry.request.id + entry.resolved_at,
-        entry,
-        count: 1,
-      });
-    }
-    return groups;
-  });
+  // Repeated auto-approvals share one card. Every other entry gets its own.
+  function historyGroupParts(e: HistoryEntry): string[] {
+    if (e.resolution !== "auto_approved") return ["entry", e.request.id];
+    const paths = secretObjects(e.request).map((o) => o.path);
+    const items = paths.length ? paths : [e.request.summary];
+    return ["auto", e.request.type, e.request.requester.name, ...items];
+  }
+
+  let groupedHistory: HistoryGroup[] = $derived(
+    Array.from(Map.groupBy(history, historyGroupKey), ([key, entries]) => ({
+      key,
+      entry: entries[0],
+      count: entries.length,
+    })),
+  );
 
   // Called after approve/deny action to refresh (WebSocket will push update, but this ensures UI sync)
   function handleAction() {

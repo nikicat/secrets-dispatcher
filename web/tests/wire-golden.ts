@@ -572,8 +572,8 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "slack.chat.postMessage",
-      "description": "channel: C1\ntext: hi",
+      "summary": "Post to C1",
+      "description": "hi",
       "data": {
         "operation": "slack.chat.postMessage",
         "shown": [
@@ -587,7 +587,11 @@ export const pendingList: PendingListResponse = {
           }
         ],
         "method": "POST",
-        "url": "https://slack.com/api/chat.postMessage"
+        "url": "https://slack.com/api/chat.postMessage",
+        "text": {
+          "summary": "Post to C1",
+          "description": "hi"
+        }
       },
       "choices": [
         {
@@ -1272,8 +1276,8 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "slack.chat.postMessage",
-      "description": "channel: C1\ntext: hi",
+      "summary": "Post to C1",
+      "description": "hi",
       "data": {
         "operation": "slack.chat.postMessage",
         "shown": [
@@ -1287,7 +1291,11 @@ export const snapshot: WSMessage = {
           }
         ],
         "method": "POST",
-        "url": "https://slack.com/api/chat.postMessage"
+        "url": "https://slack.com/api/chat.postMessage",
+        "text": {
+          "summary": "Post to C1",
+          "description": "hi"
+        }
       },
       "choices": [
         {
@@ -1998,8 +2006,8 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "slack.chat.postMessage",
-        "description": "channel: C1\ntext: hi",
+        "summary": "Post to C1",
+        "description": "hi",
         "data": {
           "operation": "slack.chat.postMessage",
           "shown": [
@@ -2013,7 +2021,11 @@ export const snapshot: WSMessage = {
             }
           ],
           "method": "POST",
-          "url": "https://slack.com/api/chat.postMessage"
+          "url": "https://slack.com/api/chat.postMessage",
+          "text": {
+            "summary": "Post to C1",
+            "description": "hi"
+          }
         },
         "choices": [
           {

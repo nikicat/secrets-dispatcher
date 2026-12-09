@@ -105,6 +105,7 @@ func goldenValues() []goldenValue {
 		approval.HTTPRequestPayload{
 			Op: "slack.chat.postMessage", Shown: approval.ShownFields{{Path: "channel", Value: []byte(`"C1"`)}, {Path: "text", Value: []byte(`"hi"`)}},
 			Method: "POST", URL: approval.HTTPURLForTest("https://slack.com/api/chat.postMessage"),
+			Text: approval.OperationText{Summary: "Post to C1", Description: "hi"},
 		},
 		approval.HTTPRequestPayload{
 			Op: "github.git.push",

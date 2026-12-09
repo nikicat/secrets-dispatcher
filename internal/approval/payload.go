@@ -35,7 +35,7 @@ type Payload interface {
 const maxSummaryRunes = 80
 
 // Returns s as one line, cut to maxSummaryRunes.
-func summaryLine(s string) string { return strs.Cut(strs.OneLine(s), maxSummaryRunes) }
+func summaryLine(s string) string { return strs.Truncate(strs.OneLine(s), maxSummaryRunes) }
 
 // Returns whether summaryLine cuts s.
 func summaryCuts(s string) bool { return utf8.RuneCountInString(strs.OneLine(s)) > maxSummaryRunes }

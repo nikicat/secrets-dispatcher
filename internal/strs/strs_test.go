@@ -9,9 +9,9 @@ import (
 
 type name string
 
-func TestCut(t *testing.T) {
-	assert.Equal(t, "héllo", Cut("héllo", 5))
-	assert.Equal(t, "hél…", Cut("héllo", 4))
+func TestTruncate(t *testing.T) {
+	assert.Equal(t, "héllo", Truncate("héllo", 5))
+	assert.Equal(t, "hél…", Truncate("héllo", 4))
 }
 
 func TestOneLine(t *testing.T) {

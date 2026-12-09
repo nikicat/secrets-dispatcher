@@ -91,8 +91,8 @@ serve:
         - name: issues.comment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{number}/comments"}
           show: [body]                     # body fields the approval shows
-          summary: "Comment on {{.owner}}/{{.repo}}#{{.number}}"  # Go text/template on the path's parameters
-          description: "{{cut 200 .body}}" # and the shown fields; cut N keeps N characters
+          summary: "Comment on {{.owner}}/{{.repo}}#{{.number}}"  # Go text/template over the path's parameters and shown fields
+          description: "{{.body}}"
         - name: issues.addComment          # one root field of a GraphQL document
           request: {host: api.github.com, graphql: {mutation: addComment}}
           show: [input.body]               # read from the field's arguments

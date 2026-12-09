@@ -8,8 +8,9 @@ import (
 	"unicode/utf8"
 )
 
-// Returns s cut to n characters, the last of them an ellipsis when it is cut.
-func Cut(s string, n int) string {
+// Returns s truncated to at most n characters. A truncated s ends in an
+// ellipsis, which counts toward n. Panics when n < 1 and s is longer than n.
+func Truncate(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}

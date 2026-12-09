@@ -18,9 +18,8 @@ type textTemplate struct {
 	tmpl *template.Template
 }
 
-// What a text template may call besides the builtins: cut N s keeps s's first
-// N characters.
-var textFuncs = template.FuncMap{"cut": func(n int, s string) string { return strs.Cut(s, n) }}
+// Functions a text template may call besides the builtins; cut N s is strs.Truncate(s, N).
+var textFuncs = template.FuncMap{"cut": func(n int, s string) string { return strs.Truncate(s, n) }}
 
 func (t textTemplate) IsZero() bool                 { return t.text == "" }
 func (t textTemplate) MarshalText() ([]byte, error) { return []byte(t.text), nil }

@@ -18,7 +18,7 @@ const (
 type description struct{ lines []string }
 
 func (d *description) line(text string) {
-	d.lines = append(d.lines, strs.Cut(text, maxDescriptionLineRunes))
+	d.lines = append(d.lines, strs.Truncate(text, maxDescriptionLineRunes))
 }
 
 func (d *description) field(label, value string) {

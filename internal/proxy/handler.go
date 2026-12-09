@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -74,11 +75,15 @@ type caller struct {
 	rec    *logging.Call
 }
 
-// Returns the caller of the given message, whose call rec records.
-func (h *handler) caller(rec *logging.Call, msg dbus.Message) caller {
+// Returns the caller of the given message, and starts the record of its call
+// of the given method with the given arguments.
+func (h *handler) startCall(msg dbus.Message, method string, args ...slog.Attr) caller {
 	name := senderOf(msg)
-	return caller{h: h, name: name, sender: h.resolver.Resolve(name), rec: rec}
+	return caller{h: h, name: name, sender: h.resolver.Resolve(name), rec: h.logger.Call(method, args...)}
 }
+
+// Ends the call's record with the error that the call replies with.
+func (c caller) end(reply *dbus.Error) { c.rec.End(reply) }
 
 // Returns the sessions that the caller opened.
 func (c caller) sessions() ClientSessions { return c.h.sessions.Of(c.name) }
@@ -177,7 +182,8 @@ func (c caller) called(set pathSet[secretPath], msg dbus.Message) (approval.Secr
 }
 
 // Lets the call's sender make the given request, which reveals no secret,
-// without a prompt (ADR 0018), as approval.Manager.Passthrough does. Returns the context of the upstream call
+// without a prompt (ADR 0018), as approval.Manager.Passthrough does, and adds
+// the request to the call's record. Returns the context of the upstream call
 // that the request is for. Errors with AccessDenied when a deny or ignore rule
 // matches.
 func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, *dbus.Error) {
@@ -194,14 +200,22 @@ func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, *db
 // client disconnects, and that cancels the request.
 type approvalCaller struct {
 	caller
-	ctx context.Context
+	ctx     context.Context
+	release func()
 }
 
-// Returns the approval caller of the given message, whose call rec records, and
-// the function that ends its context once the call is served.
-func (h *handler) startApprovalCaller(rec *logging.Call, msg dbus.Message) (approvalCaller, func()) {
-	ctx, release := h.tracker.contextForSender(context.Background(), senderOf(msg))
-	return approvalCaller{caller: h.caller(rec, msg), ctx: ctx}, release
+// Returns the approval caller of the given message, and starts its call as
+// startCall does.
+func (h *handler) startApprovalCall(msg dbus.Message, method string, args ...slog.Attr) approvalCaller {
+	c := h.startCall(msg, method, args...)
+	ctx, release := h.tracker.contextForSender(context.Background(), c.name)
+	return approvalCaller{caller: c, ctx: ctx, release: release}
+}
+
+// Ends the caller's context, then the call's record as caller.end does.
+func (c approvalCaller) end(reply *dbus.Error) {
+	c.release()
+	c.caller.end(reply)
 }
 
 // Requires the call's sender to get the user's approval of the given request,

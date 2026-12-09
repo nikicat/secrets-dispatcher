@@ -136,13 +136,13 @@ button:disabled {
   margin: 0 0 8px 0;
 }
 
-/* A preformatted block, such as a commit body or YAML to copy. */
 .disclosure > summary {
   font-size: 12px;
   color: var(--color-primary);
   cursor: pointer;
 }
 
+/* A preformatted block, such as a commit body or YAML to copy. */
 .text-block {
   margin-top: 8px;
   padding: 8px 12px;

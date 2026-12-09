@@ -78,8 +78,8 @@
 <li class="history-entry">
   <div class="history-entry-header">
     <div class="history-entry-badges">
-      <span class="history-type history-type--{entry.request.type}">
-        {typeLabel(entry.request.type)}
+      <span class="history-type history-type--{request.type}">
+        {typeLabel(request.type)}
       </span>
       <span class="history-resolution {resolutionClasses[entry.resolution]}"
         >{entry.resolution}</span
@@ -87,8 +87,8 @@
       {#if count > 1}
         <span class="history-count">&times;{count}</span>
       {/if}
-      <span class="history-request-id" title={entry.request.id}
-        >{entry.request.id.slice(0, 8)}</span
+      <span class="history-request-id" title={request.id}
+        >{request.id.slice(0, 8)}</span
       >
     </div>
     <button class="history-time clickable" onclick={toggleTimeFormat}
@@ -96,10 +96,10 @@
     >
   </div>
   <div class="history-entry-details">
-    <span class="history-items">{entry.request.summary}</span>
+    <span class="history-items">{request.summary}</span>
     <ProcessChain
-      chain={entry.request.requester.process_chain ?? []}
-      fallbackText={requesterText(entry.request.requester)}
+      chain={request.requester.process_chain ?? []}
+      fallbackText={requesterText(request.requester)}
     />
   </div>
   <PropsTable {rows} />
@@ -126,9 +126,7 @@
     {/if}
   </details>
   {#if entry.resolution === "cancelled" && autoApproveRule(request)}
-    <button
-      class="btn-auto-approve"
-      onclick={() => onAutoApprove(entry.request.id)}
+    <button class="btn-auto-approve" onclick={() => onAutoApprove(request.id)}
       >{hasMatchingRule
         ? "Reset auto-approve timer"
         : "Auto-approve similar"}</button

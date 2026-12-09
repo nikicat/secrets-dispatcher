@@ -49,7 +49,7 @@ type RemoteURL string
 type SignedPayload interface {
 	Kind() GPGSignKind
 	// Returns the first line of the message, which git calls the subject. A
-	// push certificate's is its first ref update.
+	// push certificate's names the refs it updates.
 	Subject() string
 	toWire(*gpgSignInfoWire)
 	// Writes the lines of the request's description that the object's kind
@@ -96,7 +96,16 @@ func (SignedPush) Kind() GPGSignKind   { return GPGSignPush }
 
 func (c SignedCommit) Subject() string { return firstLine(c.Message) }
 func (t SignedTag) Subject() string    { return firstLine(t.Message) }
-func (p SignedPush) Subject() string   { return firstLine(p.RefUpdates) }
+
+func (p SignedPush) Subject() string {
+	var refs []string
+	for update := range strings.Lines(p.RefUpdates) {
+		if fields := strings.Fields(update); len(fields) > 0 {
+			refs = append(refs, fields[len(fields)-1])
+		}
+	}
+	return strings.Join(refs, ", ")
+}
 
 func firstLine(text string) string {
 	line, _, _ := strings.Cut(text, "\n")

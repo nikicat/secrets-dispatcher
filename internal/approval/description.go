@@ -89,7 +89,7 @@ func (p SSHSignPayload) Description() string {
 	return d.String()
 }
 
-// Returns the whole subject when the summary cuts it.
+// Returns the signed object's description, led by the whole subject when the summary cuts it.
 func (i *GPGSignInfo) Description() string {
 	var d description
 	if subject := i.signed.Subject(); subject != "" && summaryCuts(i.summaryText()) {

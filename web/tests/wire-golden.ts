@@ -521,8 +521,8 @@ export const pendingList: PendingListResponse = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "repo: 0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955b…",
-      "description": "0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\nPushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+      "summary": "repo: refs/heads/main",
+      "description": "Pushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
       "data": {
         "repo_name": "repo",
         "kind": "push",
@@ -1225,8 +1225,8 @@ export const snapshot: WSMessage = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "repo: 0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955b…",
-      "description": "0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\nPushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+      "summary": "repo: refs/heads/main",
+      "description": "Pushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
       "data": {
         "repo_name": "repo",
         "kind": "push",
@@ -1952,8 +1952,8 @@ export const snapshot: WSMessage = {
           "name": "laptop",
           "connection_pid": 7
         },
-        "summary": "repo: 0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955b…",
-        "description": "0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\nPushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
+        "summary": "repo: refs/heads/main",
+        "description": "Pushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
         "data": {
           "repo_name": "repo",
           "kind": "push",

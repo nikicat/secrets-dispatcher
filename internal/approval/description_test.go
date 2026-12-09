@@ -115,6 +115,15 @@ func TestDescription(t *testing.T) {
 			payload: signInfoForDescription(t, "certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n0 1 refs/heads/main\n"),
 			want:    "Pushee: https://x/r.git\nPusher: Alice <a@x>\n0 1 refs/heads/main",
 		},
+		{
+			name: "a push certificate whose ref updates hold whole hashes",
+			payload: signInfoForDescription(t, "certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n"+
+				strings.Repeat("0", 40)+" "+strings.Repeat("a", 40)+" refs/heads/main\n"+
+				strings.Repeat("b", 40)+" "+strings.Repeat("c", 40)+" refs/tags/v1\n"),
+			want: "Pushee: https://x/r.git\nPusher: Alice <a@x>\n" +
+				strings.Repeat("0", 40) + " " + strings.Repeat("a", 40) + " refs/heads/main\n" +
+				strings.Repeat("b", 40) + " " + strings.Repeat("c", 40) + " refs/tags/v1",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

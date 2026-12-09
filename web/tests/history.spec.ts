@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   historyEntry,
   pendingRequest,
@@ -12,6 +12,18 @@ import type { HistoryEntry } from "../src/lib/types.ts";
 // These tests verify the history feature of the WebUI.
 
 let backend: TestBackend;
+
+const appService = { invoker: { name: "app.service", pid: 1000 } };
+
+const appAutoApproved = (id: string) =>
+  historyEntry("auto_approved", { id, requester: appService });
+
+// Opens the only history item's details and returns them.
+async function openDetails(page: Page) {
+  const details = page.locator(".history-details");
+  await details.getByText("Details", { exact: true }).click();
+  return details;
+}
 
 test.beforeAll(async () => {
   backend = await startTestBackend();
@@ -144,18 +156,9 @@ test.describe("Auto-Approved History Collapsing", () => {
     page,
   }) => {
     await backend.openWithHistory(page, [
-      historyEntry("auto_approved", {
-        id: "aa-1",
-        requester: { invoker: { name: "app.service", pid: 1000 } },
-      }),
-      historyEntry("auto_approved", {
-        id: "aa-2",
-        requester: { invoker: { name: "app.service", pid: 1000 } },
-      }),
-      historyEntry("auto_approved", {
-        id: "aa-3",
-        requester: { invoker: { name: "app.service", pid: 1000 } },
-      }),
+      appAutoApproved("aa-1"),
+      appAutoApproved("aa-2"),
+      appAutoApproved("aa-3"),
     ]);
 
     await expect(page.getByText("Recent Activity (3)")).toBeVisible();
@@ -186,18 +189,9 @@ test.describe("Auto-Approved History Collapsing", () => {
     page,
   }) => {
     await backend.openWithHistory(page, [
-      historyEntry("auto_approved", {
-        id: "aa-1",
-        requester: { invoker: { name: "app.service", pid: 1000 } },
-      }),
-      historyEntry("approved", {
-        id: "manual-1",
-        requester: { invoker: { name: "app.service", pid: 1000 } },
-      }),
-      historyEntry("auto_approved", {
-        id: "aa-2",
-        requester: { invoker: { name: "app.service", pid: 1000 } },
-      }),
+      appAutoApproved("aa-1"),
+      historyEntry("approved", { id: "manual-1", requester: appService }),
+      appAutoApproved("aa-2"),
     ]);
 
     await expect(page.getByText("Recent Activity (3)")).toBeVisible();
@@ -210,17 +204,11 @@ test.describe("Auto-Approved History Collapsing", () => {
     page,
   }) => {
     const sendToPage = await backend.openWithHistory(page, [
-      historyEntry("auto_approved", {
-        id: "aa-1",
-        requester: { invoker: { name: "app.service", pid: 1000 } },
-      }),
+      appAutoApproved("aa-1"),
     ]);
     sendToPage({
       type: "history_entry",
-      history_entry: historyEntry("auto_approved", {
-        id: "aa-2",
-        requester: { invoker: { name: "app.service", pid: 1000 } },
-      }),
+      history_entry: appAutoApproved("aa-2"),
     });
 
     // Wait for the second entry to arrive and group
@@ -252,7 +240,7 @@ test("a refused HTTP request shows what to declare", async ({ page }) => {
   ]);
 
   await expect(page.locator(".history-resolution")).toHaveText("refused");
-  await page.getByText("Details", { exact: true }).click();
+  await openDetails(page);
   await expect(page.getByText("Declare the operation")).toBeVisible();
   await expect(page.getByText("Under serve.http_apis")).toContainText("github");
   const yaml = page.locator(".draft-yaml");
@@ -282,9 +270,8 @@ test("a history item opens to its details", async ({ page }) => {
     },
   ]);
 
-  const details = page.locator(".history-details");
-  await expect(details.getByText("deny-comments")).not.toBeVisible();
-  await details.getByText("Details", { exact: true }).click();
+  await expect(page.getByText("deny-comments")).not.toBeVisible();
+  const details = await openDetails(page);
   await expect(details.getByText("deny-comments")).toBeVisible();
   await expect(details.getByRole("row", { name: /^resolved / })).toBeVisible();
   await expect(
@@ -292,4 +279,36 @@ test("a history item opens to its details", async ({ page }) => {
       "POST https://api.github.com/repos/alice/x/issues/1/comments",
     ),
   ).toBeVisible();
+});
+
+test.describe("open details survive updates", () => {
+  test("a request that arrives", async ({ page }) => {
+    const sendToPage = await backend.openWithHistory(page, [
+      historyEntry("denied", { id: "denied-1" }),
+    ]);
+    const details = await openDetails(page);
+
+    sendToPage({
+      type: "request_created",
+      request: pendingRequest({ id: "pending-1" }),
+    });
+
+    await expect(page.getByText("Pending Requests (1)")).toBeVisible();
+    await expect(details).toHaveAttribute("open");
+  });
+
+  test("an entry that joins its group", async ({ page }) => {
+    const sendToPage = await backend.openWithHistory(page, [
+      appAutoApproved("aa-1"),
+    ]);
+    const details = await openDetails(page);
+
+    sendToPage({
+      type: "history_entry",
+      history_entry: appAutoApproved("aa-2"),
+    });
+
+    await expect(page.locator(".history-count")).toHaveText("×2");
+    await expect(details).toHaveAttribute("open");
+  });
 });

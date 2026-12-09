@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api]
+tags: [api, refactor]
 ---
 # The API server learns its runtime directory only from ServeAPISocket
 

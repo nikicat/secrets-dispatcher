@@ -1,7 +1,7 @@
 ---
 status: blocked
 deps: [Trx09c, Tas7v7, T4t9bx, Tp1v4a, Tf7z8v]
-tags: [e2e]
+tags: [e2e, refactor]
 ---
 # The demo's locator and pointer helpers still have open smells
 

@@ -141,6 +141,7 @@ func TestGitHubPreset(t *testing.T) {
 	for _, tc := range []presetCase{
 		{op: "github.users.getAuthenticated", method: "GET", url: "https://api.github.com/user", auth: tokenAuth},
 		{op: "github.pulls.listFiles", method: "GET", url: "https://api.github.com/repos/alice/app/pulls/7/files", auth: tokenAuth},
+		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...dev", auth: tokenAuth},
 		{op: "github.actions.downloadJobLogsForWorkflowRun", method: "GET", url: "https://api.github.com/repos/alice/app/actions/jobs/9/logs", auth: tokenAuth},
 		{op: "github.search.issuesAndPullRequests", method: "GET", url: "https://api.github.com/search/issues?q=bug", auth: tokenAuth},
 		{op: "github.graphql.query", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `{ viewer { login } }`), contentType: "application/json", auth: tokenAuth},
@@ -160,10 +161,12 @@ func TestGitHubPreset(t *testing.T) {
 	}
 }
 
-// Returns the operations of the API under the "# Reads" comment of the Slack
-// preset, up to the next comment.
-func slackReads(t *testing.T, api *API) []string {
+// Returns the operations of the preset's API under its "# Reads" comment, up to
+// the next comment.
+func presetReads(t *testing.T, name string) []string {
 	t.Helper()
+	cfg, _ := loadPreset(t, name)
+	api := &API{APIConfig: cfg}
 	var preset struct {
 		Serve struct {
 			APIs []struct {
@@ -171,7 +174,7 @@ func slackReads(t *testing.T, api *API) []string {
 			} `yaml:"http_apis"`
 		} `yaml:"serve"`
 	}
-	require.NoError(t, yaml.Unmarshal(readPreset(t, "slack"), &preset))
+	require.NoError(t, yaml.Unmarshal(readPreset(t, name), &preset))
 	var reads []string
 	inReads := false
 	for _, n := range preset.Serve.APIs[0].Operations {
@@ -184,22 +187,35 @@ func slackReads(t *testing.T, api *API) []string {
 			reads = append(reads, string(api.operation(op.Name)))
 		}
 	}
+	require.NotEmpty(t, reads)
 	return reads
+}
+
+func ruleNamed(t *testing.T, rules []approval.ConfigRule, name approval.RuleLabel) approval.ConfigRule {
+	t.Helper()
+	i := slices.IndexFunc(rules, func(r approval.ConfigRule) bool { return r.Name == name })
+	require.GreaterOrEqual(t, i, 0, "rule %s", name)
+	return rules[i]
 }
 
 // Every read that the Slack preset declares is in its rule slack-reads, and
 // nothing else is.
 func TestSlackReadsAreApproved(t *testing.T) {
-	api, rules := loadPreset(t, "slack")
-	i := slices.IndexFunc(rules, func(r approval.ConfigRule) bool { return r.Name == "slack-reads" })
-	require.GreaterOrEqual(t, i, 0, "rule slack-reads")
+	_, rules := loadPreset(t, "slack")
 	var approved []string
-	for _, g := range rules[i].Operation {
+	for _, g := range ruleNamed(t, rules, "slack-reads").Operation {
 		approved = append(approved, g.String())
 	}
-	declared := slackReads(t, &API{APIConfig: api})
-	require.NotEmpty(t, declared)
-	assert.ElementsMatch(t, declared, approved)
+	assert.ElementsMatch(t, presetReads(t, "slack"), approved)
+}
+
+// Every read that the GitHub preset declares matches its rule github-reads.
+func TestGitHubReadsAreApproved(t *testing.T) {
+	_, rules := loadPreset(t, "github")
+	approved := ruleNamed(t, rules, "github-reads").Operation
+	for _, op := range presetReads(t, "github") {
+		assert.True(t, approved.Matches(op), op)
+	}
 }
 
 // Sends Slack API requests through the Slack preset and checks which operation

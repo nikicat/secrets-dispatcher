@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web]
+tags: [web, refactor]
 ---
 # RequestCard's onAction is a no-op
 

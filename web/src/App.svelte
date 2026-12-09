@@ -347,40 +347,42 @@
     return `${sec}s`;
   }
 
-  // Group all auto-approved history entries with matching type + invoker + items
   interface HistoryGroup {
+    // Stays the same while the group gains entries, so its card keeps its state.
+    key: HistoryGroupKey;
     entry: HistoryEntry;
     count: number;
   }
 
-  function autoApproveKey(e: HistoryEntry): string {
-    const type = e.request.type;
-    const invoker = e.request.requester.name;
-    const objects = secretObjects(e.request);
-    const items = objects.length
-      ? objects.map((o) => o.path).join("\0")
-      : e.request.summary;
-    return `${type}\0${invoker}\0${items}`;
+  // Identifies a Recent Activity card. It is a string so that Map.groupBy and
+  // {#each} compare it by value.
+  type HistoryGroupKey = string & { readonly __brand: "HistoryGroupKey" };
+
+  function historyGroupKey(e: HistoryEntry): HistoryGroupKey {
+    return historyGroupParts(e).join("\0") as HistoryGroupKey;
   }
 
-  let groupedHistory = $derived.by(() => {
-    const groups: HistoryGroup[] = [];
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- scratch map, local to this $derived.by
-    const keyIndex = new Map<string, number>();
-    for (const entry of history) {
-      if (entry.resolution === "auto_approved") {
-        const key = autoApproveKey(entry);
-        const idx = keyIndex.get(key);
-        if (idx !== undefined) {
-          groups[idx].count++;
-          continue;
-        }
-        keyIndex.set(key, groups.length);
-      }
-      groups.push({ entry, count: 1 });
-    }
-    return groups;
-  });
+  // Repeated auto-approvals share one card. Every other entry gets its own.
+  function historyGroupParts(e: HistoryEntry): string[] {
+    if (e.resolution !== "auto_approved") return ["entry", e.request.id];
+    const paths = secretObjects(e.request).map((o) => o.path);
+    const items = paths.length ? paths : [e.request.summary];
+    return ["auto", e.request.type, e.request.requester.name, ...items];
+  }
+
+  let pendingNewestFirst = $derived(
+    requests.toSorted(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+    ),
+  );
+
+  let groupedHistory: HistoryGroup[] = $derived(
+    Array.from(Map.groupBy(history, historyGroupKey), ([key, entries]) => ({
+      key,
+      entry: entries[0],
+      count: entries.length,
+    })),
+  );
 
   // Called after approve/deny action to refresh (WebSocket will push update, but this ensures UI sync)
   function handleAction() {
@@ -706,51 +708,23 @@
             <p>Request not found</p>
           </div>
         {/if}
-      {:else if requests.length === 0}
-        <div class="empty-state">
-          <p>No pending requests</p>
-        </div>
-        <!-- Show history section below empty state -->
-        {#if history.length > 0}
-          <section class="history-section">
-            <button class="history-toggle" onclick={toggleHistory}>
-              <h2>Recent Activity ({history.length})</h2>
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                class:rotated={!historyOpen}
-              >
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
-            {#if historyOpen}
-              <ul class="history-list">
-                {#each groupedHistory as group (group.entry.request.id + group.entry.resolved_at)}
-                  {@render historyCard(group.entry, group.count)}
-                {/each}
-              </ul>
-            {/if}
+      {:else}
+        {#if requests.length === 0}
+          <div class="empty-state">
+            <p>No pending requests</p>
+          </div>
+        {:else}
+          <section>
+            <h2>Pending Requests ({requests.length})</h2>
+            {#each pendingNewestFirst as request (request.id)}
+              <RequestCard
+                {request}
+                onAction={handleAction}
+                {autoApproveDurationSeconds}
+              />
+            {/each}
           </section>
         {/if}
-      {:else}
-        <section>
-          <h2>Pending Requests ({requests.length})</h2>
-          {#each [...requests].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) as request (request.id)}
-            <RequestCard
-              {request}
-              onAction={handleAction}
-              {autoApproveDurationSeconds}
-            />
-          {/each}
-        </section>
-        <!-- Show history section below pending requests -->
         {#if history.length > 0}
           <section class="history-section">
             <button class="history-toggle" onclick={toggleHistory}>
@@ -772,7 +746,7 @@
             </button>
             {#if historyOpen}
               <ul class="history-list">
-                {#each groupedHistory as group (group.entry.request.id + group.entry.resolved_at)}
+                {#each groupedHistory as group (group.key)}
                   {@render historyCard(group.entry, group.count)}
                 {/each}
               </ul>

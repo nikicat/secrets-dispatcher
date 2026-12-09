@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo, docs]
+tags: [e2e, demo, docs, refactor]
 ---
 # The demo's logout comment restates the menu path
 

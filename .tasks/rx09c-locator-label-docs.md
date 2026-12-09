@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo]
+tags: [e2e, demo, refactor]
 ---
 # The demo locator's "label" means two things
 

@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo]
+tags: [e2e, demo, refactor]
 ---
 # qmpinput.py maps pixels inline and dispatches on raw command strings
 

@@ -59,12 +59,11 @@ type burstRule struct {
 	expiresAt time.Time
 }
 
-// The name that logs, errors and History give the rule that decided a request:
-// a config rule's name, or the ID of a rule that an approval made. Names may
+// A config rule's name, or the ID of a rule that an approval made. Names may
 // repeat.
 type RuleLabel string
 
-// The rule that decided a request, with its label.
+// The rule that decided a request.
 type RuleMatch struct {
 	Rule
 	Label RuleLabel

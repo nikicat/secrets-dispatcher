@@ -180,13 +180,6 @@
     border-bottom: 1px solid var(--color-border);
   }
 
-  .search-criteria h4 {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--color-text-muted);
-    margin: 0 0 8px 0;
-  }
-
   .no-criteria {
     font-size: 13px;
     color: var(--color-text-muted);
@@ -198,6 +191,7 @@
     margin-bottom: 16px;
   }
 
+  .search-criteria h4,
   .items h4 {
     font-size: 13px;
     font-weight: 600;

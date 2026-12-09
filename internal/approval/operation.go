@@ -77,6 +77,9 @@ type Param struct {
 	Values []string  `json:"values"`
 }
 
+// Returns the values as text, joined by ", ".
+func (p Param) Text() string { return strings.Join(p.Values, ", ") }
+
 // The parameters of a request's operation, in the order the operation lists
 // them.
 type Params []Param

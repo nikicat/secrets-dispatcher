@@ -162,7 +162,7 @@ func TestOperationRender(t *testing.T) {
 `)
 	invs, err := run(t, ops, "PATCH", "https://api.github.com/repos/alice/app/pulls/7", "application/json", `{"body":"long body","input":{"state":"closed"}}`)
 	require.NoError(t, err)
-	text, err := invs[0].op.render(invs[0].params, invs[0].shown)
+	text, err := invs[0].text()
 	require.NoError(t, err)
 	assert.Equal(t, approval.OperationText{Summary: "Edit PR app#7\n", Description: "State: closed\nlong…"}, text)
 	assert.Equal(t, "Edit PR app#7", approval.HTTPRequestPayload{Text: text}.Summary())

@@ -74,23 +74,25 @@ func (o Operation) textData(value string) textData {
 
 // Errors when a template reads a name that the operation does not declare.
 func (o Operation) checkText() error {
-	_, err := o.text(nil, nil, o.textData("x"))
+	_, err := o.text(o.textData("x"))
 	return err
 }
 
-// Returns what the operation's templates make of the parameters and shown
-// fields.
-func (o Operation) render(params approval.Params, shown approval.ShownFields) (approval.OperationText, error) {
-	return o.text(params, shown, o.textData(""))
-}
-
-func (o Operation) text(params approval.Params, shown approval.ShownFields, d textData) (approval.OperationText, error) {
-	for _, p := range params {
-		d.set(string(p.Name), strings.Join(p.Values, ", "))
+// Returns what the operation's templates make of the invocation's parameters
+// and shown fields.
+func (inv invocation) text() (approval.OperationText, error) {
+	d := inv.op.textData("")
+	for _, p := range inv.params {
+		d.set(string(p.Name), p.Text())
 	}
-	for _, f := range shown {
+	for _, f := range inv.shown {
 		d.set(string(f.Path), f.Text())
 	}
+	return inv.op.text(d)
+}
+
+// Returns what the operation's templates make of d.
+func (o Operation) text(d textData) (approval.OperationText, error) {
 	summary, err := o.Summary.render(d)
 	if err != nil {
 		return approval.OperationText{}, err

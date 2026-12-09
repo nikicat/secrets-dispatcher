@@ -18,7 +18,7 @@ type textTemplate struct {
 	tmpl *template.Template
 }
 
-// Functions a text template may call besides the builtins; cut N s is strs.Truncate(s, N).
+// Functions a text template may call besides the builtins. cut N s returns strs.Truncate(s, N).
 var textFuncs = template.FuncMap{"cut": func(n int, s string) string { return strs.Truncate(s, n) }}
 
 func (t textTemplate) IsZero() bool                 { return t.text == "" }

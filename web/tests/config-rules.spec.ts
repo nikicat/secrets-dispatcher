@@ -92,6 +92,17 @@ test.describe("Config Rules", () => {
     await expect(badge("Deny everyone")).toHaveClass(/rule-action--deny/);
   });
 
+  test("two rules that share a name both show", async ({ page }) => {
+    await openConfigRules(page, {
+      config_rules: [
+        { name: "kubelogin", action: "approve", client: "local" },
+        { name: "kubelogin", action: "deny", client: "local" },
+      ],
+    });
+
+    await expect(page.locator(".rule-entry")).toHaveCount(2);
+  });
+
   test("config rules section hidden when no rules", async ({ page }) => {
     await backend.openWith(page, {
       rewrite: (s) => ({

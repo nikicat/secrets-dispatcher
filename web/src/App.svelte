@@ -801,7 +801,7 @@
           </button>
           {#if configRulesOpen}
             <ul class="rules-list">
-              {#each configRules as rule, i (rule.name ?? i)}
+              {#each configRules as rule, i (i)}
                 <li class="rule-entry">
                   <div class="rule-header">
                     <span class="history-type rule-action--{rule.action}">

@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Checks that approving a gpg_sign request with a rule approves it with
-// gpg's result, failure included, and records a rule only for a signature.
+// Checks that ApproveAndAddRule on a gpg_sign request approves it with gpg's
+// result, failure included, and adds a rule only for a signature.
 func TestResolverApproveAndAddRule_GPGSign(t *testing.T) {
 	local := approval.LocalSenderForTest("git", "/usr/bin/git")
 	tests := []struct {

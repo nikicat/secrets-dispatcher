@@ -261,8 +261,7 @@ func TestWSHandler_BroadcastClient(t *testing.T) {
 	assert.Equal(t, approval.ClientName("new-client"), msg.Client.Name)
 }
 
-// Returns a request from invoker gh to read one secret in the default
-// collection, for the temporary rule tests to build rules from.
+// Returns a request from invoker gh to read one secret in the default collection.
 func ghSecretRequest() *approval.Request {
 	return &approval.Request{
 		Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{approval.ItemInCollectionForTest("default", "i1")}},

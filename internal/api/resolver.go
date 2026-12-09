@@ -41,9 +41,8 @@ func (r *Resolver) Decide(id approval.RequestID, d approval.Decision) error {
 	return r.Manager.Decide(id, d)
 }
 
-// Adds a temporary rule made from the cancelled request with the given ID,
-// for ttl, as approval.Manager.AddRuleFromCancelled does, with the same
-// errors. Only a cancelled request earns a rule this way (ADR 0004).
+// Adds a temporary rule made from the cancelled request, as
+// approval.Manager.AddRuleFromCancelled does, errors included.
 func (r *Resolver) AddRuleFromCancelled(requestID approval.RequestID, ttl time.Duration) error {
 	return r.Manager.AddRuleFromCancelled(requestID, ttl)
 }

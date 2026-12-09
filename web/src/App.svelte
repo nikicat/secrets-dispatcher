@@ -407,6 +407,32 @@
   });
 </script>
 
+<!-- A collapsible section's header: its title and a chevron that turns when it is closed. -->
+{#snippet sectionToggle(
+  title: string,
+  count: number,
+  open: boolean,
+  toggle: () => void,
+)}
+  <button class="history-toggle" onclick={toggle}>
+    <h2>{title} ({count})</h2>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class:rotated={!open}
+    >
+      <polyline points="6 9 12 15 18 9"></polyline>
+    </svg>
+  </button>
+{/snippet}
+
 <!-- A rule's action and operations. -->
 {#snippet ruleBadge(rule: Rule)}
   <span class="history-type rule-action--{rule.action}">
@@ -725,23 +751,12 @@
         {/if}
         {#if history.length > 0}
           <section class="history-section">
-            <button class="history-toggle" onclick={toggleHistory}>
-              <h2>Recent Activity ({history.length})</h2>
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                class:rotated={!historyOpen}
-              >
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
+            {@render sectionToggle(
+              "Recent Activity",
+              history.length,
+              historyOpen,
+              toggleHistory,
+            )}
             {#if historyOpen}
               <ul class="history-list">
                 {#each groupedHistory as group (group.key)}
@@ -755,23 +770,12 @@
 
       {#if authState === "authenticated" && !loading && !focusRequestId && configRules.length > 0}
         <section class="config-rules-section">
-          <button class="history-toggle" onclick={toggleConfigRules}>
-            <h2>Config Rules ({configRules.length})</h2>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class:rotated={!configRulesOpen}
-            >
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </button>
+          {@render sectionToggle(
+            "Config Rules",
+            configRules.length,
+            configRulesOpen,
+            toggleConfigRules,
+          )}
           {#if configRulesOpen}
             <ul class="rules-list">
               {#each configRules as rule}

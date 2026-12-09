@@ -1,5 +1,6 @@
 import type {
   GPGSignInfo,
+  HTTPRequestPayload,
   MadeRule,
   RequestRecord,
   Rule,
@@ -70,13 +71,28 @@ export function secretObjects(request: RequestRecord): SecretObject[] {
   }
 }
 
+// Shows a parameter's several values in one table cell.
+function listed(values: string[]): string {
+  return values.join(", ");
+}
+
 // Returns the parameters that a rule matches, as rows of a PropsTable. The
 // rule's badge shows its operations.
 export function ruleParams(rule: Rule): Rows {
   const rows: Rows = {};
   for (const [name, globs] of Object.entries(rule.params ?? {})) {
-    rows[name] = globs.join(", ");
+    rows[name] = listed(globs);
   }
+  return rows;
+}
+
+// Returns an HTTP request's operation, parameters and request line as rows.
+export function httpRequestRows(data: HTTPRequestPayload): Rows {
+  const rows: Rows = { operation: data.operation };
+  for (const p of data.params ?? []) {
+    rows[p.name] = listed(p.values);
+  }
+  rows.request = `${data.method} ${data.url}`;
   return rows;
 }
 

@@ -1,6 +1,12 @@
 <script lang="ts">
   import type { RequestRecord } from "./types";
-  import { secretObjects, secretsHeadings, signerLabels } from "./payload";
+  import {
+    httpRequestRows,
+    secretObjects,
+    secretsHeadings,
+    signerLabels,
+  } from "./payload";
+  import PropsTable from "./PropsTable.svelte";
 
   let { request }: { request: RequestRecord } = $props();
 
@@ -22,24 +28,11 @@
   }
 </script>
 
-{#snippet attributesTable(attributes: Record<string, string>)}
-  <table class="attributes-table">
-    <tbody>
-      {#each Object.entries(attributes) as [key, value]}
-        <tr>
-          <td class="attr-key">{key}</td>
-          <td class="attr-value">{value}</td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-{/snippet}
-
 {#if request.type === "search"}
   <div class="search-criteria">
     <h4>Search Criteria</h4>
     {#if Object.keys(request.data.attributes ?? {}).length > 0}
-      {@render attributesTable(request.data.attributes ?? {})}
+      <PropsTable rows={request.data.attributes ?? {}} />
     {:else}
       <p class="no-criteria">No search criteria specified</p>
     {/if}
@@ -115,13 +108,7 @@
 {:else if request.type === "http_request"}
   <div class="items">
     <h4>Operation</h4>
-    {@render attributesTable({
-      operation: request.data.operation,
-      ...Object.fromEntries(
-        (request.data.params ?? []).map((p) => [p.name, p.values.join(", ")]),
-      ),
-      request: `${request.data.method} ${request.data.url}`,
-    })}
+    <PropsTable rows={httpRequestRows(request.data)} />
     {#each request.data.shown ?? [] as field}
       <h4>{field.path}</h4>
       <pre class="text-block">{JSON.stringify(field.value, null, 2)}</pre>
@@ -130,11 +117,13 @@
 {:else if request.type === "ssh_sign"}
   <div class="items">
     <h4>Key to Sign With</h4>
-    {@render attributesTable({
-      key: request.data.comment || request.data.fingerprint,
-      fingerprint: request.data.fingerprint,
-      ...(request.data.destination ? { host: request.data.destination } : {}),
-    })}
+    <PropsTable
+      rows={{
+        key: request.data.comment || request.data.fingerprint,
+        fingerprint: request.data.fingerprint,
+        host: request.data.destination,
+      }}
+    />
   </div>
 {:else}
   <div class="items">
@@ -183,7 +172,7 @@
           </button>
         </div>
         {#if item.attributes && Object.keys(item.attributes).length > 0}
-          {@render attributesTable(item.attributes)}
+          <PropsTable rows={item.attributes} />
         {/if}
       </div>
     {/each}
@@ -264,31 +253,6 @@
     background-color: var(--color-surface);
     color: var(--color-text);
     border-color: var(--color-text-muted);
-  }
-
-  .attributes-table {
-    width: 100%;
-    font-size: 12px;
-    border-collapse: collapse;
-  }
-
-  .attributes-table tr {
-    border-top: 1px solid var(--color-border);
-  }
-
-  .attributes-table td {
-    padding: 4px 0;
-  }
-
-  .attr-key {
-    color: var(--color-text-muted);
-    width: 40%;
-    padding-right: 8px;
-  }
-
-  .attr-value {
-    color: var(--color-text);
-    word-break: break-all;
   }
 
   /* GPG sign card styles */

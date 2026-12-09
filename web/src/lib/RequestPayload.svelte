@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { RequestRecord } from "./types";
-  import { secretObjects } from "./payload";
+  import { secretObjects, secretsHeadings, signerLabels } from "./payload";
 
   let { request }: { request: RequestRecord } = $props();
 
@@ -46,8 +46,6 @@
   </div>
 {:else if request.type === "gpg_sign"}
   {@const info = request.data}
-  {@const signerLabel =
-    info.kind === "tag" ? "Tagger" : info.kind === "push" ? "Pusher" : "Author"}
   <div class="gpg-sign-content">
     <div class="commit-meta">
       {#if info.kind === "tag" && info.tag_name}
@@ -57,7 +55,7 @@
         </div>
       {/if}
       <div class="meta-row">
-        <span class="meta-label">{signerLabel}</span>
+        <span class="meta-label">{signerLabels[info.kind]}</span>
         <span class="meta-value">{info.author}</span>
       </div>
       {#if info.kind === "push" && info.pushee}
@@ -140,13 +138,7 @@
   </div>
 {:else}
   <div class="items">
-    <h4>
-      {request.type === "delete"
-        ? "Items to Delete"
-        : request.type === "write"
-          ? "Items to Write"
-          : "Requested Secrets"}
-    </h4>
+    <h4>{secretsHeadings[request.type]}</h4>
     {#each secretObjects(request) as item}
       <div class="item-card">
         <div class="item-header">

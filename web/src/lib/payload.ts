@@ -1,4 +1,5 @@
 import type {
+  GPGSignInfo,
   MadeRule,
   RequestRecord,
   Rule,
@@ -17,6 +18,24 @@ export const requestTypeLabels: Record<RequestType, string> = {
   ssh_sign: "SSH Sign",
   gpg_sign: "GPG Sign",
   http_request: "HTTP",
+};
+
+// The label of the person that a GPG signing request names.
+export const signerLabels: Record<GPGSignInfo["kind"], string> = {
+  commit: "Author",
+  tag: "Tagger",
+  push: "Pusher",
+};
+
+// The heading over the secrets of a request type without a view of its own.
+export const secretsHeadings: Record<
+  Exclude<RequestType, "search" | "gpg_sign" | "http_request" | "ssh_sign">,
+  string
+> = {
+  get_secret: "Requested Secrets",
+  unlock: "Requested Secrets",
+  write: "Items to Write",
+  delete: "Items to Delete",
 };
 
 // Returns the type's label, or the type's own name for a type that a newer

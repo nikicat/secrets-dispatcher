@@ -30,6 +30,7 @@ import type {
   WSMessage,
   WSSnapshotMessage,
 } from "../../src/lib/types.ts";
+import type { SecretItemsRequest } from "../../src/lib/payload.ts";
 
 // The suite runs with cwd web/. The root is not derived from `import.meta.url`
 // or `__dirname`, because Playwright may load this file in either module format.
@@ -197,8 +198,7 @@ export type RequestKind<R = PendingRequest> = R extends PendingRequest
   ? Pick<R, "type" | "data">
   : never;
 
-/** The request types whose data names Secret Service objects. */
-export type SecretRequestType = "get_secret" | "unlock" | "write" | "delete";
+export type SecretRequestType = SecretItemsRequest["type"];
 
 /**
  * Returns the type and data of a request of the given type for the given

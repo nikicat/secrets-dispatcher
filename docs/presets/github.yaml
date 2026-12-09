@@ -148,7 +148,9 @@ serve:
         - name: pulls.requestReviewers
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers"}
           show: [reviewers, team_reviewers]
-        - {name: pulls.removeRequestedReviewers, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers"}}
+        - name: pulls.removeRequestedReviewers
+          request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers"}
+          show: [reviewers, team_reviewers]
         - {name: pulls.updateBranch, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/update-branch"}}
         - name: issues.addLabels
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels"}
@@ -175,7 +177,9 @@ serve:
         - name: repos.mergeUpstream
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/merge-upstream"}
           show: [branch]
-        - {name: repos.createFork, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/forks"}}
+        - name: repos.createFork
+          request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/forks"}
+          show: [organization, name]
         - {name: actions.reRunWorkflowFailedJobs, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs"}}
         - {name: actions.reRunJobForWorkflowRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/jobs/{job_id}/rerun"}}
         - name: actions.createWorkflowDispatch
@@ -193,7 +197,9 @@ serve:
           request: {host: api.github.com, graphql: {mutation: addPullRequestReviewThreadReply}}
           show: [input.body]
         - {name: graphql.requestReviews, request: {host: api.github.com, graphql: {mutation: requestReviews}}}
-        - {name: graphql.requestReviewsByLogin, request: {host: api.github.com, graphql: {mutation: requestReviewsByLogin}}}
+        - name: graphql.requestReviewsByLogin
+          request: {host: api.github.com, graphql: {mutation: requestReviewsByLogin}}
+          show: [input.userLogins, input.teamSlugs, input.botLogins]
         - {name: graphql.addLabelsToLabelable, request: {host: api.github.com, graphql: {mutation: addLabelsToLabelable}}}
         - {name: graphql.removeLabelsFromLabelable, request: {host: api.github.com, graphql: {mutation: removeLabelsFromLabelable}}}
         - {name: graphql.replaceActorsForAssignable, request: {host: api.github.com, graphql: {mutation: replaceActorsForAssignable}}}
@@ -241,7 +247,9 @@ serve:
         - name: graphql.cloneTemplateRepository
           request: {host: api.github.com, graphql: {mutation: cloneTemplateRepository}}
           show: [input.name, input.visibility]
-        - {name: graphql.updateRepository, request: {host: api.github.com, graphql: {mutation: updateRepository}}}
+        - name: graphql.updateRepository
+          request: {host: api.github.com, graphql: {mutation: updateRepository}}
+          show: [input.name, input.description]
         - {name: graphql.archiveRepository, request: {host: api.github.com, graphql: {mutation: archiveRepository}}}
         - {name: graphql.unarchiveRepository, request: {host: api.github.com, graphql: {mutation: unarchiveRepository}}}
         - name: gists.update

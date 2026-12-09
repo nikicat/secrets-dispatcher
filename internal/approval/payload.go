@@ -16,12 +16,9 @@ import (
 // asks of it (ADR 0015).
 type Payload interface {
 	Type() RequestType
-	// Returns one line of plain text, at most maxSummaryRunes long, that names
-	// the request's action and object (ADR 0016).
+	// Returns the request's summary, at most maxSummaryRunes long (ADR 0016).
 	Summary() string
-	// Returns the facts, at most maxDescriptionLines lines of plain text, that
-	// the summary lacks and that decide whether to approve, deny, or open the
-	// details (ADR 0016).
+	// Returns the request's description, at most maxDescriptionLines lines (ADR 0016).
 	Description() string
 	// Returns the operation that the request performs (ADR 0020). Empty for an
 	// HTTP request that runs no operation (ADR 0019).
@@ -31,7 +28,7 @@ type Payload interface {
 	Params() Params
 }
 
-// The most characters of a summary.
+// The most characters of a summary (ADR 0016).
 const maxSummaryRunes = 80
 
 // Returns s as one line, cut to maxSummaryRunes.

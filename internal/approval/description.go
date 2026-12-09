@@ -7,14 +7,13 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
-// The most lines of a description, and the most characters of each line.
+// The most lines of a description, and the most characters of each line (ADR 0016).
 const (
 	maxDescriptionLines     = 5
 	maxDescriptionLineRunes = 100
 )
 
-// A request's description being written: the facts that the summary lacks and
-// that decide whether to approve, deny, or open the details (ADR 0016).
+// A request's description being written (ADR 0016).
 type description struct{ lines []string }
 
 func (d *description) line(text string) {

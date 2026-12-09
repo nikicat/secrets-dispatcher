@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
 
@@ -34,8 +33,8 @@ const maxSummaryRunes = 80
 // Returns s as one line, cut to maxSummaryRunes.
 func summaryLine(s string) string { return strs.Truncate(strs.OneLine(s), maxSummaryRunes) }
 
-// Returns whether summaryLine cuts s.
-func summaryCuts(s string) bool { return utf8.RuneCountInString(strs.OneLine(s)) > maxSummaryRunes }
+// Checks whether summaryLine cuts s.
+func summaryCuts(s string) bool { return summaryLine(s) != strs.OneLine(s) }
 
 // One Secret Service object that a request is about: an item, or a collection.
 type SecretObject struct {

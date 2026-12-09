@@ -124,7 +124,7 @@
       ),
       request: `${request.data.method} ${request.data.url}`,
     })}
-    {#each request.data.shown ?? [] as field (field.path)}
+    {#each request.data.shown ?? [] as field}
       <h4>{field.path}</h4>
       <pre class="text-block">{JSON.stringify(field.value, null, 2)}</pre>
     {/each}

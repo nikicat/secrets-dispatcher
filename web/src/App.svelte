@@ -472,7 +472,7 @@
         <div class="sidebar-rules">
           <h3>Auto-Approve Rules</h3>
           <ul class="rules-list">
-            {#each trustedSigners as signer (signer.exe_path + (signer.repo_path ?? "") + (signer.file_prefix ?? ""))}
+            {#each trustedSigners as signer}
               <li class="rule-entry">
                 <div class="rule-header">
                   <span class="history-type history-type--gpg_sign"
@@ -802,7 +802,7 @@
           </button>
           {#if configRulesOpen}
             <ul class="rules-list">
-              {#each configRules as rule, i (i)}
+              {#each configRules as rule}
                 <li class="rule-entry">
                   <div class="rule-header">
                     <span class="history-type rule-action--{rule.action}">

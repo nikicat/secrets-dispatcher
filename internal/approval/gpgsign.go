@@ -341,21 +341,14 @@ func (e HistoryEntry) GPGOutput() GPGResult { return e.gpgResult }
 
 func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
 
-// The most characters of a message's subject that GPGSignInfo.Summary
-// keeps.
-const maxSubjectRunes = 60
+func (i *GPGSignInfo) Summary() string { return summaryLine(i.summaryText()) }
 
-// Returns the repository name and the first line of the object's message, cut
-// to maxSubjectRunes characters.
-func (i *GPGSignInfo) Summary() string {
-	subject := i.signed.Subject()
-	if subject == "" {
-		return summaryLine(string(i.RepoName))
+// Returns the repository name and the first line of the object's message.
+func (i *GPGSignInfo) summaryText() string {
+	if subject := i.signed.Subject(); subject != "" {
+		return string(i.RepoName) + ": " + subject
 	}
-	if utf8.RuneCountInString(subject) > maxSubjectRunes {
-		subject = string([]rune(subject)[:maxSubjectRunes])
-	}
-	return summaryLine(string(i.RepoName) + ": " + subject)
+	return string(i.RepoName)
 }
 
 func (*GPGSignInfo) Operation() OperationName { return OperationGPGSign }

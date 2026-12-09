@@ -92,8 +92,13 @@ func TestDescription(t *testing.T) {
 		},
 		{
 			name:    "a commit whose subject the summary cuts",
-			payload: signInfoForDescription(t, "tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\n"+strings.Repeat("x", 61)+"\n"),
-			want:    strings.Repeat("x", 61) + "\nAuthor: Alice <a@x>",
+			payload: signInfoForDescription(t, "tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\n"+strings.Repeat("x", maxSummaryRunes)+"\n"),
+			want:    strings.Repeat("x", maxSummaryRunes) + "\nAuthor: Alice <a@x>",
+		},
+		{
+			name:    "a commit whose short subject the summary cuts after a long repo name",
+			payload: CommitSignInfoForTest(RepoName(strings.Repeat("r", maxSummaryRunes-10)), "fix: correct typo"),
+			want:    "fix: correct typo\nAuthor: A <a@x> 1 +0000",
 		},
 		{
 			name:    "an annotated tag",

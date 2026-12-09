@@ -3,7 +3,6 @@ package approval
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
@@ -88,11 +87,10 @@ func (p SSHSignPayload) Description() string {
 	return d.String()
 }
 
-// Returns the whole subject when the summary cuts it, then the lines of the
-// signed object's kind.
+// Returns the whole subject when the summary cuts it.
 func (i *GPGSignInfo) Description() string {
 	var d description
-	if subject := i.signed.Subject(); utf8.RuneCountInString(subject) > maxSubjectRunes {
+	if subject := i.signed.Subject(); subject != "" && summaryCuts(i.summaryText()) {
 		d.line(subject)
 	}
 	i.signed.describe(&d)

@@ -158,13 +158,13 @@ func TestRecordAutoApprovedGPGSign_Resolution(t *testing.T) {
 // A subject longer than the bound is cut at a character, not a byte, so one
 // with Cyrillic past an odd byte stays valid UTF-8 for D-Bus.
 func TestGPGSignInfoSubject_LongCyrillicLine(t *testing.T) {
-	line := "a" + strings.Repeat("ж", maxSubjectRunes)
+	line := "a" + strings.Repeat("ж", maxSummaryRunes)
 	got := CommitSignInfoForTest("repo", line+"\n\nbody").Summary()
 
 	require.True(t, utf8.ValidString(got), "Summary() = %q is not valid UTF-8", got)
 	subject, ok := strings.CutPrefix(got, "repo: ")
 	require.True(t, ok, "Summary() = %q", got)
-	assert.Equal(t, maxSubjectRunes, utf8.RuneCountInString(subject), "subject runes")
+	assert.Equal(t, maxSummaryRunes-len("repo: "), utf8.RuneCountInString(subject), "subject runes")
 }
 
 // Only ApproveGPGSign leaves gpg's result on the History entry; a request

@@ -18,8 +18,7 @@ type Operation struct {
 	URL  urlPattern
 	// The body fields that the operation's approval shows.
 	Show []approval.FieldPath
-	// What the approval shows in place of the default summary, and above the
-	// description.
+	// The templates that render to approval.OperationText.
 	Summary, Description textTemplate
 	// The key of the request that names the operation's protocol, such as git,
 	// and its value, such as push, which the protocol reads.

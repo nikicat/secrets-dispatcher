@@ -8,9 +8,8 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
-// A text/template that an operation turns its request into, such as
-// "Edit PR {{.repo}}#{{.pull_number}}". It reads the operation's path
-// parameters and shown fields, a dotted field as nested names.
+// A Go text/template that makes an approval's summary or description from a
+// request, such as "Edit PR {{.repo}}#{{.pull_number}}" (ADR 0016).
 type textTemplate struct {
 	text string
 	tmpl *template.Template

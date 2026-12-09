@@ -115,13 +115,12 @@ type HTTPRequestPayload struct {
 	// as github.issues.comment (ADR 0020). Empty when Draft is set.
 	Op OperationName `json:"operation"`
 	// The path template's parameters come first, in its order.
-	Parameters Params      `json:"params,omitempty"`
-	Shown      ShownFields `json:"shown,omitempty"`
-	Method     HTTPMethod  `json:"method"`
-	URL        HTTPURL     `json:"url"`
-	Draft      *HTTPDraft  `json:"draft,omitempty"`
-	// What the operation's templates make of the request.
-	Text OperationText `json:"text,omitzero"`
+	Parameters Params        `json:"params,omitempty"`
+	Shown      ShownFields   `json:"shown,omitempty"`
+	Method     HTTPMethod    `json:"method"`
+	URL        HTTPURL       `json:"url"`
+	Draft      *HTTPDraft    `json:"draft,omitempty"`
+	Text       OperationText `json:"text,omitzero"`
 }
 
 // The texts that an operation's templates make of a request, each empty when

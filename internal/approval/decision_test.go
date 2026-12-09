@@ -31,7 +31,7 @@ func TestDecider_Wire(t *testing.T) {
 }
 
 // A decider of a kind or name that this build does not know reads back as the
-// wire it came from, and shows its name.
+// wire it came from, and shows the label it was sent.
 func TestDecider_Other(t *testing.T) {
 	for _, tc := range []struct {
 		wire  string
@@ -40,6 +40,7 @@ func TestDecider_Other(t *testing.T) {
 		{`{"kind":"bogus","name":"web","label":"web"}`, "web"},
 		{`{"kind":"user","surface":"expiry","label":"expiry"}`, "expiry"},
 		{`{"kind":"settled","name":"expiry","label":"expiry"}`, "expiry"},
+		{`{"kind":"bogus","name":"x","label":"Some label"}`, "Some label"},
 	} {
 		t.Run(tc.wire, func(t *testing.T) {
 			var d Decider

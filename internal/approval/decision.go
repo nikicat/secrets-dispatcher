@@ -1,7 +1,6 @@
 package approval
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,8 +8,8 @@ import (
 	"slices"
 )
 
-// Holds how a request ended and who or what decided it, which the API's wire
-// carries apart (ADR 0016).
+// How a request ended and who or what decided it. The API's wire carries them
+// as two fields, resolution and by (ADR 0016).
 type Decision struct {
 	resolution Resolution
 	by         decider
@@ -51,8 +50,8 @@ type decider interface {
 	label() string
 }
 
-// A decider on the API's wire: its kind, the one field that the kind names it by,
-// and the label that shows it. Reading it ignores the label.
+// A decider on the API's wire. A known decider's label is derived from it, so
+// reading one ignores the label.
 type deciderWire struct {
 	Kind    deciderKind `json:"kind"`
 	Surface Surface     `json:"surface,omitempty"`
@@ -106,7 +105,7 @@ const (
 type ruleDecider RuleLabel
 
 // A decider of a kind or name that a newer daemon sends and this build does
-// not know. A frontend still shows its name (ADR 0016).
+// not know. A frontend still shows the label it was sent (ADR 0016).
 type otherDecider deciderWire
 
 func (Surface) endsPending() bool       { return true }
@@ -132,7 +131,7 @@ func (s Surface) label() string          { return "via " + string(s) }
 func (e ender) label() string            { return string(e) }
 func (s settler) label() string          { return string(s) }
 func (r ruleDecider) label() string      { return "rule " + string(r) }
-func (o otherDecider) label() string     { return cmp.Or(o.Name, string(o.Surface)) }
+func (o otherDecider) label() string     { return o.Label }
 
 func (d Decider) Label() string { return d.variant().label() }
 
@@ -143,8 +142,8 @@ func (d Decider) MarshalJSON() ([]byte, error) {
 	return json.Marshal(w)
 }
 
-// Parses the decider by its kind, and one of a kind or name that this build
-// does not know as an otherDecider. Errors on a rule decider without a rule.
+// Parses the decider by its kind. A kind or name that this build does not know
+// becomes an otherDecider. Errors when a rule decider names no rule.
 func (d *Decider) UnmarshalJSON(b []byte) error {
 	var w deciderWire
 	if err := json.Unmarshal(b, &w); err != nil {

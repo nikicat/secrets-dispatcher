@@ -12,6 +12,7 @@ import (
 
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -323,8 +324,10 @@ func TestEarnedRule_DedupNeverShortensExpiry(t *testing.T) {
 
 		long, err := mgr.AddRuleFor(req, MustParseRuleDuration(8*time.Hour))
 		require.NoError(t, err)
+		logs := testutil.CaptureLogs(t, slog.LevelInfo)
 		short, err := mgr.AddRuleFor(req, MustParseRuleDuration(time.Minute))
 		require.NoError(t, err)
+		assert.Empty(t, logs.Records("rule refreshed", nil), "a shorter grant reported a refresh")
 
 		assert.Equal(t, long.ID, short.ID, "expected same rule ID")
 		assert.Equal(t, long.ExpiresAt, short.ExpiresAt, "a shorter grant shortened the rule")

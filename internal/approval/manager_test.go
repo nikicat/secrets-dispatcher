@@ -3,12 +3,14 @@ package approval
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -128,10 +130,12 @@ func TestManager_Concurrent(t *testing.T) {
 
 func TestManager_Disabled(t *testing.T) {
 	mgr := NewDisabledManager()
+	logs := testutil.CaptureLogs(t, slog.LevelInfo)
 
 	id, _, err := mgr.RequireApproval(context.Background(), getSecretRequest())
 	assert.NoError(t, err, "a disabled manager approves without asking")
 	assert.NotEmpty(t, id)
+	logs.Record(t, "request resolved", map[string]any{"request_id": string(id), "resolution": "approved", "by": "disabled"})
 	assert.Empty(t, mgr.History(), "a disabled manager keeps its requests out of History")
 
 	assert.Zero(t, mgr.PendingCount(), "disabled manager should have no pending requests")

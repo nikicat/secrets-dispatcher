@@ -344,8 +344,8 @@ func (j GPGResultJSON) Result() (GPGResult, bool) {
 	return GPGRan{Signature: j.Signature, Status: j.Status, ExitCode: *j.ExitCode}, true
 }
 
-// Returns what gpg produced for an approved or auto-approved gpg_sign request,
-// and nil for any other request or resolution.
+// Returns what gpg produced for an approved gpg_sign request, and nil for any
+// other request or resolution.
 func (e HistoryEntry) GPGOutput() GPGResult { return e.gpgResult }
 
 func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }

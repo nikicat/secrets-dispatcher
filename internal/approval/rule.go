@@ -161,18 +161,15 @@ func (s SenderInfo) connection() (connection, bool) {
 	return connection{s.Client, s.claim, *s.Sender}, true
 }
 
-// Checks whether a rule made from this request could match a later one. Such
-// a rule names the invoker's executable (ADR 0005), which a tunnelled request
-// and one with an unresolved invoker lack.
+// Checks whether the request earns a temporary rule, as EarnedRule decides.
 func (r *Request) EarnsRule() bool {
 	_, err := r.EarnedRule()
 	return err == nil
 }
 
-// Returns the temporary rule the request earns: the same client, invoker
-// executable, operation and parameter values, any item and label, since a
+// Returns the temporary rule the request earns, for any item and label, since a
 // retried write creates the item anew (ADR 0004, ADR 0020). Errors with
-// ErrEarnsNoRule when the invoker's executable is unknown.
+// ErrEarnsNoRule when the invoker's executable is unknown, as for a tunnelled request (ADR 0005).
 func (r *Request) EarnedRule() (Rule, error) {
 	exe, ok := r.SenderInfo.invokerExe()
 	if !ok {
@@ -263,8 +260,8 @@ const MaxRuleDuration = 24 * time.Hour
 
 var ErrRuleDuration = fmt.Errorf("rule duration must be above 0 and at most %s", MaxRuleDuration)
 
-// How long a temporary rule lasts, always within the bound that
-// ParseRuleDuration checks.
+// How long a temporary rule lasts. ParseRuleDuration and UnmarshalText return
+// only durations within bounds. The zero value is not one.
 type RuleDuration struct{ d time.Duration }
 
 // Errors with ErrRuleDuration when d is out of bounds.
@@ -306,9 +303,12 @@ func (m *Manager) addMadeRule(rule Rule, d RuleDuration) MadeRule {
 	m.rulesMu.Lock()
 	var made MadeRule
 	if i := slices.IndexFunc(m.madeRules, func(r MadeRule) bool { return reflect.DeepEqual(r.Rule, rule) }); i >= 0 {
-		if expires.After(m.madeRules[i].ExpiresAt) {
-			m.madeRules[i].ExpiresAt = expires
+		if !expires.After(m.madeRules[i].ExpiresAt) {
+			made = m.madeRules[i]
+			m.rulesMu.Unlock()
+			return made
 		}
+		m.madeRules[i].ExpiresAt = expires
 		made = m.madeRules[i]
 		msg = "rule refreshed"
 	} else {

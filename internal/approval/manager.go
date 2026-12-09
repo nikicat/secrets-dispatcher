@@ -188,8 +188,7 @@ func (m *Manager) GetHistoryEntry(requestID RequestID) (HistoryEntry, bool) {
 // it returns.
 func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id RequestID, prompted bool, err error) {
 	if m.disabled {
-		// Logged, but kept out of History, which it would flood (ADR 0004).
-		return m.settledEntry(info, decisionDisabled).Request.ID, false, nil
+		return m.settleUnrecorded(info, decisionDisabled), false, nil
 	}
 
 	if m.dropsChromeDummyWrite(info) {
@@ -197,8 +196,7 @@ func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id Req
 	}
 
 	if m.burstCovers(info) {
-		// Logged, but kept out of History, which a burst would flood (ADR 0004).
-		return m.settledEntry(info, decisionBurst).Request.ID, false, nil
+		return m.settleUnrecorded(info, decisionBurst), false, nil
 	}
 	if rule, ok := m.CheckRules(info); ok {
 		id, err := m.settleByRule(rule, info)
@@ -273,11 +271,9 @@ func logResolved(entry HistoryEntry) {
 	slog.LogAttrs(context.Background(), slog.LevelInfo, "request resolved", entry.logAttrs()...)
 }
 
-// Ends the pending request with the given id as d decides it, and runs settle
-// before its waiter and the observers hear of the end. An approval also makes
-// the burst rules for the sender's connection (ADR 0004). Errors with
-// ErrNotFound when no such request is pending, and with admit's error, which
-// keeps it pending.
+// Ends the pending request as Decide does, and runs settle before its waiter
+// and the observers hear of the end. Errors as Decide does, and with admit's
+// error, which keeps it pending.
 func (m *Manager) resolve(id RequestID, d Decision, admit func(*Request) error, settle func(*Request)) error {
 	return m.end(id, func(req *Request) HistoryEntry { return req.historyEntry(d) }, admit, func(req *Request) {
 		if d.Resolution().Approves() {
@@ -337,7 +333,7 @@ func (m *Manager) Pending() []Pending {
 }
 
 // Ends the pending request with the given id as d decides it. An approval also
-// makes the rule for the sender's connection (ADR 0004). Errors with
+// adds burst rules for the sender's connection (ADR 0004). Errors with
 // ErrNotFound when no such request is pending.
 func (m *Manager) Decide(id RequestID, d Decision) error {
 	return m.resolve(id, d, nil, nil)
@@ -470,6 +466,13 @@ func (m *Manager) settle(info RequestInfo, d Decision) RequestID {
 	entry := m.settledEntry(info, d)
 	m.recordEnd(entry)
 	return entry.Request.ID
+}
+
+// Ends the request at once as d decides it, and logs it, but keeps it out of
+// History, which bursts and a disabled manager would flood. Returns the
+// request's ID.
+func (m *Manager) settleUnrecorded(info RequestInfo, d Decision) RequestID {
+	return m.settledEntry(info, d).Request.ID
 }
 
 // Returns the History entry of a new request that d ends at once, and logs its

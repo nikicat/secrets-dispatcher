@@ -91,6 +91,6 @@ func (r *Resolver) approveGPGSign(id approval.RequestID, req approval.GPGSignReq
 // Logs a failed gpg result for the given request. A success logs nothing.
 func logGPGFailure(id approval.RequestID, req approval.GPGSignRequest, res approval.GPGResult) {
 	if !res.Succeeded() {
-		slog.Error("gpg signing failed", "request_id", id, "gpg", res, req.LogAttrs())
+		slog.Error("gpg signing failed", id.LogAttr(), "gpg", res, req.LogAttrs())
 	}
 }

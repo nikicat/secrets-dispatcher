@@ -9,7 +9,8 @@ import (
 	"slices"
 )
 
-// How a request ended, and who or what decided it.
+// Holds how a request ended and who or what decided it, which the API's wire
+// carries apart (ADR 0016).
 type Decision struct {
 	resolution Resolution
 	by         decider
@@ -17,13 +18,17 @@ type Decision struct {
 
 func (d Decision) Resolution() Resolution { return d.resolution }
 
-// Returns who or what made the decision.
 func (d Decision) By() Decider { return Decider{d.by} }
 
-// Checks whether the decision ends a pending request, rather than settling a request at once.
 func (d Decision) EndsPending() bool { return d.By().variant().endsPending() }
 
-// Who or what decided a request, as the API's wire carries it.
+// Returns the resolution and the decider for the audit log.
+func (d Decision) logAttrs() []slog.Attr {
+	return append([]slog.Attr{slog.String("resolution", string(d.resolution))}, d.By().variant().logAttrs()...)
+}
+
+// Carries a decider as ADR 0016's tagged `by`. It wraps decider because
+// encoding/json cannot decode into an interface.
 type Decider struct{ by decider }
 
 // Returns the decider. The zero value's is an empty otherDecider.
@@ -34,15 +39,15 @@ func (d Decider) variant() decider {
 	return d.by
 }
 
-// Names who or what decided a request.
+// Names who or what decided a request, one variant for each kind of ADR 0016's
+// `by`.
 type decider interface {
-	// Checks whether it decides a pending request, rather than settling a request at once.
+	// Checks whether it ends a pending request, rather than settling a request at once.
 	endsPending() bool
-	// Returns the attributes that name the decider in a "request resolved" line.
+	// Returns the attributes that name the decider in the audit log.
 	logAttrs() []slog.Attr
-	// Returns the decider as the API's wire carries it.
 	wire() deciderWire
-	// Returns the text that shows the decider.
+	// Returns the text that a frontend shows for the decider.
 	label() string
 }
 
@@ -70,9 +75,9 @@ type Surface string
 
 const (
 	SurfaceNotification Surface = "notification"
-	// An API request authenticated by the session cookie.
+	// The web UI.
 	SurfaceWeb Surface = "web"
-	// An API request authenticated by the bearer token.
+	// The command-line client.
 	SurfaceCLI Surface = "cli"
 )
 
@@ -129,7 +134,6 @@ func (s settler) label() string          { return string(s) }
 func (r ruleDecider) label() string      { return "rule " + string(r) }
 func (o otherDecider) label() string     { return cmp.Or(o.Name, string(o.Surface)) }
 
-// Returns the text that the web UI and the CLI show for the decider.
 func (d Decider) Label() string { return d.variant().label() }
 
 func (d Decider) MarshalJSON() ([]byte, error) {

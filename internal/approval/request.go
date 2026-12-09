@@ -54,6 +54,9 @@ func (info RequestInfo) newRecord() *Request {
 // Identifies one approval request for its whole life.
 type RequestID string
 
+// Returns the attribute that names the request in a log line.
+func (id RequestID) LogAttr() slog.Attr { return slog.String("request_id", string(id)) }
+
 // A secret access request. The Manager holds it as pending while it waits for
 // the user, and History keeps it once it is settled.
 type Request struct {
@@ -143,11 +146,10 @@ func (r *Request) historyEntry(d Decision) HistoryEntry {
 	return HistoryEntry{Request: r, Decision: d, ResolvedAt: time.Now()}
 }
 
-// Returns the attributes of the request's "request created" line, which leave
-// out the description.
+// Returns the request's attributes for the audit log, without the description.
 func (r *Request) logAttrs() []slog.Attr {
 	return []slog.Attr{
-		slog.String("request_id", string(r.ID)),
+		r.ID.LogAttr(),
 		slog.String("type", string(r.Type())),
 		slog.String("operation", string(r.Payload.Operation())),
 		slog.String("params", r.Payload.Params().String()),
@@ -157,11 +159,8 @@ func (r *Request) logAttrs() []slog.Attr {
 	}
 }
 
-// Returns the attributes of the request's "request resolved" line.
+// Returns the entry's attributes for the audit log.
 func (e HistoryEntry) logAttrs() []slog.Attr {
-	attrs := append([]slog.Attr{
-		slog.String("request_id", string(e.Request.ID)),
-		slog.String("resolution", string(e.Decision.resolution)),
-	}, e.Decision.By().variant().logAttrs()...)
+	attrs := append([]slog.Attr{e.Request.ID.LogAttr()}, e.Decision.logAttrs()...)
 	return append(attrs, slog.Duration("waited", e.ResolvedAt.Sub(e.Request.CreatedAt)))
 }

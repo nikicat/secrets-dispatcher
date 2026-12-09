@@ -26,7 +26,7 @@ type RequesterVariant interface {
 	// Returns the sender that the requester was made from, as
 	// SenderInfo.Requester takes it.
 	senderInfo() SenderInfo
-	// Returns the requester as its "request created" line names it.
+	// Returns the requester as the audit log names it.
 	logText() string
 }
 

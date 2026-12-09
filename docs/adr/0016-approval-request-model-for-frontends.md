@@ -59,6 +59,13 @@ wants to handle a kind itself.**
 - **A frontend shows what it does not know.** A requester type or a choice that
   a newer daemon sends keeps its name or its id, so a frontend shows it instead
   of failing.
+- **A history entry names who or what decided it in `by`, apart from its
+  `resolution`.** (Amended 2026-12-09: approval by a rule was the resolution
+  `auto_approved`.) `by` is an object tagged by `kind`: `user` with the
+  `surface` the user answered through, `rule` with the rule's label, `settled`
+  with the `name` of what settled the request at once, and `ended` with the
+  `name` of what ended a pending request without the user. A frontend that
+  meets a `name` it does not know shows it.
 - **Custom handling is optional.** A frontend may read `data` for the kinds it
   knows, for example to lay out a commit or to prefill a trust rule.
 

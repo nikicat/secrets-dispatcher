@@ -131,14 +131,23 @@ func (p presetProxy) check(t *testing.T, tc presetCase) {
 	assert.Empty(t, p.got, tc.op)
 }
 
-// Sends gh's and git's requests through the GitHub preset and checks which
-// operation each runs and whether it passes, waits or is denied.
+const jsonType = "application/json"
+
+// Sends each case's request through the preset with the given name, and checks
+// which operation it runs and whether it passes, waits or is denied.
+func checkPreset(t *testing.T, name string, cases []presetCase) {
+	t.Helper()
+	p := startPreset(t, name)
+	for _, tc := range cases {
+		p.check(t, tc)
+	}
+}
+
 func TestGitHubPreset(t *testing.T) {
-	p := startPreset(t, "github")
 	tokenAuth := tokenHeader(string(clientSecret))
 	gitAuth := basic("x-access-token", string(clientSecret))
 	push := command(zeroHash, hashA, "refs/heads/main\x00report-status") + "0000PACK..."
-	for _, tc := range []presetCase{
+	checkPreset(t, "github", []presetCase{
 		{op: "github.users.getAuthenticated", method: "GET", url: "https://api.github.com/user", auth: tokenAuth},
 		{op: "github.pulls.listFiles", method: "GET", url: "https://api.github.com/repos/alice/app/pulls/7/files", auth: tokenAuth},
 		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...dev", auth: tokenAuth},
@@ -146,22 +155,20 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.git.getRef", method: "GET", url: "https://api.github.com/repos/alice/app/git/ref/heads/main", auth: tokenAuth},
 		{op: "github.actions.downloadJobLogsForWorkflowRun", method: "GET", url: "https://api.github.com/repos/alice/app/actions/jobs/9/logs", auth: tokenAuth},
 		{op: "github.search.issuesAndPullRequests", method: "GET", url: "https://api.github.com/search/issues?q=bug", auth: tokenAuth},
-		{op: "github.graphql.query", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `{ viewer { login } }`), contentType: "application/json", auth: tokenAuth},
+		{op: "github.graphql.query", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `{ viewer { login } }`), contentType: jsonType, auth: tokenAuth},
 		{op: "github.git.refs", method: "GET", url: "https://github.com/alice/app.git/info/refs?service=git-upload-pack", auth: gitAuth},
 		{op: "github.git.fetch", method: "POST", url: "https://github.com/alice/app.git/git-upload-pack", body: "0000", auth: gitAuth},
 
-		{op: "github.issues.createComment", method: "POST", url: "https://api.github.com/repos/alice/app/issues/7/comments", body: `{"body":"hi"}`, contentType: "application/json", auth: tokenAuth, want: waits},
+		{op: "github.issues.createComment", method: "POST", url: "https://api.github.com/repos/alice/app/issues/7/comments", body: `{"body":"hi"}`, contentType: jsonType, auth: tokenAuth, want: waits},
 		{op: "github.repos.delete", method: "DELETE", url: "https://api.github.com/repos/alice/app", auth: tokenAuth, want: waits},
-		{op: "github.graphql.createPullRequest", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `mutation { createPullRequest(input: {title: "t"}) { clientMutationId } }`), contentType: "application/json", auth: tokenAuth, want: waits},
-		{op: "github.repos.createDeployKey", method: "POST", url: "https://api.github.com/repos/alice/app/keys", body: `{"key":"ssh-ed25519 AAAA"}`, contentType: "application/json", auth: tokenAuth, want: waits},
+		{op: "github.graphql.createPullRequest", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `mutation { createPullRequest(input: {title: "t"}) { clientMutationId } }`), contentType: jsonType, auth: tokenAuth, want: waits},
+		{op: "github.repos.createDeployKey", method: "POST", url: "https://api.github.com/repos/alice/app/keys", body: `{"key":"ssh-ed25519 AAAA"}`, contentType: jsonType, auth: tokenAuth, want: waits},
 		{op: "github.git.deleteRef", method: "DELETE", url: "https://api.github.com/repos/alice/app/git/refs/heads/fix/y", auth: tokenAuth, want: waits},
 		{op: "github.git.push", method: "POST", url: "https://github.com/alice/app.git/git-receive-pack", body: push, auth: gitAuth, want: waits},
 
 		{op: "github.actions.createRegistrationTokenForRepo", method: "POST", url: "https://api.github.com/repos/alice/app/actions/runners/registration-token", auth: tokenAuth, want: denied},
 		{op: "github.oauth.accessToken", method: "POST", url: "https://github.com/login/oauth/access_token", want: denied},
-	} {
-		p.check(t, tc)
-	}
+	})
 }
 
 // Returns the operations of the preset's API under its "# Reads" comment, up to
@@ -201,15 +208,19 @@ func ruleNamed(t *testing.T, rules []approval.ConfigRule, name approval.RuleLabe
 	return rules[i]
 }
 
-// Every read that the Slack preset declares is in its rule slack-reads, and
-// nothing else is.
-func TestSlackReadsAreApproved(t *testing.T) {
-	_, rules := loadPreset(t, "slack")
-	var approved []string
-	for _, g := range ruleNamed(t, rules, "slack-reads").Operation {
-		approved = append(approved, g.String())
+// Every read that the Slack and Grafana presets declare is in their rule
+// <preset>-reads, and nothing else is.
+func TestReadsAreApproved(t *testing.T) {
+	for _, name := range []string{"slack", "grafana"} {
+		t.Run(name, func(t *testing.T) {
+			_, rules := loadPreset(t, name)
+			var approved []string
+			for _, g := range ruleNamed(t, rules, approval.RuleLabel(name+"-reads")).Operation {
+				approved = append(approved, g.String())
+			}
+			assert.ElementsMatch(t, presetReads(t, name), approved)
+		})
 	}
-	assert.ElementsMatch(t, presetReads(t, "slack"), approved)
 }
 
 // Every read that the GitHub preset declares matches its rule github-reads.
@@ -221,18 +232,38 @@ func TestGitHubReadsAreApproved(t *testing.T) {
 	}
 }
 
-// Sends Slack API requests through the Slack preset and checks which operation
-// each runs and whether it passes, waits or is denied.
 func TestSlackPreset(t *testing.T) {
-	p := startPreset(t, "slack")
 	auth := bearer(string(clientSecret))
 	form := "application/x-www-form-urlencoded"
-	for _, tc := range []presetCase{
+	checkPreset(t, "slack", []presetCase{
 		{op: "slack.conversations.history", method: "POST", url: "https://slack.com/api/conversations.history", body: "channel=C1", contentType: form, auth: auth},
 		{op: "slack.auth.test", method: "POST", url: "https://slack.com/api/auth.test", auth: auth},
-		{op: "slack.chat.postMessage", method: "POST", url: "https://slack.com/api/chat.postMessage", body: `{"channel":"C1","text":"hi"}`, contentType: "application/json", auth: auth, want: waits},
+		{op: "slack.chat.postMessage", method: "POST", url: "https://slack.com/api/chat.postMessage", body: `{"channel":"C1","text":"hi"}`, contentType: jsonType, auth: auth, want: waits},
 		{op: "slack.oauth.v2.access", method: "POST", url: "https://slack.com/api/oauth.v2.access", body: "code=x", contentType: form, auth: auth, want: denied},
-	} {
-		p.check(t, tc)
-	}
+	})
+}
+
+func TestGrafanaPreset(t *testing.T) {
+	auth := bearer(string(clientSecret))
+	const host = "https://grafana.example.com"
+	checkPreset(t, "grafana", []presetCase{
+		{op: "grafana.apis.groups", method: "GET", url: host + "/apis", auth: auth},
+		{op: "grafana.apis.list", method: "GET", url: host + "/apis/dashboard.grafana.app/v1/namespaces/default/dashboards", auth: auth},
+		{op: "grafana.apis.get", method: "GET", url: host + "/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/abc", auth: auth},
+		{op: "grafana.apis.listClusterScoped", method: "GET", url: host + "/apis/iam.grafana.app/v0alpha1/whoami", auth: auth},
+		{op: "grafana.search.hybrid", method: "POST", url: host + "/apis/search.grafana.app/v0alpha1/namespaces/default/global/search/hybrid", body: `{}`, contentType: jsonType, auth: auth},
+		{op: "grafana.query.query", method: "POST", url: host + "/apis/query.grafana.app/v0alpha1/namespaces/default/query", body: `{}`, contentType: jsonType, auth: auth},
+		{op: "grafana.ds.query", method: "POST", url: host + "/api/ds/query", body: `{"queries":[]}`, contentType: jsonType, auth: auth},
+		{op: "grafana.datasources.resource", method: "GET", url: host + "/api/datasources/uid/prom/resources/api/v1/label/job/values", auth: auth},
+		{op: "grafana.datasources.profileQuery", method: "POST", url: host + "/api/datasources/proxy/uid/pyro/querier.v1.QuerierService/SelectMergeStacktraces", body: `{}`, contentType: jsonType, auth: auth},
+		{op: "grafana.annotations.tags", method: "GET", url: host + "/api/annotations/tags?limit=10", auth: auth},
+		{op: "grafana.serviceAccounts.search", method: "GET", url: host + "/api/serviceaccounts/search?perpage=100&page=1", auth: auth},
+
+		{op: "grafana.apis.create", method: "POST", url: host + "/apis/dashboard.grafana.app/v1/namespaces/default/dashboards", body: `{"metadata":{"name":"abc"}}`, contentType: jsonType, auth: auth, want: waits},
+		{op: "grafana.apis.delete", method: "DELETE", url: host + "/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/abc", auth: auth, want: waits},
+		{op: "grafana.alerting.rulerSetGroup", method: "POST", url: host + "/api/ruler/grafana/api/v1/rules/ns", body: `{"name":"g"}`, contentType: jsonType, auth: auth, want: waits},
+		{op: "grafana.annotations.create", method: "POST", url: host + "/api/annotations", body: `{"text":"deploy"}`, contentType: jsonType, auth: auth, want: waits},
+
+		{op: "grafana.serviceAccounts.createToken", method: "POST", url: host + "/api/serviceaccounts/3/tokens", body: `{"name":"t"}`, contentType: jsonType, auth: auth, want: denied},
+	})
 }

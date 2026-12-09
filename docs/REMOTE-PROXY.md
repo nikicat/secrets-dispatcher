@@ -177,18 +177,22 @@ find out what the request does and fill in the draft. Requests to other hosts
 pass through the proxy unasked. After you change an API's hosts and restart the
 daemon, it makes a new CA for that API, so run step 3 on the server again.
 
-### GitHub and Slack presets
+### GitHub, Slack and Grafana presets
 
-[presets/github.yaml](presets/github.yaml) and
-[presets/slack.yaml](presets/slack.yaml) declare a GitHub API for gh and git
-and a Slack API for its Web API, with rules. Reads pass, writes wait for your
-approval, and the endpoints that make a new token are denied. Paste each list
-under `serve:` into your config, and narrow the rules' `client` to your
-remotes.
+[presets/github.yaml](presets/github.yaml),
+[presets/slack.yaml](presets/slack.yaml) and
+[presets/grafana.yaml](presets/grafana.yaml) declare a GitHub API for gh and
+git, a Slack API for its Web API and a Grafana API for gcx, with rules. Reads
+pass, writes wait for your approval, and the endpoints that make a new token
+are denied. Paste each list under `serve:` into your config, and narrow the
+rules' `client` to your remotes. gcx takes the client secret as
+`GRAFANA_TOKEN` and your Grafana's URL as `GRAFANA_SERVER`.
 
 Each preset is a hand-picked set of operations. A GitHub REST operation is
 named by its operation id in GitHub's REST spec, so `repos/get-latest-release`
 is `repos.getLatestRelease`. A Slack operation is named by its Web API method.
+A Grafana operation is named by its API area and what it does, since Grafana's
+Kubernetes-style `/apis` paths are declared once for every resource.
 To add an operation, take it from a refused request's draft in the web UI's
 history. Then run `scripts/check-presets.py` to check it against the services'
-published specs.
+published specs. It checks the GitHub and Slack presets.

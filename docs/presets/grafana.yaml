@@ -1,0 +1,150 @@
+# Grafana's HTTP API for gcx through the HTTP proxy (docs/REMOTE-PROXY.md).
+# The operations are the calls gcx makes to a Grafana server. Synthetic
+# monitoring's reads pass as datasources.proxy and its writes are refused. gcx's
+# other Grafana Cloud products (SLO, IRM, k6, …) call app plugin routes or other
+# hosts, and are not declared.
+#
+# Replace the host with your Grafana's, and store a service account token once
+# in the dispatcher's own item:
+#   secret-tool store --label="grafana API token" application secrets-dispatcher purpose http-proxy-upstream api grafana
+serve:
+  http_apis:
+    - name: grafana
+      hosts: [grafana.example.com]
+      routes:
+        - {auth: bearer}
+      operations:
+        # Reads
+        - {name: meta.health, request: {method: GET, path: /api/health}}
+        - {name: meta.frontendSettings, request: {method: GET, path: /api/frontend/settings}}
+        - {name: openapi.index, request: {method: GET, path: /openapi/v3}}
+        - {name: openapi.get, request: {method: GET, path: "/openapi/v3/{path*}"}}
+        - {name: apis.legacyGroups, request: {method: GET, path: /api}}
+        - {name: apis.legacyResources, request: {method: GET, path: /api/v1}}
+        - {name: apis.groups, request: {method: GET, path: /apis}}
+        - {name: apis.resources, request: {method: GET, path: "/apis/{group}/{version}"}}
+        - {name: apis.list, request: {method: GET, path: "/apis/{group}/{version}/namespaces/{namespace}/{resource}"}}
+        - {name: apis.get, request: {method: GET, path: "/apis/{group}/{version}/namespaces/{namespace}/{resource}/{name}"}}
+        - {name: apis.getSubresource, request: {method: GET, path: "/apis/{group}/{version}/namespaces/{namespace}/{resource}/{name}/{subresource*}"}}
+        - {name: apis.listClusterScoped, request: {method: GET, path: "/apis/{group}/{version}/{resource}"}}
+        - {name: apis.getClusterScoped, request: {method: GET, path: "/apis/{group}/{version}/{resource}/{name}"}}
+        - {name: search.hybrid, request: {method: POST, path: "/apis/search.grafana.app/{version}/namespaces/{namespace}/global/search/hybrid"}}
+        - {name: query.query, request: {method: POST, path: "/apis/query.grafana.app/{version}/namespaces/{namespace}/query"}}
+        - {name: historian.notifications, request: {method: POST, path: "/apis/historian.alerting.grafana.app/{version}/namespaces/{namespace}/notification/query"}}
+        - {name: historian.notificationAlerts, request: {method: POST, path: "/apis/historian.alerting.grafana.app/{version}/namespaces/{namespace}/notifications/queryalerts"}}
+        - {name: ds.query, request: {method: POST, path: /api/ds/query}}
+        - {name: datasources.list, request: {method: GET, path: /api/datasources}}
+        - {name: datasources.getByUid, request: {method: GET, path: "/api/datasources/uid/{uid}"}}
+        - {name: datasources.getByName, request: {method: GET, path: "/api/datasources/name/{name}"}}
+        - {name: datasources.health, request: {method: GET, path: "/api/datasources/uid/{uid}/health"}}
+        - {name: datasources.resource, request: {method: GET, path: "/api/datasources/uid/{uid}/resources/{path*}"}}
+        - {name: datasources.proxy, request: {method: GET, path: "/api/datasources/proxy/uid/{uid}/{path*}"}}
+        - {name: datasources.profileQuery, request: {method: POST, path: "/api/datasources/proxy/uid/{uid}/querier.v1.QuerierService/{method}"}}
+        - {name: datasources.traceDiff, request: {method: POST, path: "/api/datasources/proxy/uid/{uid}/api/v2/traces/diff"}}
+        - {name: plugins.list, request: {method: GET, path: /api/plugins}}
+        - {name: plugins.settings, request: {method: GET, path: "/api/plugins/{plugin}/settings"}}
+        - {name: alerting.rules, request: {method: GET, path: "/api/prometheus/{source}/api/v1/rules"}}
+        - {name: alerting.rulerRules, request: {method: GET, path: "/api/ruler/{source}/api/v1/rules"}}
+        - {name: alerting.rulerNamespace, request: {method: GET, path: "/api/ruler/{source}/api/v1/rules/{namespace}"}}
+        - {name: alerting.rulerGroup, request: {method: GET, path: "/api/ruler/{source}/api/v1/rules/{namespace}/{group}"}}
+        - {name: alerting.stateHistory, request: {method: GET, path: /api/v1/rules/history}}
+        - {name: alerting.provisioningList, request: {method: GET, path: "/api/v1/provisioning/{kind}"}}
+        - {name: alerting.provisioningGet, request: {method: GET, path: "/api/v1/provisioning/{kind}/{name}"}}
+        - {name: alerting.importedAlertmanager, request: {method: GET, path: /api/convert/api/v1/alerts}}
+        - {name: annotations.list, request: {method: GET, path: /api/annotations}}
+        - {name: annotations.tags, request: {method: GET, path: /api/annotations/tags}}
+        - {name: annotations.get, request: {method: GET, path: "/api/annotations/{id}"}}
+        - {name: org.users, request: {method: GET, path: /api/org/users}}
+        - {name: serviceAccounts.search, request: {method: GET, path: /api/serviceaccounts/search}}
+        - {name: serviceAccounts.get, request: {method: GET, path: "/api/serviceaccounts/{id}"}}
+        - {name: accessControl.roles, request: {method: GET, path: /api/access-control/roles}}
+
+        # Writes
+        - name: apis.create
+          request: {method: POST, path: "/apis/{group}/{version}/namespaces/{namespace}/{resource}"}
+          show: [metadata.name]
+        - {name: apis.update, request: {method: PUT, path: "/apis/{group}/{version}/namespaces/{namespace}/{resource}/{name}"}}
+        - {name: apis.patch, request: {method: PATCH, path: "/apis/{group}/{version}/namespaces/{namespace}/{resource}/{name}"}}
+        - {name: apis.delete, request: {method: DELETE, path: "/apis/{group}/{version}/namespaces/{namespace}/{resource}/{name}"}}
+        - name: datasources.create
+          request: {method: POST, path: /api/datasources}
+          show: [name, type, url]
+        - {name: datasources.update, request: {method: PUT, path: "/api/datasources/uid/{uid}"}, show: [name, url]}
+        - {name: datasources.delete, request: {method: DELETE, path: "/api/datasources/uid/{uid}"}}
+        - {name: alerting.rulerSetGroup, request: {method: POST, path: "/api/ruler/{source}/api/v1/rules/{namespace}"}, show: [name]}
+        - {name: alerting.rulerDeleteNamespace, request: {method: DELETE, path: "/api/ruler/{source}/api/v1/rules/{namespace}"}}
+        - {name: alerting.rulerDeleteGroup, request: {method: DELETE, path: "/api/ruler/{source}/api/v1/rules/{namespace}/{group}"}}
+        - {name: alerting.provisioningCreate, request: {method: POST, path: "/api/v1/provisioning/{kind}"}, show: [name]}
+        - {name: alerting.provisioningSet, request: {method: PUT, path: "/api/v1/provisioning/{kind}"}}
+        - {name: alerting.provisioningReset, request: {method: DELETE, path: "/api/v1/provisioning/{kind}"}}
+        - {name: alerting.provisioningUpdate, request: {method: PUT, path: "/api/v1/provisioning/{kind}/{name}"}, show: [name]}
+        - {name: alerting.provisioningDelete, request: {method: DELETE, path: "/api/v1/provisioning/{kind}/{name}"}}
+        - {name: alerting.importAlertmanager, request: {method: POST, path: /api/convert/api/v1/alerts}}
+        - {name: alerting.deleteImportedAlertmanager, request: {method: DELETE, path: /api/convert/api/v1/alerts}}
+        - {name: alerting.promoteImportedAlertmanager, request: {method: POST, path: "/api/convert/api/v1/alerts/{identifier}/promote"}}
+        - name: annotations.create
+          request: {method: POST, path: /api/annotations}
+          show: [text, tags, dashboardUID]
+        - {name: annotations.update, request: {method: PATCH, path: "/api/annotations/{id}"}, show: [text, tags]}
+        - {name: annotations.delete, request: {method: DELETE, path: "/api/annotations/{id}"}}
+        - {name: annotations.massDelete, request: {method: POST, path: /api/annotations/mass-delete}, show: [dashboardUID, annotationId]}
+        - {name: org.removeUser, request: {method: DELETE, path: "/api/org/users/{userId}"}}
+        - name: serviceAccounts.create
+          request: {method: POST, path: /api/serviceaccounts}
+          show: [name, role]
+        - {name: serviceAccounts.delete, request: {method: DELETE, path: "/api/serviceaccounts/{id}"}}
+        - {name: serviceAccounts.createToken, request: {method: POST, path: "/api/serviceaccounts/{id}/tokens"}, show: [name, secondsToLive]}
+        - {name: serviceAccounts.deleteToken, request: {method: DELETE, path: "/api/serviceaccounts/{id}/tokens/{tokenId}"}}
+        - {name: accessControl.addUserRole, request: {method: POST, path: "/api/access-control/users/{userId}/roles"}, show: [roleUid]}
+
+  rules:
+    - name: grafana-new-tokens
+      action: deny
+      operation: grafana.serviceAccounts.createToken
+    - name: grafana-reads
+      action: approve
+      client: "remote:*"
+      operation:
+        - grafana.meta.health
+        - grafana.meta.frontendSettings
+        - grafana.openapi.index
+        - grafana.openapi.get
+        - grafana.apis.legacyGroups
+        - grafana.apis.legacyResources
+        - grafana.apis.groups
+        - grafana.apis.resources
+        - grafana.apis.list
+        - grafana.apis.get
+        - grafana.apis.getSubresource
+        - grafana.apis.listClusterScoped
+        - grafana.apis.getClusterScoped
+        - grafana.search.hybrid
+        - grafana.query.query
+        - grafana.historian.notifications
+        - grafana.historian.notificationAlerts
+        - grafana.ds.query
+        - grafana.datasources.list
+        - grafana.datasources.getByUid
+        - grafana.datasources.getByName
+        - grafana.datasources.health
+        - grafana.datasources.resource
+        - grafana.datasources.proxy
+        - grafana.datasources.profileQuery
+        - grafana.datasources.traceDiff
+        - grafana.plugins.list
+        - grafana.plugins.settings
+        - grafana.alerting.rules
+        - grafana.alerting.rulerRules
+        - grafana.alerting.rulerNamespace
+        - grafana.alerting.rulerGroup
+        - grafana.alerting.stateHistory
+        - grafana.alerting.provisioningList
+        - grafana.alerting.provisioningGet
+        - grafana.alerting.importedAlertmanager
+        - grafana.annotations.list
+        - grafana.annotations.tags
+        - grafana.annotations.get
+        - grafana.org.users
+        - grafana.serviceAccounts.search
+        - grafana.serviceAccounts.get
+        - grafana.accessControl.roles

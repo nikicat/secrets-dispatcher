@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
 // A URL path whose {name} segments are an operation's parameters, such as
@@ -165,17 +166,25 @@ func parseSegments(parts []string) ([]pathSegment, error) {
 	return segments, uniqueParams(segments)
 }
 
-func uniqueParams(segments []pathSegment) error {
+// Returns the names of the template's parameters, in order.
+func (t PathTemplate) params() []approval.ParamName {
+	return paramNames(t.segments)
+}
+
+func paramNames(segments []pathSegment) []approval.ParamName {
 	var names []approval.ParamName
 	for _, segment := range segments {
-		name, ok := segment.param()
-		if !ok {
-			continue
+		if name, ok := segment.param(); ok {
+			names = append(names, name)
 		}
-		if slices.Contains(names, name) {
-			return fmt.Errorf("parameter %s appears twice", name)
-		}
-		names = append(names, name)
+	}
+	return names
+}
+
+func uniqueParams(segments []pathSegment) error {
+	names := paramNames(segments)
+	if i := strs.FirstRepeat(names, func(n approval.ParamName) approval.ParamName { return n }); i >= 0 {
+		return fmt.Errorf("parameter %s appears twice", names[i])
 	}
 	return nil
 }

@@ -439,12 +439,23 @@ func (a *API) payloads(r httpRequest) ([]approval.HTTPRequestPayload, error) {
 	}
 	payloads := make([]approval.HTTPRequestPayload, len(invs))
 	for i, inv := range invs {
-		payloads[i] = r.payload()
-		payloads[i].Op = a.operation(inv.op.Name)
-		payloads[i].Parameters = inv.params
-		payloads[i].Shown = inv.shown
+		payloads[i] = a.payload(r, inv)
 	}
 	return payloads, nil
+}
+
+// Returns the approval payload of one operation that the HTTP request runs.
+func (a *API) payload(r httpRequest, inv invocation) approval.HTTPRequestPayload {
+	p := r.payload()
+	p.Op = a.operation(inv.op.Name)
+	p.Parameters = inv.params
+	p.Shown = inv.shown
+	text, err := inv.text()
+	if err != nil {
+		slog.Warn("an operation's template failed; the approval shows the default text", "operation", p.Op, "error", err)
+	}
+	p.Text = text
+	return p
 }
 
 // An Authorization value that a client sent, split into its parts.

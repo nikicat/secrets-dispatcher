@@ -88,6 +88,9 @@
       <span class="item-summary">
         {request.summary}
       </span>
+      {#if request.description}
+        <span class="item-description">{request.description}</span>
+      {/if}
       <ProcessChain
         chain={request.requester.process_chain ?? []}
         fallbackText={requesterText(request.requester)}
@@ -233,6 +236,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .item-description {
+    font-size: 13px;
+    color: var(--color-text-muted);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
   }
 
   .expires {

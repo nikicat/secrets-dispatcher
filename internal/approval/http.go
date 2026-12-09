@@ -1,7 +1,6 @@
 package approval
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -97,6 +96,15 @@ type ShownField struct {
 	Value json.RawMessage `json:"value"`
 }
 
+// Returns a JSON string's value without its quotes, and any other value as its JSON text.
+func (f ShownField) Text() string {
+	var s string
+	if json.Unmarshal(f.Value, &s) == nil {
+		return s
+	}
+	return string(f.Value)
+}
+
 type ShownFields []ShownField
 
 // One operation that an HTTP request runs, as its approval shows it. An HTTP
@@ -107,11 +115,21 @@ type HTTPRequestPayload struct {
 	// as github.issues.comment (ADR 0020). Empty when Draft is set.
 	Op OperationName `json:"operation"`
 	// The path template's parameters come first, in its order.
-	Parameters Params      `json:"params,omitempty"`
-	Shown      ShownFields `json:"shown,omitempty"`
-	Method     HTTPMethod  `json:"method"`
-	URL        HTTPURL     `json:"url"`
-	Draft      *HTTPDraft  `json:"draft,omitempty"`
+	Parameters Params        `json:"params,omitempty"`
+	Shown      ShownFields   `json:"shown,omitempty"`
+	Method     HTTPMethod    `json:"method"`
+	URL        HTTPURL       `json:"url"`
+	Draft      *HTTPDraft    `json:"draft,omitempty"`
+	Text       OperationText `json:"text,omitzero"`
+}
+
+// The texts that an operation's templates make of a request, each empty when
+// the operation has no such template.
+type OperationText struct {
+	// Replaces the default summary. HTTPRequestPayload.Summary cuts it to one line.
+	Summary string `json:"summary,omitempty"`
+	// The lines that replace the default description.
+	Description string `json:"description,omitempty"`
 }
 
 // The operation and the rule that the user can add to the config to let
@@ -132,45 +150,29 @@ func (p HTTPRequestPayload) Operation() OperationName { return p.Op }
 
 func (p HTTPRequestPayload) Params() Params { return p.Parameters }
 
-// Returns the operation and its parameters, or the HTTP method and URL when the
-// request runs no operation.
+// Returns the operation's summary text, or else the operation and its
+// parameters, or the HTTP method and endpoint when the request runs no operation.
 func (p HTTPRequestPayload) Summary() string {
-	if p.runsNoOperation() {
-		return p.requestLine()
+	switch {
+	case p.Text.Summary != "":
+		return summaryLine(p.Text.Summary)
+	case p.runsNoOperation():
+		return summaryLine(string(p.Method) + " " + p.URL.Endpoint())
 	}
-	if len(p.Parameters) == 0 {
-		return string(p.Op)
-	}
-	return string(p.Op) + " " + p.Parameters.String()
+	return summaryLine(string(p.Op) + " " + p.Parameters.String())
 }
 
+// Returns the operation's description text, or else one line per shown field.
 func (p HTTPRequestPayload) Description() string {
 	var d description
-	if !p.runsNoOperation() {
-		d.field("Operation", string(p.Op))
-	}
-	for _, param := range p.Parameters {
-		d.field(string(param.Name), strings.Join(param.Values, ", "))
+	if p.Text.Description != "" {
+		d.text(p.Text.Description)
+		return d.String()
 	}
 	for _, f := range p.Shown {
-		d.json(string(f.Path), f.Value)
+		d.field(string(f.Path), strs.OneLine(f.Text()))
 	}
-	d.field("Request", p.requestLine())
-	return d.text()
+	return d.String()
 }
 
 func (p HTTPRequestPayload) runsNoOperation() bool { return p.Draft != nil }
-
-// Returns the HTTP method, a space and the URL.
-func (p HTTPRequestPayload) requestLine() string {
-	return string(p.Method) + " " + p.URL.String()
-}
-
-// Writes the JSON indented under the label, or nothing when it is empty.
-func (d *description) json(label string, data json.RawMessage) {
-	var b bytes.Buffer
-	if json.Indent(&b, data, "", "  ") == nil {
-		fmt.Fprintf(d, "%s:\n", label)
-		d.indented("  ", b.String())
-	}
-}

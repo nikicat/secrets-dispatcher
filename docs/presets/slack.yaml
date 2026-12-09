@@ -40,13 +40,13 @@ serve:
         - {name: canvases.sections.lookup, request: {method: POST, path: /api/canvases.sections.lookup}, show: [canvas_id]}
 
         # Writes
-        - {name: chat.postMessage, request: {method: POST, path: /api/chat.postMessage}, show: [channel, text, thread_ts]}
-        - {name: chat.update, request: {method: POST, path: /api/chat.update}, show: [channel, ts, text]}
-        - {name: chat.delete, request: {method: POST, path: /api/chat.delete}, show: [channel, ts]}
-        - {name: reactions.add, request: {method: POST, path: /api/reactions.add}, show: [channel, timestamp, name]}
+        - {name: chat.postMessage, request: {method: POST, path: /api/chat.postMessage}, show: [channel, text, thread_ts], summary: "Post to Slack {{.channel}}{{with .thread_ts}} in a thread{{end}}", description: "{{.text}}"}
+        - {name: chat.update, request: {method: POST, path: /api/chat.update}, show: [channel, ts, text], summary: "Edit a Slack message in {{.channel}}", description: "{{.text}}"}
+        - {name: chat.delete, request: {method: POST, path: /api/chat.delete}, show: [channel, ts], summary: "Delete a Slack message in {{.channel}}"}
+        - {name: reactions.add, request: {method: POST, path: /api/reactions.add}, show: [channel, timestamp, name], summary: "React :{{.name}}: in Slack {{.channel}}"}
         - {name: canvases.create, request: {method: POST, path: /api/canvases.create}, show: [title]}
         - {name: canvases.edit, request: {method: POST, path: /api/canvases.edit}, show: [canvas_id]}
-        - {name: chat.scheduleMessage, request: {method: POST, path: /api/chat.scheduleMessage}, show: [channel, text, post_at]}
+        - {name: chat.scheduleMessage, request: {method: POST, path: /api/chat.scheduleMessage}, show: [channel, text, post_at], summary: "Schedule a Slack post to {{.channel}}", description: "{{.text}}"}
         - {name: chat.deleteScheduledMessage, request: {method: POST, path: /api/chat.deleteScheduledMessage}, show: [channel, scheduled_message_id]}
         - {name: conversations.invite, request: {method: POST, path: /api/conversations.invite}, show: [channel, users]}
         - {name: conversations.join, request: {method: POST, path: /api/conversations.join}, show: [channel]}

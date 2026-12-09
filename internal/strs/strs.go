@@ -4,7 +4,21 @@ package strs
 import (
 	"fmt"
 	"regexp"
+	"strings"
+	"unicode/utf8"
 )
+
+// Returns s truncated to at most n characters. A truncated s ends in an
+// ellipsis, which counts toward n. Panics when n < 1 and s is longer than n.
+func Truncate(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
+}
+
+// Returns the words of s on one line, one space between each two.
+func OneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // Returns values as plain strings.
 func Of[T ~string](values []T) []string {

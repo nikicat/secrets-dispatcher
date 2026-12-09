@@ -103,7 +103,7 @@ func TestDraftMatchesEscapedSlash(t *testing.T) {
 // The config spells each operation back as it read it.
 func TestOperationYAMLRoundTrip(t *testing.T) {
 	ops := mustOperations(`
-- {name: issues.addComment, request: {host: api.github.com, graphql: {mutation: addComment}}, show: [input.body]}
+- {name: issues.addComment, request: {host: api.github.com, graphql: {mutation: addComment}}, show: [input.body], summary: "Comment", description: "{{.input.body}}"}
 - {name: git.push, request: {path: "/{owner}/{repo}/git-receive-pack", git: push}}
 - {name: user.get, request: {method: GET, path: /user}}
 `)
@@ -116,26 +116,54 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 		assert.Equal(t, ops[i].URL, again[i].URL)
 		assert.Equal(t, ops[i].Show, again[i].Show)
 		assert.Equal(t, ops[i].protocol, again[i].protocol)
+		assert.Equal(t, ops[i].Summary.text, again[i].Summary.text)
+		assert.Equal(t, ops[i].Description.text, again[i].Description.text)
 	}
 }
 
-// An operation fails to load when its request names no protocol key or
-// several, or when its protocol does not read the key's value.
+// An operation fails to load as Operation.UnmarshalYAML says.
 func TestOperationRejects(t *testing.T) {
 	for text, want := range map[string]string{
-		`{name: a, request: {method: POST, git: push}}`:          "must name one of [git graphql method], and names [git method]",
-		`{name: a, request: {host: github.com}}`:                 "must name one of",
-		`{name: a, request: {other: x}}`:                         "names no protocol",
-		`{name: a, request: {graphql: {query: a, mutation: b}}}`: "one operation type",
-		`{name: a, request: {graphql: {}}}`:                      "one operation type",
-		`{name: a, request: {method: GET}}`:                      "no path",
-		`{name: a, request: {method: get, path: /}}`:             "not in upper case",
-		`{name: a, request: {method: , path: /}}`:                "no method",
-		`{name: a, request: {git: pull}}`:                        "unknown git service",
-		`{name: a, request: {graphql: {read: a}}}`:               "unknown GraphQL operation type",
+		`{name: a, request: {method: POST, git: push}}`:                  "must name one of [git graphql method], and names [git method]",
+		`{name: a, request: {host: github.com}}`:                         "must name one of",
+		`{name: a, request: {other: x}}`:                                 "names no protocol",
+		`{name: a, request: {graphql: {query: a, mutation: b}}}`:         "one operation type",
+		`{name: a, request: {graphql: {}}}`:                              "one operation type",
+		`{name: a, request: {method: GET}}`:                              "no path",
+		`{name: a, request: {method: get, path: /}}`:                     "not in upper case",
+		`{name: a, request: {method: , path: /}}`:                        "no method",
+		`{name: a, request: {git: pull}}`:                                "unknown git service",
+		`{name: a, request: {graphql: {read: a}}}`:                       "unknown GraphQL operation type",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{.y}}"}`: `checking "summary" at <.y>: can't use field y`,
+		`{name: a, request: {method: GET, path: /x}, summary: "{{"}`:     "unclosed action",
+		`{name: a, request: {method: GET, path: /x}, show: [a], description: "{{with .a}}{{.}}{{else}}{{.typo}}{{end}}"}`: "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.typo}}{{end}}"}`:     "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [title], summary: "{{with .title}}{{.x}}{{end}}"}`:             "can't use field x in type string",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{define \"t\"}}{{.typo}}{{end}}{{template \"t\" .}}"}`:    "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{block \"t\" .}}{{.typo}}{{end}}"}`:                       "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{$x := .input}}{{$x.typo}}"}`:         "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [title], summary: "{{cut \"x\" .title}}"}`:                     "expected int",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{template \"nope\"}}"}`:                                   "template \"nope\" not defined",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{range .input}}{{.}}{{end}}"}`:        "range can't iterate",
 	} {
 		var op Operation
 		assert.ErrorContains(t, yaml.Unmarshal([]byte(text), &op), want, text)
+	}
+}
+
+// A template may read a declared name inside {{with}} of its parent, through $,
+// and through a variable, which a branch may shadow or assign.
+func TestOperationAcceptsNestedRead(t *testing.T) {
+	var op Operation
+	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`), &op))
+	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{$x := .input}}{{$x.body}}"}`), &op))
+	for _, summary := range []string{
+		`{{$y := .input}}{{with .title}}{{$y := .}}{{.}}{{else}}{{$y.body}}{{end}}`,
+		`{{$y := .title}}{{with .input}}{{$y = .}}{{end}}{{$y.body}}`,
+		`{{$y := .title}}{{if true}}{{$y = .input}}{{end}}{{$y.body}}`,
+		`{{template "t" $x := .input}}{{$x.body}}{{define "t"}}{{.body}}{{end}}`,
+	} {
+		assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], summary: '`+summary+`'}`), &op), summary)
 	}
 }
 
@@ -144,4 +172,22 @@ func TestOperationShowsBodyFields(t *testing.T) {
 	op := Operation{Show: []approval.FieldPath{"input.body", "missing"}}
 	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, op.shown([]byte(`{"input":{"body":"hi"}}`)))
 	assert.Empty(t, op.shown(nil))
+}
+
+// An operation's templates read its path parameters and its shown fields, a
+// missing field as empty, and the payload shows the summary as one line.
+func TestOperationRender(t *testing.T) {
+	ops := mustOperations(`
+- name: pulls.update
+  request: {method: PATCH, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
+  show: [title, body, input.state]
+  summary: "Edit PR {{.repo}}#{{.pull_number}}\n{{with .title}}: {{.}}{{end}}"
+  description: "{{with .input.state}}State: {{.}}\n{{end}}{{cut 5 .body}}"
+`)
+	invs, err := run(t, ops, "PATCH", "https://api.github.com/repos/alice/app/pulls/7", "application/json", `{"body":"long body","input":{"state":"closed"}}`)
+	require.NoError(t, err)
+	text, err := invs[0].text()
+	require.NoError(t, err)
+	assert.Equal(t, approval.OperationText{Summary: "Edit PR app#7\n", Description: "State: closed\nlong…"}, text)
+	assert.Equal(t, "Edit PR app#7", approval.HTTPRequestPayload{Text: text}.Summary())
 }

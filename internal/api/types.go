@@ -33,11 +33,11 @@ type Record[D any] struct {
 	CreatedAt time.Time            `json:"created_at"`
 	Type      approval.RequestType `json:"type"`
 	Requester approval.Requester   `json:"requester"`
-	// One line of plain text that describes the request.
+	// The request's summary (ADR 0016).
 	Summary string `json:"summary"`
-	// Plain text that describes the request in full.
+	// The request's description (ADR 0016).
 	Description string `json:"description"`
-	// The payload of Type (ADR 0015).
+	// The payload of Type (ADR 0015), which holds the request in full (ADR 0016).
 	Data    D                 `json:"data"`
 	Choices []approval.Choice `json:"choices"`
 }

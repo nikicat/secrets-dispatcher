@@ -8,16 +8,16 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
 // The data that only one kind of request carries, and what the shared code
 // asks of it (ADR 0015).
 type Payload interface {
 	Type() RequestType
-	// Returns one line of plain text that describes the request (ADR 0016).
+	// Returns the request's summary, at most maxSummaryRunes long (ADR 0016).
 	Summary() string
-	// Returns plain text, which may span several lines, that describes the
-	// request in full (ADR 0016).
+	// Returns the request's description, at most maxDescriptionLines lines (ADR 0016).
 	Description() string
 	// Returns the operation that the request performs (ADR 0020). Empty for an
 	// HTTP request that runs no operation (ADR 0019).
@@ -26,6 +26,15 @@ type Payload interface {
 	// (ADR 0020).
 	Params() Params
 }
+
+// The most characters of a summary (ADR 0016).
+const maxSummaryRunes = 80
+
+// Returns s as one line, cut to maxSummaryRunes.
+func summaryLine(s string) string { return strs.Truncate(strs.OneLine(s), maxSummaryRunes) }
+
+// Checks whether summaryLine cuts s.
+func summaryCuts(s string) bool { return summaryLine(s) != strs.OneLine(s) }
 
 // One Secret Service object that a request is about: an item, or a collection.
 type SecretObject struct {
@@ -75,7 +84,7 @@ func (s SecretObjects) summary() string {
 	case 0:
 		return ""
 	case 1:
-		return s[0].DisplayLabel()
+		return summaryLine(s[0].DisplayLabel())
 	}
 	return fmt.Sprintf("%d items", len(s))
 }
@@ -143,7 +152,7 @@ type WritePayload struct {
 }
 
 func (WritePayload) Type() RequestType        { return RequestTypeWrite }
-func (p WritePayload) Summary() string        { return p.Object.DisplayLabel() }
+func (p WritePayload) Summary() string        { return summaryLine(p.Object.DisplayLabel()) }
 func (WritePayload) Operation() OperationName { return OperationSecretWrite }
 func (p WritePayload) Params() Params         { return p.objects().params() }
 func (p WritePayload) objects() SecretObjects { return SecretObjects{p.Object} }
@@ -155,7 +164,7 @@ type DeletePayload struct {
 }
 
 func (DeletePayload) Type() RequestType        { return RequestTypeDelete }
-func (p DeletePayload) Summary() string        { return p.Object.DisplayLabel() }
+func (p DeletePayload) Summary() string        { return summaryLine(p.Object.DisplayLabel()) }
 func (DeletePayload) Operation() OperationName { return OperationSecretDelete }
 func (p DeletePayload) Params() Params         { return p.objects().params() }
 func (p DeletePayload) objects() SecretObjects { return SecretObjects{p.Object} }
@@ -172,7 +181,7 @@ func (p SearchPayload) Summary() string {
 	if len(p.Attributes) == 0 {
 		return "all"
 	}
-	return p.Attributes.String()
+	return summaryLine(p.Attributes.String())
 }
 
 func (SearchPayload) Operation() OperationName { return OperationSecretSearch }
@@ -203,9 +212,9 @@ func (p SSHSignPayload) Summary() string {
 		key = p.Fingerprint
 	}
 	if p.Destination != "" {
-		return key + " → " + p.Destination
+		return summaryLine(key + " → " + p.Destination)
 	}
-	return key
+	return summaryLine(key)
 }
 
 func (SSHSignPayload) Operation() OperationName { return OperationSSHSign }

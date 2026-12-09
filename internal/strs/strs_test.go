@@ -9,6 +9,15 @@ import (
 
 type name string
 
+func TestTruncate(t *testing.T) {
+	assert.Equal(t, "héllo", Truncate("héllo", 5))
+	assert.Equal(t, "hél…", Truncate("héllo", 4))
+}
+
+func TestOneLine(t *testing.T) {
+	assert.Equal(t, "a b c", OneLine(" a\n\tb  c\n"))
+}
+
 func TestOf(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, Of([]name{"a", "b"}))
 	assert.Empty(t, Of[name](nil))

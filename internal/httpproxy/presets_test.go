@@ -93,6 +93,8 @@ type presetCase struct {
 	contentType       string
 	auth              string
 	want              presetOutcome
+	// The request's summary, unchecked when empty.
+	summary string
 }
 
 // Returns how the request of a case with this outcome ends in the history.
@@ -127,6 +129,9 @@ func (p presetProxy) check(t *testing.T, tc presetCase) {
 	}
 	entry := p.mgr.History()[0]
 	assert.Equal(t, tc.op, entry.Request.Payload.Operation())
+	if tc.summary != "" {
+		assert.Equal(t, tc.summary, entry.Request.Payload.Summary())
+	}
 	assert.Equal(t, tc.want.resolution(), entry.Resolution, tc.op)
 	assert.Empty(t, p.got, tc.op)
 }
@@ -161,9 +166,9 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.git.refs", method: "GET", url: "https://github.com/alice/app.git/info/refs?service=git-upload-pack", auth: gitAuth},
 		{op: "github.git.fetch", method: "POST", url: "https://github.com/alice/app.git/git-upload-pack", body: "0000", auth: gitAuth},
 
-		{op: "github.issues.createComment", method: "POST", url: "https://api.github.com/repos/alice/app/issues/7/comments", body: `{"body":"hi"}`, contentType: jsonType, auth: tokenAuth, want: waits},
+		{op: "github.issues.createComment", method: "POST", url: "https://api.github.com/repos/alice/app/issues/7/comments", body: `{"body":"hi"}`, contentType: jsonType, auth: tokenAuth, want: waits, summary: "Comment on alice/app#7"},
 		{op: "github.repos.delete", method: "DELETE", url: "https://api.github.com/repos/alice/app", auth: tokenAuth, want: waits},
-		{op: "github.graphql.createPullRequest", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `mutation { createPullRequest(input: {title: "t"}) { clientMutationId } }`), contentType: jsonType, auth: tokenAuth, want: waits},
+		{op: "github.graphql.createPullRequest", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `mutation { createPullRequest(input: {title: "t"}) { clientMutationId } }`), contentType: jsonType, auth: tokenAuth, want: waits, summary: "Open PR: t"},
 		{op: "github.repos.createDeployKey", method: "POST", url: "https://api.github.com/repos/alice/app/keys", body: `{"key":"ssh-ed25519 AAAA"}`, contentType: jsonType, auth: tokenAuth, want: waits},
 		{op: "github.git.deleteRef", method: "DELETE", url: "https://api.github.com/repos/alice/app/git/refs/heads/fix/y", auth: tokenAuth, want: waits},
 		{op: "github.issues.removeLabel", method: "DELETE", url: "https://api.github.com/repos/alice/app/issues/7/labels/kind/bug", auth: tokenAuth, want: waits},
@@ -241,7 +246,7 @@ func TestSlackPreset(t *testing.T) {
 	checkPreset(t, "slack", []presetCase{
 		{op: "slack.conversations.history", method: "POST", url: "https://slack.com/api/conversations.history", body: "channel=C1", contentType: form, auth: auth},
 		{op: "slack.auth.test", method: "POST", url: "https://slack.com/api/auth.test", auth: auth},
-		{op: "slack.chat.postMessage", method: "POST", url: "https://slack.com/api/chat.postMessage", body: `{"channel":"C1","text":"hi"}`, contentType: jsonType, auth: auth, want: waits},
+		{op: "slack.chat.postMessage", method: "POST", url: "https://slack.com/api/chat.postMessage", body: `{"channel":"C1","text":"hi"}`, contentType: jsonType, auth: auth, want: waits, summary: "Post to Slack C1"},
 		{op: "slack.oauth.v2.access", method: "POST", url: "https://slack.com/api/oauth.v2.access", body: "code=x", contentType: form, auth: auth, want: denied},
 	})
 }

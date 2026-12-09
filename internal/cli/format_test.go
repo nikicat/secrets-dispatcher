@@ -70,7 +70,8 @@ func TestFormatTables_Layout(t *testing.T) {
 }
 
 // Pins the text layout of a pending request. Every value sits in one column,
-// whatever its label, and the description is indented under its own label.
+// whatever its label, and the description and the data are indented under
+// their own labels.
 func TestFormatEntry_PendingLayout(t *testing.T) {
 	entry := pendingEntry(
 		RequestRecord{
@@ -81,7 +82,8 @@ func TestFormatEntry_PendingLayout(t *testing.T) {
 				Sender: new(sender.UniqueName(":1.42")), ConnectionPID: new(procutil.PID(1234)), SystemdUnit: "myapp.service",
 			}.Requester(),
 			Summary:     "pw",
-			Description: "Collection: login\nItem: pw\nPath: /org/freedesktop/secrets/collection/login/1",
+			Description: "Collection: login\nAttributes: user=alice",
+			Data:        json.RawMessage(`{"objects":[{"path":"/org/freedesktop/secrets/collection/login/1","label":"pw"}]}`),
 			Choices:     []approval.Choice{approval.ApproveChoice(), approval.DenyChoice()},
 		},
 		time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -99,8 +101,11 @@ func TestFormatEntry_PendingLayout(t *testing.T) {
 		"Summary:   pw\n"+
 		"Description:\n"+
 		"  Collection: login\n"+
-		"  Item: pw\n"+
-		"  Path: /org/freedesktop/secrets/collection/login/1\n"+
+		"  Attributes: user=alice\n"+
+		"Data:\n"+
+		"  objects:\n"+
+		"    - label: pw\n"+
+		"      path: /org/freedesktop/secrets/collection/login/1\n"+
 		"Choices:   approve, deny\n",
 		before)
 }
@@ -124,7 +129,7 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 }
 
 // A request of a kind that a newer daemon sends shows its requester's name, its
-// summary and its choices (ADR 0016).
+// summary, its choices and its data (ADR 0016).
 func TestFormatEntry_UnknownKinds(t *testing.T) {
 	var entry PendingEntry
 	require.NoError(t, json.Unmarshal([]byte(`{"id":"abc","type":"http","summary":"GET api.github.com",
@@ -136,4 +141,10 @@ func TestFormatEntry_UnknownKinds(t *testing.T) {
 	assert.Contains(t, out, "Requester: r2\n")
 	assert.Contains(t, out, "Summary:   GET api.github.com\n")
 	assert.Contains(t, out, "Choices:   approve, auto_approve, maybe\n")
+	assert.Contains(t, out, "Data:\n  host: api.github.com\n")
+}
+
+// Integers in a request's data print as themselves, not in e-notation.
+func TestDataYAML_Integers(t *testing.T) {
+	assert.Equal(t, "pid: 1234567\n", dataYAML(json.RawMessage(`{"pid":1234567}`)))
 }

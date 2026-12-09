@@ -91,6 +91,8 @@ serve:
         - name: issues.comment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{number}/comments"}
           show: [body]                     # body fields the approval shows
+          summary: "Comment on {{.owner}}/{{.repo}}#{{.number}}"  # Go text/template over the path's parameters and shown fields
+          description: "{{.body}}"
         - name: issues.addComment          # one root field of a GraphQL document
           request: {host: api.github.com, graphql: {mutation: addComment}}
           show: [input.body]               # read from the field's arguments
@@ -147,10 +149,18 @@ with its own approval. A push has the refs that it updates as the `ref`
 parameter. Its approval also shows each ref's old and new object.
 
 Each approval shows up as an `http_request` from `remote:myserver`, with the
-operation, its parameters and the fields that the operation shows. A rule can
-match the operation and its parameters, naming the operation as
-`<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)). For example, these
-rules let fetches through and ask about comments outside your own repositories:
+operation, its parameters and the fields that the operation shows. Its summary
+is the operation's `summary` template, or else the operation and its
+parameters. Its description is the `description` template, or else one line per
+shown field. A template may call `cut N s` to shorten a text s to N characters.
+A text it shortens ends in an ellipsis. A template that names a parameter or
+field the operation does not declare, or calls a function or template wrongly,
+stops the config from loading. The template reads a record of those names, not
+a map, so `index`, `len` and `range` do not apply to it. A shown field that the
+body lacks renders as empty. A rule can match the operation and its parameters,
+naming the operation as `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)).
+For example, these rules let fetches through and ask about comments outside
+your own repositories:
 
 ```yaml
 serve:

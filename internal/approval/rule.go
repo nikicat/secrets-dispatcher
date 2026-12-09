@@ -43,7 +43,7 @@ type ConfigRule struct {
 	Rule `yaml:",inline"`
 }
 
-// A rule that "approve and auto-approve" made, which expires (ADR 0004).
+// A temporary rule, which an approval made and which expires (ADR 0004).
 type MadeRule struct {
 	ID RuleID `json:"id"`
 	Rule
@@ -259,19 +259,25 @@ func (a RuleAction) outcome() (Resolution, error) {
 	return ResolutionApproved, nil
 }
 
-// The default lifetime of a rule that "approve and auto-approve" makes
-// (ADR 0004).
-const DefaultAutoApproveDuration = 2 * time.Minute
+// The longest a temporary rule may last (ADR 0004).
+const MaxRuleDuration = 24 * time.Hour
 
-func (m *Manager) AutoApproveDuration() time.Duration {
-	return m.autoApproveDuration
+// The error of a temporary rule's duration out of bounds.
+var ErrRuleDuration = fmt.Errorf("rule duration must be above 0 and at most %s", MaxRuleDuration)
+
+// Errors with ErrRuleDuration unless ttl is above 0 and at most
+// MaxRuleDuration.
+func CheckRuleDuration(ttl time.Duration) error {
+	if ttl <= 0 || ttl > MaxRuleDuration {
+		return fmt.Errorf("%w: %s", ErrRuleDuration, ttl)
+	}
+	return nil
 }
 
-// Adds the rule, which an approval made, to expire after
-// Manager.AutoApproveDuration, and returns it. When an equal rule exists,
-// extends that rule's expiry instead.
-func (m *Manager) addMadeRule(rule Rule) MadeRule {
-	expires := time.Now().Add(m.autoApproveDuration)
+// Adds the rule, which an approval made, to expire after ttl, and returns
+// it. When an equal rule exists, sets that rule's expiry instead.
+func (m *Manager) addMadeRule(rule Rule, ttl time.Duration) MadeRule {
+	expires := time.Now().Add(ttl)
 	msg := "rule added"
 	m.rulesMu.Lock()
 	var made MadeRule
@@ -337,15 +343,17 @@ func (m *Manager) burstCovers(info RequestInfo) bool {
 	})
 }
 
-// Adds the rule that the request earns with "approve and auto-approve", for
-// Manager.AutoApproveDuration, and returns it. Errors as
-// Request.ApprovingRule does.
-func (m *Manager) AddRuleFor(req *Request) (MadeRule, error) {
+// Adds the temporary rule that the request earns, for ttl, and returns it.
+// Errors as CheckRuleDuration and Request.ApprovingRule do.
+func (m *Manager) AddRuleFor(req *Request, ttl time.Duration) (MadeRule, error) {
+	if err := CheckRuleDuration(ttl); err != nil {
+		return MadeRule{}, err
+	}
 	rule, err := req.ApprovingRule()
 	if err != nil {
 		return MadeRule{}, err
 	}
-	return m.addMadeRule(rule), nil
+	return m.addMadeRule(rule, ttl), nil
 }
 
 // Returns the first rule that decides the request: a rule that an approval
@@ -398,16 +406,16 @@ func (m *Manager) ListConfigRules() []ConfigRule {
 	return append([]ConfigRule{}, m.configRules...)
 }
 
-// Adds the rule that "approve and auto-approve" makes from the cancelled
-// request with the given ID. A denied or expired request earns none
-// (ADR 0004). Errors with ErrNotFound when no cancelled request has that ID,
-// and as Request.ApprovingRule does otherwise.
-func (m *Manager) AddRuleFromCancelled(id RequestID) error {
+// Adds the temporary rule made from the cancelled request with the given ID,
+// for ttl. A denied or expired request earns none (ADR 0004). Errors with
+// ErrNotFound when no cancelled request has that ID, and as AddRuleFor does
+// otherwise.
+func (m *Manager) AddRuleFromCancelled(id RequestID, ttl time.Duration) error {
 	entry, ok := m.GetHistoryEntry(id)
 	if !ok || entry.Decision.Resolution() != ResolutionCancelled {
 		return ErrNotFound
 	}
-	_, err := m.AddRuleFor(entry.Request)
+	_, err := m.AddRuleFor(entry.Request, ttl)
 	return err
 }
 

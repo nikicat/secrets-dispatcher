@@ -3,6 +3,7 @@ package config
 import (
 	"cmp"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"time"
@@ -65,7 +66,6 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		ShowPIDs:                orDefault(s.ShowPIDs, DefaultShowPIDs),
 		TrimProcessChain:        orDefault(s.TrimProcessChain, DefaultTrimProcessChain),
 		ApprovalWindow:          cmp.Or(s.ApprovalWindow, Duration(DefaultApprovalWindow)),
-		AutoApproveDuration:     cmp.Or(s.AutoApproveDuration, Duration(approval.DefaultAutoApproveDuration)),
 		NotificationDelay:       cmp.Or(s.NotificationDelay, Duration(DefaultNotificationDelay)),
 		IgnoreChromeDummySecret: orDefault(s.IgnoreChromeDummySecret, DefaultIgnoreChromeDummySecret),
 		UpstreamSlowThreshold:   orDefault(s.UpstreamSlowThreshold, Duration(DefaultUpstreamSlowThreshold)),
@@ -155,6 +155,13 @@ func (cfg *Settings) validate() error {
 	return nil
 }
 
+// Warns about the old keys that the config sets and that nothing reads.
+func (s ServeConfig) warnIgnoredKeys() {
+	if s.IgnoredAutoApproveDuration != nil {
+		slog.Warn("config key serve.auto_approve_duration is ignored: a temporary rule's duration is chosen when the rule is made")
+	}
+}
+
 type Duration time.Duration
 
 func (d Duration) String() string { return time.Duration(d).String() }
@@ -219,18 +226,19 @@ func (t TopologyConfig) WithDefaults(rd RuntimeDir) TopologyConfig {
 
 // The settings of the serve command.
 type ServeConfig struct {
-	TopologyConfig          `yaml:",inline"`
-	LogLevel                LogLevel  `yaml:"log_level"`
-	LogFormat               LogFormat `yaml:"log_format"`
-	Timeout                 Duration  `yaml:"timeout"`
-	HistoryLimit            int       `yaml:"history_limit"`
-	Notifications           *bool     `yaml:"notifications"`
-	ShowPIDs                *bool     `yaml:"show_pids"`
-	TrimProcessChain        *bool     `yaml:"trim_process_chain"`
-	ApprovalWindow          Duration  `yaml:"approval_window"`
-	AutoApproveDuration     Duration  `yaml:"auto_approve_duration"`
-	NotificationDelay       Duration  `yaml:"notification_delay"`
-	IgnoreChromeDummySecret *bool     `yaml:"ignore_chrome_dummy_secret"`
+	TopologyConfig   `yaml:",inline"`
+	LogLevel         LogLevel  `yaml:"log_level"`
+	LogFormat        LogFormat `yaml:"log_format"`
+	Timeout          Duration  `yaml:"timeout"`
+	HistoryLimit     int       `yaml:"history_limit"`
+	Notifications    *bool     `yaml:"notifications"`
+	ShowPIDs         *bool     `yaml:"show_pids"`
+	TrimProcessChain *bool     `yaml:"trim_process_chain"`
+	ApprovalWindow   Duration  `yaml:"approval_window"`
+	// An old key, read only so that configs which set it still load.
+	IgnoredAutoApproveDuration *Duration `yaml:"auto_approve_duration,omitempty"`
+	NotificationDelay          Duration  `yaml:"notification_delay"`
+	IgnoreChromeDummySecret    *bool     `yaml:"ignore_chrome_dummy_secret"`
 	// How long the upstream may take before a request is reported as slow.
 	// Unset means DefaultUpstreamSlowThreshold, and 0 turns the report off.
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
@@ -294,7 +302,6 @@ type ServeSettings struct {
 	ShowPIDs                bool                  `yaml:"show_pids"`
 	TrimProcessChain        bool                  `yaml:"trim_process_chain"`
 	ApprovalWindow          Duration              `yaml:"approval_window"`
-	AutoApproveDuration     Duration              `yaml:"auto_approve_duration"`
 	NotificationDelay       Duration              `yaml:"notification_delay"`
 	IgnoreChromeDummySecret bool                  `yaml:"ignore_chrome_dummy_secret"`
 	UpstreamSlowThreshold   Duration              `yaml:"upstream_slow_threshold"`
@@ -306,13 +313,12 @@ type ServeSettings struct {
 // Returns the approval manager's part of the settings.
 func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 	return approval.ManagerConfig{
-		Timeout:             time.Duration(s.Timeout),
-		HistoryMax:          s.HistoryLimit,
-		ApprovalWindow:      time.Duration(s.ApprovalWindow),
-		AutoApproveDuration: time.Duration(s.AutoApproveDuration),
-		TrustedSigners:      s.TrustedSigners,
-		IgnoreChromeDummy:   s.IgnoreChromeDummySecret,
-		Rules:               s.Rules,
+		Timeout:           time.Duration(s.Timeout),
+		HistoryMax:        s.HistoryLimit,
+		ApprovalWindow:    time.Duration(s.ApprovalWindow),
+		TrustedSigners:    s.TrustedSigners,
+		IgnoreChromeDummy: s.IgnoreChromeDummySecret,
+		Rules:             s.Rules,
 	}
 }
 

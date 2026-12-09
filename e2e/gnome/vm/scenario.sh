@@ -177,7 +177,7 @@ leg_baseline() {
     expect_item_visible
     echo "   baseline secret persisted to login.keyring"
 
-    log "pre-seeding config with an auto-approve rule for test tools"
+    log "pre-seeding config with an approve rule for test tools"
     vmssh '
         mkdir -p ~/.config/secrets-dispatcher
         cat > ~/.config/secrets-dispatcher/config.yaml <<EOF

@@ -262,7 +262,7 @@ func TestWSHandler_BroadcastClient(t *testing.T) {
 }
 
 // Returns a request from invoker gh to read one secret in the default
-// collection, for the auto-approve rule tests to build rules from.
+// collection, for the temporary rule tests to build rules from.
 func ghSecretRequest() *approval.Request {
 	return &approval.Request{
 		Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{approval.ItemInCollectionForTest("default", "i1")}},
@@ -281,7 +281,7 @@ func TestConvertRequest_EncodesChoices(t *testing.T) {
 	}{
 		{"local process with exe", ghSecretRequest(), []any{
 			map[string]any{"id": "approve"},
-			map[string]any{"id": "auto_approve", "rule": map[string]any{
+			map[string]any{"id": "add_rule", "rule": map[string]any{
 				"action": "approve", "client": "local", "process": map[string]any{"invoker": "/usr/bin/gh"},
 				"operation": []any{"secret.read"}, "params": map[string]any{"collection": []any{"default"}},
 			}},

@@ -204,7 +204,7 @@ prep_common() {
     log "staging the desktop look"
     vmssh 'bash ~/demo-stage.sh'
 
-    # Notifications ON, no auto-approve rule: requests must visibly wait for a
+    # Notifications ON, no approve rule: requests must visibly wait for a
     # click — the product moment the demo exists to show.
     vmssh '
         mkdir -p ~/.config/secrets-dispatcher

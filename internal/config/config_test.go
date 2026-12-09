@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -91,18 +93,15 @@ serve:
 	assert.Error(t, err)
 }
 
-// A negative auto_approve_duration would expire every rule as it is added.
-func TestLoadAutoApproveDurationSign(t *testing.T) {
-	load := func(value string) (*Config, error) {
-		return yamlFile(t, "serve:\n  auto_approve_duration: "+value+"\n").Load()
-	}
+// The old auto_approve_duration key loads and is ignored, with a warning.
+func TestLoadIgnoresAutoApproveDuration(t *testing.T) {
+	var logs bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 
-	_, err := load("-5m")
-	assert.ErrorContains(t, err, "negative duration -5m0s")
-
-	cfg, err := load("5m")
+	_, err := yamlFile(t, "serve:\n  auto_approve_duration: 5m\n").Load()
 	require.NoError(t, err)
-	assert.Equal(t, Duration(5*time.Minute), cfg.Serve.AutoApproveDuration)
+	assert.Contains(t, logs.String(), "serve.auto_approve_duration is ignored")
 }
 
 func TestDurationYAMLRoundTrip(t *testing.T) {
@@ -557,7 +556,6 @@ serve:
     show_pids: false
     trim_process_chain: true
     approval_window: 5s
-    auto_approve_duration: 2m0s
     notification_delay: 500ms
     ignore_chrome_dummy_secret: true
     upstream_slow_threshold: 1.5s
@@ -590,7 +588,6 @@ serve:
     show_pids: true
     trim_process_chain: false
     approval_window: 5s
-    auto_approve_duration: 2m0s
     notification_delay: 500ms
     ignore_chrome_dummy_secret: false
     upstream_slow_threshold: 0s

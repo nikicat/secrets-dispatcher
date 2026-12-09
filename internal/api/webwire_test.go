@@ -175,7 +175,7 @@ func goldenValues() []goldenValue {
 		{"snapshot", "WSMessage", WSMessage{snapshotMsg{
 			Version: "v1", Requests: requests, Clients: clients, History: history,
 			ConfigRules: configRules, MadeRules: []approval.MadeRule{madeRule}, TrustedSigners: signers,
-			AutoApproveDurationSeconds: 120, NotificationDelayMS: 500,
+			NotificationDelayMS: 500,
 		}}},
 		{"requestCreated", "WSMessage", WSMessage{requestCreatedMsg{requests[0]}}},
 		{"historyEntry", "WSMessage", WSMessage{historyEntryMsg{history[0]}}},

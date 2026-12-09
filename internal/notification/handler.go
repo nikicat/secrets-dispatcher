@@ -17,21 +17,25 @@ import (
 // Resolves approval requests.
 type Approver interface {
 	Decide(id approval.RequestID, d approval.Decision) error
-	AddRuleFromCancelled(requestID approval.RequestID) error
-	ApproveAndAddRule(id approval.RequestID, by approval.Surface) error
+	AddRuleFromCancelled(requestID approval.RequestID, ttl time.Duration) error
+	ApproveAndAddRule(id approval.RequestID, by approval.Surface, ttl time.Duration) error
 }
+
+// How long a rule made from a notification lasts, since its buttons take no input.
+const ruleDuration = 2 * time.Minute
+
+// The rule duration as notifications show it.
+var ruleDurationLabel = formatDurationShort(ruleDuration)
 
 // The desktop notification surface for approving requests (ADR 0007).
 type Handler struct {
 	// Rules show only in the web UI.
 	approval.IgnoreEvents
 
-	notifier   Notifier
-	approver   Approver
-	listenAddr config.ListenAddr
-	showPIDs   bool
-	// The auto-approve duration as notifications show it, such as "2m".
-	autoApproveLabel  string
+	notifier          Notifier
+	approver          Approver
+	listenAddr        config.ListenAddr
+	showPIDs          bool
 	notificationDelay time.Duration
 	openURL           func(string) error
 
@@ -90,8 +94,6 @@ type HandlerConfig struct {
 	ListenAddr config.ListenAddr
 	// Each process of a chain shows its PID.
 	ShowPIDs bool
-	// How long an "Approve 2m" rule lasts.
-	AutoApproveDuration time.Duration
 	// A request's notification shows only once this has passed, so a request
 	// that ends sooner shows none.
 	NotificationDelay time.Duration
@@ -103,7 +105,6 @@ func NewHandler(notifier Notifier, approver Approver, cfg HandlerConfig) *Handle
 		approver:          approver,
 		listenAddr:        cfg.ListenAddr,
 		showPIDs:          cfg.ShowPIDs,
-		autoApproveLabel:  formatDurationShort(cfg.AutoApproveDuration),
 		notificationDelay: cfg.NotificationDelay,
 		openURL:           OpenURL,
 		shown: shownNotifications{
@@ -151,11 +152,11 @@ func (h *Handler) handleAction(action Action) {
 	case actionApprove:
 		err = h.approver.Decide(reqID, approval.Approval(approval.SurfaceNotification))
 	case actionApproveAndAddRule:
-		err = h.approver.ApproveAndAddRule(reqID, approval.SurfaceNotification)
+		err = h.approver.ApproveAndAddRule(reqID, approval.SurfaceNotification, ruleDuration)
 	case actionDeny:
 		err = h.approver.Decide(reqID, approval.Denial(approval.SurfaceNotification))
-	case actionAutoApprove:
-		err = h.approver.AddRuleFromCancelled(reqID)
+	case actionAddRule:
+		err = h.approver.AddRuleFromCancelled(reqID, ruleDuration)
 	case actionDismiss:
 		return // just close the notification, do nothing
 	default:
@@ -249,7 +250,7 @@ func formatDurationShort(d time.Duration) string {
 func (h *Handler) approvalButtons(req *approval.Request) []Button {
 	buttons := []Button{openButton, {actionApprove, "Approve"}}
 	if req.HasApprovingRule() {
-		buttons = append(buttons, Button{actionApproveAndAddRule, "Approve " + h.autoApproveLabel})
+		buttons = append(buttons, Button{actionApproveAndAddRule, "Approve " + ruleDurationLabel})
 	}
 	return append(buttons, Button{actionDeny, "Deny"})
 }
@@ -277,24 +278,24 @@ func (h *Handler) handleCancelled(req *approval.Request) {
 
 	h.closeFor(req.ID)
 
-	// The follow-up only offers an auto-approve rule.
+	// The follow-up only offers a temporary rule.
 	if !req.HasApprovingRule() {
 		return
 	}
 
-	// Send a follow-up "Auto-approve?" notification
+	// Send a follow-up "Add rule?" notification
 	invoker := req.SenderInfo.InvokerName()
 	if invoker == "" {
 		invoker = "client"
 	}
 	newID, err := h.notifier.Notify(Message{
 		Summary: fmt.Sprintf("%s timed out", invoker),
-		Body:    fmt.Sprintf("Auto-approve similar requests for %s?", h.autoApproveLabel),
+		Body:    fmt.Sprintf("Approve similar requests for %s?", ruleDurationLabel),
 		Icon:    "dialog-question",
-		Buttons: []Button{{actionAutoApprove, "Auto-approve"}, {actionDismiss, "Dismiss"}},
+		Buttons: []Button{{actionAddRule, "Add rule"}, {actionDismiss, "Dismiss"}},
 	})
 	if err != nil {
-		slog.Error("failed to send auto-approve notification", "error", err, "request_id", req.ID)
+		slog.Error("failed to send add-rule notification", "error", err, "request_id", req.ID)
 		return
 	}
 
@@ -302,7 +303,7 @@ func (h *Handler) handleCancelled(req *approval.Request) {
 	h.shown.track(req.ID, newID)
 	h.mu.Unlock()
 
-	slog.Debug("sent auto-approve notification", "request_id", req.ID, "notification_id", newID)
+	slog.Debug("sent add-rule notification", "request_id", req.ID, "notification_id", newID)
 }
 
 func (h *Handler) handleResolved(requestID approval.RequestID) {

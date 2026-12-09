@@ -6,6 +6,7 @@ import type {
   RuleID,
   StatusResponse,
 } from "./types";
+import type { RuleDuration } from "./settings";
 
 const API_BASE = "/api/v1";
 
@@ -99,15 +100,17 @@ export async function approve(id: RequestID): Promise<ActionResponse> {
 }
 
 /**
- * Approve a pending request and create an auto-approve rule for similar future requests.
+ * Approve a pending request and create a temporary rule for similar future requests.
  */
 export async function approveAndAddRule(
   id: RequestID,
+  duration: RuleDuration,
 ): Promise<ActionResponse> {
   const result = await request<ActionResponse>(
     `/pending/${id}/approve-and-add-rule`,
     {
       method: "POST",
+      body: JSON.stringify({ duration }),
     },
   );
   if (result === null) {
@@ -130,14 +133,15 @@ export async function deny(id: RequestID): Promise<ActionResponse> {
 }
 
 /**
- * Add the rule that approve and auto-approve makes, from a cancelled request.
+ * Add the temporary rule made from a cancelled request.
  */
 export async function createRule(
   requestId: RequestID,
+  duration: RuleDuration,
 ): Promise<ActionResponse> {
   const result = await request<ActionResponse>("/rules", {
     method: "POST",
-    body: JSON.stringify({ request_id: requestId }),
+    body: JSON.stringify({ request_id: requestId, duration }),
   });
   if (result === null) {
     throw new ApiError(401, "Unauthenticated");

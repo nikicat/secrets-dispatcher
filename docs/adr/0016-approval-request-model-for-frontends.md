@@ -37,7 +37,7 @@ wants to handle a kind itself.**
 | `summary`     | One line of plain text, at most 80 characters, that names the request's object, and its action when the type's label does not say it. A frontend shows it beside the type's label. Lists and notifications show it.                                                                       |
 | `description` | At most 5 lines of plain text, at most 100 characters each, with the facts that the summary lacks and that decide whether to approve, deny, or open the details. It may be empty.                                                                                                         |
 | `data`        | The structured data of the request, which holds it in full. Its format depends on `type`.                                                                                                                                                                                                 |
-| `choices`     | The answers the user can give: approve, deny, and approve with auto-approve when the request allows it ([ADR 0004](0004-per-request-approval.md)). The auto-approve choice carries the scope that its rule gets.                                                                          |
+| `choices`     | The answers the user can give: approve, deny, and approve + rule when the request allows it ([ADR 0004](0004-per-request-approval.md)). The add_rule choice carries the scope that its rule gets.                                                                                         |
 
 - **Facts that do not change the decision stay in `data`.** (Amended
   2026-12-09: the description described the request in full, so a notification

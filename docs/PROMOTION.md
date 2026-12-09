@@ -106,7 +106,7 @@ Checklist for increasing project visibility and adoption.
   configures, installs the systemd unit). Still open: automatic trust-rule
   suggestions based on running processes.
 
-- [ ] **Trust rule suggestions** — When a new process accesses a secret, suggest a rule in the web UI: "Firefox accessed 'login/github'. [Create auto-approve rule]"
+- [ ] **Trust rule suggestions** — When a new process accesses a secret, suggest a rule in the web UI: "Firefox accessed 'login/github'. [Create trust rule]"
 
 - [ ] **Export audit logs** — CSV/JSON export for compliance review. Useful for the team lead persona.
 

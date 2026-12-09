@@ -62,15 +62,14 @@ func (m WSMessage) MarshalJSON() ([]byte, error) {
 // The state a WebSocket peer starts from. The lists have no omitempty, so they
 // are always present in the JSON.
 type snapshotMsg struct {
-	Version                    string                   `json:"version,omitempty"`
-	Requests                   []PendingRequest         `json:"requests"`
-	Clients                    []proxy.ClientInfo       `json:"clients"`
-	History                    []HistoryEntry           `json:"history"`
-	ConfigRules                []approval.ConfigRule    `json:"config_rules"`
-	MadeRules                  []approval.MadeRule      `json:"made_rules"`
-	TrustedSigners             []approval.TrustedSigner `json:"trusted_signers"`
-	AutoApproveDurationSeconds int                      `json:"auto_approve_duration_seconds"`
-	NotificationDelayMS        int                      `json:"notification_delay_ms,omitempty"`
+	Version             string                   `json:"version,omitempty"`
+	Requests            []PendingRequest         `json:"requests"`
+	Clients             []proxy.ClientInfo       `json:"clients"`
+	History             []HistoryEntry           `json:"history"`
+	ConfigRules         []approval.ConfigRule    `json:"config_rules"`
+	MadeRules           []approval.MadeRule      `json:"made_rules"`
+	TrustedSigners      []approval.TrustedSigner `json:"trusted_signers"`
+	NotificationDelayMS int                      `json:"notification_delay_ms,omitempty"`
 }
 
 type requestCreatedMsg struct {
@@ -271,15 +270,14 @@ func (wsc *wsConnection) sendSnapshot() error {
 	history := historyEntries(h.manager)
 
 	msg := WSMessage{snapshotMsg{
-		Version:                    BuildVersion,
-		Requests:                   requests,
-		Clients:                    clients,
-		History:                    history,
-		ConfigRules:                h.manager.ListConfigRules(),
-		MadeRules:                  h.manager.ListMadeRules(),
-		TrustedSigners:             h.manager.ListTrustedSigners(),
-		AutoApproveDurationSeconds: int(h.manager.AutoApproveDuration().Seconds()),
-		NotificationDelayMS:        int(h.notificationDelay.Milliseconds()),
+		Version:             BuildVersion,
+		Requests:            requests,
+		Clients:             clients,
+		History:             history,
+		ConfigRules:         h.manager.ListConfigRules(),
+		MadeRules:           h.manager.ListMadeRules(),
+		TrustedSigners:      h.manager.ListTrustedSigners(),
+		NotificationDelayMS: int(h.notificationDelay.Milliseconds()),
 	}}
 
 	data, err := json.Marshal(msg)

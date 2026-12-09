@@ -77,7 +77,7 @@ export const pendingList: PendingListResponse = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",
@@ -151,7 +151,7 @@ export const pendingList: PendingListResponse = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "ssh-agent",
@@ -254,7 +254,7 @@ export const pendingList: PendingListResponse = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",
@@ -321,7 +321,7 @@ export const pendingList: PendingListResponse = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "ssh-agent",
@@ -419,7 +419,7 @@ export const pendingList: PendingListResponse = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",
@@ -489,7 +489,7 @@ export const pendingList: PendingListResponse = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "ssh-agent",
@@ -598,7 +598,7 @@ export const pendingList: PendingListResponse = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",
@@ -689,7 +689,7 @@ export const pendingList: PendingListResponse = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "ssh-agent",
@@ -781,7 +781,7 @@ export const snapshot: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",
@@ -855,7 +855,7 @@ export const snapshot: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "ssh-agent",
@@ -958,7 +958,7 @@ export const snapshot: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",
@@ -1025,7 +1025,7 @@ export const snapshot: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "ssh-agent",
@@ -1123,7 +1123,7 @@ export const snapshot: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",
@@ -1193,7 +1193,7 @@ export const snapshot: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "ssh-agent",
@@ -1302,7 +1302,7 @@ export const snapshot: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",
@@ -1393,7 +1393,7 @@ export const snapshot: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "ssh-agent",
@@ -1484,7 +1484,7 @@ export const snapshot: WSMessage = {
             "id": "approve"
           },
           {
-            "id": "auto_approve",
+            "id": "add_rule",
             "rule": {
               "action": "approve",
               "client": "local",
@@ -1565,7 +1565,7 @@ export const snapshot: WSMessage = {
             "id": "approve"
           },
           {
-            "id": "auto_approve",
+            "id": "add_rule",
             "rule": {
               "action": "approve",
               "client": "ssh-agent",
@@ -1682,7 +1682,7 @@ export const snapshot: WSMessage = {
             "id": "approve"
           },
           {
-            "id": "auto_approve",
+            "id": "add_rule",
             "rule": {
               "action": "approve",
               "client": "local",
@@ -1756,7 +1756,7 @@ export const snapshot: WSMessage = {
             "id": "approve"
           },
           {
-            "id": "auto_approve",
+            "id": "add_rule",
             "rule": {
               "action": "approve",
               "client": "ssh-agent",
@@ -1868,7 +1868,7 @@ export const snapshot: WSMessage = {
             "id": "approve"
           },
           {
-            "id": "auto_approve",
+            "id": "add_rule",
             "rule": {
               "action": "approve",
               "client": "local",
@@ -1945,7 +1945,7 @@ export const snapshot: WSMessage = {
             "id": "approve"
           },
           {
-            "id": "auto_approve",
+            "id": "add_rule",
             "rule": {
               "action": "approve",
               "client": "ssh-agent",
@@ -2068,7 +2068,7 @@ export const snapshot: WSMessage = {
             "id": "approve"
           },
           {
-            "id": "auto_approve",
+            "id": "add_rule",
             "rule": {
               "action": "approve",
               "client": "local",
@@ -2166,7 +2166,7 @@ export const snapshot: WSMessage = {
             "id": "approve"
           },
           {
-            "id": "auto_approve",
+            "id": "add_rule",
             "rule": {
               "action": "approve",
               "client": "ssh-agent",
@@ -2291,7 +2291,6 @@ export const snapshot: WSMessage = {
       "file_prefix": "deploy/"
     }
   ],
-  "auto_approve_duration_seconds": 120,
   "notification_delay_ms": 500
 };
 
@@ -2345,7 +2344,7 @@ export const requestCreated: WSMessage = {
         "id": "approve"
       },
       {
-        "id": "auto_approve",
+        "id": "add_rule",
         "rule": {
           "action": "approve",
           "client": "local",
@@ -2424,7 +2423,7 @@ export const historyEntry: WSMessage = {
           "id": "approve"
         },
         {
-          "id": "auto_approve",
+          "id": "add_rule",
           "rule": {
             "action": "approve",
             "client": "local",

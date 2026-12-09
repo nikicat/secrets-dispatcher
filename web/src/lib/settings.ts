@@ -37,6 +37,10 @@ class StoredChoice<T extends string> {
 
 export type TimeFormat = "relative" | "absolute";
 
+// The durations a temporary rule can be made for, as Go duration strings.
+export const ruleDurations = ["2m", "15m", "1h", "8h"] as const;
+export type RuleDuration = (typeof ruleDurations)[number];
+
 export const settings = {
   configRulesOpen: new StoredFlag("configRulesOpen", false),
   notificationsEnabled: new StoredFlag("notificationsEnabled", true),
@@ -44,5 +48,10 @@ export const settings = {
     "timeFormat",
     ["relative", "absolute"],
     "relative",
+  ),
+  ruleDuration: new StoredChoice<RuleDuration>(
+    "ruleDuration",
+    ruleDurations,
+    "2m",
   ),
 };

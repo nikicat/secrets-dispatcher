@@ -48,7 +48,7 @@ func TestAPIWire(t *testing.T) {
 	}
 	rule := approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/git")},
 		Operation: approval.Globs{approval.MustGlob("gpg.sign")}, Params: map[approval.ParamName]approval.Globs{approval.ParamRepo: {approval.MustGlob("repo")}}}
-	choices := []approval.Choice{approval.ApproveChoice(), approval.AutoApproveChoice(rule), approval.DenyChoice()}
+	choices := []approval.Choice{approval.ApproveChoice(), approval.AddRuleChoice(rule), approval.DenyChoice()}
 
 	for _, client := range []approval.ClientName{approval.ClientLocal, approval.ClientSSHAgent, "remote:laptop"} {
 		requester := approval.SenderInfo{Info: info, Client: client}.Requester()

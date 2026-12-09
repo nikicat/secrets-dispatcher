@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Checks that approving a gpg_sign request "and auto-approve" approves it with
+// Checks that approving a gpg_sign request with a rule approves it with
 // gpg's result, failure included, and records a rule only for a signature.
 func TestResolverApproveAndAddRule_GPGSign(t *testing.T) {
 	local := approval.LocalSenderForTest("git", "/usr/bin/git")
@@ -29,7 +29,7 @@ func TestResolverApproveAndAddRule_GPGSign(t *testing.T) {
 			r.GPGRunner = &fakeGPGRunner{res: tt.res}
 			id := mgr.Create(approval.CommitSignRequestForTest(local, "repo"))
 
-			require.NoError(t, r.ApproveAndAddRule(id, approval.SurfaceCLI))
+			require.NoError(t, r.ApproveAndAddRule(id, approval.SurfaceCLI, approval.RuleDurationForTest))
 
 			_, ok := mgr.GetPending(id)
 			assert.False(t, ok, "the request is resolved")
@@ -46,7 +46,7 @@ func TestResolverApproveAndAddRule_GPGSignWithoutExe(t *testing.T) {
 	r.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG")}}
 	id := mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
 
-	require.ErrorIs(t, r.ApproveAndAddRule(id, approval.SurfaceCLI), approval.ErrNoApprovingRule)
+	require.ErrorIs(t, r.ApproveAndAddRule(id, approval.SurfaceCLI, approval.RuleDurationForTest), approval.ErrNoApprovingRule)
 
 	_, ok := mgr.GetPending(id)
 	assert.True(t, ok, "the request stays pending")

@@ -1,4 +1,4 @@
-# ADR 0004: Approve per request, with a short approval cache and time-boxed auto-approve
+# ADR 0004: Approve per request, with a short approval cache and time-boxed temporary rules
 
 Date: 2026-02-06 · Status: accepted
 
@@ -27,9 +27,9 @@ hand, trains the user to click approve without reading.
   sender with the unique name of an old one. An approval given on one bus never
   answers a sender of another, however late it arrives.
 - **Unanswered requests expire** after `timeout` (default 5m) and fail.
-- **Auto-approve is opt-in and time-boxed.** "Approve and auto-approve" creates
-  a temporary rule for the matching pattern lasting
-  `auto_approve_duration` (a Go duration, default 2m). Durable auto-approval is a
+- **Temporary rules are opt-in and time-boxed.** "Approve + rule" creates
+  a temporary rule for the matching pattern, lasting a duration chosen when
+  the rule is made, at most 24h. Durable auto-approval is a
   trust rule in `config.yaml` ([ADR 0005](0005-trust-rules-on-the-process-chain.md)).
 - **A rule only extends a yes.** It is made with an approval, or from a request
   that the client cancelled before the user answered: the client timed out, and

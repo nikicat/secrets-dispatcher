@@ -52,7 +52,22 @@ func (h *Handlers) HandleApprove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) HandleApproveAndAddRule(w http.ResponseWriter, r *http.Request) {
-	writeResolved(w, h.resolver.ApproveAndAddRule(pendingID(r), h.auth.surface(r)), ActionApproved)
+	var req struct {
+		Duration ruleDuration `json:"duration"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	writeResolved(w, h.resolver.ApproveAndAddRule(pendingID(r), h.auth.surface(r), time.Duration(req.Duration)), ActionApproved)
+}
+
+// A temporary rule's duration as a request body gives it, such as "10m".
+type ruleDuration time.Duration
+
+func (d *ruleDuration) UnmarshalText(text []byte) error {
+	parsed, err := time.ParseDuration(string(text))
+	*d = ruleDuration(parsed)
+	return err
 }
 
 func (h *Handlers) HandleDeny(w http.ResponseWriter, r *http.Request) {
@@ -83,12 +98,14 @@ func writeResolved(w http.ResponseWriter, err error, status ActionStatus) {
 }
 
 // Writes the response for an error of the approval manager: 404 with notFound
-// when the request or rule is gone, 422 when it cannot earn a rule, and 500
-// otherwise.
+// when the request or rule is gone, 400 for a rule duration out of bounds,
+// 422 when it cannot earn a rule, and 500 otherwise.
 func writeResolveError(w http.ResponseWriter, err error, notFound string) {
 	switch {
 	case errors.Is(err, approval.ErrNotFound):
 		writeError(w, notFound, http.StatusNotFound)
+	case errors.Is(err, approval.ErrRuleDuration):
+		writeError(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, approval.ErrNoApprovingRule):
 		writeError(w, err.Error(), http.StatusUnprocessableEntity)
 	default:
@@ -100,16 +117,17 @@ func (h *Handlers) HandleRuleList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, h.resolver.Manager.ListMadeRules())
 }
 
-// Adds the rule that "approve and auto-approve" makes from the cancelled
-// request that the body names.
+// Adds the temporary rule made from the cancelled request that the body
+// names, for the body's duration.
 func (h *Handlers) HandleRuleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		RequestID approval.RequestID `json:"request_id"`
+		Duration  ruleDuration       `json:"duration"`
 	}
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := h.resolver.AddRuleFromCancelled(req.RequestID); err != nil {
+	if err := h.resolver.AddRuleFromCancelled(req.RequestID, time.Duration(req.Duration)); err != nil {
 		writeResolveError(w, err, "cancelled request not found")
 		return
 	}

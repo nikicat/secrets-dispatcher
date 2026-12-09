@@ -53,11 +53,11 @@ export function typeLabel(type: RequestType): string {
   return requestTypeLabels[type] ?? type;
 }
 
-// Returns the rule that the auto-approve choice adds, or undefined when the
+// Returns the rule that the add_rule choice adds, or undefined when the
 // request does not offer that choice.
-export function autoApproveRule(request: RequestRecord): Rule | undefined {
+export function ruleToAdd(request: RequestRecord): Rule | undefined {
   for (const choice of request.choices) {
-    if (choice.id === "auto_approve") {
+    if (choice.id === "add_rule") {
       return choice.rule;
     }
   }

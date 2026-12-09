@@ -1,8 +1,8 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
-  autoApproveRuleOf,
-  choicesWithAutoApprove,
-  choicesWithoutAutoApprove,
+  addedRuleOf,
+  choicesWithAddRule,
+  choicesWithoutAddRule,
   expiresIn,
   historyEntry,
   historyRow,
@@ -16,6 +16,7 @@ import type {
   PendingRequest,
   WSSnapshotMessage,
 } from "../src/lib/types.ts";
+import { settings } from "../src/lib/settings.ts";
 
 let backend: TestBackend;
 
@@ -50,7 +51,7 @@ test.describe("Rules API", () => {
   });
 });
 
-test.describe("Auto-Approve Rules WebSocket", () => {
+test.describe("Temporary Rules WebSocket", () => {
   test("snapshot includes the made_rules field", async ({ page }) => {
     let snapshotMsg: WSSnapshotMessage | null = null;
 
@@ -75,12 +76,12 @@ test.describe("Auto-Approve Rules WebSocket", () => {
       rewrite: (s) => ({
         ...s,
         made_rules: [
-          madeRule("test-rule-1", autoApproveRuleOf("test-invoker"), expiresAt),
+          madeRule("test-rule-1", addedRuleOf("test-invoker"), expiresAt),
         ],
       }),
     });
 
-    await expect(page.getByText("Auto-Approve Rules")).toBeVisible();
+    await expect(page.getByText("Temporary Rules")).toBeVisible();
     await expect(page.getByText("test-invoker")).toBeVisible();
     await expect(
       page.getByText("Approve secret.read", { exact: true }),
@@ -99,7 +100,7 @@ test.describe("Auto-Approve Rules WebSocket", () => {
           rule: madeRule(
             "ws-rule-1",
             {
-              ...autoApproveRuleOf("ws-invoker"),
+              ...addedRuleOf("ws-invoker"),
               operation: ["secret.search"],
               params: { "attributes.service": ["login"] },
             },
@@ -109,7 +110,7 @@ test.describe("Auto-Approve Rules WebSocket", () => {
       ],
     });
 
-    await expect(page.getByText("Auto-Approve Rules")).toBeVisible();
+    await expect(page.getByText("Temporary Rules")).toBeVisible();
     await expect(page.getByText("ws-invoker")).toBeVisible();
     await expect(page.getByText("secret.search")).toBeVisible();
     await expect(page.getByText("login")).toBeVisible();
@@ -127,7 +128,7 @@ test.describe("Auto-Approve Rules WebSocket", () => {
           madeRule(
             "rule-to-remove",
             {
-              ...autoApproveRuleOf("remove-me"),
+              ...addedRuleOf("remove-me"),
               operation: ["secret.search"],
               params: { "attributes.service": ["login"] },
             },
@@ -148,11 +149,11 @@ test.describe("Auto-Approve Rules WebSocket", () => {
 
     // Rule should disappear
     await expect(page.getByText("remove-me")).not.toBeVisible();
-    await expect(page.getByText("Auto-Approve Rules")).not.toBeVisible();
+    await expect(page.getByText("Temporary Rules")).not.toBeVisible();
   });
 });
 
-test.describe("Auto-Approve Rule Reset", () => {
+test.describe("Temporary Rule Reset", () => {
   test("rule_added with same ID updates expiry instead of duplicating", async ({
     page,
   }) => {
@@ -163,11 +164,7 @@ test.describe("Auto-Approve Rule Reset", () => {
       rewrite: (s) => ({
         ...s,
         made_rules: [
-          madeRule(
-            "reset-rule",
-            autoApproveRuleOf("reset-invoker"),
-            initialExpiry,
-          ),
+          madeRule("reset-rule", addedRuleOf("reset-invoker"), initialExpiry),
         ],
       }),
     });
@@ -181,11 +178,7 @@ test.describe("Auto-Approve Rule Reset", () => {
     // Simulate timer reset: backend sends rule_added with same ID, new expiry
     sendToPage({
       type: "rule_added",
-      rule: madeRule(
-        "reset-rule",
-        autoApproveRuleOf("reset-invoker"),
-        resetExpiry,
-      ),
+      rule: madeRule("reset-rule", addedRuleOf("reset-invoker"), resetExpiry),
     });
 
     // Should show ~2m remaining now (not ~30s)
@@ -207,7 +200,7 @@ test.describe("Auto-Approve Rule Reset", () => {
           madeRule(
             "tick-rule",
             {
-              ...autoApproveRuleOf("tick-invoker"),
+              ...addedRuleOf("tick-invoker"),
               operation: ["secret.search"],
               params: {},
             },
@@ -225,7 +218,7 @@ test.describe("Auto-Approve Rule Reset", () => {
       rule: madeRule(
         "tick-rule",
         {
-          ...autoApproveRuleOf("tick-invoker"),
+          ...addedRuleOf("tick-invoker"),
           operation: ["secret.search"],
           params: {},
         },
@@ -240,7 +233,7 @@ test.describe("Auto-Approve Rule Reset", () => {
   });
 });
 
-test.describe("Auto-Approve Rule Timer", () => {
+test.describe("Temporary Rule Timer", () => {
   test("rule expiry timer ticks down", async ({ page }) => {
     const expiresAt = expiresIn(65_000);
 
@@ -250,7 +243,7 @@ test.describe("Auto-Approve Rule Timer", () => {
         made_rules: [
           madeRule(
             "timer-rule",
-            { ...autoApproveRuleOf("timer-test"), params: {} },
+            { ...addedRuleOf("timer-test"), params: {} },
             expiresAt,
           ),
         ],
@@ -271,7 +264,7 @@ test.describe("Auto-Approve Rule Timer", () => {
         made_rules: [
           madeRule(
             "expiring-rule",
-            { ...autoApproveRuleOf("expiring-test"), params: {} },
+            { ...addedRuleOf("expiring-test"), params: {} },
             expiresAt,
           ),
         ],
@@ -285,13 +278,15 @@ test.describe("Auto-Approve Rule Timer", () => {
   });
 });
 
-test.describe("Approve and auto-approve", () => {
+test.describe("Rule from a request", () => {
   const localAndRemote = () => [
     pendingRequest({ id: "local-req" }),
-    pendingRequest({ id: "remote-req", choices: choicesWithoutAutoApprove }),
+    pendingRequest({ id: "remote-req", choices: choicesWithoutAddRule }),
   ];
 
-  test("is offered only on a request a rule could match", async ({ page }) => {
+  test("Approve + rule is offered only on a request a rule could match", async ({
+    page,
+  }) => {
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
@@ -303,13 +298,13 @@ test.describe("Approve and auto-approve", () => {
       page
         .locator(".card")
         .filter({ has: page.locator(`.request-id[title="${id}"]`) });
-    await expect(card("local-req").locator(".btn-approve-auto")).toBeVisible();
+    await expect(card("local-req").locator(".btn-approve-rule")).toBeVisible();
     const remote = card("remote-req");
     await expect(remote.locator(".btn-approve")).toBeVisible();
-    await expect(remote.locator(".btn-approve-auto")).toHaveCount(0);
+    await expect(remote.locator(".btn-approve-rule")).toHaveCount(0);
   });
 
-  test("of similar requests is offered on history only for a request a rule could match", async ({
+  test("Add rule is offered on history only for a request a rule could match", async ({
     page,
   }) => {
     const cancelled = (request: PendingRequest): HistoryEntry => ({
@@ -326,19 +321,19 @@ test.describe("Approve and auto-approve", () => {
     });
 
     const entry = (id: string) => historyRow(page, id);
-    await expect(entry("local-req").locator(".btn-auto-approve")).toBeVisible();
+    await expect(entry("local-req").locator(".btn-add-rule")).toBeVisible();
     const remote = entry("remote-req");
     await expect(remote.locator(".history-resolution")).toBeVisible();
-    await expect(remote.locator(".btn-auto-approve")).toHaveCount(0);
+    await expect(remote.locator(".btn-add-rule")).toHaveCount(0);
   });
 
-  test("of similar requests offers a timer reset when a rule is the request's", async ({
+  test("Add rule becomes Extend rule when a rule is the request's", async ({
     page,
   }) => {
     const cancelled = (id: string, invoker: string): HistoryEntry =>
       historyEntry("cancelled", {
         id,
-        choices: choicesWithAutoApprove(autoApproveRuleOf(invoker)),
+        choices: choicesWithAddRule(addedRuleOf(invoker)),
       });
     await backend.openWith(page, {
       rewrite: (s) => ({
@@ -347,13 +342,68 @@ test.describe("Approve and auto-approve", () => {
           cancelled("same-exe", "test"),
           cancelled("other-exe", "spoofed"),
         ],
-        made_rules: [madeRule("rule", autoApproveRuleOf("test"))],
+        made_rules: [madeRule("rule", addedRuleOf("test"))],
       }),
     });
 
     const button = (id: string) =>
-      historyRow(page, id).locator(".btn-auto-approve");
-    await expect(button("same-exe")).toHaveText("Reset auto-approve timer");
-    await expect(button("other-exe")).toHaveText("Auto-approve similar");
+      historyRow(page, id).locator(".btn-add-rule");
+    await expect(button("same-exe")).toHaveText("Extend rule");
+    await expect(button("other-exe")).toHaveText("Add rule");
+  });
+});
+
+test.describe("Rule duration", () => {
+  const storedDuration = (page: Page) =>
+    page.evaluate((k) => localStorage.getItem(k), settings.ruleDuration.key);
+
+  test("Approve + rule sends the chosen duration, which persists", async ({
+    page,
+  }) => {
+    await backend.openWith(page, {
+      rewrite: (s) => ({ ...s, requests: [pendingRequest({ id: "dur-req" })] }),
+    });
+
+    const card = page.locator(".card");
+    const select = card.locator(".rule-duration");
+    await expect(select).toHaveValue("2m");
+    await select.selectOption("1h");
+    await expect(card.locator(".btn-approve-rule")).toHaveAttribute(
+      "title",
+      "Approve, and approve similar requests for 1h",
+    );
+
+    const sent = page.waitForRequest((r) =>
+      r.url().endsWith("/pending/dur-req/approve-and-add-rule"),
+    );
+    await card.locator(".btn-approve-rule").click();
+    expect((await sent).postDataJSON()).toEqual({ duration: "1h" });
+    expect(await storedDuration(page)).toBe("1h");
+  });
+
+  test("Add rule sends the chosen duration", async ({ page }) => {
+    await backend.openWith(page, {
+      rewrite: (s) => ({
+        ...s,
+        history: [historyEntry("cancelled", { id: "dur-cancelled" })],
+      }),
+    });
+
+    const row = historyRow(page, "dur-cancelled");
+    await row.locator(".rule-duration").selectOption("8h");
+    await expect(row.locator(".btn-add-rule")).toHaveAttribute(
+      "title",
+      "Approve similar requests for 8h",
+    );
+
+    const sent = page.waitForRequest(
+      (r) => r.url().endsWith("/api/v1/rules") && r.method() === "POST",
+    );
+    await row.locator(".btn-add-rule").click();
+    expect((await sent).postDataJSON()).toEqual({
+      request_id: "dur-cancelled",
+      duration: "8h",
+    });
+    expect(await storedDuration(page)).toBe("8h");
   });
 });

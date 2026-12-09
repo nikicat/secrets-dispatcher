@@ -17,7 +17,7 @@
   } from "./lib/types";
   import { exchangeToken, getStatus, createRule, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
-  import { settings } from "./lib/settings";
+  import { settings, type RuleDuration } from "./lib/settings";
   import RequestCard from "./lib/RequestCard.svelte";
   import HistoryEntryCard from "./lib/HistoryEntry.svelte";
   import PropsTable from "./lib/PropsTable.svelte";
@@ -59,9 +59,6 @@
   let focusRequestId = $state<RequestID | null>(null);
   let focusRequestGone = $state(false); // true when the focused request was cancelled/expired
 
-  // Auto-approve duration from the snapshot (seconds); no request shows before it
-  let autoApproveDurationSeconds = $state(0);
-
   // Notification delay from server config
   let notificationDelayMS = $state(0);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- holds timer handles; nothing renders it
@@ -70,7 +67,7 @@
     ReturnType<typeof setTimeout>
   >();
 
-  // Tick counter for auto-approve rule timer display (increments every second)
+  // Tick counter for temporary rule timer display (increments every second)
   let tick = $state(0);
 
   // Where a client connects: its socket, or the session bus.
@@ -126,7 +123,6 @@
         configRules = snapshot.config_rules;
         madeRules = snapshot.made_rules;
         trustedSigners = snapshot.trusted_signers;
-        autoApproveDurationSeconds = snapshot.auto_approve_duration_seconds;
         notificationDelayMS = snapshot.notification_delay_ms;
         loading = false;
         error = null;
@@ -304,9 +300,9 @@
       : formatRelativeTime(dateString);
   }
 
-  async function handleAutoApprove(requestId: RequestID) {
+  async function handleAddRule(requestId: RequestID, duration: RuleDuration) {
     try {
-      await createRule(requestId);
+      await createRule(requestId, duration);
       // Rule update will arrive via WebSocket
     } catch {
       // Ignore errors silently for now
@@ -444,7 +440,7 @@
     {madeRules}
     {formatTime}
     {toggleTimeFormat}
-    onAutoApprove={handleAutoApprove}
+    onAddRule={handleAddRule}
   />
 {/snippet}
 
@@ -500,7 +496,7 @@
       </div>
       {#if madeRules.length > 0 || trustedSigners.length > 0}
         <div class="sidebar-rules">
-          <h3>Auto-Approve Rules</h3>
+          <h3>Temporary Rules</h3>
           <ul class="rules-list">
             {#each trustedSigners as signer}
               <li class="rule-entry">
@@ -716,7 +712,7 @@
           (e) => e.request.id === focusRequestId && e.resolution === "refused",
         )}
         {#if focusedRequest}
-          <RequestCard request={focusedRequest} {autoApproveDurationSeconds} />
+          <RequestCard request={focusedRequest} />
         {:else if refusedEntry}
           <ul class="history-list">
             {@render historyCard(refusedEntry)}
@@ -739,7 +735,7 @@
           <section>
             <h2>Pending Requests ({requests.length})</h2>
             {#each pendingNewestFirst as request (request.id)}
-              <RequestCard {request} {autoApproveDurationSeconds} />
+              <RequestCard {request} />
             {/each}
           </section>
         {/if}
@@ -1193,7 +1189,7 @@
     margin-top: 16px;
   }
 
-  /* Sidebar auto-approve rules */
+  /* Sidebar temporary rules */
   .sidebar-rules {
     padding: 16px;
     border-top: 1px solid var(--color-border);

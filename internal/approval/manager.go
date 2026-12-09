@@ -32,7 +32,7 @@ var ErrDeniedByRule = errors.New("access denied by a rule")
 
 // Reports a request that Request.HasApprovingRule rejects, so no rule is made
 // from it.
-var ErrNoApprovingRule = errors.New("request has no local executable for an auto-approve rule to match")
+var ErrNoApprovingRule = errors.New("request has no local executable for a temporary rule to match")
 
 // Receives the manager's events, each in the goroutine that caused it.
 type Observer interface {
@@ -79,12 +79,11 @@ type Manager struct {
 	// The rules that approvals made, oldest first.
 	madeRules []MadeRule
 	// The burst rules that approvals made, oldest first.
-	burstRules          []burstRule
-	approvalWindow      time.Duration
-	autoApproveDuration time.Duration
-	trustedSigners      []TrustedSigner
-	ignoreChromeDummy   bool
-	configRules         []ConfigRule
+	burstRules        []burstRule
+	approvalWindow    time.Duration
+	trustedSigners    []TrustedSigner
+	ignoreChromeDummy bool
+	configRules       []ConfigRule
 }
 
 type ManagerConfig struct {
@@ -95,9 +94,7 @@ type ManagerConfig struct {
 	// How long the rule that an approval of items makes for the sender's
 	// connection lasts (ADR 0004). Zero turns it off.
 	ApprovalWindow time.Duration
-	// How long a rule that "approve and auto-approve" makes lasts.
-	AutoApproveDuration time.Duration
-	TrustedSigners      []TrustedSigner
+	TrustedSigners []TrustedSigner
 	// True if the manager drops Chrome's dummy secret writes without asking
 	// (ADR 0018). False otherwise.
 	IgnoreChromeDummy bool
@@ -107,26 +104,24 @@ type ManagerConfig struct {
 
 func NewManager(cfg ManagerConfig) *Manager {
 	return &Manager{
-		pending:             make(map[RequestID]*pendingRequest),
-		timeout:             cfg.Timeout,
-		observers:           make(map[Observer]struct{}),
-		historyMax:          cfg.HistoryMax,
-		approvalWindow:      cfg.ApprovalWindow,
-		autoApproveDuration: cfg.AutoApproveDuration,
-		trustedSigners:      cfg.TrustedSigners,
-		ignoreChromeDummy:   cfg.IgnoreChromeDummy,
-		configRules:         cfg.Rules,
+		pending:           make(map[RequestID]*pendingRequest),
+		timeout:           cfg.Timeout,
+		observers:         make(map[Observer]struct{}),
+		historyMax:        cfg.HistoryMax,
+		approvalWindow:    cfg.ApprovalWindow,
+		trustedSigners:    cfg.TrustedSigners,
+		ignoreChromeDummy: cfg.IgnoreChromeDummy,
+		configRules:       cfg.Rules,
 	}
 }
 
 // Returns a manager that approves every request without asking.
 func NewDisabledManager() *Manager {
 	return &Manager{
-		pending:             make(map[RequestID]*pendingRequest),
-		disabled:            true,
-		observers:           make(map[Observer]struct{}),
-		historyMax:          100,
-		autoApproveDuration: DefaultAutoApproveDuration,
+		pending:    make(map[RequestID]*pendingRequest),
+		disabled:   true,
+		observers:  make(map[Observer]struct{}),
+		historyMax: 100,
 	}
 }
 
@@ -355,16 +350,19 @@ func (m *Manager) Decide(id RequestID, d Decision) error {
 }
 
 // Approves the request through the given surface as Decide does, errors
-// included, and adds the rule that "approve and auto-approve" makes (ADR 0004).
-// Errors with ErrNoApprovingRule, approving nothing, unless
-// Request.HasApprovingRule holds.
-func (m *Manager) ApproveAndAddRule(id RequestID, by Surface) error {
+// included, and adds the temporary rule it earns for ttl (ADR 0004).
+// Errors, approving nothing, as CheckRuleDuration does, and with
+// ErrNoApprovingRule unless Request.HasApprovingRule holds.
+func (m *Manager) ApproveAndAddRule(id RequestID, by Surface, ttl time.Duration) error {
+	if err := CheckRuleDuration(ttl); err != nil {
+		return err
+	}
 	return m.resolve(id, Approval(by), func(req *Request) error {
 		_, err := req.ApprovingRule()
 		return err
 	}, func(req *Request) {
 		m.addBurstRulesFor(req)
-		m.AddRuleFor(req) //nolint:errcheck // admit checked it
+		m.AddRuleFor(req, ttl) //nolint:errcheck // admit checked it
 	})
 }
 

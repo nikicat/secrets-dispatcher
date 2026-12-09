@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -196,6 +197,25 @@ func TestHandleApprove_WrongMethod(t *testing.T) {
 	rr := serve(handlers, http.MethodGet, "/api/v1/pending/some-id/approve", nil)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
+}
+
+// A rule's duration is a Go duration above 0 and at most 24h. A request
+// without one stays pending.
+func TestHandleApproveAndAddRule_Duration(t *testing.T) {
+	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
+	handlers := testHandlers(t, mgr)
+	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
+	path := apiclient.ActionPath(pending.ID, apiclient.ActionApproveAndAddRule)
+
+	for _, body := range []string{`{}`, `{"duration":"soon"}`, `{"duration":600}`, `{"duration":"-1m"}`, `{"duration":"25h"}`} {
+		rr := serve(handlers, http.MethodPost, path, strings.NewReader(body))
+		assert.Equal(t, http.StatusBadRequest, rr.Code, body)
+	}
+	// The testClient sender has no executable, so a valid duration reaches the rule check.
+	rr := serve(handlers, http.MethodPost, path, strings.NewReader(`{"duration":"24h"}`))
+	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code)
+	_, ok := mgr.GetPending(pending.ID)
+	assert.True(t, ok, "the request stays pending")
 }
 
 func TestHandleDeny_Success(t *testing.T) {

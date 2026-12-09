@@ -10,12 +10,11 @@
   import ProcessChain from "./ProcessChain.svelte";
   import PropsTable, { type Rows } from "./PropsTable.svelte";
   import RequestPayload from "./RequestPayload.svelte";
-  import {
-    autoApproveRule,
-    isMadeFrom,
-    secretObjects,
-    typeLabel,
-  } from "./payload";
+  import RuleDurationSelect, {
+    ruleDuration,
+  } from "./RuleDurationSelect.svelte";
+  import type { RuleDuration } from "./settings";
+  import { ruleToAdd, isMadeFrom, secretObjects, typeLabel } from "./payload";
   import { requesterText } from "./requester";
 
   interface Props {
@@ -27,7 +26,7 @@
     madeRules: MadeRule[];
     formatTime: (dateString: Timestamp) => string;
     toggleTimeFormat: () => void;
-    onAutoApprove: (requestId: RequestID) => void;
+    onAddRule: (requestId: RequestID, duration: RuleDuration) => void;
   }
 
   let {
@@ -38,7 +37,7 @@
     madeRules,
     formatTime,
     toggleTimeFormat,
-    onAutoApprove,
+    onAddRule,
   }: Props = $props();
 
   // The user toggles it; a change of props does not reset it.
@@ -82,7 +81,7 @@
   });
 
   const hasMatchingRule = $derived.by(() => {
-    const rule = autoApproveRule(request);
+    const rule = ruleToAdd(request);
     return !!rule && madeRules.some((r) => isMadeFrom(r, rule));
   });
 </script>
@@ -138,12 +137,16 @@
       <pre class="text-block draft-yaml">{request.data.draft.rule}</pre>
     {/if}
   </details>
-  {#if entry.resolution === "cancelled" && autoApproveRule(request)}
-    <button class="btn-auto-approve" onclick={() => onAutoApprove(request.id)}
-      >{hasMatchingRule
-        ? "Reset auto-approve timer"
-        : "Auto-approve similar"}</button
-    >
+  {#if entry.resolution === "cancelled" && ruleToAdd(request)}
+    <div class="add-rule">
+      <button
+        class="btn-add-rule"
+        onclick={() => onAddRule(request.id, ruleDuration.value)}
+        title="Approve similar requests for {ruleDuration.value}"
+        >{hasMatchingRule ? "Extend rule" : "Add rule"}</button
+      >
+      <RuleDurationSelect />
+    </div>
   {/if}
 </li>
 
@@ -291,8 +294,13 @@
     white-space: nowrap;
   }
 
-  .btn-auto-approve {
+  .add-rule {
+    display: flex;
+    gap: 4px;
     margin-top: 6px;
+  }
+
+  .btn-add-rule {
     padding: 4px 10px;
     font-size: 12px;
     font-weight: 500;
@@ -303,7 +311,7 @@
     cursor: pointer;
   }
 
-  .btn-auto-approve:hover {
+  .btn-add-rule:hover {
     background-color: rgba(59, 130, 246, 0.1);
   }
 </style>

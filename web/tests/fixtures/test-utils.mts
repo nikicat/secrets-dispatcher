@@ -266,10 +266,10 @@ export function historyEntry(
 }
 
 /**
- * Returns the rule that approve and auto-approve makes for a request of
+ * Returns the temporary rule made for a request of
  * /usr/bin/<invoker>: it approves secret.read in the default collection.
  */
-export function autoApproveRuleOf(invoker: string): Rule {
+export function addedRuleOf(invoker: string): Rule {
   return {
     action: "approve",
     client: "local",
@@ -288,13 +288,13 @@ export function madeRule(
   return { ...rule, id, expires_at: expiresAt };
 }
 
-/** The choices of a request whose auto-approve choice adds the given rule. */
-export function choicesWithAutoApprove(rule: Rule): Choice[] {
-  return [{ id: "approve" }, { id: "auto_approve", rule }, { id: "deny" }];
+/** The choices of a request whose add_rule choice adds the given rule. */
+export function choicesWithAddRule(rule: Rule): Choice[] {
+  return [{ id: "approve" }, { id: "add_rule", rule }, { id: "deny" }];
 }
 
-/** The choices of a request that cannot be auto-approved. */
-export const choicesWithoutAutoApprove: Choice[] = [
+/** The choices of a request that cannot earn a rule. */
+export const choicesWithoutAddRule: Choice[] = [
   { id: "approve" },
   { id: "deny" },
 ];
@@ -326,7 +326,7 @@ export function pendingRequest({
     requester: { name: name ?? "", ...sender },
     created_at: new Date().toISOString(),
     expires_at: new Date(Date.now() + 300_000).toISOString(),
-    choices: choicesWithAutoApprove(autoApproveRuleOf("test")),
+    choices: choicesWithAddRule(addedRuleOf("test")),
     ...fields,
   };
 }

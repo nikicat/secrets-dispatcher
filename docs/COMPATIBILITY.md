@@ -53,7 +53,7 @@ App → secrets-dispatcher → gopass-secret-service → GoPass → GPG
 | Feature | Status |
 |---------|--------|
 | Secret Service proxy (local & remote) | Working — proxy, audit logging, trust rules |
-| Git GPG commit signing | Working — setup, signing flow, approval UI, auto-approve |
+| Git GPG commit signing | Working — setup, signing flow, approval UI, temporary rules |
 | Web UI | Working — real-time updates, approve/deny, history, trust rules |
 | Desktop notifications | Working — inline approve/deny actions |
 | CLI | Working — list, approve, deny, history |

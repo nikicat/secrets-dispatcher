@@ -1531,7 +1531,7 @@ type onEnded struct {
 
 func (o *onEnded) RequestEnded(e HistoryEntry) { o.f(e) }
 
-// An approval's burst rule and auto-approve rule exist before anyone hears that
+// An approval's burst rule and temporary rule exist before anyone hears that
 // the request ended, so the client's next request does not prompt again.
 func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 	for _, tc := range []struct {
@@ -1540,7 +1540,9 @@ func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 		settled func(*Manager, RequestInfo) bool
 	}{
 		{"burst rule", func(m *Manager, id RequestID, by Surface) error { return m.Decide(id, Approval(by)) }, (*Manager).burstCovers},
-		{"auto-approve rule", (*Manager).ApproveAndAddRule, func(m *Manager, info RequestInfo) bool {
+		{"temporary rule", func(m *Manager, id RequestID, by Surface) error {
+			return m.ApproveAndAddRule(id, by, RuleDurationForTest)
+		}, func(m *Manager, info RequestInfo) bool {
 			_, ok := m.CheckApprovalRules(info)
 			return ok
 		}},

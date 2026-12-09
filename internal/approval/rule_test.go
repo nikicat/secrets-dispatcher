@@ -38,7 +38,7 @@ func TestApproveAndAddRule_LeavesRequestWithoutExePending(t *testing.T) {
 
 		id := waitPendingID(t, mgr)
 
-		require.ErrorIs(t, mgr.ApproveAndAddRule(id, SurfaceCLI), ErrNoApprovingRule)
+		require.ErrorIs(t, mgr.ApproveAndAddRule(id, SurfaceCLI, RuleDurationForTest), ErrNoApprovingRule)
 		_, ok := mgr.GetPending(id)
 		require.True(t, ok, "request was resolved, want it still pending")
 		assert.Empty(t, mgr.ListMadeRules())
@@ -64,16 +64,29 @@ func TestAddRuleFromCancelled_OnlyCancelledRequestsEarnARule(t *testing.T) {
 		}
 
 		denied := end(Denial(SurfaceCLI))
-		assert.ErrorIs(t, mgr.AddRuleFromCancelled(denied), ErrNotFound)
-		assert.ErrorIs(t, mgr.AddRuleFromCancelled("unknown"), ErrNotFound)
+		assert.ErrorIs(t, mgr.AddRuleFromCancelled(denied, RuleDurationForTest), ErrNotFound)
+		assert.ErrorIs(t, mgr.AddRuleFromCancelled("unknown", RuleDurationForTest), ErrNotFound)
 		assert.Empty(t, mgr.ListMadeRules())
 
 		cancelled := end(DecisionCancelled)
-		require.NoError(t, mgr.AddRuleFromCancelled(cancelled))
+		require.NoError(t, mgr.AddRuleFromCancelled(cancelled, RuleDurationForTest))
 		rules := mgr.ListMadeRules()
 		require.Len(t, rules, 1)
 		assert.Equal(t, Globs{LiteralGlob("secret.read")}, rules[0].Operation)
 	})
+}
+
+// A rule's duration must be above 0 and at most MaxRuleDuration.
+func TestAddRuleFor_DurationBounds(t *testing.T) {
+	mgr := NewManagerForTest(ManagerConfig{})
+	req := &Request{Payload: GetSecretPayload{}, SenderInfo: ghSender}
+	for _, ttl := range []time.Duration{0, -time.Minute, MaxRuleDuration + time.Second} {
+		_, err := mgr.AddRuleFor(req, ttl)
+		assert.ErrorIs(t, err, ErrRuleDuration, ttl)
+	}
+	rule, err := mgr.AddRuleFor(req, MaxRuleDuration)
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now().Add(MaxRuleDuration), rule.ExpiresAt, time.Second)
 }
 
 func TestRule_MatchesRetry(t *testing.T) {
@@ -96,7 +109,7 @@ func TestRule_MatchesRetry(t *testing.T) {
 		Payload:    WritePayload{Object: retry},
 		SenderInfo: ghSender,
 	})
-	assert.True(t, ok, "expected auto-approve rule to match retry request")
+	assert.True(t, ok, "expected temporary rule to match retry request")
 }
 
 // A process that sets its comm to a trusted app's name but runs another binary
@@ -127,7 +140,7 @@ func TestRule_CommSpoofDoesNotMatch(t *testing.T) {
 			spoofed := genuine
 			spoofed.SenderInfo = LocalSenderForTest(tt.comm, "/tmp/malware")
 			_, ok := mgr.CheckApprovalRules(spoofed)
-			assert.False(t, ok, "comm-spoofed caller with a different exe must not match the auto-approve rule")
+			assert.False(t, ok, "comm-spoofed caller with a different exe must not match the temporary rule")
 
 			_, ok = mgr.CheckApprovalRules(genuine)
 			assert.True(t, ok, "the genuine invoker exe should still match")
@@ -154,14 +167,15 @@ func TestRule_DifferentInvokerNoMatch(t *testing.T) {
 
 func TestRule_Expiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		mgr := NewManagerForTest(ManagerConfig{AutoApproveDuration: 50 * time.Millisecond})
+		mgr := NewManagerForTest(ManagerConfig{})
 
 		req := &Request{
 			ID:         "req-1",
 			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 			SenderInfo: ghSender,
 		}
-		mgr.AddRuleForTest(req)
+		_, err := mgr.AddRuleFor(req, 50*time.Millisecond)
+		require.NoError(t, err)
 
 		time.Sleep(60 * time.Millisecond)
 
@@ -375,7 +389,7 @@ func TestApprovalRule_JSONAndLog(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	item := ItemInCollectionForTest("login", "i1")
 	item.Attributes = map[string]string{"service": "gh"}
-	rule, err := mgr.AddRuleFor(&Request{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: ghSender})
+	rule, err := mgr.AddRuleFor(&Request{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: ghSender}, RuleDurationForTest)
 	require.NoError(t, err)
 
 	data, err := json.Marshal(rule)

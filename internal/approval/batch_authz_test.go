@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// An auto-approve rule scoped to one collection does not cover a batch that
+// A temporary rule scoped to one collection does not cover a batch that
 // also reads another collection.
 func TestBatchGetSecrets_ApprovalDoesNotCoverForeignItem(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
@@ -26,7 +26,7 @@ func TestBatchGetSecrets_ApprovalDoesNotCoverForeignItem(t *testing.T) {
 		ItemInCollectionForTest("login", "github-token"),
 	}
 	_, ok := mgr.CheckApprovalRules(RequestInfo{Payload: GetSecretPayload{Objects: batch}, SenderInfo: sender})
-	assert.False(t, ok, "auto-approve scoped to 'public' must not cover a batch that also reads 'login'")
+	assert.False(t, ok, "a temporary rule scoped to 'public' must not cover a batch that also reads 'login'")
 
 	// A batch fully inside the approved collection is still covered.
 	inScope := SecretObjects{
@@ -34,7 +34,7 @@ func TestBatchGetSecrets_ApprovalDoesNotCoverForeignItem(t *testing.T) {
 		ItemInCollectionForTest("public", "y"),
 	}
 	_, ok = mgr.CheckApprovalRules(RequestInfo{Payload: GetSecretPayload{Objects: inScope}, SenderInfo: sender})
-	assert.True(t, ok, "auto-approve scoped to 'public' should still cover an all-'public' batch")
+	assert.True(t, ok, "a temporary rule scoped to 'public' should still cover an all-'public' batch")
 }
 
 // A deny rule fires when any item of the batch is in its scope, even behind a

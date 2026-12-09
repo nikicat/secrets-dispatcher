@@ -1,29 +1,24 @@
 <script lang="ts">
   import type { Choice, PendingRequest, RequestID } from "./types";
-  import { autoApproveRule, typeLabel } from "./payload";
+  import { ruleToAdd, typeLabel } from "./payload";
   import { approve, approveAndAddRule, deny, ApiError } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
   import RequestPayload from "./RequestPayload.svelte";
+  import RuleDurationSelect, {
+    ruleDuration,
+  } from "./RuleDurationSelect.svelte";
   import { displayPID, requesterText } from "./requester";
 
   interface Props {
     request: PendingRequest;
-    autoApproveDurationSeconds: number;
   }
 
-  let { request, autoApproveDurationSeconds }: Props = $props();
+  let { request }: Props = $props();
   const pid = $derived(displayPID(request.requester));
 
   // The choice whose call is running.
   let loading = $state<Choice["id"] | null>(null);
 
-  function formatDurationShort(seconds: number): string {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    if (m > 0 && s === 0) return `${m}m`;
-    if (m > 0) return `${m}m${s}s`;
-    return `${s}s`;
-  }
   let error = $state<string | null>(null);
   let timeLeft = $state("");
 
@@ -117,22 +112,27 @@
         Approve
       {/if}
     </button>
-    {#if autoApproveRule(request)}
-      <button
-        class="btn-approve-auto"
-        onclick={() =>
-          choose("auto_approve", approveAndAddRule, "Failed to approve")}
-        disabled={loading !== null}
-        title="Approve and auto-approve similar requests for {formatDurationShort(
-          autoApproveDurationSeconds,
-        )}"
-      >
-        {#if loading === "auto_approve"}
-          Approving...
-        {:else}
-          Approve {formatDurationShort(autoApproveDurationSeconds)}
-        {/if}
-      </button>
+    {#if ruleToAdd(request)}
+      <span class="approve-rule">
+        <button
+          class="btn-approve-rule"
+          onclick={() =>
+            choose(
+              "add_rule",
+              (id) => approveAndAddRule(id, ruleDuration.value),
+              "Failed to approve",
+            )}
+          disabled={loading !== null}
+          title="Approve, and approve similar requests for {ruleDuration.value}"
+        >
+          {#if loading === "add_rule"}
+            Approving...
+          {:else}
+            Approve + rule
+          {/if}
+        </button>
+        <RuleDurationSelect disabled={loading !== null} />
+      </span>
     {/if}
     <button
       class="btn-deny"
@@ -264,5 +264,10 @@
   .actions {
     display: flex;
     gap: 12px;
+  }
+
+  .approve-rule {
+    display: flex;
+    gap: 4px;
   }
 </style>

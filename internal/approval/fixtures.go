@@ -76,13 +76,15 @@ func CommitSignRequestForTest(sender SenderInfo, repo RepoName, staged ...RepoPa
 	return GPGSignRequest{Sign: CommitSignInfoForTest(repo, "fix", staged...), Sender: sender}.Info()
 }
 
+// How long the rules that tests add last.
+const RuleDurationForTest = 2 * time.Minute
+
 // Returns a manager made from the given config. Unless the config sets its
-// own, requests wait 5 minutes, so none expires mid-test, History keeps 100
-// entries, and rules last DefaultAutoApproveDuration.
+// own, requests wait 5 minutes, so none expires mid-test, and History keeps
+// 100 entries.
 func NewManagerForTest(cfg ManagerConfig) *Manager {
 	cfg.Timeout = cmp.Or(cfg.Timeout, 5*time.Minute)
 	cfg.HistoryMax = cmp.Or(cfg.HistoryMax, 100)
-	cfg.AutoApproveDuration = cmp.Or(cfg.AutoApproveDuration, DefaultAutoApproveDuration)
 	return NewManager(cfg)
 }
 
@@ -107,10 +109,10 @@ func (e HistoryEntry) WithGPGOutputForTest(res GPGResult) HistoryEntry {
 	return e
 }
 
-// Adds the rule that "approve and auto-approve" makes from the given request
+// Adds the temporary rule made from the given request
 // and returns its ID. Panics when the request cannot earn a rule.
 func (m *Manager) AddRuleForTest(req *Request) RuleID {
-	rule, err := m.AddRuleFor(req)
+	rule, err := m.AddRuleFor(req, RuleDurationForTest)
 	if err != nil {
 		panic(err)
 	}
@@ -119,7 +121,7 @@ func (m *Manager) AddRuleForTest(req *Request) RuleID {
 
 // Adds the rule as if an approval had made it, and returns its ID.
 func (m *Manager) AddMadeRuleForTest(rule Rule) RuleID {
-	return m.addMadeRule(rule).ID
+	return m.addMadeRule(rule, RuleDurationForTest).ID
 }
 
 // Returns the parsed URL. Panics when it does not parse.

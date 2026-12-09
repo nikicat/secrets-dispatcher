@@ -222,7 +222,7 @@ export type Requester = SenderInfo & {
 
 // One answer that the user can give to a request (Go approval.Choice).
 export type Choice =
-  { id: "approve" } | { id: "auto_approve"; rule: Rule } | { id: "deny" };
+  { id: "approve" } | { id: "add_rule"; rule: Rule } | { id: "deny" };
 
 // What every kind of request carries (ADR 0016).
 interface RequestEnvelope {
@@ -348,7 +348,7 @@ export interface Rule {
 // A rule from the config file (approval.ConfigRule).
 export type ConfigRule = Rule & { name?: RuleLabel };
 
-// A rule that "approve and auto-approve" made, which expires
+// A temporary rule, which an approval made and which expires
 // (approval.MadeRule).
 export type MadeRule = Rule & { id: RuleID; expires_at: Timestamp };
 
@@ -373,7 +373,6 @@ export interface WSSnapshotMessage {
   config_rules: ConfigRule[];
   made_rules: MadeRule[];
   trusted_signers: TrustedSigner[];
-  auto_approve_duration_seconds: number;
   notification_delay_ms?: number;
 }
 

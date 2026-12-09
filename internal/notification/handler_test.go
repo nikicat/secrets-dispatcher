@@ -100,9 +100,11 @@ func (a *mockApprover) Decide(id approval.RequestID, d approval.Decision) error 
 	return nil
 }
 
-func (a *mockApprover) AddRuleFromCancelled(approval.RequestID) error { return a.fail() }
+func (a *mockApprover) AddRuleFromCancelled(approval.RequestID, time.Duration) error {
+	return a.fail()
+}
 
-func (a *mockApprover) ApproveAndAddRule(approval.RequestID, approval.Surface) error {
+func (a *mockApprover) ApproveAndAddRule(approval.RequestID, approval.Surface, time.Duration) error {
 	return a.fail()
 }
 
@@ -123,7 +125,7 @@ func passDelay() {
 func newTestHandlerWithDelay(delay time.Duration) (*Handler, *mockNotifier, *mockApprover) {
 	mock := &mockNotifier{}
 	approver := &mockApprover{}
-	h := NewHandler(mock, approver, HandlerConfig{ListenAddr: "127.0.0.1:8484", AutoApproveDuration: 2 * time.Minute, NotificationDelay: delay})
+	h := NewHandler(mock, approver, HandlerConfig{ListenAddr: "127.0.0.1:8484", NotificationDelay: delay})
 	return h, mock, approver
 }
 
@@ -486,7 +488,7 @@ func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 		{false, "<b>My Secret</b>\na&lt;b ← secret-tool"},
 		{true, "<b>My Secret</b>\na&lt;b[100] ← secret-tool[200]"},
 	} {
-		h := NewHandler(&mockNotifier{}, &mockApprover{}, HandlerConfig{ListenAddr: "127.0.0.1:8484", ShowPIDs: tt.showPIDs, AutoApproveDuration: 2 * time.Minute})
+		h := NewHandler(&mockNotifier{}, &mockApprover{}, HandlerConfig{ListenAddr: "127.0.0.1:8484", ShowPIDs: tt.showPIDs})
 		assert.Equal(t, tt.want, h.formatBody(req), "showPIDs=%v", tt.showPIDs)
 	}
 }
@@ -769,7 +771,7 @@ func TestDBusNotifier_CloseReconnectsOnClosedConn(t *testing.T) {
 }
 
 // Checks that a cancelled request that Request.HasApprovingRule rejects closes
-// its notification and gets no auto-approve follow-up.
+// its notification and gets no add-rule follow-up.
 func TestHandler_CancelledRemoteRequest_NoFollowUp(t *testing.T) {
 	h, mock, _ := newTestHandler()
 

@@ -58,7 +58,7 @@ const (
 	actionApprove           actionKey = "approve"
 	actionApproveAndAddRule actionKey = "approve_and_add_rule"
 	actionDeny              actionKey = "deny"
-	actionAutoApprove       actionKey = "auto_approve"
+	actionAddRule           actionKey = "add_rule"
 	actionDismiss           actionKey = "dismiss"
 )
 

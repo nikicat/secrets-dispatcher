@@ -634,10 +634,9 @@ func (d dispatcher) startResolver(ctx context.Context) (*api.Resolver, func()) {
 	slowUpstream.Notifier = notification.NewSlowUpstreamNotifier(notifier)
 	resolver := api.NewResolver(d.approvals, slowUpstream)
 	handler := notification.NewHandler(notifier, resolver, notification.HandlerConfig{
-		ListenAddr:          d.settings.Listen,
-		ShowPIDs:            d.settings.Serve.ShowPIDs,
-		AutoApproveDuration: d.approvals.AutoApproveDuration(),
-		NotificationDelay:   time.Duration(d.settings.Serve.NotificationDelay),
+		ListenAddr:        d.settings.Listen,
+		ShowPIDs:          d.settings.Serve.ShowPIDs,
+		NotificationDelay: time.Duration(d.settings.Serve.NotificationDelay),
 	})
 	d.approvals.Subscribe(handler)
 	go handler.ListenActions(ctx, notifier.Actions())

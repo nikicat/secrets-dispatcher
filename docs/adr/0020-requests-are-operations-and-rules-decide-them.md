@@ -12,12 +12,12 @@ Amends [ADR 0004](0004-per-request-approval.md),
 Three things let one decision cover more than one request, each in its own
 terms:
 
-| | Trust rule | Auto-approve rule | Approval cache |
+| | Trust rule | Temporary rule | Approval cache |
 |--|--|--|--|
-| Comes from | `config.yaml` | "Approve and auto-approve" | any approval |
+| Comes from | `config.yaml` | "Approve + rule" | any approval |
 | Selects requests by | matchers with globs | scopes with exact values | sender and item |
 | Decides | approve, deny, ignore | approve | approve |
-| Lasts | until the config changes | a few minutes | a short time |
+| Lasts | until the config changes | as chosen when made, at most 24h | a short time |
 
 A scope is a matcher whose values are exact, and the code says so twice: each
 request type has a matcher and a scope, each with its own way to check a
@@ -41,9 +41,10 @@ operation with parameters, and only HTTP has it.
   deny rule any one. The requester is matched as ADR 0005 says, by client and
   process chain.
 - **A rule has an origin and may expire.** A rule in `config.yaml` lasts until
-  the user removes it. "Approve and auto-approve" makes a rule from the
+  the user removes it. "Approve + rule" makes a rule from the
   approved request, with its requester's executable and its exact operation
-  and parameter values, which expires after `auto_approve_duration`. It leaves
+  and parameter values, which expires after a duration chosen when the rule
+  is made, at most 24h. It leaves
   out the item and its label, since a client that retries a write creates the
   item anew. The two differ only in where they come from and how long they
   last, so in the code a config rule and a made rule each wrap the same
@@ -57,7 +58,7 @@ operation with parameters, and only HTTP has it.
   type of its own, one item for one connection, since it never needs a glob,
   never shows, and its hits record nothing.
 - **Scopes go.** The per-type scope and matcher pairs become one matcher of
-  operation and parameters, and an auto-approve rule is a rule.
+  operation and parameters, and a temporary rule is a rule.
 
 ### Parameters
 
@@ -77,6 +78,6 @@ operation with parameters, and only HTTP has it.
 
 - The `secret`, `search_attributes` and `http` keys of a trust rule give way to
   `operation` and `params`, so configs need migrating.
-- The web UI, the API's JSON and the stored auto-approve rules change shape.
+- The web UI, the API's JSON and the stored temporary rules change shape.
 - ADR 0019's catalog of HTTP operations becomes one source of operations among
   several.

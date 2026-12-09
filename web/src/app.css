@@ -68,12 +68,12 @@ button:disabled {
   background-color: var(--color-success-hover);
 }
 
-.btn-approve-auto {
+.btn-approve-rule {
   background-color: var(--color-primary);
   color: white;
 }
 
-.btn-approve-auto:hover:not(:disabled) {
+.btn-approve-rule:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--color-primary) 85%, black);
 }
 

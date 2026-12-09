@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
-  autoApproveRuleOf,
+  addedRuleOf,
   madeRule,
   startTestBackend,
   type TestBackend,
@@ -132,13 +132,13 @@ test.describe("Config Rules", () => {
           process: { name: "gh" },
         },
       ],
-      made_rules: [madeRule("temp-rule-1", autoApproveRuleOf("temp-invoker"))],
+      made_rules: [madeRule("temp-rule-1", addedRuleOf("temp-invoker"))],
       trusted_signers: [],
     });
     await expect(page.getByText("Config rule", { exact: true })).toBeVisible();
     await expect(page.getByText("Config Rules (1)")).toBeVisible();
 
-    await expect(page.getByText("Auto-Approve Rules")).toBeVisible();
+    await expect(page.getByText("Temporary Rules")).toBeVisible();
     await expect(page.getByText("temp-invoker")).toBeVisible();
   });
 });

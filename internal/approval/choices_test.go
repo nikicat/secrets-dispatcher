@@ -16,7 +16,7 @@ func TestChoiceJSON(t *testing.T) {
 		json   string
 	}{
 		{ApproveChoice(), `{"id":"approve"}`},
-		{AutoApproveChoice(rule), `{"id":"auto_approve","rule":{"action":"approve","client":"local","process":{"invoker":"/usr/bin/gh"},"operation":["ssh.sign"],"params":{"host":[""]}}}`},
+		{AddRuleChoice(rule), `{"id":"add_rule","rule":{"action":"approve","client":"local","process":{"invoker":"/usr/bin/gh"},"operation":["ssh.sign"],"params":{"host":[""]}}}`},
 		{DenyChoice(), `{"id":"deny"}`},
 	} {
 		t.Run(string(tc.choice.ID()), func(t *testing.T) {
@@ -39,7 +39,7 @@ func TestChoiceUnmarshal_Unknown(t *testing.T) {
 	assert.False(t, ok)
 }
 
-func TestChoiceUnmarshal_AutoApproveWithoutRule(t *testing.T) {
+func TestChoiceUnmarshal_AddRuleWithoutRule(t *testing.T) {
 	var c Choice
-	assert.ErrorContains(t, json.Unmarshal([]byte(`{"id":"auto_approve"}`), &c), "has no rule")
+	assert.ErrorContains(t, json.Unmarshal([]byte(`{"id":"add_rule"}`), &c), "has no rule")
 }

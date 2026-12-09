@@ -33,7 +33,7 @@ already identifies a remote by the tunnel it arrives on.
 - **Requests are labelled with the remote,** as client `remote:<name>`.
   Peer credentials there only name the local `ssh` process, so the dispatcher
   records no process chain. The remote endpoint consults neither
-  `trusted_signers` nor auto-approve rules. The commit author, committer and
+  `trusted_signers` nor temporary rules. The commit author, committer and
   message stay bound to the signed bytes, as for local requests. The repository
   and changed files are shown as the remote reports them.
 - **The thin client is unchanged in role.** On the remote host git's

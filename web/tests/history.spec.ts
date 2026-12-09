@@ -9,8 +9,6 @@ import {
 } from "./fixtures/test-utils.mts";
 import type { HistoryEntry } from "../src/lib/types.ts";
 
-// These tests verify the history feature of the WebUI.
-
 let backend: TestBackend;
 
 const appService = { invoker: { name: "app.service", pid: 1000 } };
@@ -70,7 +68,6 @@ test.describe("Request History UI", () => {
   test("history section is not shown when empty", async ({ page }) => {
     await backend.authenticate(page);
 
-    // In API-only mode with no resolved requests, history section should not appear
     await expect(page.locator(".history-section")).not.toBeVisible();
   });
 
@@ -79,7 +76,6 @@ test.describe("Request History UI", () => {
   }) => {
     const resolvedAt = new Date().toISOString();
 
-    // Intercept WebSocket and inject a history_entry after snapshot
     await backend.openWith(page, {
       after: [
         {
@@ -104,10 +100,8 @@ test.describe("Request History UI", () => {
       ],
     });
 
-    // History section should appear
     await expect(page.getByText("Recent Activity")).toBeVisible();
 
-    // Badge should show "ignored" text with the correct CSS class
     const badge = page.locator(".resolution-ignored");
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText("ignored");
@@ -118,7 +112,6 @@ test.describe("Request History UI", () => {
   }) => {
     const resolvedAt = new Date().toISOString();
 
-    // Inject history into the snapshot itself
     await backend.openWithHistory(page, [
       {
         request: pendingRequest({
@@ -141,12 +134,10 @@ test.describe("Request History UI", () => {
       },
     ]);
 
-    // Badge should have the correct CSS class
     const badge = page.locator(".resolution-ignored");
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText("ignored");
 
-    // The item label should be visible
     await expect(page.locator(".history-items")).toHaveText("Chrome Dummy");
   });
 });
@@ -162,9 +153,7 @@ test.describe("Auto-Approved History Collapsing", () => {
     ]);
 
     await expect(page.getByText("Recent Activity (3)")).toBeVisible();
-    // Only 1 card rendered
     await expect(page.locator(".history-entry")).toHaveCount(1);
-    // Count badge shows x3
     await expect(page.locator(".history-count")).toHaveText("×3");
   });
 
@@ -211,7 +200,6 @@ test.describe("Auto-Approved History Collapsing", () => {
       history_entry: appAutoApproved("aa-2"),
     });
 
-    // Wait for the second entry to arrive and group
     await expect(page.locator(".history-count")).toBeVisible();
     await expect(page.locator(".history-entry")).toHaveCount(1);
     await expect(page.locator(".history-count")).toHaveText("×2");

@@ -80,7 +80,12 @@ export function showRequestNotification(request: PendingRequest): void {
   };
 }
 
-// Returns the request's short description, then who asks.
+// Returns the request's summary and description, then who asks.
 function formatBody(request: PendingRequest): string {
-  return `${request.summary}\nFrom: ${requesterText(request.requester)}`;
+  const lines = [
+    request.summary,
+    request.description,
+    `From: ${requesterText(request.requester)}`,
+  ];
+  return lines.filter((l) => l !== "").join("\n");
 }

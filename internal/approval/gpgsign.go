@@ -350,12 +350,12 @@ const maxSubjectRunes = 60
 func (i *GPGSignInfo) Summary() string {
 	subject := i.signed.Subject()
 	if subject == "" {
-		return string(i.RepoName)
+		return summaryLine(string(i.RepoName))
 	}
 	if utf8.RuneCountInString(subject) > maxSubjectRunes {
 		subject = string([]rune(subject)[:maxSubjectRunes])
 	}
-	return string(i.RepoName) + ": " + subject
+	return summaryLine(string(i.RepoName) + ": " + subject)
 }
 
 func (*GPGSignInfo) Operation() OperationName { return OperationGPGSign }

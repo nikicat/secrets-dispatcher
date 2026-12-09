@@ -489,6 +489,15 @@ func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 	}
 }
 
+// The description comes between the summary and the sender, escaped.
+func TestHandler_FormatBody_Description(t *testing.T) {
+	payload := approval.HTTPRequestPayload{Op: "github.issues.createComment", Text: approval.OperationText{Summary: "Comment on a/b#1", Description: "<b>hi</b>"}}
+	h := NewHandler(&mockNotifier{}, &mockApprover{}, HandlerConfig{ListenAddr: "127.0.0.1:8484", AutoApproveDuration: 2 * time.Minute})
+	chain := sender.Info{ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}}
+	assert.Equal(t, "<b>Comment on a/b#1</b>\n&lt;b&gt;hi&lt;/b&gt;\ngh", h.formatBody(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Info: chain}}))
+	assert.Equal(t, "<b>remote:x</b>: <i>Comment on a/b#1</i>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Client: "remote:x"}}))
+}
+
 func TestHandler_WriteRequest(t *testing.T) {
 	req := &approval.Request{
 		ID:         "write-1",

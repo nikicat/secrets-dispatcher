@@ -56,18 +56,27 @@ func (h *Handler) formatBody(req *approval.Request) string {
 		}
 	}
 
+	writeDescription := func() {
+		if description := req.Payload.Description(); description != "" {
+			b.WriteByte('\n')
+			b.WriteString(escapeMarkup(description))
+		}
+	}
+
 	chain := req.SenderInfo.ProcessChain
 	summary := req.Payload.Summary()
 	if len(chain) > 0 {
 		if summary != "" {
 			fmt.Fprintf(&b, "<b>%s</b>", escapeMarkup(summary))
 		}
+		writeDescription()
 		writeChain(chain)
 	} else {
 		b.WriteString(senderHeader(req.SenderInfo))
 		if summary != "" {
 			fmt.Fprintf(&b, "<i>%s</i>", escapeMarkup(summary))
 		}
+		writeDescription()
 	}
 
 	return b.String()

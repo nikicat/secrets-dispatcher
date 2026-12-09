@@ -18,6 +18,9 @@ type Operation struct {
 	URL  urlPattern
 	// The body fields that the operation's approval shows.
 	Show []approval.FieldPath
+	// What the approval shows in place of the default summary, and above the
+	// description.
+	Summary, Description textTemplate
 	// The key of the request that names the operation's protocol, such as git,
 	// and its value, such as push, which the protocol reads.
 	protocol protocolKey
@@ -51,9 +54,11 @@ const (
 // An operation as the config spells it. Its request has a host, a path, and
 // one protocol key. R is yaml.Node when read and any when written.
 type operationWire[R any] struct {
-	Name    approval.OperationName `yaml:"name"`
-	Request map[string]R           `yaml:"request"`
-	Show    []approval.FieldPath   `yaml:"show,omitempty"`
+	Name        approval.OperationName `yaml:"name"`
+	Request     map[string]R           `yaml:"request"`
+	Show        []approval.FieldPath   `yaml:"show,omitempty"`
+	Summary     textTemplate           `yaml:"summary,omitempty"`
+	Description textTemplate           `yaml:"description,omitempty"`
 }
 
 func (o Operation) MarshalYAML() (any, error) {
@@ -64,17 +69,18 @@ func (o Operation) MarshalYAML() (any, error) {
 	if !o.URL.Path.IsZero() {
 		request[pathKey] = o.URL.Path
 	}
-	return operationWire[any]{o.Name, request, o.Show}, nil
+	return operationWire[any]{o.Name, request, o.Show, o.Summary, o.Description}, nil
 }
 
-// Errors when the request names no protocol key or several, or when the
-// protocol does not read its value.
+// Errors when the request names no protocol key or several, when the protocol
+// does not read its value, or when a template reads a name that the operation
+// does not declare.
 func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 	var w operationWire[yaml.Node]
 	if err := node.Decode(&w); err != nil {
 		return err
 	}
-	*o = Operation{Name: w.Name, Show: w.Show}
+	*o = Operation{Name: w.Name, Show: w.Show, Summary: w.Summary, Description: w.Description}
 	if n, ok := w.Request[hostKey]; ok {
 		if err := n.Decode(&o.URL.Host); err != nil {
 			return err
@@ -93,8 +99,13 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 	for key, value := range w.Request {
 		o.protocol, o.pattern = protocolKey(key), value
 	}
-	_, err := protocolsOf([]Operation{*o})
-	return err
+	if _, err := protocolsOf([]Operation{*o}); err != nil {
+		return err
+	}
+	if err := o.checkText(); err != nil {
+		return fmt.Errorf("%s: %w", o.Name, err)
+	}
+	return nil
 }
 
 // Errors when the name or the protocol is missing, or when the host is not

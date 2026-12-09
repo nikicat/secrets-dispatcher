@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,56 +33,45 @@ func TestDescription(t *testing.T) {
 		{
 			name:    "one item, its attributes sorted by key",
 			payload: GetSecretPayload{Objects: SecretObjects{item}},
-			want: "Collection: login\n" +
-				"Item: MySecret\n" +
-				"Path: /org/freedesktop/secrets/collection/login/42\n" +
-				"Attributes:\n" +
-				"  service: ssh\n" +
-				"  user: alice",
+			want:    "Collection: login\nAttributes: service=ssh, user=alice",
 		},
 		{
 			name:    "several items",
 			payload: UnlockPayload{Objects: SecretObjects{item, other}},
-			want: "Collection: login\n" +
-				"Items (2):\n" +
-				"  MySecret  /org/freedesktop/secrets/collection/login/42\n" +
-				"    Attributes:\n" +
-				"      service: ssh\n" +
-				"      user: alice\n" +
-				"  Other  /org/freedesktop/secrets/collection/login/43",
+			want:    "Collection: login\nMySecret (service=ssh, user=alice)\nOther",
+		},
+		{
+			name:    "more items than a description has lines",
+			payload: UnlockPayload{Objects: SecretObjects{other, other, other, other, other, other}},
+			want:    "Collection: login\nOther\nOther\nOther\n… 3 more",
 		},
 		{
 			name:    "an item outside any collection",
 			payload: DeletePayload{Object: SecretObject{Path: "/org/x", Label: "pw"}},
-			want:    "Item: pw\nPath: /org/x",
+			want:    "",
 		},
 		{
-			name: "an HTTP request with its parameters and a shown field",
+			name: "an HTTP request with a shown field",
 			payload: HTTPRequestPayload{
 				Op:         "github.issues.comment",
-				Parameters: Params{{Name: "owner", Values: []string{"alice"}}, {Name: "number", Values: []string{"12"}}},
-				Shown:      ShownFields{{Path: "body", Value: []byte(`"hi"`)}},
-				Method:     "POST", URL: HTTPURLForTest("https://api.github.com/repos/alice/x/issues/12/comments"),
+				Parameters: Params{{Name: "owner", Values: []string{"alice"}}},
+				Shown:      ShownFields{{Path: "body", Value: []byte(`"hi\n there"`)}, {Path: "labels", Value: []byte(`["a"]`)}},
 			},
-			want: "Operation: github.issues.comment\n" +
-				"owner: alice\n" +
-				"number: 12\n" +
-				"body:\n" +
-				"  \"hi\"\n" +
-				"Request: POST https://api.github.com/repos/alice/x/issues/12/comments",
+			want: "body: hi there\nlabels: [\"a\"]",
 		},
 		{
-			name: "an HTTP request that runs no operation",
+			name: "an HTTP request with its operation's description",
 			payload: HTTPRequestPayload{
-				Method: "DELETE", URL: HTTPURLForTest("https://api.github.com/repos/alice/x"),
-				Draft: &HTTPDraft{Operation: "op", Rule: "rule"},
+				Op:    "github.issues.comment",
+				Shown: ShownFields{{Path: "body", Value: []byte(`"hi"`)}},
+				Text:  OperationText{Description: "Comment:\n\nhi"},
 			},
-			want: "Request: DELETE https://api.github.com/repos/alice/x",
+			want: "Comment:\nhi",
 		},
 		{
-			name:    "a search for attributes",
+			name:    "a search for attributes, which the summary names",
 			payload: SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}},
-			want:    "Attributes:\n  service: gh",
+			want:    "",
 		},
 		{
 			name:    "a search for every item",
@@ -89,65 +79,31 @@ func TestDescription(t *testing.T) {
 			want:    "Searches every item.",
 		},
 		{
-			name:    "an SSH key with its host",
+			name:    "an SSH key",
 			payload: SSHSignPayload{Fingerprint: "SHA256:a", Comment: "me@laptop", Destination: "github.com"},
-			want:    "Key: SHA256:a\nComment: me@laptop\nHost: github.com",
+			want:    "Key: SHA256:a",
 		},
 		{
 			name: "a commit, whose committer differs from its author",
 			payload: signInfoForDescription(t,
 				"tree 0\nparent deadbeef\nauthor Alice <a@x> 1 +0000\ncommitter Bob <b@x> 1 +0000\n\nfix: correct typo\n\nLonger description here.\n",
 				"main.go", "go.sum"),
-			want: "Repository: myrepo\n" +
-				"Key: ABCD1234\n" +
-				"Signing: commit\n" +
-				"Author: Alice <a@x> 1 +0000\n" +
-				"Committer: Bob <b@x> 1 +0000\n" +
-				"Parent: deadbeef\n" +
-				"\n" +
-				"    fix: correct typo\n" +
-				"\n" +
-				"    Longer description here.\n" +
-				"\n" +
-				"Changed files (2):\n" +
-				"  main.go\n" +
-				"  go.sum",
+			want: "Author: Alice <a@x> 1 +0000\nCommitter: Bob <b@x> 1 +0000\nFiles (2): main.go, go.sum",
 		},
 		{
-			name:    "a commit by its own committer, with no parent",
-			payload: signInfoForDescription(t, "tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\nchore: bump\n", "VERSION"),
-			want: "Repository: myrepo\n" +
-				"Key: ABCD1234\n" +
-				"Signing: commit\n" +
-				"Author: Alice <a@x>\n" +
-				"\n" +
-				"    chore: bump\n" +
-				"\n" +
-				"Changed files (1):\n" +
-				"  VERSION",
+			name:    "a commit whose subject the summary cuts",
+			payload: signInfoForDescription(t, "tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\n"+strings.Repeat("x", 61)+"\n"),
+			want:    strings.Repeat("x", 61) + "\nAuthor: Alice <a@x>",
 		},
 		{
 			name:    "an annotated tag",
 			payload: signInfoForDescription(t, "object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"),
-			want: "Repository: myrepo\n" +
-				"Key: ABCD1234\n" +
-				"Signing: annotated tag\n" +
-				"Tag: v1.0\n" +
-				"Tagger: Alice <a@x>\n" +
-				"Target: def\n" +
-				"\n" +
-				"    v1",
+			want:    "Tag: v1.0\nTagger: Alice <a@x>",
 		},
 		{
 			name:    "a push certificate",
 			payload: signInfoForDescription(t, "certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n0 1 refs/heads/main\n"),
-			want: "Repository: myrepo\n" +
-				"Key: ABCD1234\n" +
-				"Signing: signed push\n" +
-				"Pusher: Alice <a@x>\n" +
-				"Pushee: https://x/r.git\n" +
-				"Ref updates:\n" +
-				"  0 1 refs/heads/main",
+			want:    "Pushee: https://x/r.git\nPusher: Alice <a@x>\n0 1 refs/heads/main",
 		},
 	}
 	for _, tt := range tests {

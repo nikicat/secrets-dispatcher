@@ -103,7 +103,7 @@ func TestDraftMatchesEscapedSlash(t *testing.T) {
 // The config spells each operation back as it read it.
 func TestOperationYAMLRoundTrip(t *testing.T) {
 	ops := mustOperations(`
-- {name: issues.addComment, request: {host: api.github.com, graphql: {mutation: addComment}}, show: [input.body]}
+- {name: issues.addComment, request: {host: api.github.com, graphql: {mutation: addComment}}, show: [input.body], summary: "Comment", description: "{{.input.body}}"}
 - {name: git.push, request: {path: "/{owner}/{repo}/git-receive-pack", git: push}}
 - {name: user.get, request: {method: GET, path: /user}}
 `)
@@ -116,6 +116,8 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 		assert.Equal(t, ops[i].URL, again[i].URL)
 		assert.Equal(t, ops[i].Show, again[i].Show)
 		assert.Equal(t, ops[i].protocol, again[i].protocol)
+		assert.Equal(t, ops[i].Summary.text, again[i].Summary.text)
+		assert.Equal(t, ops[i].Description.text, again[i].Description.text)
 	}
 }
 
@@ -123,16 +125,18 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 // several, or when its protocol does not read the key's value.
 func TestOperationRejects(t *testing.T) {
 	for text, want := range map[string]string{
-		`{name: a, request: {method: POST, git: push}}`:          "must name one of [git graphql method], and names [git method]",
-		`{name: a, request: {host: github.com}}`:                 "must name one of",
-		`{name: a, request: {other: x}}`:                         "names no protocol",
-		`{name: a, request: {graphql: {query: a, mutation: b}}}`: "one operation type",
-		`{name: a, request: {graphql: {}}}`:                      "one operation type",
-		`{name: a, request: {method: GET}}`:                      "no path",
-		`{name: a, request: {method: get, path: /}}`:             "not in upper case",
-		`{name: a, request: {method: , path: /}}`:                "no method",
-		`{name: a, request: {git: pull}}`:                        "unknown git service",
-		`{name: a, request: {graphql: {read: a}}}`:               "unknown GraphQL operation type",
+		`{name: a, request: {method: POST, git: push}}`:                  "must name one of [git graphql method], and names [git method]",
+		`{name: a, request: {host: github.com}}`:                         "must name one of",
+		`{name: a, request: {other: x}}`:                                 "names no protocol",
+		`{name: a, request: {graphql: {query: a, mutation: b}}}`:         "one operation type",
+		`{name: a, request: {graphql: {}}}`:                              "one operation type",
+		`{name: a, request: {method: GET}}`:                              "no path",
+		`{name: a, request: {method: get, path: /}}`:                     "not in upper case",
+		`{name: a, request: {method: , path: /}}`:                        "no method",
+		`{name: a, request: {git: pull}}`:                                "unknown git service",
+		`{name: a, request: {graphql: {read: a}}}`:                       "unknown GraphQL operation type",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{.y}}"}`: `map has no entry for key "y"`,
+		`{name: a, request: {method: GET, path: /x}, summary: "{{"}`:     "unclosed action",
 	} {
 		var op Operation
 		assert.ErrorContains(t, yaml.Unmarshal([]byte(text), &op), want, text)
@@ -144,4 +148,21 @@ func TestOperationShowsBodyFields(t *testing.T) {
 	op := Operation{Show: []approval.FieldPath{"input.body", "missing"}}
 	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, op.shown([]byte(`{"input":{"body":"hi"}}`)))
 	assert.Empty(t, op.shown(nil))
+}
+
+// An operation's templates read its path parameters and its shown fields, a
+// missing field as empty, and its summary is one line.
+func TestOperationRender(t *testing.T) {
+	ops := mustOperations(`
+- name: pulls.update
+  request: {method: PATCH, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
+  show: [title, body, input.state]
+  summary: "Edit PR {{.repo}}#{{.pull_number}}\n{{with .title}}: {{.}}{{end}}"
+  description: "{{with .input.state}}State: {{.}}\n{{end}}{{cut 5 .body}}"
+`)
+	invs, err := run(t, ops, "PATCH", "https://api.github.com/repos/alice/app/pulls/7", "application/json", `{"body":"long body","input":{"state":"closed"}}`)
+	require.NoError(t, err)
+	text, err := invs[0].op.render(invs[0].params, invs[0].shown)
+	require.NoError(t, err)
+	assert.Equal(t, approval.OperationText{Summary: "Edit PR app#7", Description: "State: closed\nlong…"}, text)
 }

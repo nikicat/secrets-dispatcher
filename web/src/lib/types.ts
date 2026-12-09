@@ -182,6 +182,13 @@ export interface HTTPRequestPayload {
   method: HTTPMethod;
   url: HTTPURL;
   draft?: HTTPDraft;
+  text?: OperationText;
+}
+
+// What an operation's templates make of a request (approval.OperationText).
+export interface OperationText {
+  summary?: string;
+  description?: string;
 }
 
 // Names an API that the HTTP proxy serves, such as github
@@ -222,9 +229,9 @@ interface RequestEnvelope {
   id: RequestID;
   created_at: Timestamp;
   requester: Requester;
-  // One line of plain text that describes the request.
+  // One line of plain text that names the request's action and object.
   summary: string;
-  // Plain text that describes the request in full.
+  // The few lines of plain text that decide the request (ADR 0016).
   description: string;
   choices: Choice[];
 }

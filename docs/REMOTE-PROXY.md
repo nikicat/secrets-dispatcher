@@ -91,6 +91,8 @@ serve:
         - name: issues.comment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{number}/comments"}
           show: [body]                     # body fields the approval shows
+          summary: "Comment on {{.owner}}/{{.repo}}#{{.number}}"  # Go text/template on the path's parameters
+          description: "{{cut 200 .body}}" # and the shown fields; cut N keeps N characters
         - name: issues.addComment          # one root field of a GraphQL document
           request: {host: api.github.com, graphql: {mutation: addComment}}
           show: [input.body]               # read from the field's arguments
@@ -147,7 +149,12 @@ with its own approval. A push has the refs that it updates as the `ref`
 parameter. Its approval also shows each ref's old and new object.
 
 Each approval shows up as an `http_request` from `remote:myserver`, with the
-operation, its parameters and the fields that the operation shows. A rule can
+operation, its parameters and the fields that the operation shows. Its summary
+is the operation's `summary` template, or else the operation and its
+parameters. Its description is the `description` template, or else one line per
+shown field. A template that names a parameter or field the operation does not
+declare fails the config's load; a shown field that the body lacks is empty. A
+rule can
 match the operation and its parameters, naming the operation as
 `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)). For example, these
 rules let fetches through and ask about comments outside your own repositories:

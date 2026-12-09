@@ -70,7 +70,8 @@ func TestFormatTables_Layout(t *testing.T) {
 }
 
 // Pins the text layout of a pending request. Every value sits in one column,
-// whatever its label, and the description is indented under its own label.
+// whatever its label, and the description and the data are indented under
+// their own labels.
 func TestFormatEntry_PendingLayout(t *testing.T) {
 	entry := pendingEntry(
 		RequestRecord{
@@ -81,7 +82,8 @@ func TestFormatEntry_PendingLayout(t *testing.T) {
 				Sender: new(sender.UniqueName(":1.42")), ConnectionPID: new(procutil.PID(1234)), SystemdUnit: "myapp.service",
 			}.Requester(),
 			Summary:     "pw",
-			Description: "Collection: login\nItem: pw\nPath: /org/freedesktop/secrets/collection/login/1",
+			Description: "Collection: login\nAttributes: user=alice",
+			Data:        json.RawMessage(`{"objects":[{"path":"/org/freedesktop/secrets/collection/login/1","label":"pw"}]}`),
 			Choices:     []approval.Choice{approval.ApproveChoice(), approval.DenyChoice()},
 		},
 		time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -99,8 +101,11 @@ func TestFormatEntry_PendingLayout(t *testing.T) {
 		"Summary:   pw\n"+
 		"Description:\n"+
 		"  Collection: login\n"+
-		"  Item: pw\n"+
-		"  Path: /org/freedesktop/secrets/collection/login/1\n"+
+		"  Attributes: user=alice\n"+
+		"Data:\n"+
+		"  objects:\n"+
+		"    - label: pw\n"+
+		"      path: /org/freedesktop/secrets/collection/login/1\n"+
 		"Choices:   approve, deny\n",
 		before)
 }

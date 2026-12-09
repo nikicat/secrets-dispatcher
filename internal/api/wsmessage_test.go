@@ -47,7 +47,7 @@ func TestWSMessage_JSON(t *testing.T) {
 
 	const (
 		// The golden request's object without its closing brace.
-		recordJSON  = `{"id":"req-1","created_at":"2026-11-21T12:00:00Z","type":"get_secret","requester":{"type":"remote","name":"laptop"},"summary":"Token","description":"Collection: default\nItem: Token\nPath: /org/freedesktop/secrets/collection/default/1","data":{"objects":[{"path":"/org/freedesktop/secrets/collection/default/1","collection":"default","label":"Token"}]},"choices":[{"id":"approve"},{"id":"deny"}]`
+		recordJSON  = `{"id":"req-1","created_at":"2026-11-21T12:00:00Z","type":"get_secret","requester":{"type":"remote","name":"laptop"},"summary":"Token","description":"Collection: default","data":{"objects":[{"path":"/org/freedesktop/secrets/collection/default/1","collection":"default","label":"Token"}]},"choices":[{"id":"approve"},{"id":"deny"}]`
 		pendingJSON = recordJSON + `,"expires_at":"2026-11-21T12:01:00Z"}`
 		entryJSON   = `{"request":` + recordJSON + `},"resolution":"approved","resolved_at":"2026-11-21T12:00:00Z"}`
 		ruleJSON    = `{"id":"rule-1","action":"approve","client":"local","process":{"invoker":"/usr/bin/gh"},"operation":["secret.read"],"params":{"collection":["default"]},"expires_at":"2026-11-21T12:00:00Z"}`

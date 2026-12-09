@@ -9,6 +9,11 @@ import (
 
 type name string
 
+func TestCut(t *testing.T) {
+	assert.Equal(t, "héllo", Cut("héllo", 5))
+	assert.Equal(t, "hél…", Cut("héllo", 4))
+}
+
 func TestOf(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, Of([]name{"a", "b"}))
 	assert.Empty(t, Of[name](nil))

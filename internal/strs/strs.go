@@ -4,7 +4,16 @@ package strs
 import (
 	"fmt"
 	"regexp"
+	"unicode/utf8"
 )
+
+// Returns s cut to n characters, the last of them an ellipsis when it is cut.
+func Cut(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
+}
 
 // Returns values as plain strings.
 func Of[T ~string](values []T) []string {

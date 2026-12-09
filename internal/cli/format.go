@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -209,12 +211,36 @@ func (d *details) request(req *RequestRecord) {
 	d.requester(req.Requester)
 	d.field("Created", req.CreatedAt.Format(time.RFC3339))
 	d.field("Summary", req.Summary)
-	if req.Description != "" {
-		fmt.Fprintln(d, "Description:")
-		for line := range strings.SplitSeq(req.Description, "\n") {
-			fmt.Fprintf(d, "  %s\n", line)
-		}
+	d.block("Description", req.Description)
+	d.block("Data", dataYAML(req.Data))
+}
+
+// Writes the label on its own line and the text's lines indented under it, or
+// nothing when the text is empty.
+func (d *details) block(label, text string) {
+	if text == "" {
+		return
 	}
+	fmt.Fprintf(d, "%s:\n", label)
+	for line := range strings.SplitSeq(strings.TrimRight(text, "\n"), "\n") {
+		fmt.Fprintf(d, "  %s\n", line)
+	}
+}
+
+// Returns a request's data as YAML, which shows the request in full
+// (ADR 0016), or "" when it is empty or does not decode.
+func dataYAML(data json.RawMessage) string {
+	var v any
+	if json.Unmarshal(data, &v) != nil || v == nil {
+		return ""
+	}
+	var b strings.Builder
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if enc.Encode(v) != nil {
+		return ""
+	}
+	return b.String()
 }
 
 // What `show` adds after a requester's name, by the kind of requester.

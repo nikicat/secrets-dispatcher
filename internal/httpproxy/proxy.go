@@ -443,6 +443,11 @@ func (a *API) payloads(r httpRequest) ([]approval.HTTPRequestPayload, error) {
 		payloads[i].Op = a.operation(inv.op.Name)
 		payloads[i].Parameters = inv.params
 		payloads[i].Shown = inv.shown
+		text, err := inv.op.render(inv.params, inv.shown)
+		if err != nil {
+			slog.Warn("an operation's template failed; the approval shows the default text", "operation", payloads[i].Op, "error", err)
+		}
+		payloads[i].Text = text
 	}
 	return payloads, nil
 }

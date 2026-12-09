@@ -160,7 +160,7 @@ test.describe("Browser Notifications", () => {
     expect(await notificationCalls(page)).toEqual([]);
   });
 
-  test("notification body shows the short description and falls back to the PID", async ({
+  test("notification body shows the summary, the description and the PID", async ({
     page,
   }) => {
     await openWithRequests(page, HIDDEN_GRANTED, [
@@ -173,16 +173,21 @@ test.describe("Browser Notifications", () => {
           { path: "/secrets/key3", label: "Key 3", attributes: {} },
         ),
         summary: "3 items",
+        description: "Key 1\nKey 2\nKey 3",
         requester: { connection_pid: 5678, invoker: undefined },
       }),
     ]);
 
     expect(await notificationCalls(page)).toMatchObject([
-      { options: { body: "3 items\nFrom: UID 1000 (PID 5678)" } },
+      {
+        options: {
+          body: "3 items\nKey 1\nKey 2\nKey 3\nFrom: UID 1000 (PID 5678)",
+        },
+      },
     ]);
   });
 
-  test("notification body shows a search request's short description", async ({
+  test("notification body shows a search request's summary", async ({
     page,
   }) => {
     await openWithRequests(page, HIDDEN_GRANTED, [

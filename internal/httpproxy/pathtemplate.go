@@ -165,6 +165,17 @@ func parseSegments(parts []string) ([]pathSegment, error) {
 	return segments, uniqueParams(segments)
 }
 
+// Returns the names of the template's parameters, in order.
+func (t PathTemplate) params() []approval.ParamName {
+	var names []approval.ParamName
+	for _, segment := range t.segments {
+		if name, ok := segment.param(); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func uniqueParams(segments []pathSegment) error {
 	var names []approval.ParamName
 	for _, segment := range segments {

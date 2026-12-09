@@ -138,5 +138,3 @@ export async function deleteRule(id: RuleID): Promise<ActionResponse> {
     method: "DELETE",
   });
 }
-
-export { ApiError };

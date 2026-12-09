@@ -258,14 +258,24 @@ export function userDecider(
   return { kind: "user", surface, label: `via ${surface}` };
 }
 
+// An ended or settled decider without its label, which is its name.
+type NamedDecider =
+  | Omit<Extract<Decider, { kind: "ended" }>, "label">
+  | Omit<Extract<Decider, { kind: "settled" }>, "label">;
+
+/** Returns the given ended or settled decider, labelled by its name. */
+function namedDecider(decider: NamedDecider): Decider {
+  return { ...decider, label: decider.name };
+}
+
 // The usual decider of each resolution.
 const deciderOf: Record<Resolution, Decider> = {
   approved: userDecider("web"),
   denied: userDecider("web"),
-  expired: { kind: "ended", name: "expiry", label: "expiry" },
-  cancelled: { kind: "ended", name: "cancelled", label: "cancelled" },
-  ignored: { kind: "settled", name: "chrome_dummy", label: "chrome_dummy" },
-  refused: { kind: "settled", name: "no_operation", label: "no_operation" },
+  expired: namedDecider({ kind: "ended", name: "expiry" }),
+  cancelled: namedDecider({ kind: "ended", name: "cancelled" }),
+  ignored: namedDecider({ kind: "settled", name: "chrome_dummy" }),
+  refused: namedDecider({ kind: "settled", name: "no_operation" }),
 };
 
 /**

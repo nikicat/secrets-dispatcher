@@ -294,9 +294,9 @@ func (d *RuleDuration) UnmarshalText(text []byte) error {
 	return err
 }
 
-// Adds the rule, which an approval made, to expire after d, and returns it.
-// When an equal rule exists, keeps the later of the two expiries, so a
-// second grant never shortens a rule.
+// Adds the temporary rule to expire after d, and returns it. When an equal
+// rule exists, keeps the later of the two expiries, so a second grant never
+// shortens a rule.
 func (m *Manager) addMadeRule(rule Rule, d RuleDuration) MadeRule {
 	expires := time.Now().Add(d.d)
 	msg := "rule added"

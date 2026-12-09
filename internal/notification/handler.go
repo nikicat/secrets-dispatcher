@@ -38,7 +38,7 @@ type notificationAction struct {
 	run      func(h *Handler, req approval.RequestID) error
 }
 
-// Logged when a click finds its request already decided or gone.
+// The notFound of the actions that end a pending request.
 const alreadyResolved = "request already resolved"
 
 var (
@@ -57,7 +57,8 @@ var (
 		},
 	}
 	approveAndAddRuleAction = notificationAction{
-		Button: Button{"approve_and_add_rule", "Approve " + ruleDurationLabel}, notFound: alreadyResolved,
+		Key: "approve_and_add_rule", Label: "Approve " + ruleDurationLabel,
+		notFound: alreadyResolved,
 		run: func(h *Handler, req approval.RequestID) error {
 			return h.approver.ApproveAndAddRule(req, surface, ruleDuration)
 		},

@@ -48,9 +48,9 @@ func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObje
 	return res
 }
 
-// Signs the request at once when its signer is trusted or a rule that an
-// approval made matches it, and otherwise leaves it pending. Responds with its
-// ID. Errors as decodeSignRequest does.
+// Signs the request at once when its signer is trusted or a temporary rule
+// matches it, and otherwise leaves it pending. Responds with its ID. Errors as
+// decodeSignRequest does.
 func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) {
 	sign, ok := decodeSignRequest(w, r)
 	if !ok {

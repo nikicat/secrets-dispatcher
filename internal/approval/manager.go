@@ -38,10 +38,10 @@ type Observer interface {
 	RequestCreated(Pending)
 	// Reports a request that ended, with the entry that History records for it.
 	RequestEnded(HistoryEntry)
-	// Reports a rule that an approval made, or whose expiry it extended.
+	// Reports a temporary rule that was made, or whose expiry a later grant
+	// extended.
 	RuleAdded(MadeRule)
-	// Reports a rule that an approval made and that was removed before it
-	// expired.
+	// Reports a temporary rule that was removed before it expired.
 	RuleRemoved(MadeRule)
 }
 
@@ -461,16 +461,16 @@ func (m *Manager) Refuse(info RequestInfo) RequestID {
 	return m.settle(info, decisionNoOperation)
 }
 
-// Ends the request at once as d decides it. Returns the request's ID.
+// Ends the request at once as d decides it, records it in History and tells the
+// observers. Returns the request's ID.
 func (m *Manager) settle(info RequestInfo, d Decision) RequestID {
 	entry := m.settledEntry(info, d)
 	m.recordEnd(entry)
 	return entry.Request.ID
 }
 
-// Ends the request at once as d decides it, and logs it, but keeps it out of
-// History, which bursts and a disabled manager would flood. Returns the
-// request's ID.
+// Ends the request as settle does, but keeps it out of History and from the
+// observers, which bursts and a disabled manager would flood.
 func (m *Manager) settleUnrecorded(info RequestInfo, d Decision) RequestID {
 	return m.settledEntry(info, d).Request.ID
 }

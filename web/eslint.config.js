@@ -36,8 +36,8 @@ export default defineConfig(
         "error",
         { argsIgnorePattern: "^_" },
       ],
-      // Our {#each} lists are display-only and rebuilt wholesale; a key adds
-      // nothing, and Svelte throws on a duplicate one.
+      // A list whose items keep no state needs no key, and Svelte throws on a
+      // duplicate one.
       "svelte/require-each-key": "off",
     },
   },

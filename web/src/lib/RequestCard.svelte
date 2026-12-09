@@ -8,11 +8,10 @@
 
   interface Props {
     request: PendingRequest;
-    onAction: () => void;
     autoApproveDurationSeconds: number;
   }
 
-  let { request, onAction, autoApproveDurationSeconds }: Props = $props();
+  let { request, autoApproveDurationSeconds }: Props = $props();
   const pid = $derived(displayPID(request.requester));
 
   // The choice whose call is running.
@@ -60,7 +59,6 @@
     error = null;
     try {
       await call(request.id);
-      onAction();
     } catch (e) {
       error = e instanceof ApiError ? e.message : fallback;
     } finally {

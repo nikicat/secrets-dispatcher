@@ -5,6 +5,7 @@ import {
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
+import { settings } from "../src/lib/settings.ts";
 import type { PendingRequest } from "../src/lib/types.ts";
 
 declare global {
@@ -233,9 +234,12 @@ test.describe("Browser Notifications", () => {
       await expect(toggle).toHaveAttribute("title", "Notifications disabled");
 
       // Verify localStorage was set
-      const stored = await page.evaluate(() =>
-        localStorage.getItem("notificationsEnabled"),
-      );
+      const storedFlag = () =>
+        page.evaluate(
+          (k) => localStorage.getItem(k),
+          settings.notificationsEnabled.key,
+        );
+      const stored = await storedFlag();
       expect(stored).toBe("false");
 
       // Reload and verify it persists
@@ -255,9 +259,7 @@ test.describe("Browser Notifications", () => {
         "title",
         "Notifications enabled",
       );
-      const storedAfter = await page.evaluate(() =>
-        localStorage.getItem("notificationsEnabled"),
-      );
+      const storedAfter = await storedFlag();
       expect(storedAfter).toBe("true");
     });
   });

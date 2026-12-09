@@ -7,11 +7,17 @@
     HistoryEntry,
     ConfigRule,
     MadeRule,
+    Rule,
     TrustedSigner,
     RuleAction,
+    RequestID,
+    RuleID,
+    Timestamp,
+    Path,
   } from "./lib/types";
   import { exchangeToken, getStatus, createRule, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
+  import { settings } from "./lib/settings";
   import RequestCard from "./lib/RequestCard.svelte";
   import HistoryEntryCard from "./lib/HistoryEntry.svelte";
   import PropsTable from "./lib/PropsTable.svelte";
@@ -44,19 +50,13 @@
   let connected = $state(false);
   let sidebarOpen = $state(false);
   let historyOpen = $state(true);
-  let configRulesOpen = $state(
-    localStorage.getItem("configRulesOpen") === "true",
-  );
+  let configRulesOpen = $state(settings.configRulesOpen.get());
   let version = $state("");
-  let useAbsoluteTime = $state(
-    localStorage.getItem("timeFormat") === "absolute",
-  );
-  let notificationsEnabled = $state(
-    localStorage.getItem("notificationsEnabled") !== "false",
-  );
+  let timeFormat = $state(settings.timeFormat.get());
+  let notificationsEnabled = $state(settings.notificationsEnabled.get());
 
   // Single-request mode: when opened from a desktop notification
-  let focusRequestId = $state<string | null>(null);
+  let focusRequestId = $state<RequestID | null>(null);
   let focusRequestGone = $state(false); // true when the focused request was cancelled/expired
 
   // Auto-approve duration from the snapshot (seconds); no request shows before it
@@ -65,7 +65,10 @@
   // Notification delay from server config
   let notificationDelayMS = $state(0);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- holds timer handles; nothing renders it
-  let pendingNotifications = new Map<string, ReturnType<typeof setTimeout>>();
+  let pendingNotifications = new Map<
+    RequestID,
+    ReturnType<typeof setTimeout>
+  >();
 
   // Tick counter for auto-approve rule timer display (increments every second)
   let tick = $state(0);
@@ -75,7 +78,7 @@
     return client.transport === "socket" ? client.socket_path : "session bus";
   }
 
-  function cancelPendingNotification(id: string) {
+  function cancelPendingNotification(id: RequestID) {
     const timer = pendingNotifications.get(id);
     if (timer !== undefined) {
       clearTimeout(timer);
@@ -83,20 +86,20 @@
     }
   }
 
+  // A request left the pending list: it was resolved, expired or cancelled.
+  function endRequest(id: RequestID) {
+    cancelPendingNotification(id);
+    requests = requests.filter((r) => r.id !== id);
+  }
+
   function toggleTimeFormat() {
-    useAbsoluteTime = !useAbsoluteTime;
-    localStorage.setItem(
-      "timeFormat",
-      useAbsoluteTime ? "absolute" : "relative",
-    );
+    timeFormat = timeFormat === "absolute" ? "relative" : "absolute";
+    settings.timeFormat.set(timeFormat);
   }
 
   function toggleNotifications() {
     notificationsEnabled = !notificationsEnabled;
-    localStorage.setItem(
-      "notificationsEnabled",
-      notificationsEnabled ? "true" : "false",
-    );
+    settings.notificationsEnabled.set(notificationsEnabled);
     if (notificationsEnabled) {
       requestPermission();
     }
@@ -115,26 +118,16 @@
 
   function startWebSocket() {
     ws = new ApprovalWebSocket({
-      onSnapshot: (
-        reqs,
-        cls,
-        hist,
-        ver,
-        cRules,
-        mRules,
-        signers,
-        aaDuration,
-        notifDelay,
-      ) => {
-        requests = reqs;
-        clients = cls;
-        history = hist;
-        version = ver;
-        configRules = cRules;
-        madeRules = mRules;
-        trustedSigners = signers;
-        autoApproveDurationSeconds = aaDuration;
-        notificationDelayMS = notifDelay;
+      onSnapshot: (snapshot) => {
+        requests = snapshot.requests;
+        clients = snapshot.clients;
+        history = snapshot.history;
+        version = snapshot.version;
+        configRules = snapshot.config_rules;
+        madeRules = snapshot.made_rules;
+        trustedSigners = snapshot.trusted_signers;
+        autoApproveDurationSeconds = snapshot.auto_approve_duration_seconds;
+        notificationDelayMS = snapshot.notification_delay_ms;
         loading = false;
         error = null;
         if (notificationsEnabled) requestPermission();
@@ -156,19 +149,16 @@
         }
       },
       onRequestResolved: (id) => {
-        cancelPendingNotification(id);
+        endRequest(id);
         if (focusRequestId === id) window.close();
-        requests = requests.filter((r) => r.id !== id);
       },
       onRequestExpired: (id) => {
-        cancelPendingNotification(id);
+        endRequest(id);
         if (focusRequestId === id) focusRequestGone = true;
-        requests = requests.filter((r) => r.id !== id);
       },
       onRequestCancelled: (id) => {
-        cancelPendingNotification(id);
+        endRequest(id);
         if (focusRequestId === id) focusRequestGone = true;
-        requests = requests.filter((r) => r.id !== id);
       },
       onClientConnected: (client) => {
         // Add client if not already present. A client's name is unique.
@@ -273,10 +263,10 @@
 
   function toggleConfigRules() {
     configRulesOpen = !configRulesOpen;
-    localStorage.setItem("configRulesOpen", configRulesOpen ? "true" : "false");
+    settings.configRulesOpen.set(configRulesOpen);
   }
 
-  function formatRelativeTime(dateString: string): string {
+  function formatRelativeTime(dateString: Timestamp): string {
     const date = new Date(dateString);
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
@@ -300,7 +290,7 @@
     return `${diffDay} day${diffDay !== 1 ? "s" : ""} ago`;
   }
 
-  function formatAbsoluteTime(dateString: string): string {
+  function formatAbsoluteTime(dateString: Timestamp): string {
     const date = new Date(dateString);
     const h = String(date.getHours()).padStart(2, "0");
     const m = String(date.getMinutes()).padStart(2, "0");
@@ -308,13 +298,13 @@
     return `${h}:${m}:${s}`;
   }
 
-  function formatTime(dateString: string): string {
-    return useAbsoluteTime
+  function formatTime(dateString: Timestamp): string {
+    return timeFormat === "absolute"
       ? formatAbsoluteTime(dateString)
       : formatRelativeTime(dateString);
   }
 
-  async function handleAutoApprove(requestId: string) {
+  async function handleAutoApprove(requestId: RequestID) {
     try {
       await createRule(requestId);
       // Rule update will arrive via WebSocket
@@ -323,7 +313,7 @@
     }
   }
 
-  async function handleDeleteRule(ruleId: string) {
+  async function handleDeleteRule(ruleId: RuleID) {
     try {
       await deleteRule(ruleId);
       madeRules = madeRules.filter((r) => r.id !== ruleId);
@@ -332,13 +322,13 @@
     }
   }
 
-  function basename(path: string): string {
+  function basename(path: Path): string {
     const slash = path.lastIndexOf("/");
     return slash >= 0 ? path.slice(slash + 1) : path;
   }
 
   // Takes `_tick` only so that the template re-renders the countdown every second.
-  function formatRuleExpiry(expiresAt: string, _tick: number): string {
+  function formatRuleExpiry(expiresAt: Timestamp, _tick: number): string {
     const diff = new Date(expiresAt).getTime() - Date.now();
     if (diff <= 0) return "expired";
     const min = Math.floor(diff / 60000);
@@ -384,11 +374,6 @@
     })),
   );
 
-  // Called after approve/deny action to refresh (WebSocket will push update, but this ensures UI sync)
-  function handleAction() {
-    // No-op: WebSocket will push the update
-  }
-
   onMount(() => {
     handleAuth();
     const timer = setInterval(() => {
@@ -406,6 +391,40 @@
     };
   });
 </script>
+
+<!-- A collapsible section's header: its title and a chevron that turns when it is closed. -->
+{#snippet sectionToggle(
+  title: string,
+  count: number,
+  open: boolean,
+  toggle: () => void,
+)}
+  <button class="history-toggle" onclick={toggle}>
+    <h2>{title} ({count})</h2>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class:rotated={!open}
+    >
+      <polyline points="6 9 12 15 18 9"></polyline>
+    </svg>
+  </button>
+{/snippet}
+
+<!-- A rule's action and operations. -->
+{#snippet ruleBadge(rule: Rule)}
+  <span class="history-type rule-action--{rule.action}">
+    {ruleActionLabels[rule.action]}
+    {rule.operation?.join(", ") ?? "All"}
+  </span>
+{/snippet}
 
 {#snippet historyCard(entry: HistoryEntry, count?: number)}
   <HistoryEntryCard
@@ -494,9 +513,7 @@
             {#each madeRules as rule (rule.id)}
               <li class="rule-entry">
                 <div class="rule-header">
-                  <span class="history-type rule-action--{rule.action}">
-                    {rule.operation?.join(", ") ?? "All"}
-                  </span>
+                  {@render ruleBadge(rule)}
                   <div class="rule-header-right">
                     <span class="rule-expiry"
                       >{formatRuleExpiry(rule.expires_at, tick)}</span
@@ -690,11 +707,7 @@
           (e) => e.request.id === focusRequestId && e.resolution === "refused",
         )}
         {#if focusedRequest}
-          <RequestCard
-            request={focusedRequest}
-            onAction={handleAction}
-            {autoApproveDurationSeconds}
-          />
+          <RequestCard request={focusedRequest} {autoApproveDurationSeconds} />
         {:else if refusedEntry}
           <ul class="history-list">
             {@render historyCard(refusedEntry)}
@@ -717,33 +730,18 @@
           <section>
             <h2>Pending Requests ({requests.length})</h2>
             {#each pendingNewestFirst as request (request.id)}
-              <RequestCard
-                {request}
-                onAction={handleAction}
-                {autoApproveDurationSeconds}
-              />
+              <RequestCard {request} {autoApproveDurationSeconds} />
             {/each}
           </section>
         {/if}
         {#if history.length > 0}
           <section class="history-section">
-            <button class="history-toggle" onclick={toggleHistory}>
-              <h2>Recent Activity ({history.length})</h2>
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                class:rotated={!historyOpen}
-              >
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
+            {@render sectionToggle(
+              "Recent Activity",
+              history.length,
+              historyOpen,
+              toggleHistory,
+            )}
             {#if historyOpen}
               <ul class="history-list">
                 {#each groupedHistory as group (group.key)}
@@ -757,32 +755,18 @@
 
       {#if authState === "authenticated" && !loading && !focusRequestId && configRules.length > 0}
         <section class="config-rules-section">
-          <button class="history-toggle" onclick={toggleConfigRules}>
-            <h2>Config Rules ({configRules.length})</h2>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class:rotated={!configRulesOpen}
-            >
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </button>
+          {@render sectionToggle(
+            "Config Rules",
+            configRules.length,
+            configRulesOpen,
+            toggleConfigRules,
+          )}
           {#if configRulesOpen}
             <ul class="rules-list">
               {#each configRules as rule}
                 <li class="rule-entry">
                   <div class="rule-header">
-                    <span class="history-type rule-action--{rule.action}">
-                      {ruleActionLabels[rule.action]}
-                      {rule.operation?.join(", ") ?? "All"}
-                    </span>
+                    {@render ruleBadge(rule)}
                     <span class="rule-permanent">config</span>
                   </div>
                   <PropsTable

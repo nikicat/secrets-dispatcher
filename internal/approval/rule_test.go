@@ -16,18 +16,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRequestAutoApproveRule_RefusesRequestWithoutExe(t *testing.T) {
+func TestApprovingRule_RefusesRequestWithoutExe(t *testing.T) {
 	req := &Request{
 		ID:         "remote-1",
 		Payload:    GetSecretPayload{},
 		SenderInfo: RemoteSenderForTest("gh"),
 	}
 
-	_, err := req.AutoApproveRule()
-	assert.ErrorIs(t, err, ErrNotAutoApprovable)
+	_, err := req.ApprovingRule()
+	assert.ErrorIs(t, err, ErrNoApprovingRule)
 }
 
-func TestApproveAndAutoApprove_LeavesRequestWithoutExePending(t *testing.T) {
+func TestApproveAndAddRule_LeavesRequestWithoutExePending(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
@@ -38,7 +38,7 @@ func TestApproveAndAutoApprove_LeavesRequestWithoutExePending(t *testing.T) {
 
 		id := waitPendingID(t, mgr)
 
-		require.ErrorIs(t, mgr.ApproveAndAutoApprove(id, SurfaceCLI), ErrNotAutoApprovable)
+		require.ErrorIs(t, mgr.ApproveAndAddRule(id, SurfaceCLI), ErrNoApprovingRule)
 		_, ok := mgr.GetPending(id)
 		require.True(t, ok, "request was resolved, want it still pending")
 		assert.Empty(t, mgr.ListMadeRules())
@@ -76,7 +76,7 @@ func TestAddRuleFromCancelled_OnlyCancelledRequestsEarnARule(t *testing.T) {
 	})
 }
 
-func TestAutoApproveRule_MatchesRetry(t *testing.T) {
+func TestRule_MatchesRetry(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item := ItemInCollectionForTest("default", "i1")
@@ -101,7 +101,7 @@ func TestAutoApproveRule_MatchesRetry(t *testing.T) {
 
 // A process that sets its comm to a trusted app's name but runs another binary
 // is not auto-approved.
-func TestAutoApproveRule_CommSpoofDoesNotMatch(t *testing.T) {
+func TestRule_CommSpoofDoesNotMatch(t *testing.T) {
 	tests := []struct {
 		name    string
 		payload Payload
@@ -135,7 +135,7 @@ func TestAutoApproveRule_CommSpoofDoesNotMatch(t *testing.T) {
 	}
 }
 
-func TestAutoApproveRule_DifferentInvokerNoMatch(t *testing.T) {
+func TestRule_DifferentInvokerNoMatch(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	req := &Request{
@@ -152,7 +152,7 @@ func TestAutoApproveRule_DifferentInvokerNoMatch(t *testing.T) {
 	assert.False(t, ok, "expected no match for different invoker")
 }
 
-func TestAutoApproveRule_Expiry(t *testing.T) {
+func TestRule_Expiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{AutoApproveDuration: 50 * time.Millisecond})
 
@@ -175,7 +175,7 @@ func TestAutoApproveRule_Expiry(t *testing.T) {
 	})
 }
 
-func TestAutoApproveRule_IntegrationWithRequireApproval(t *testing.T) {
+func TestRule_IntegrationWithRequireApproval(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item := ItemInCollectionForTest("default", "i1")
@@ -196,7 +196,7 @@ func TestAutoApproveRule_IntegrationWithRequireApproval(t *testing.T) {
 	assert.NoError(t, err, "expected auto-approved")
 }
 
-func TestAutoApproveRule_ListAndRemove(t *testing.T) {
+func TestRule_ListAndRemove(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	req := &Request{
@@ -213,7 +213,7 @@ func TestAutoApproveRule_ListAndRemove(t *testing.T) {
 	assert.Empty(t, mgr.ListMadeRules(), "rules after removal")
 }
 
-func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
+func TestRule_AttributeSubsetMatch(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item := ItemInCollectionForTest("default", "i1")
@@ -244,7 +244,7 @@ func TestAutoApproveRule_AttributeSubsetMatch(t *testing.T) {
 	assert.False(t, ok, "expected no match for different attribute value")
 }
 
-func TestAutoApproveRule_AttributeValuesAreLiteral(t *testing.T) {
+func TestRule_AttributeValuesAreLiteral(t *testing.T) {
 	serviceItem := func(service string) SecretObject {
 		item := ItemInCollectionForTest("default", "i1")
 		item.Attributes = map[string]string{"service": service}
@@ -272,7 +272,7 @@ func TestAutoApproveRule_AttributeValuesAreLiteral(t *testing.T) {
 	assert.True(t, covers("[a", "[a"), "a rule made from a malformed class does not cover itself")
 }
 
-func TestAutoApproveRule_DedupRefreshesExpiry(t *testing.T) {
+func TestRule_DedupRefreshesExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
@@ -299,7 +299,7 @@ func TestAutoApproveRule_DedupRefreshesExpiry(t *testing.T) {
 	})
 }
 
-func TestAutoApproveRule_DifferentAttributesNotDeduped(t *testing.T) {
+func TestRule_DifferentAttributesNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item1 := ItemInCollectionForTest("default", "i1")
@@ -326,7 +326,7 @@ func TestAutoApproveRule_DifferentAttributesNotDeduped(t *testing.T) {
 
 // Attribute maps of the same size but different keys make different rules,
 // even when the missing key of one would read as the other's empty value.
-func TestAutoApproveRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
+func TestRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	writeRequest := func(id RequestID, attrs map[string]string) *Request {
@@ -343,9 +343,9 @@ func TestAutoApproveRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 	assert.Len(t, mgr.ListMadeRules(), 2)
 }
 
-// AddAutoApproveRule refreshing a rule and CheckApprovalRules share the rule
+// AddRuleFor refreshing a rule and CheckApprovalRules share the rule
 // list without a race. Run with -race.
-func TestAutoApproveRule_RefreshRacesCheck(t *testing.T) {
+func TestRule_RefreshRacesCheck(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	req := &Request{
 		ID:         "req-1",
@@ -375,7 +375,7 @@ func TestApprovalRule_JSONAndLog(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	item := ItemInCollectionForTest("login", "i1")
 	item.Attributes = map[string]string{"service": "gh"}
-	rule, err := mgr.AddAutoApproveRule(&Request{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: ghSender})
+	rule, err := mgr.AddRuleFor(&Request{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: ghSender})
 	require.NoError(t, err)
 
 	data, err := json.Marshal(rule)
@@ -394,7 +394,7 @@ func TestApprovalRule_JSONAndLog(t *testing.T) {
 }
 
 // A rule made from a search covers later searches for at least its attributes.
-func TestAutoApproveRule_SearchCoversSameAttributes(t *testing.T) {
+func TestRule_SearchCoversSameAttributes(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	search := func(attrs dbustypes.Attributes) RequestInfo {
 		return RequestInfo{Payload: SearchPayload{Attributes: attrs}, SenderInfo: ghSender}
@@ -411,7 +411,7 @@ func TestAutoApproveRule_SearchCoversSameAttributes(t *testing.T) {
 
 // A rule made from an ssh_sign request covers only the same key for the same
 // host.
-func TestAutoApproveRule_SSHSignCoversKeyAndHost(t *testing.T) {
+func TestRule_SSHSignCoversKeyAndHost(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	sign := func(fingerprint, host string) RequestInfo {
 		return RequestInfo{Payload: SSHSignPayload{Fingerprint: fingerprint, Destination: host}, SenderInfo: ghSender}
@@ -430,7 +430,7 @@ func TestAutoApproveRule_SSHSignCoversKeyAndHost(t *testing.T) {
 
 // A rule made from an http_request request covers the same operation with
 // the same path parameters.
-func TestAutoApproveRule_HTTPCoversOperationAndParams(t *testing.T) {
+func TestRule_HTTPCoversOperationAndParams(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	call := func(op OperationName, owner string) RequestInfo {
 		return RequestInfo{Payload: HTTPRequestPayload{Op: op, Parameters: Params{{Name: "owner", Values: []string{owner}}}}, SenderInfo: ghSender}

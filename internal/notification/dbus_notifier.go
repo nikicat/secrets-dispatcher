@@ -54,12 +54,12 @@ type actionKey string
 const (
 	// Invoked when the user clicks the notification body, per the freedesktop
 	// notification spec.
-	actionDefault               actionKey = "default"
-	actionApprove               actionKey = "approve"
-	actionApproveAndAutoApprove actionKey = "approve_and_auto_approve"
-	actionDeny                  actionKey = "deny"
-	actionAutoApprove           actionKey = "auto_approve"
-	actionDismiss               actionKey = "dismiss"
+	actionDefault           actionKey = "default"
+	actionApprove           actionKey = "approve"
+	actionApproveAndAddRule actionKey = "approve_and_add_rule"
+	actionDeny              actionKey = "deny"
+	actionAutoApprove       actionKey = "auto_approve"
+	actionDismiss           actionKey = "dismiss"
 )
 
 type Button struct {

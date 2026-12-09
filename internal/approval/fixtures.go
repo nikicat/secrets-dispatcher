@@ -35,7 +35,7 @@ func PayloadForTest(t RequestType) Payload {
 }
 
 // Returns a sender on the session bus whose invoker has the given command name
-// and executable. Request.AutoApprovable accepts it.
+// and executable. Request.HasApprovingRule accepts it.
 func LocalSenderForTest(comm procutil.ProcessName, exe procutil.Path) SenderInfo {
 	const pid = 4242
 	return SenderInfo{
@@ -48,7 +48,7 @@ func LocalSenderForTest(comm procutil.ProcessName, exe procutil.Path) SenderInfo
 
 // Returns a sender on a remote client's bus, whose invoker has the given
 // command name and which has no process chain (ADR 0003).
-// Request.AutoApprovable rejects it.
+// Request.HasApprovingRule rejects it.
 func RemoteSenderForTest(comm procutil.ProcessName) SenderInfo {
 	return SenderInfo{Client: "laptop", Invoker: &procutil.Invoker{Name: comm}}
 }
@@ -110,7 +110,7 @@ func (e HistoryEntry) WithGPGOutputForTest(res GPGResult) HistoryEntry {
 // Adds the rule that "approve and auto-approve" makes from the given request
 // and returns its ID. Panics when the request cannot earn a rule.
 func (m *Manager) AddRuleForTest(req *Request) RuleID {
-	rule, err := m.AddAutoApproveRule(req)
+	rule, err := m.AddRuleFor(req)
 	if err != nil {
 		panic(err)
 	}

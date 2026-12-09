@@ -199,7 +199,7 @@ func TestRequestResolvedBy(t *testing.T) {
 			return id
 		}, map[string]any{"resolution": "ignored", "by": "chrome_dummy"}, true},
 		{"trusted signer", ManagerConfig{}, func(t *testing.T, mgr *Manager) RequestID {
-			return mgr.RecordAutoApprovedGPGSign(sampleGPGSignRequest(), GPGRan{}, DecisionTrustedSigner)
+			return mgr.RecordSettledGPGSign(sampleGPGSignRequest(), GPGRan{}, DecisionTrustedSigner)
 		}, map[string]any{"resolution": "approved", "by": "trusted_signer"}, true},
 	}
 	for _, tt := range tests {

@@ -164,7 +164,7 @@ func (s SenderInfo) connection() (connection, bool) {
 // Checks whether a rule made from this request could match a later one. Such
 // a rule names the invoker's executable (ADR 0005), which a tunnelled request
 // and one with an unresolved invoker lack.
-func (r *Request) AutoApprovable() bool {
+func (r *Request) HasApprovingRule() bool {
 	_, ok := r.SenderInfo.invokerExe()
 	return ok
 }
@@ -173,11 +173,11 @@ func (r *Request) AutoApprovable() bool {
 // executable and that perform the same operation with the same parameter
 // values, but any item and label, since a client that retries a write creates
 // the item anew (ADR 0004, ADR 0020). It has no expiry yet. Errors with
-// ErrNotAutoApprovable when the request is not AutoApprovable.
-func (r *Request) AutoApproveRule() (Rule, error) {
+// ErrNoApprovingRule when the request is not HasApprovingRule.
+func (r *Request) ApprovingRule() (Rule, error) {
 	exe, ok := r.SenderInfo.invokerExe()
 	if !ok {
-		return Rule{}, ErrNotAutoApprovable
+		return Rule{}, ErrNoApprovingRule
 	}
 	return Rule{
 		Action:    RuleApprove,
@@ -339,9 +339,9 @@ func (m *Manager) burstCovers(info RequestInfo) bool {
 
 // Adds the rule that the request earns with "approve and auto-approve", for
 // Manager.AutoApproveDuration, and returns it. Errors as
-// Request.AutoApproveRule does.
-func (m *Manager) AddAutoApproveRule(req *Request) (MadeRule, error) {
-	rule, err := req.AutoApproveRule()
+// Request.ApprovingRule does.
+func (m *Manager) AddRuleFor(req *Request) (MadeRule, error) {
+	rule, err := req.ApprovingRule()
 	if err != nil {
 		return MadeRule{}, err
 	}
@@ -401,13 +401,13 @@ func (m *Manager) ListConfigRules() []ConfigRule {
 // Adds the rule that "approve and auto-approve" makes from the cancelled
 // request with the given ID. A denied or expired request earns none
 // (ADR 0004). Errors with ErrNotFound when no cancelled request has that ID,
-// and as Request.AutoApproveRule does otherwise.
+// and as Request.ApprovingRule does otherwise.
 func (m *Manager) AddRuleFromCancelled(id RequestID) error {
 	entry, ok := m.GetHistoryEntry(id)
 	if !ok || entry.Decision.Resolution() != ResolutionCancelled {
 		return ErrNotFound
 	}
-	_, err := m.AddAutoApproveRule(entry.Request)
+	_, err := m.AddRuleFor(entry.Request)
 	return err
 }
 

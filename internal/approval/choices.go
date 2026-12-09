@@ -37,10 +37,10 @@ func (c Choice) Rule() (Rule, bool) {
 }
 
 // Returns approve, then approve with auto-approve when the request is
-// AutoApprovable, then deny.
+// HasApprovingRule, then deny.
 func (r *Request) Choices() []Choice {
 	choices := []Choice{ApproveChoice()}
-	if rule, err := r.AutoApproveRule(); err == nil {
+	if rule, err := r.ApprovingRule(); err == nil {
 		choices = append(choices, AutoApproveChoice(rule))
 	}
 	return append(choices, DenyChoice())

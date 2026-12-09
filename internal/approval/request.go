@@ -133,7 +133,7 @@ type HistoryEntry struct {
 	Request    *Request
 	Decision   Decision
 	ResolvedAt time.Time
-	// Set only by ApproveGPGSign and RecordAutoApprovedGPGSign.
+	// Set only by ApproveGPGSign and RecordSettledGPGSign.
 	gpgResult GPGResult
 }
 

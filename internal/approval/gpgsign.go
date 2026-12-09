@@ -394,7 +394,7 @@ func (r GPGSignRequest) LogAttrs() slog.Attr {
 
 // Records the gpg_sign request as d settled it without a prompt, and stores the
 // given gpg result on it. Returns the request's ID.
-func (m *Manager) RecordAutoApprovedGPGSign(info RequestInfo, res GPGResult, d Decision) RequestID {
+func (m *Manager) RecordSettledGPGSign(info RequestInfo, res GPGResult, d Decision) RequestID {
 	entry := m.newRequest(info).historyEntry(d)
 	entry.gpgResult = res
 	m.publishEnd(entry)

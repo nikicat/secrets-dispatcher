@@ -88,10 +88,10 @@ func (h *Handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+apiclient.PathRules, h.HandleRuleCreate)
 	mux.HandleFunc("DELETE "+apiclient.PathRules+"/{id}", h.HandleRuleDelete)
 	for action, handle := range map[apiclient.Action]http.HandlerFunc{
-		apiclient.ActionApprove:               h.HandleApprove,
-		apiclient.ActionApproveAndAutoApprove: h.HandleApproveAndAutoApprove,
-		apiclient.ActionDeny:                  h.HandleDeny,
-		apiclient.ActionCancel:                h.HandleCancel,
+		apiclient.ActionApprove:           h.HandleApprove,
+		apiclient.ActionApproveAndAddRule: h.HandleApproveAndAddRule,
+		apiclient.ActionDeny:              h.HandleDeny,
+		apiclient.ActionCancel:            h.HandleCancel,
 	} {
 		mux.HandleFunc("POST "+apiclient.ActionPath("{id}", action), handle)
 	}

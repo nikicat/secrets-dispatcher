@@ -453,7 +453,7 @@ func TestHistory_NewestFirst(t *testing.T) {
 	})
 }
 
-func TestApprovalCache_SameSenderItemAutoApproved(t *testing.T) {
+func TestApprovalCache_SameSenderItemApproved(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Second})
 
@@ -579,7 +579,7 @@ func TestApprovalCache_SearchNotCached(t *testing.T) {
 	})
 }
 
-func TestCacheItemForSender_AutoApprovesRead(t *testing.T) {
+func TestCacheItemForSender_ApprovesRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Second})
 
@@ -1272,14 +1272,14 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 	})
 }
 
-func TestRequireApproval_AutoApproved_Disabled(t *testing.T) {
+func TestRequireApproval_Unprompted_Disabled(t *testing.T) {
 	mgr := NewDisabledManager()
 	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{}})
 	require.NoError(t, err)
 	assert.False(t, prompted, "disabled manager should return prompted=false")
 }
 
-func TestRequireApproval_AutoApproved_Cache(t *testing.T) {
+func TestRequireApproval_Unprompted_Cache(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Second})
 	caller := busSender(":1.1")
 	items := SecretObjects{{Path: "/test/item"}}
@@ -1292,7 +1292,7 @@ func TestRequireApproval_AutoApproved_Cache(t *testing.T) {
 	assert.False(t, prompted, "cache hit should return prompted=false")
 }
 
-func TestRequireApproval_AutoApproved_TrustRule(t *testing.T) {
+func TestRequireApproval_Unprompted_TrustRule(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{
 		Rules: ResolveRules([]ConfigRule{{
 			Name:      "test",
@@ -1309,7 +1309,7 @@ func TestRequireApproval_AutoApproved_TrustRule(t *testing.T) {
 	assert.False(t, prompted, "trust rule match should return prompted=false")
 }
 
-func TestRequireApproval_AutoApproved_AutoApproveRule(t *testing.T) {
+func TestRequireApproval_Unprompted_Rule(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	mgr.AddRuleForTest(&Request{
 		ID:         "r1",
@@ -1322,10 +1322,10 @@ func TestRequireApproval_AutoApproved_AutoApproveRule(t *testing.T) {
 		SenderInfo: ghSender,
 	})
 	require.NoError(t, err)
-	assert.False(t, prompted, "auto-approve rule match should return prompted=false")
+	assert.False(t, prompted, "rule match should return prompted=false")
 }
 
-func TestRequireApproval_NotAutoApproved_ManualApproval(t *testing.T) {
+func TestRequireApproval_Prompted_ManualApproval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
@@ -1393,7 +1393,7 @@ func TestPassthrough_DenyRule(t *testing.T) {
 	assert.Equal(t, Decision{ResolutionApproved, ruleDecider("approve-search")}, mgr.History()[0].Decision)
 }
 
-func TestRequireApproval_NotAutoApproved_Denied(t *testing.T) {
+func TestRequireApproval_Prompted_Denied(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
@@ -1540,7 +1540,7 @@ func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 		settled func(*Manager, RequestInfo) bool
 	}{
 		{"burst rule", func(m *Manager, id RequestID, by Surface) error { return m.Decide(id, Approval(by)) }, (*Manager).burstCovers},
-		{"auto-approve rule", (*Manager).ApproveAndAutoApprove, func(m *Manager, info RequestInfo) bool {
+		{"auto-approve rule", (*Manager).ApproveAndAddRule, func(m *Manager, info RequestInfo) bool {
 			_, ok := m.CheckApprovalRules(info)
 			return ok
 		}},

@@ -126,11 +126,11 @@ func TestCreate_GPGSign_Concurrent(t *testing.T) {
 }
 
 // The record ends approved by the trusted signer, and nothing stays pending.
-func TestRecordAutoApprovedGPGSign_Resolution(t *testing.T) {
+func TestRecordSettledGPGSign_Resolution(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{})
 
 	res := GPGRan{Signature: []byte("sig"), Status: []byte("status")}
-	id := mgr.RecordAutoApprovedGPGSign(sampleGPGSignRequest(), res, DecisionTrustedSigner)
+	id := mgr.RecordSettledGPGSign(sampleGPGSignRequest(), res, DecisionTrustedSigner)
 	require.NotEmpty(t, id, "request ID")
 
 	events := obs.Events()

@@ -101,11 +101,11 @@ export async function approve(id: RequestID): Promise<ActionResponse> {
 /**
  * Approve a pending request and create an auto-approve rule for similar future requests.
  */
-export async function approveAndAutoApprove(
+export async function approveAndAddRule(
   id: RequestID,
 ): Promise<ActionResponse> {
   const result = await request<ActionResponse>(
-    `/pending/${id}/approve-and-auto-approve`,
+    `/pending/${id}/approve-and-add-rule`,
     {
       method: "POST",
     },

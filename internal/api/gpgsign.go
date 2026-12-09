@@ -89,7 +89,7 @@ func decodeSignRequest(w http.ResponseWriter, r *http.Request) (*approval.GPGSig
 // what gpg produced, failure included, and responds with its ID.
 func (h *Handlers) signAndRecordAutoApproved(w http.ResponseWriter, req approval.GPGSignRequest, d approval.Decision) {
 	res := h.resolver.signGPG(req.Sign, proxy.RequestCall(req.Info()))
-	id := h.resolver.Manager.RecordAutoApprovedGPGSign(req.Info(), res, d)
+	id := h.resolver.Manager.RecordSettledGPGSign(req.Info(), res, d)
 	if !res.Succeeded() {
 		slog.Error("auto-approved gpg failed", "request_id", id, "gpg", res, req.LogAttrs())
 	}

@@ -35,10 +35,10 @@ const (
 type Action string
 
 const (
-	ActionApprove               Action = "approve"
-	ActionApproveAndAutoApprove Action = "approve-and-auto-approve"
-	ActionDeny                  Action = "deny"
-	ActionCancel                Action = "cancel"
+	ActionApprove           Action = "approve"
+	ActionApproveAndAddRule Action = "approve-and-add-rule"
+	ActionDeny              Action = "deny"
+	ActionCancel            Action = "cancel"
 )
 
 // Returns the path of the given action on the pending request with the given

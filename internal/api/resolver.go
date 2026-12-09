@@ -48,28 +48,28 @@ func (r *Resolver) AddRuleFromCancelled(requestID approval.RequestID) error {
 }
 
 // Approves the pending request with the given ID and adds an auto-approve
-// rule, as Manager.ApproveAndAutoApprove does, with the same errors. A gpg_sign
+// rule, as Manager.ApproveAndAddRule does, with the same errors. A gpg_sign
 // request is approved with gpg's result, and a failed signature earns no rule
 // (ADR 0004).
-func (r *Resolver) ApproveAndAutoApprove(id approval.RequestID, by approval.Surface) error {
+func (r *Resolver) ApproveAndAddRule(id approval.RequestID, by approval.Surface) error {
 	pending, ok := r.Manager.GetPending(id)
 	if !ok {
 		return approval.ErrNotFound
 	}
 
 	if sign, ok := pending.GPGSign(); ok {
-		if !pending.AutoApprovable() {
-			return approval.ErrNotAutoApprovable
+		if !pending.HasApprovingRule() {
+			return approval.ErrNoApprovingRule
 		}
 		res, err := r.approveGPGSign(id, sign, approval.Approval(by))
 		if err != nil || !res.Succeeded() {
 			return err
 		}
-		_, err = r.Manager.AddAutoApproveRule(pending.Request)
+		_, err = r.Manager.AddRuleFor(pending.Request)
 		return err
 	}
 
-	return r.Manager.ApproveAndAutoApprove(id, by)
+	return r.Manager.ApproveAndAddRule(id, by)
 }
 
 // Signs the given object with the real gpg, and reports a slow gpg as

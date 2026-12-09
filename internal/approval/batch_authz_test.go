@@ -9,7 +9,7 @@ import (
 
 // An auto-approve rule scoped to one collection does not cover a batch that
 // also reads another collection.
-func TestBatchGetSecrets_AutoApproveDoesNotCoverForeignItem(t *testing.T) {
+func TestBatchGetSecrets_ApprovalDoesNotCoverForeignItem(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	sender := LocalSenderForTest("someapp", "/usr/bin/someapp")

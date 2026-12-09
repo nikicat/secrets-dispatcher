@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Choice, PendingRequest, RequestID } from "./types";
   import { autoApproveRule, typeLabel } from "./payload";
-  import { approve, approveAndAutoApprove, deny, ApiError } from "./api";
+  import { approve, approveAndAddRule, deny, ApiError } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
   import RequestPayload from "./RequestPayload.svelte";
   import { displayPID, requesterText } from "./requester";
@@ -121,7 +121,7 @@
       <button
         class="btn-approve-auto"
         onclick={() =>
-          choose("auto_approve", approveAndAutoApprove, "Failed to approve")}
+          choose("auto_approve", approveAndAddRule, "Failed to approve")}
         disabled={loading !== null}
         title="Approve and auto-approve similar requests for {formatDurationShort(
           autoApproveDurationSeconds,

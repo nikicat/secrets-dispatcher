@@ -102,7 +102,7 @@ func (a *mockApprover) Decide(id approval.RequestID, d approval.Decision) error 
 
 func (a *mockApprover) AddRuleFromCancelled(approval.RequestID) error { return a.fail() }
 
-func (a *mockApprover) ApproveAndAutoApprove(approval.RequestID, approval.Surface) error {
+func (a *mockApprover) ApproveAndAddRule(approval.RequestID, approval.Surface) error {
 	return a.fail()
 }
 
@@ -198,7 +198,7 @@ func TestHandler_RequestCreated(t *testing.T) {
 }
 
 // Checks that the notification offers "Approve 2m" only for a request that
-// Request.AutoApprovable accepts.
+// Request.HasApprovingRule accepts.
 func TestHandler_RequestCreated_Actions(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -206,7 +206,7 @@ func TestHandler_RequestCreated_Actions(t *testing.T) {
 		wantButtons []Button
 	}{
 		{"local", approval.LocalSenderForTest("gh", "/usr/bin/gh"),
-			[]Button{{"default", ""}, {"approve", "Approve"}, {"approve_and_auto_approve", "Approve 2m"}, {"deny", "Deny"}}},
+			[]Button{{"default", ""}, {"approve", "Approve"}, {"approve_and_add_rule", "Approve 2m"}, {"deny", "Deny"}}},
 		{"remote", approval.RemoteSenderForTest("gh"),
 			[]Button{{"default", ""}, {"approve", "Approve"}, {"deny", "Deny"}}},
 	}
@@ -768,7 +768,7 @@ func TestDBusNotifier_CloseReconnectsOnClosedConn(t *testing.T) {
 	assert.NotErrorIs(t, err, dbus.ErrClosed, "Close should have reconnected")
 }
 
-// Checks that a cancelled request that Request.AutoApprovable rejects closes
+// Checks that a cancelled request that Request.HasApprovingRule rejects closes
 // its notification and gets no auto-approve follow-up.
 func TestHandler_CancelledRemoteRequest_NoFollowUp(t *testing.T) {
 	h, mock, _ := newTestHandler()

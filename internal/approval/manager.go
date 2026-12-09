@@ -30,9 +30,9 @@ var ErrIgnored = errors.New("request ignored by a rule")
 // Reports a request that a rule with action "deny" denied.
 var ErrDeniedByRule = errors.New("access denied by a rule")
 
-// Reports a request that Request.AutoApprovable rejects, so no rule is made
+// Reports a request that Request.HasApprovingRule rejects, so no rule is made
 // from it.
-var ErrNotAutoApprovable = errors.New("request has no local executable for an auto-approve rule to match")
+var ErrNoApprovingRule = errors.New("request has no local executable for an auto-approve rule to match")
 
 // Receives the manager's events, each in the goroutine that caused it.
 type Observer interface {
@@ -356,15 +356,15 @@ func (m *Manager) Decide(id RequestID, d Decision) error {
 
 // Approves the request through the given surface as Decide does, errors
 // included, and adds the rule that "approve and auto-approve" makes (ADR 0004).
-// Errors with ErrNotAutoApprovable, approving nothing, unless
-// Request.AutoApprovable holds.
-func (m *Manager) ApproveAndAutoApprove(id RequestID, by Surface) error {
+// Errors with ErrNoApprovingRule, approving nothing, unless
+// Request.HasApprovingRule holds.
+func (m *Manager) ApproveAndAddRule(id RequestID, by Surface) error {
 	return m.resolve(id, Approval(by), func(req *Request) error {
-		_, err := req.AutoApproveRule()
+		_, err := req.ApprovingRule()
 		return err
 	}, func(req *Request) {
 		m.addBurstRulesFor(req)
-		m.AddAutoApproveRule(req) //nolint:errcheck // admit checked it
+		m.AddRuleFor(req) //nolint:errcheck // admit checked it
 	})
 }
 

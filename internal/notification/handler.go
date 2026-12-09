@@ -18,7 +18,7 @@ import (
 type Approver interface {
 	Decide(id approval.RequestID, d approval.Decision) error
 	AddRuleFromCancelled(requestID approval.RequestID) error
-	ApproveAndAutoApprove(id approval.RequestID, by approval.Surface) error
+	ApproveAndAddRule(id approval.RequestID, by approval.Surface) error
 }
 
 // The desktop notification surface for approving requests (ADR 0007).
@@ -150,8 +150,8 @@ func (h *Handler) handleAction(action Action) {
 		return
 	case actionApprove:
 		err = h.approver.Decide(reqID, approval.Approval(approval.SurfaceNotification))
-	case actionApproveAndAutoApprove:
-		err = h.approver.ApproveAndAutoApprove(reqID, approval.SurfaceNotification)
+	case actionApproveAndAddRule:
+		err = h.approver.ApproveAndAddRule(reqID, approval.SurfaceNotification)
 	case actionDeny:
 		err = h.approver.Decide(reqID, approval.Denial(approval.SurfaceNotification))
 	case actionAutoApprove:
@@ -248,8 +248,8 @@ func formatDurationShort(d time.Duration) string {
 
 func (h *Handler) approvalButtons(req *approval.Request) []Button {
 	buttons := []Button{openButton, {actionApprove, "Approve"}}
-	if req.AutoApprovable() {
-		buttons = append(buttons, Button{actionApproveAndAutoApprove, "Approve " + h.autoApproveLabel})
+	if req.HasApprovingRule() {
+		buttons = append(buttons, Button{actionApproveAndAddRule, "Approve " + h.autoApproveLabel})
 	}
 	return append(buttons, Button{actionDeny, "Deny"})
 }
@@ -278,7 +278,7 @@ func (h *Handler) handleCancelled(req *approval.Request) {
 	h.closeFor(req.ID)
 
 	// The follow-up only offers an auto-approve rule.
-	if !req.AutoApprovable() {
+	if !req.HasApprovingRule() {
 		return
 	}
 

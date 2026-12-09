@@ -51,8 +51,8 @@ func (h *Handlers) HandleApprove(w http.ResponseWriter, r *http.Request) {
 	h.resolvePending(w, r, approval.Approval, ActionApproved)
 }
 
-func (h *Handlers) HandleApproveAndAutoApprove(w http.ResponseWriter, r *http.Request) {
-	writeResolved(w, h.resolver.ApproveAndAutoApprove(pendingID(r), h.auth.surface(r)), ActionApproved)
+func (h *Handlers) HandleApproveAndAddRule(w http.ResponseWriter, r *http.Request) {
+	writeResolved(w, h.resolver.ApproveAndAddRule(pendingID(r), h.auth.surface(r)), ActionApproved)
 }
 
 func (h *Handlers) HandleDeny(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func writeResolveError(w http.ResponseWriter, err error, notFound string) {
 	switch {
 	case errors.Is(err, approval.ErrNotFound):
 		writeError(w, notFound, http.StatusNotFound)
-	case errors.Is(err, approval.ErrNotAutoApprovable):
+	case errors.Is(err, approval.ErrNoApprovingRule):
 		writeError(w, err.Error(), http.StatusUnprocessableEntity)
 	default:
 		writeError(w, err.Error(), http.StatusInternalServerError)

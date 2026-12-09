@@ -45,39 +45,25 @@ func senderHeader(s approval.SenderInfo) string {
 	return fmt.Sprintf("<b>%s</b>: ", client)
 }
 
+// Every value that a client controls is escaped (ADR 0007).
 func (h *Handler) formatBody(req *approval.Request) string {
 	var b strings.Builder
-
-	// Every value that a client controls is escaped (ADR 0007).
-	writeChain := func(chain []procutil.Process) {
-		if len(chain) > 0 {
-			b.WriteByte('\n')
-			b.WriteString(formatProcessChain(chain, h.showPIDs))
-		}
-	}
-
-	writeDescription := func() {
-		if description := req.Payload.Description(); description != "" {
-			b.WriteByte('\n')
-			b.WriteString(escapeMarkup(description))
-		}
-	}
-
 	chain := req.SenderInfo.ProcessChain
-	summary := req.Payload.Summary()
-	if len(chain) > 0 {
-		if summary != "" {
-			fmt.Fprintf(&b, "<b>%s</b>", escapeMarkup(summary))
-		}
-		writeDescription()
-		writeChain(chain)
-	} else {
+	tag := "b"
+	if len(chain) == 0 {
 		b.WriteString(senderHeader(req.SenderInfo))
-		if summary != "" {
-			fmt.Fprintf(&b, "<i>%s</i>", escapeMarkup(summary))
-		}
-		writeDescription()
+		tag = "i"
 	}
-
+	if summary := req.Payload.Summary(); summary != "" {
+		fmt.Fprintf(&b, "<%s>%s</%s>", tag, escapeMarkup(summary), tag)
+	}
+	if description := req.Payload.Description(); description != "" {
+		b.WriteByte('\n')
+		b.WriteString(escapeMarkup(description))
+	}
+	if len(chain) > 0 {
+		b.WriteByte('\n')
+		b.WriteString(formatProcessChain(chain, h.showPIDs))
+	}
 	return b.String()
 }

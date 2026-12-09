@@ -253,6 +253,7 @@ func TestGrafanaPreset(t *testing.T) {
 		{op: "grafana.apis.list", method: "GET", url: host + "/apis/dashboard.grafana.app/v1/namespaces/default/dashboards", auth: auth},
 		{op: "grafana.apis.get", method: "GET", url: host + "/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/abc", auth: auth},
 		{op: "grafana.apis.listClusterScoped", method: "GET", url: host + "/apis/iam.grafana.app/v0alpha1/whoami", auth: auth},
+		{op: "grafana.search.hybrid", method: "POST", url: host + "/apis/search.grafana.app/v0alpha1/namespaces/default/global/search/hybrid", body: `{}`, contentType: js, auth: auth},
 		{op: "grafana.query.query", method: "POST", url: host + "/apis/query.grafana.app/v0alpha1/namespaces/default/query", body: `{}`, contentType: js, auth: auth},
 		{op: "grafana.ds.query", method: "POST", url: host + "/api/ds/query", body: `{"queries":[]}`, contentType: js, auth: auth},
 		{op: "grafana.datasources.resource", method: "GET", url: host + "/api/datasources/uid/prom/resources/api/v1/label/job/values", auth: auth},

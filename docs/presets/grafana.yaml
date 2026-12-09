@@ -28,7 +28,7 @@ serve:
         - {name: apis.getSubresource, request: {method: GET, path: "/apis/{group}/{version}/namespaces/{namespace}/{resource}/{name}/{subresource*}"}}
         - {name: apis.listClusterScoped, request: {method: GET, path: "/apis/{group}/{version}/{resource}"}}
         - {name: apis.getClusterScoped, request: {method: GET, path: "/apis/{group}/{version}/{resource}/{name}"}}
-        - {name: search.hybrid, request: {method: POST, path: "/apis/{group}/{version}/namespaces/{namespace}/global/search/hybrid"}}
+        - {name: search.hybrid, request: {method: POST, path: "/apis/search.grafana.app/{version}/namespaces/{namespace}/global/search/hybrid"}}
         - {name: query.query, request: {method: POST, path: "/apis/query.grafana.app/{version}/namespaces/{namespace}/query"}}
         - {name: historian.notifications, request: {method: POST, path: "/apis/historian.alerting.grafana.app/{version}/namespaces/{namespace}/notification/query"}}
         - {name: historian.notificationAlerts, request: {method: POST, path: "/apis/historian.alerting.grafana.app/{version}/namespaces/{namespace}/notifications/queryalerts"}}

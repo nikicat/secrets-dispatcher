@@ -16,6 +16,7 @@
   --color-gpg-sign-border: #7c3aed;
   --radius: 8px;
   --radius-sm: 4px;
+  --font-mono: ui-monospace, "SF Mono", Monaco, monospace;
 }
 
 * {
@@ -140,7 +141,7 @@ button:disabled {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   font-size: 12px;
-  font-family: ui-monospace, "SF Mono", Monaco, monospace;
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   color: var(--color-text-muted);
 }

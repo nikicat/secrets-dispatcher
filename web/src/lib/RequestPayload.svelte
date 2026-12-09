@@ -254,7 +254,7 @@
   }
 
   .mono {
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
   }
 

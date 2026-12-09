@@ -238,7 +238,7 @@
 
   .history-request-id {
     font-size: 11px;
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
+    font-family: var(--font-mono);
     color: var(--color-text-muted);
     opacity: 0.6;
   }

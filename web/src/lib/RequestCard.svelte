@@ -218,14 +218,14 @@
   .request-id {
     font-size: 11px;
     color: var(--color-text-muted);
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
+    font-family: var(--font-mono);
     opacity: 0.6;
   }
 
   .session-id {
     font-size: 11px;
     color: var(--color-text-muted);
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
+    font-family: var(--font-mono);
   }
 
   .item-summary {

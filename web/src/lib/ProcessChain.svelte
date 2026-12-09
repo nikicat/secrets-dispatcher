@@ -65,7 +65,7 @@
 
   .chain-entry {
     font-size: 11px;
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
+    font-family: var(--font-mono);
     color: var(--color-text-muted);
     background-color: var(--color-bg);
     padding: 1px 5px;

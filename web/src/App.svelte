@@ -958,7 +958,7 @@
 
   .client-socket {
     font-size: 12px;
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
+    font-family: var(--font-mono);
     color: var(--color-text-muted);
     word-break: break-all;
   }
@@ -970,7 +970,7 @@
 
   .version {
     font-size: 11px;
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
+    font-family: var(--font-mono);
     color: var(--color-text-muted);
     opacity: 0.6;
   }
@@ -1116,7 +1116,7 @@
     border-radius: var(--radius-sm);
     padding: 12px 16px;
     margin: 16px 0;
-    font-family: ui-monospace, "SF Mono", Monaco, monospace;
+    font-family: var(--font-mono);
     font-size: 14px;
   }
 

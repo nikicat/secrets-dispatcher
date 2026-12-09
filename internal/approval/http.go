@@ -126,7 +126,7 @@ type HTTPRequestPayload struct {
 // The texts that an operation's templates make of a request, each empty when
 // the operation has no such template.
 type OperationText struct {
-	// Replaces the default summary; Summary() makes it one line.
+	// Replaces the default summary. HTTPRequestPayload.Summary cuts it to one line.
 	Summary string `json:"summary,omitempty"`
 	// The lines that replace the default description.
 	Description string `json:"description,omitempty"`

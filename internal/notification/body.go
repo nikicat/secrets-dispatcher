@@ -45,7 +45,8 @@ func senderHeader(s approval.SenderInfo) string {
 	return fmt.Sprintf("<b>%s</b>: ", client)
 }
 
-// Every value that a client controls is escaped (ADR 0007).
+// Returns the request's notification body, with every value that a client
+// controls escaped (ADR 0007).
 func (h *Handler) formatBody(req *approval.Request) string {
 	var b strings.Builder
 	chain := req.SenderInfo.ProcessChain

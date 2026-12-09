@@ -371,7 +371,7 @@ func TestWSHandler_GPGSignClientReadsResolution(t *testing.T) {
 		t.Run(string(d.Resolution()), func(t *testing.T) {
 			f := newWSFixture(t)
 			conn := f.dialAfterSnapshot()
-			id := f.mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
+			id := f.mgr.Create(remoteCommitSign())
 			require.NoError(t, f.mgr.Decide(id, d), "resolve request")
 
 			outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)
@@ -388,7 +388,7 @@ func TestWSHandler_GPGSignClientReadsSignature(t *testing.T) {
 	signed := approval.GPGRan{Signature: []byte("SIG")}
 	f := newWSFixture(t)
 	conn := f.dialAfterSnapshot()
-	id := f.mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
+	id := f.mgr.Create(remoteCommitSign())
 	require.NoError(t, f.mgr.ApproveGPGSign(id, signed, approval.Approval(approval.SurfaceCLI)), "approve request")
 
 	outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"log/slog"
 	"net"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -32,10 +31,6 @@ func resolvePeerInfo(ctx context.Context, chains sender.ChainReader) approval.Se
 	}
 
 	chain := chains.Chain(peer.PID)
-	if slog.Default().Enabled(ctx, slog.LevelDebug) {
-		slog.Debug("process chain", "chain", procutil.JoinChain(chain, procutil.Process.String))
-	}
-
 	invoker := procutil.Invoker{Name: peer.PID.Comm(), PID: peer.PID}
 	if aboveGit := peer.PID.Parent().Parent(); aboveGit > 1 {
 		if above, ok := aboveGit.Invoker(); ok {

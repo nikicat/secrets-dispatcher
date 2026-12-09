@@ -44,11 +44,16 @@ func TestResolverApproveAndAddRule_GPGSignWithoutExe(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	r := NewResolver(mgr, proxy.SlowUpstream{})
 	r.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG")}}
-	id := mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
+	id := mgr.Create(remoteCommitSign())
 
 	require.ErrorIs(t, r.ApproveAndAddRule(id, approval.SurfaceCLI, approval.RuleDurationForTest), approval.ErrEarnsNoRule)
 
 	_, ok := mgr.GetPending(id)
 	assert.True(t, ok, "the request stays pending")
 	assert.Empty(t, mgr.ListMadeRules())
+}
+
+// Returns a commit gpg_sign request from a remote git.
+func remoteCommitSign() approval.RequestInfo {
+	return approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo")
 }

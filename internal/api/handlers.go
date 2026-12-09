@@ -52,22 +52,30 @@ func (h *Handlers) HandleApprove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) HandleApproveAndAddRule(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Duration *approval.RuleDuration `json:"duration"`
-	}
-	if !decodeBody(w, r, &req) || !requireDuration(w, req.Duration) {
+	var req ruleDurationBody
+	if !decodeBody(w, r, &req) {
 		return
 	}
-	writeResolved(w, h.resolver.ApproveAndAddRule(pendingID(r), h.auth.surface(r), *req.Duration), ActionApproved)
+	d, ok := req.duration(w)
+	if !ok {
+		return
+	}
+	writeResolved(w, h.resolver.ApproveAndAddRule(pendingID(r), h.auth.surface(r), d), ActionApproved)
 }
 
-// Checks whether the request body named a rule duration, and writes 400 when
-// it did not.
-func requireDuration(w http.ResponseWriter, d *approval.RuleDuration) bool {
-	if d == nil {
+// A request body that names the duration of the rule it makes.
+type ruleDurationBody struct {
+	Duration *approval.RuleDuration `json:"duration"`
+}
+
+// Returns the body's rule duration. Writes 400 and reports false when the body
+// named none.
+func (b ruleDurationBody) duration(w http.ResponseWriter) (approval.RuleDuration, bool) {
+	if b.Duration == nil {
 		writeError(w, "missing duration", http.StatusBadRequest)
+		return approval.RuleDuration{}, false
 	}
-	return d != nil
+	return *b.Duration, true
 }
 
 func (h *Handlers) HandleDeny(w http.ResponseWriter, r *http.Request) {
@@ -120,13 +128,17 @@ func (h *Handlers) HandleRuleList(w http.ResponseWriter, r *http.Request) {
 // names, for the body's duration.
 func (h *Handlers) HandleRuleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		RequestID approval.RequestID     `json:"request_id"`
-		Duration  *approval.RuleDuration `json:"duration"`
+		RequestID approval.RequestID `json:"request_id"`
+		ruleDurationBody
 	}
-	if !decodeBody(w, r, &req) || !requireDuration(w, req.Duration) {
+	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := h.resolver.AddRuleFromCancelled(req.RequestID, *req.Duration); err != nil {
+	d, ok := req.duration(w)
+	if !ok {
+		return
+	}
+	if err := h.resolver.AddRuleFromCancelled(req.RequestID, d); err != nil {
 		writeResolveError(w, err, "cancelled request not found")
 		return
 	}

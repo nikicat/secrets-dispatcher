@@ -79,9 +79,9 @@ func (r *Resolver) signGPG(sign *approval.GPGSignInfo, call proxy.UpstreamCallCo
 	})
 }
 
-// Signs the given gpg_sign request, pending as id, with the real gpg, and
-// ends it with d and what the daemon got, failure included. Returns that result.
-// Errors as Manager.ApproveGPGSign does.
+// Signs the pending gpg_sign request with the real gpg, ends it with d and
+// gpg's result, failure included, and returns that result. Errors as
+// Manager.ApproveGPGSign does.
 func (r *Resolver) approveGPGSign(id approval.RequestID, req approval.GPGSignRequest, d approval.Decision) (approval.GPGResult, error) {
 	res := r.signGPG(req.Sign, proxy.PromptedCall(req.Info()))
 	logGPGFailure(id, req, res)

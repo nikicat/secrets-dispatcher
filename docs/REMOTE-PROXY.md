@@ -153,11 +153,11 @@ operation, its parameters and the fields that the operation shows. Its summary
 is the operation's `summary` template, or else the operation and its
 parameters. Its description is the `description` template, or else one line per
 shown field. A template that names a parameter or field the operation does not
-declare fails the config's load; a shown field that the body lacks is empty. A
-rule can
-match the operation and its parameters, naming the operation as
-`<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)). For example, these
-rules let fetches through and ask about comments outside your own repositories:
+declare stops the config from loading. A shown field that the body lacks
+renders as empty. A rule can match the operation and its parameters, naming the
+operation as `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)). For
+example, these rules let fetches through and ask about comments outside your
+own repositories:
 
 ```yaml
 serve:

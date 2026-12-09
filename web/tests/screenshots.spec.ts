@@ -163,7 +163,7 @@ function makeHistory(): HistoryEntry[] {
     {
       id: "hist-2",
       resolution: "approved",
-      by: { kind: "rule", rule: "Firefox" },
+      by: { kind: "rule", rule: "Firefox", label: "rule Firefox" },
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",
@@ -172,7 +172,7 @@ function makeHistory(): HistoryEntry[] {
     {
       id: "hist-3",
       resolution: "approved",
-      by: { kind: "rule", rule: "Firefox" },
+      by: { kind: "rule", rule: "Firefox", label: "rule Firefox" },
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",
@@ -181,7 +181,7 @@ function makeHistory(): HistoryEntry[] {
     {
       id: "hist-4",
       resolution: "approved",
-      by: { kind: "rule", rule: "Firefox" },
+      by: { kind: "rule", rule: "Firefox", label: "rule Firefox" },
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",

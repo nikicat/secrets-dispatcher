@@ -356,7 +356,7 @@
     const paths = secretObjects(e.request).map((o) => o.path);
     const items = paths.length ? paths : [e.request.summary];
     return [
-      "auto",
+      "settled",
       e.resolution,
       JSON.stringify(e.by),
       e.request.type,

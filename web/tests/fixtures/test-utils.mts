@@ -239,12 +239,12 @@ export function expiresIn(ms: number): string {
 
 // The decider of a history entry that historyEntry makes, by its resolution.
 const deciderOf: Record<Resolution, Decider> = {
-  approved: { kind: "user", surface: "web" },
-  denied: { kind: "user", surface: "web" },
-  expired: { kind: "ended", name: "expiry" },
-  cancelled: { kind: "ended", name: "cancelled" },
-  ignored: { kind: "settled", name: "chrome_dummy" },
-  refused: { kind: "settled", name: "no_operation" },
+  approved: { kind: "user", surface: "web", label: "via web" },
+  denied: { kind: "user", surface: "web", label: "via web" },
+  expired: { kind: "ended", name: "expiry", label: "expiry" },
+  cancelled: { kind: "ended", name: "cancelled", label: "cancelled" },
+  ignored: { kind: "settled", name: "chrome_dummy", label: "chrome_dummy" },
+  refused: { kind: "settled", name: "no_operation", label: "no_operation" },
 };
 
 /**

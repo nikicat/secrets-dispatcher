@@ -8,17 +8,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Each decider reads back from the wire that it writes, and shows its label.
+// Each decider reads back from the wire that it writes, which carries its label.
 func TestDecider_Wire(t *testing.T) {
 	for _, tc := range []struct {
-		by    decider
-		wire  string
-		label string
+		by   decider
+		wire string
 	}{
-		{SurfaceWeb, `{"kind":"user","surface":"web"}`, "via web"},
-		{ruleDecider("gh-reads"), `{"kind":"rule","rule":"gh-reads"}`, "rule gh-reads"},
-		{byBurst, `{"kind":"settled","name":"burst"}`, "burst"},
-		{byExpiry, `{"kind":"ended","name":"expiry"}`, "expiry"},
+		{SurfaceWeb, `{"kind":"user","surface":"web","label":"via web"}`},
+		{ruleDecider("gh-reads"), `{"kind":"rule","rule":"gh-reads","label":"rule gh-reads"}`},
+		{byBurst, `{"kind":"settled","name":"burst","label":"burst"}`},
+		{byExpiry, `{"kind":"ended","name":"expiry","label":"expiry"}`},
 	} {
 		t.Run(tc.wire, func(t *testing.T) {
 			b, err := json.Marshal(Decider{tc.by})
@@ -27,7 +26,6 @@ func TestDecider_Wire(t *testing.T) {
 			var got Decider
 			require.NoError(t, json.Unmarshal(b, &got))
 			assert.Equal(t, Decider{tc.by}, got)
-			assert.Equal(t, tc.label, got.Label())
 		})
 	}
 }
@@ -39,9 +37,9 @@ func TestDecider_Other(t *testing.T) {
 		wire  string
 		label string
 	}{
-		{`{"kind":"bogus","name":"web"}`, "web"},
-		{`{"kind":"user","surface":"expiry"}`, "expiry"},
-		{`{"kind":"settled","name":"expiry"}`, "expiry"},
+		{`{"kind":"bogus","name":"web","label":"web"}`, "web"},
+		{`{"kind":"user","surface":"expiry","label":"expiry"}`, "expiry"},
+		{`{"kind":"settled","name":"expiry","label":"expiry"}`, "expiry"},
 	} {
 		t.Run(tc.wire, func(t *testing.T) {
 			var d Decider
@@ -62,7 +60,7 @@ func TestDecider_Zero(t *testing.T) {
 	assert.False(t, d.EndsPending())
 	b, err := json.Marshal(d.By())
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"kind":""}`, string(b))
+	assert.JSONEq(t, `{"kind":"","label":""}`, string(b))
 }
 
 // Reading a rule decider without a rule errors.

@@ -311,7 +311,7 @@ test.describe("Rule from a request", () => {
       request,
       resolution: "cancelled",
       resolved_at: new Date().toISOString(),
-      by: { kind: "ended", name: "cancelled" },
+      by: { kind: "ended", name: "cancelled", label: "cancelled" },
     });
     await backend.openWith(page, {
       rewrite: (s) => ({

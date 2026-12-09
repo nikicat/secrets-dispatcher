@@ -17,7 +17,7 @@ const appAutoApproved = (id: RequestID) =>
   historyEntry(
     "approved",
     { id, requester: appService },
-    { kind: "rule", rule: "app-reads" },
+    { kind: "rule", rule: "app-reads", label: "rule app-reads" },
   );
 
 // Opens the only history item's details and returns them.
@@ -99,7 +99,11 @@ test.describe("Request History UI", () => {
             }),
             resolution: "ignored",
             resolved_at: resolvedAt,
-            by: { kind: "settled", name: "chrome_dummy" },
+            by: {
+              kind: "settled",
+              name: "chrome_dummy",
+              label: "chrome_dummy",
+            },
           },
         },
       ],
@@ -136,7 +140,7 @@ test.describe("Request History UI", () => {
         }),
         resolution: "ignored",
         resolved_at: resolvedAt,
-        by: { kind: "settled", name: "chrome_dummy" },
+        by: { kind: "settled", name: "chrome_dummy", label: "chrome_dummy" },
       },
     ]);
 
@@ -171,7 +175,7 @@ test.describe("Auto-Approved History Collapsing", () => {
           id: "aa-1",
           requester: { invoker: { name: "app-a.service", pid: 1000 } },
         },
-        { kind: "rule", rule: "app-reads" },
+        { kind: "rule", rule: "app-reads", label: "rule app-reads" },
       ),
       historyEntry(
         "approved",
@@ -179,7 +183,7 @@ test.describe("Auto-Approved History Collapsing", () => {
           id: "aa-2",
           requester: { invoker: { name: "app-b.service", pid: 1000 } },
         },
-        { kind: "rule", rule: "app-reads" },
+        { kind: "rule", rule: "app-reads", label: "rule app-reads" },
       ),
     ]);
 
@@ -196,12 +200,12 @@ test.describe("Auto-Approved History Collapsing", () => {
       historyEntry(
         "denied",
         { id: "rd-1", requester: appService },
-        { kind: "rule", rule: "app-reads" },
+        { kind: "rule", rule: "app-reads", label: "rule app-reads" },
       ),
       historyEntry(
         "denied",
         { id: "rd-2", requester: appService },
-        { kind: "rule", rule: "app-reads" },
+        { kind: "rule", rule: "app-reads", label: "rule app-reads" },
       ),
     ]);
 
@@ -250,13 +254,17 @@ test("the badge names the decider beside the resolution", async ({ page }) => {
     historyEntry(
       "approved",
       { id: "by-web" },
-      { kind: "user", surface: "web" },
+      { kind: "user", surface: "web", label: "via web" },
     ),
-    historyEntry("denied", { id: "by-cli" }, { kind: "user", surface: "cli" }),
+    historyEntry(
+      "denied",
+      { id: "by-cli" },
+      { kind: "user", surface: "cli", label: "via cli" },
+    ),
     historyEntry(
       "approved",
       { id: "by-rule" },
-      { kind: "rule", rule: "gh-reads" },
+      { kind: "rule", rule: "gh-reads", label: "rule gh-reads" },
     ),
     historyEntry("expired", { id: "by-expiry" }),
   ]);
@@ -303,8 +311,7 @@ test("a refused HTTP request shows what to declare", async ({ page }) => {
   await expect(page.getByText("Declare the operation")).toBeVisible();
 });
 
-// A history item opens to the request's whole payload, the rule that approved
-// it, and when it ended.
+// A history item opens to the request's whole payload and when it ended.
 test("a history item opens to its details", async ({ page }) => {
   await backend.openWithHistory(page, [
     historyEntry(
@@ -318,14 +325,11 @@ test("a history item opens to its details", async ({ page }) => {
           url: "https://api.github.com/repos/alice/x/issues/1/comments",
         },
       },
-      { kind: "rule", rule: "deny-comments" },
+      { kind: "rule", rule: "deny-comments", label: "rule deny-comments" },
     ),
   ]);
 
   const details = await openDetails(page);
-  await expect(
-    details.getByText("deny-comments", { exact: true }),
-  ).toBeVisible();
   await expect(details.getByRole("row", { name: /^resolved / })).toBeVisible();
   await expect(
     details.getByText(

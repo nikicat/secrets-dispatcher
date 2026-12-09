@@ -42,16 +42,18 @@ type decider interface {
 	logAttrs() []slog.Attr
 	// Returns the decider as the API's wire carries it.
 	wire() deciderWire
-	// Returns the text that the web UI and the CLI show for the decider.
+	// Returns the text that shows the decider.
 	label() string
 }
 
-// A decider on the API's wire: its kind, and the one field that the kind names it by.
+// A decider on the API's wire: its kind, the one field that the kind names it by,
+// and the label that shows it. Reading it ignores the label.
 type deciderWire struct {
 	Kind    deciderKind `json:"kind"`
 	Surface Surface     `json:"surface,omitempty"`
 	Rule    RuleLabel   `json:"rule,omitempty"`
 	Name    string      `json:"name,omitempty"`
+	Label   string      `json:"label"`
 }
 
 type deciderKind string
@@ -129,7 +131,12 @@ func (o otherDecider) label() string     { return cmp.Or(o.Name, string(o.Surfac
 // Returns the text that the web UI and the CLI show for the decider.
 func (d Decider) Label() string { return d.variant().label() }
 
-func (d Decider) MarshalJSON() ([]byte, error) { return json.Marshal(d.variant().wire()) }
+func (d Decider) MarshalJSON() ([]byte, error) {
+	by := d.variant()
+	w := by.wire()
+	w.Label = by.label()
+	return json.Marshal(w)
+}
 
 // Parses the decider by its kind, and one of a kind or name that this build
 // does not know as an otherDecider. Errors on a rule decider without a rule.

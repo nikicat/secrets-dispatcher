@@ -54,17 +54,6 @@
 
   type Attributes = Record<string, string>;
 
-  // Mirrors approval.Decider.Label.
-  const deciderLabel = $derived.by(() => {
-    switch (entry.by.kind) {
-      case "user":
-        return `via ${entry.by.surface}`;
-      case "rule":
-        return `rule ${entry.by.rule}`;
-      default:
-        return entry.by.name;
-    }
-  });
   const request = $derived(entry.request);
   const firstItem = $derived(secretObjects(request).at(0));
 
@@ -95,7 +84,7 @@
       <span class="history-resolution {resolutionClasses[entry.resolution]}"
         >{entry.resolution}</span
       >
-      <span class="history-decider">{deciderLabel}</span>
+      <span class="history-decider">{entry.by.label}</span>
       {#if count > 1}
         <span class="history-count">&times;{count}</span>
       {/if}
@@ -119,10 +108,7 @@
     <summary>Details</summary>
     <RequestPayload {request} />
     <PropsTable
-      rows={{
-        rule: entry.by.kind === "rule" ? entry.by.rule : undefined,
-        resolved: new Date(entry.resolved_at).toLocaleString(),
-      }}
+      rows={{ resolved: new Date(entry.resolved_at).toLocaleString() }}
     />
     {#if request.type === "http_request" && request.data.draft}
       <h4>Declare the operation</h4>

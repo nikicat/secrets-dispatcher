@@ -1187,7 +1187,7 @@ func TestTrustRules_RequireApproval_Deny(t *testing.T) {
 
 	assert.Equal(t, []eventKind{settled(ResolutionDenied)}, obs.Kinds())
 	assert.Equal(t, []Resolution{ResolutionDenied}, historyResolutions(mgr))
-	assert.Equal(t, "rule deny-epiphany", mgr.History()[0].Decision.By().Label())
+	assert.Equal(t, Decision{ResolutionDenied, ruleDecider("deny-epiphany")}, mgr.History()[0].Decision)
 }
 
 func TestTrustRules_RequireApproval_NoMatch(t *testing.T) {

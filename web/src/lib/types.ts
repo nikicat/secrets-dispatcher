@@ -293,8 +293,8 @@ export type Resolution =
 // The resolutions that a request_resolved message reports.
 export type ResolvedResult = Extract<Resolution, "approved" | "denied">;
 
-// Who or what decided a request (approval.Decider).
-export type Decider =
+// Who or what decided a request (approval.Decider), and the label that shows it.
+export type Decider = { label: string } & (
   | { kind: "user"; surface: "notification" | "web" | "cli" }
   | { kind: "rule"; rule: RuleLabel }
   | {
@@ -306,7 +306,8 @@ export type Decider =
         | "no_operation"
         | "chrome_dummy";
     }
-  | { kind: "ended"; name: "expiry" | "cancelled" | "shutdown" };
+  | { kind: "ended"; name: "expiry" | "cancelled" | "shutdown" }
+);
 
 export interface HistoryEntry {
   request: RequestRecord;

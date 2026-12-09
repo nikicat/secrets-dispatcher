@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [go]
+tags: [go, refactor]
 ---
 # History's gpgResult names its setters, not its meaning
 

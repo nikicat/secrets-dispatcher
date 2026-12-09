@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web]
+tags: [web, refactor]
 ---
 # Time formatting travels as App props
 

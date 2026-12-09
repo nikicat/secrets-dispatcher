@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web]
+tags: [web, refactor]
 ---
 # HistoryEntry names its request two ways
 

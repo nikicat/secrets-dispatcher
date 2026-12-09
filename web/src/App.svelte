@@ -7,6 +7,7 @@
     HistoryEntry,
     ConfigRule,
     MadeRule,
+    Rule,
     TrustedSigner,
     RuleAction,
     RequestID,
@@ -406,6 +407,14 @@
   });
 </script>
 
+<!-- A rule's action and operations. -->
+{#snippet ruleBadge(rule: Rule)}
+  <span class="history-type rule-action--{rule.action}">
+    {ruleActionLabels[rule.action]}
+    {rule.operation?.join(", ") ?? "All"}
+  </span>
+{/snippet}
+
 {#snippet historyCard(entry: HistoryEntry, count?: number)}
   <HistoryEntryCard
     {entry}
@@ -493,9 +502,7 @@
             {#each madeRules as rule (rule.id)}
               <li class="rule-entry">
                 <div class="rule-header">
-                  <span class="history-type rule-action--{rule.action}">
-                    {rule.operation?.join(", ") ?? "All"}
-                  </span>
+                  {@render ruleBadge(rule)}
                   <div class="rule-header-right">
                     <span class="rule-expiry"
                       >{formatRuleExpiry(rule.expires_at, tick)}</span
@@ -770,10 +777,7 @@
               {#each configRules as rule}
                 <li class="rule-entry">
                   <div class="rule-header">
-                    <span class="history-type rule-action--{rule.action}">
-                      {ruleActionLabels[rule.action]}
-                      {rule.operation?.join(", ") ?? "All"}
-                    </span>
+                    {@render ruleBadge(rule)}
                     <span class="rule-permanent">config</span>
                   </div>
                   <PropsTable

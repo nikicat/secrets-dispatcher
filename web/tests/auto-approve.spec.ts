@@ -82,7 +82,9 @@ test.describe("Auto-Approve Rules WebSocket", () => {
 
     await expect(page.getByText("Auto-Approve Rules")).toBeVisible();
     await expect(page.getByText("test-invoker")).toBeVisible();
-    await expect(page.getByText("secret.read", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Approve secret.read", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByText("default")).toBeVisible();
   });
 

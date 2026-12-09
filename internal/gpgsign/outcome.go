@@ -48,7 +48,7 @@ type signOutcomeJSON struct {
 	approval.GPGResultJSON
 }
 
-// Returns the outcome of a settled request, as History records it.
+// Returns the outcome of an ended request, as History records it.
 func OutcomeOf(entry approval.HistoryEntry) SignOutcome {
 	if gpg := entry.GPGOutput(); gpg != nil {
 		return SignOutcome{signed{entry.Decision.Resolution(), gpg}}

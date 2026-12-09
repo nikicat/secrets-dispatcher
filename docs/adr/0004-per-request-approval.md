@@ -27,9 +27,11 @@ hand, trains the user to click approve without reading.
   sender with the unique name of an old one. An approval given on one bus never
   answers a sender of another, however late it arrives.
 - **Unanswered requests expire** after `timeout` (default 5m) and fail.
-- **Temporary rules are opt-in and time-boxed.** "Approve + rule" creates
-  a temporary rule for the matching pattern, lasting a duration chosen when
-  the rule is made, at most 24h. Durable auto-approval is a
+- **Temporary rules are opt-in and time-boxed.** Approving with a rule creates
+  a temporary rule for the request's requester, operation and parameters,
+  lasting as long as the person approving chooses, at most 24h. (Amended
+  2026-12-09: the duration was the `auto_approve_duration` setting, which is now
+  ignored with a warning.) Durable auto-approval is a
   trust rule in `config.yaml` ([ADR 0005](0005-trust-rules-on-the-process-chain.md)).
 - **A rule only extends a yes.** It is made with an approval, or from a request
   that the client cancelled before the user answered: the client timed out, and

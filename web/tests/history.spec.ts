@@ -303,7 +303,7 @@ test("a refused HTTP request shows what to declare", async ({ page }) => {
   await expect(page.getByText("Declare the operation")).toBeVisible();
 });
 
-// A history item opens to the request's whole payload, the rule that settled
+// A history item opens to the request's whole payload, the rule that approved
 // it, and when it ended.
 test("a history item opens to its details", async ({ page }) => {
   await backend.openWithHistory(page, [

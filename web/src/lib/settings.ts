@@ -37,7 +37,7 @@ class StoredChoice<T extends string> {
 
 export type TimeFormat = "relative" | "absolute";
 
-// The durations a temporary rule can be made for, as Go duration strings.
+// The durations the web select offers, as Go duration strings.
 export const ruleDurations = ["2m", "15m", "1h", "8h"] as const;
 export type RuleDuration = (typeof ruleDurations)[number];
 

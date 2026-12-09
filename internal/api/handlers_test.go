@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -199,20 +200,21 @@ func TestHandleApprove_WrongMethod(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
 
-// A rule's duration is a Go duration above 0 and at most 24h. A request
-// without one stays pending.
+// A rule's duration is a Go duration above 0 and at most
+// approval.MaxRuleDuration. A request without one stays pending.
 func TestHandleApproveAndAddRule_Duration(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
 	pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 	path := apiclient.ActionPath(pending.ID, apiclient.ActionApproveAndAddRule)
+	durationBody := func(d time.Duration) string { return fmt.Sprintf(`{"duration":%q}`, d) }
 
-	for _, body := range []string{`{}`, `{"duration":"soon"}`, `{"duration":600}`, `{"duration":"-1m"}`, `{"duration":"25h"}`} {
+	for _, body := range []string{`{}`, `{"duration":"soon"}`, `{"duration":600}`, `{"duration":"-1m"}`, durationBody(approval.MaxRuleDuration + time.Minute)} {
 		rr := serve(handlers, http.MethodPost, path, strings.NewReader(body))
 		assert.Equal(t, http.StatusBadRequest, rr.Code, body)
 	}
 	// The testClient sender has no executable, so a valid duration reaches the rule check.
-	rr := serve(handlers, http.MethodPost, path, strings.NewReader(`{"duration":"24h"}`))
+	rr := serve(handlers, http.MethodPost, path, strings.NewReader(durationBody(approval.MaxRuleDuration)))
 	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code)
 	_, ok := mgr.GetPending(pending.ID)
 	assert.True(t, ok, "the request stays pending")

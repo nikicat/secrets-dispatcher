@@ -12,6 +12,9 @@
 
   let copiedPath = $state<string | null>(null);
 
+  // Changed files listed before the rest fold under "more files".
+  const shownFiles = 5;
+
   // Returns the message without its subject line. Undefined when nothing
   // follows the subject.
   function commitBody(msg: string): string | undefined {
@@ -82,13 +85,15 @@
         <span class="section-label"
           >Changed files ({info.changed_files.length})</span
         >
-        {#each info.changed_files.slice(0, 5) as file}
+        {#each info.changed_files.slice(0, shownFiles) as file}
           <div class="file-path mono">{file}</div>
         {/each}
-        {#if info.changed_files.length > 5}
+        {#if info.changed_files.length > shownFiles}
           <details>
-            <summary>{info.changed_files.length - 5} more files</summary>
-            {#each info.changed_files.slice(5) as file}
+            <summary
+              >{info.changed_files.length - shownFiles} more files</summary
+            >
+            {#each info.changed_files.slice(shownFiles) as file}
               <div class="file-path mono">{file}</div>
             {/each}
           </details>

@@ -3,6 +3,7 @@ import {
   pendingRequest,
   secretKind,
   startTestBackend,
+  storedSetting,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
 import { settings } from "../src/lib/settings.ts";
@@ -240,10 +241,7 @@ test.describe("Browser Notifications", () => {
 
       // Verify localStorage was set
       const storedFlag = () =>
-        page.evaluate(
-          (k) => localStorage.getItem(k),
-          settings.notificationsEnabled.key,
-        );
+        storedSetting(page, settings.notificationsEnabled);
       const stored = await storedFlag();
       expect(stored).toBe("false");
 

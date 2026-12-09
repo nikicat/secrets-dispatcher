@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   historyEntry,
   startTestBackend,
+  storedSetting,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
 import { settings } from "../src/lib/settings.ts";
@@ -69,8 +70,7 @@ test.describe("Timestamp Display Toggle", () => {
   });
 
   test("preference stored in localStorage", async ({ page }) => {
-    const stored = () =>
-      page.evaluate((k) => localStorage.getItem(k), settings.timeFormat.key);
+    const stored = () => storedSetting(page, settings.timeFormat);
     let format = await stored();
     expect(format).toBeNull();
 

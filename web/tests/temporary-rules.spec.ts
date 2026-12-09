@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import {
   addedRuleOf,
   choicesWithAddRule,
@@ -8,14 +8,12 @@ import {
   historyRow,
   madeRule,
   pendingRequest,
+  type RequestFields,
   startTestBackend,
+  storedSetting,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
-import type {
-  HistoryEntry,
-  PendingRequest,
-  WSSnapshotMessage,
-} from "../src/lib/types.ts";
+import type { HistoryEntry, WSSnapshotMessage } from "../src/lib/types.ts";
 import { settings } from "../src/lib/settings.ts";
 
 let backend: TestBackend;
@@ -193,20 +191,16 @@ test.describe("Temporary Rule Reset", () => {
     const initialExpiry = expiresIn(10_000);
     const resetExpiry = expiresIn(65_000);
 
+    const rule = {
+      ...addedRuleOf("tick-invoker"),
+      operation: ["secret.search"],
+      params: {},
+    };
+
     const sendToPage = await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        made_rules: [
-          madeRule(
-            "tick-rule",
-            {
-              ...addedRuleOf("tick-invoker"),
-              operation: ["secret.search"],
-              params: {},
-            },
-            initialExpiry,
-          ),
-        ],
+        made_rules: [madeRule("tick-rule", rule, initialExpiry)],
       }),
     });
 
@@ -215,15 +209,7 @@ test.describe("Temporary Rule Reset", () => {
     // Reset the timer with a longer expiry
     sendToPage({
       type: "rule_added",
-      rule: madeRule(
-        "tick-rule",
-        {
-          ...addedRuleOf("tick-invoker"),
-          operation: ["secret.search"],
-          params: {},
-        },
-        resetExpiry,
-      ),
+      rule: madeRule("tick-rule", rule, resetExpiry),
     });
 
     const timerEl = page.locator(".rule-expiry");
@@ -279,9 +265,9 @@ test.describe("Temporary Rule Timer", () => {
 });
 
 test.describe("Rule from a request", () => {
-  const localAndRemote = () => [
-    pendingRequest({ id: "local-req" }),
-    pendingRequest({ id: "remote-req", choices: choicesWithoutAddRule }),
+  const localAndRemote: RequestFields[] = [
+    { id: "local-req" },
+    { id: "remote-req", choices: choicesWithoutAddRule },
   ];
 
   test("Approve + rule is offered only on a request a rule could match", async ({
@@ -290,7 +276,7 @@ test.describe("Rule from a request", () => {
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        requests: localAndRemote(),
+        requests: localAndRemote.map(pendingRequest),
       }),
     });
 
@@ -307,16 +293,10 @@ test.describe("Rule from a request", () => {
   test("Add rule is offered on history only for a request a rule could match", async ({
     page,
   }) => {
-    const cancelled = (request: PendingRequest): HistoryEntry => ({
-      request,
-      resolution: "cancelled",
-      resolved_at: new Date().toISOString(),
-      by: { kind: "ended", name: "cancelled", label: "cancelled" },
-    });
     await backend.openWith(page, {
       rewrite: (s) => ({
         ...s,
-        history: localAndRemote().map(cancelled),
+        history: localAndRemote.map((f) => historyEntry("cancelled", f)),
       }),
     });
 
@@ -354,9 +334,6 @@ test.describe("Rule from a request", () => {
 });
 
 test.describe("Rule duration", () => {
-  const storedDuration = (page: Page) =>
-    page.evaluate((k) => localStorage.getItem(k), settings.ruleDuration.key);
-
   test("Approve + rule sends the chosen duration, which persists", async ({
     page,
   }) => {
@@ -378,7 +355,7 @@ test.describe("Rule duration", () => {
     );
     await card.locator(".btn-approve-rule").click();
     expect((await sent).postDataJSON()).toEqual({ duration: "1h" });
-    expect(await storedDuration(page)).toBe("1h");
+    expect(await storedSetting(page, settings.ruleDuration)).toBe("1h");
   });
 
   test("Add rule sends the chosen duration", async ({ page }) => {
@@ -404,6 +381,6 @@ test.describe("Rule duration", () => {
       request_id: "dur-cancelled",
       duration: "8h",
     });
-    expect(await storedDuration(page)).toBe("8h");
+    expect(await storedSetting(page, settings.ruleDuration)).toBe("8h");
   });
 });

@@ -131,6 +131,14 @@ export function historyRow(page: Page, id: string): Locator {
     .filter({ has: page.locator(`.history-request-id[title="${id}"]`) });
 }
 
+/** Returns the value the page stored for the given setting, or null. */
+export function storedSetting(
+  page: Page,
+  setting: { key: string },
+): Promise<string | null> {
+  return page.evaluate((k) => localStorage.getItem(k), setting.key);
+}
+
 /** Resolves once the page shows its connected client. */
 export async function expectConnected(
   page: Page,
@@ -237,7 +245,7 @@ export function expiresIn(ms: number): string {
   return new Date(Date.now() + ms).toISOString();
 }
 
-// The decider of a history entry that historyEntry makes, by its resolution.
+// The usual decider of each resolution.
 const deciderOf: Record<Resolution, Decider> = {
   approved: { kind: "user", surface: "web", label: "via web" },
   denied: { kind: "user", surface: "web", label: "via web" },
@@ -248,9 +256,9 @@ const deciderOf: Record<Resolution, Decider> = {
 };
 
 /**
- * Returns a history entry that ended now as the resolution says, by the given
- * decider, of a request that has the given fields over
- * pendingRequest's defaults.
+ * Returns a history entry that ended now with the given resolution. Its request
+ * has the given fields over pendingRequest's defaults. The decider defaults to
+ * the usual one for the resolution.
  */
 export function historyEntry(
   resolution: Resolution,

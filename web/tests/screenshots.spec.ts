@@ -38,8 +38,6 @@ test.afterAll(async () => {
 
 // -- Fixture data --
 
-const now = new Date().toISOString();
-
 /** A pending secret access request from an AI agent with process chain. */
 const secretRequest: WSRequestCreatedMessage = {
   type: "request_created",
@@ -142,7 +140,6 @@ const gpgSignRequest: WSRequestCreatedMessage = {
 
 /** History entries showing a mix of resolutions. */
 function makeHistory(): HistoryEntry[] {
-  const entries: HistoryEntry[] = [];
   const resolutions: {
     id: string;
     resolution: Resolution;
@@ -205,24 +202,20 @@ function makeHistory(): HistoryEntry[] {
     },
   ];
 
-  for (const r of resolutions) {
-    entries.push({
-      ...historyEntry(
-        r.resolution,
-        {
-          id: r.id,
-          ...secretKind(r.type, secretItem(r.collection, r.label)),
-          summary: r.label,
-          requester: {
-            invoker: { name: r.unit, pid: 10000 },
-          },
+  return resolutions.map((r) =>
+    historyEntry(
+      r.resolution,
+      {
+        id: r.id,
+        ...secretKind(r.type, secretItem(r.collection, r.label)),
+        summary: r.label,
+        requester: {
+          invoker: { name: r.unit, pid: 10000 },
         },
-        r.by,
-      ),
-      resolved_at: now,
-    });
-  }
-  return entries;
+      },
+      r.by,
+    ),
+  );
 }
 
 const configRules: ConfigRule[] = [

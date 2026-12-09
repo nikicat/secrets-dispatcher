@@ -72,8 +72,7 @@ func (o Operation) MarshalYAML() (any, error) {
 }
 
 // Errors when the request names no protocol key or several, when the protocol
-// does not read its value, or when a template reads a name that the operation
-// does not declare.
+// does not read its value, when a template does not parse, or as checkText does.
 func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 	var w operationWire[yaml.Node]
 	if err := node.Decode(&w); err != nil {

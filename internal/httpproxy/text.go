@@ -1,8 +1,11 @@
 package httpproxy
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"text/template"
+	"text/template/parse"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
@@ -59,28 +62,28 @@ func (d textData) set(name string, value string) {
 }
 
 // Returns the names that the operation's templates may read: its path's
-// parameters and its shown fields, each set to value.
-func (o Operation) textData(value string) textData {
+// parameters and its shown fields, each empty.
+func (o Operation) textData() textData {
 	d := textData{}
 	for _, name := range o.URL.Path.params() {
-		d.set(string(name), value)
+		d.set(string(name), "")
 	}
 	for _, path := range o.Show {
-		d.set(string(path), value)
+		d.set(string(path), "")
 	}
 	return d
 }
 
 // Errors when a template reads a name that the operation does not declare.
 func (o Operation) checkText() error {
-	_, err := o.text(o.textData("x"))
-	return err
+	d := o.textData()
+	return errors.Join(o.Summary.check("summary", d), o.Description.check("description", d))
 }
 
 // Returns what the operation's templates make of the invocation's parameters
 // and shown fields.
 func (inv invocation) text() (approval.OperationText, error) {
-	d := inv.op.textData("")
+	d := inv.op.textData()
 	for _, p := range inv.params {
 		d.set(string(p.Name), p.Text())
 	}
@@ -101,4 +104,138 @@ func (o Operation) text(d textData) (approval.OperationText, error) {
 		return approval.OperationText{}, err
 	}
 	return approval.OperationText{Summary: summary, Description: description}, nil
+}
+
+// Errors when the template, named name, reads in any branch a field chain that
+// data does not have.
+func (t textTemplate) check(name string, data textData) error {
+	if t.IsZero() {
+		return nil
+	}
+	root := textDot{names: data}
+	return textCheck{name, root}.list(t.tmpl.Tree.Root, root)
+}
+
+// What dot holds where a template reads it: names, a value when names is nil,
+// or anything.
+type textDot struct {
+	names textData
+	any   bool
+}
+
+var anyDot = textDot{any: true}
+
+// Returns what the field chain reads from dot, or false when dot does not have it.
+func (d textDot) field(chain []string) (textDot, bool) {
+	for _, n := range chain {
+		if d.any {
+			return d, true
+		}
+		v, ok := d.names[n]
+		if !ok {
+			return textDot{}, false
+		}
+		names, _ := v.(textData)
+		d = textDot{names: names}
+	}
+	return d, true
+}
+
+// A walk of a template's parse tree that checks its field chains.
+type textCheck struct {
+	name string
+	root textDot
+}
+
+func (c textCheck) list(l *parse.ListNode, dot textDot) error {
+	if l == nil {
+		return nil
+	}
+	for _, n := range l.Nodes {
+		if err := c.node(n, dot); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c textCheck) node(n parse.Node, dot textDot) error {
+	switch n := n.(type) {
+	case *parse.ActionNode:
+		_, err := c.pipe(n.Pipe, dot)
+		return err
+	case *parse.TemplateNode:
+		_, err := c.pipe(n.Pipe, dot)
+		return err
+	case *parse.IfNode:
+		return c.branch(&n.BranchNode, dot, func(textDot) textDot { return dot })
+	case *parse.WithNode:
+		return c.branch(&n.BranchNode, dot, func(value textDot) textDot { return value })
+	case *parse.RangeNode:
+		return c.branch(&n.BranchNode, dot, func(textDot) textDot { return anyDot })
+	}
+	return nil
+}
+
+// Checks a branch whose body has the dot that body makes of the pipeline's
+// value; its else keeps the outer dot.
+func (c textCheck) branch(b *parse.BranchNode, dot textDot, body func(value textDot) textDot) error {
+	value, err := c.pipe(b.Pipe, dot)
+	if err != nil {
+		return err
+	}
+	if err := c.list(b.List, body(value)); err != nil {
+		return err
+	}
+	return c.list(b.ElseList, dot)
+}
+
+// Returns what the pipeline yields when it is one argument, or anything.
+func (c textCheck) pipe(p *parse.PipeNode, dot textDot) (textDot, error) {
+	value := anyDot
+	if p == nil {
+		return value, nil
+	}
+	for _, cmd := range p.Cmds {
+		for _, a := range cmd.Args {
+			v, err := c.arg(a, dot)
+			if err != nil {
+				return anyDot, err
+			}
+			if len(p.Cmds) == 1 && len(cmd.Args) == 1 {
+				value = v
+			}
+		}
+	}
+	return value, nil
+}
+
+// Returns what the argument reads, or anything when that is not known before
+// the template runs.
+func (c textCheck) arg(n parse.Node, dot textDot) (textDot, error) {
+	switch n := n.(type) {
+	case *parse.DotNode:
+		return dot, nil
+	case *parse.FieldNode:
+		return c.read(dot, n.Ident, n)
+	case *parse.VariableNode:
+		if n.Ident[0] == "$" {
+			return c.read(c.root, n.Ident[1:], n)
+		}
+	case *parse.ChainNode:
+		_, err := c.arg(n.Node, dot)
+		return anyDot, err
+	case *parse.PipeNode:
+		_, err := c.pipe(n, dot)
+		return anyDot, err
+	}
+	return anyDot, nil
+}
+
+func (c textCheck) read(dot textDot, chain []string, n parse.Node) (textDot, error) {
+	d, ok := dot.field(chain)
+	if !ok {
+		return d, fmt.Errorf("%s reads %s, which the operation does not declare", c.name, n)
+	}
+	return d, nil
 }

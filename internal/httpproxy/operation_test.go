@@ -121,8 +121,7 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 	}
 }
 
-// An operation fails to load when its request names no protocol key or
-// several, or when its protocol does not read the key's value.
+// An operation fails to load as Operation.UnmarshalYAML says.
 func TestOperationRejects(t *testing.T) {
 	for text, want := range map[string]string{
 		`{name: a, request: {method: POST, git: push}}`:                  "must name one of [git graphql method], and names [git method]",
@@ -135,12 +134,21 @@ func TestOperationRejects(t *testing.T) {
 		`{name: a, request: {method: , path: /}}`:                        "no method",
 		`{name: a, request: {git: pull}}`:                                "unknown git service",
 		`{name: a, request: {graphql: {read: a}}}`:                       "unknown GraphQL operation type",
-		`{name: a, request: {method: GET, path: /x}, summary: "{{.y}}"}`: `map has no entry for key "y"`,
+		`{name: a, request: {method: GET, path: /x}, summary: "{{.y}}"}`: "summary reads .y, which the operation does not declare",
 		`{name: a, request: {method: GET, path: /x}, summary: "{{"}`:     "unclosed action",
+		`{name: a, request: {method: GET, path: /x}, show: [a], description: "{{with .a}}{{.}}{{else}}{{.typo}}{{end}}"}`: "description reads .typo",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.typo}}{{end}}"}`:     "summary reads .typo",
+		`{name: a, request: {method: GET, path: /x}, show: [title], summary: "{{with .title}}{{.x}}{{end}}"}`:             "summary reads .x",
 	} {
 		var op Operation
 		assert.ErrorContains(t, yaml.Unmarshal([]byte(text), &op), want, text)
 	}
+}
+
+// A template may read a declared name inside {{with}} of its parent, and through $.
+func TestOperationAcceptsNestedRead(t *testing.T) {
+	var op Operation
+	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`), &op))
 }
 
 // An operation shows the body fields it names that the body has.

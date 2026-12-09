@@ -62,6 +62,25 @@ func TestPathTemplateMatchesEscapedSlash(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// A last {name*} takes the rest of the path, one or more non-empty segments,
+// joined with slashes.
+func TestPathTemplateMatchesRest(t *testing.T) {
+	tmpl := pathTemplate("/repos/{owner}/{repo}/contents/{path*}")
+	for path, want := range map[string]string{
+		"/repos/alice/x/contents/README.md":        "README.md",
+		"/repos/alice/x/contents/app/package.json": "app/package.json",
+		"/repos/alice/x/contents/a%2Fb/c":          "a/b/c",
+	} {
+		params, ok := tmpl.match(mustPath(path))
+		require.True(t, ok, path)
+		assert.Equal(t, approval.Param{Name: "path", Values: []string{want}}, params[2], path)
+	}
+	for _, path := range []string{"/repos/alice/x/contents", "/repos/alice/x/contents/", "/repos/alice/x/contents/a//b", "/repos/alice/x/contents/a/"} {
+		_, ok := tmpl.match(mustPath(path))
+		assert.False(t, ok, path)
+	}
+}
+
 // A raw brace beside an escaped slash keeps the slash inside its segment.
 func TestRequestPathKeepsRawPath(t *testing.T) {
 	assert.Equal(t, requestPath{"x", "{n}", "heads/fix"}, mustPath("/x/{n}/heads%2Ffix"))
@@ -71,11 +90,13 @@ func TestRequestPathKeepsRawPath(t *testing.T) {
 // is a whole {name} segment with a name used once.
 func TestPathTemplateRejects(t *testing.T) {
 	for text, want := range map[string]string{
-		"repos/{owner}":          "does not start with /",
-		"/repos/x{owner}":        "must be a whole {name}",
-		"/repos/{owner}/{owner}": "appears twice",
-		"/repos/{1owner}":        "invalid parameter name",
-		"/repos/bad%zz":          "invalid URL escape",
+		"repos/{owner}":           "does not start with /",
+		"/repos/x{owner}":         "must be a whole {name}",
+		"/repos/{owner}/{owner}":  "appears twice",
+		"/repos/{owner}/{owner*}": "appears twice",
+		"/repos/{path*}/x":        "must be the last segment",
+		"/repos/{1owner}":         "invalid parameter name",
+		"/repos/bad%zz":           "invalid URL escape",
 	} {
 		var tmpl PathTemplate
 		assert.ErrorContains(t, tmpl.UnmarshalText([]byte(text)), want, text)

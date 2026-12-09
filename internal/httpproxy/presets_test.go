@@ -142,6 +142,8 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.users.getAuthenticated", method: "GET", url: "https://api.github.com/user", auth: tokenAuth},
 		{op: "github.pulls.listFiles", method: "GET", url: "https://api.github.com/repos/alice/app/pulls/7/files", auth: tokenAuth},
 		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...dev", auth: tokenAuth},
+		{op: "github.repos.getContent", method: "GET", url: "https://api.github.com/repos/alice/app/contents/app/package.json", auth: tokenAuth},
+		{op: "github.git.getRef", method: "GET", url: "https://api.github.com/repos/alice/app/git/ref/heads/main", auth: tokenAuth},
 		{op: "github.actions.downloadJobLogsForWorkflowRun", method: "GET", url: "https://api.github.com/repos/alice/app/actions/jobs/9/logs", auth: tokenAuth},
 		{op: "github.search.issuesAndPullRequests", method: "GET", url: "https://api.github.com/search/issues?q=bug", auth: tokenAuth},
 		{op: "github.graphql.query", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `{ viewer { login } }`), contentType: "application/json", auth: tokenAuth},
@@ -152,6 +154,7 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.repos.delete", method: "DELETE", url: "https://api.github.com/repos/alice/app", auth: tokenAuth, want: waits},
 		{op: "github.graphql.createPullRequest", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `mutation { createPullRequest(input: {title: "t"}) { clientMutationId } }`), contentType: "application/json", auth: tokenAuth, want: waits},
 		{op: "github.repos.createDeployKey", method: "POST", url: "https://api.github.com/repos/alice/app/keys", body: `{"key":"ssh-ed25519 AAAA"}`, contentType: "application/json", auth: tokenAuth, want: waits},
+		{op: "github.git.deleteRef", method: "DELETE", url: "https://api.github.com/repos/alice/app/git/refs/heads/fix/y", auth: tokenAuth, want: waits},
 		{op: "github.git.push", method: "POST", url: "https://github.com/alice/app.git/git-receive-pack", body: push, auth: gitAuth, want: waits},
 
 		{op: "github.actions.createRegistrationTokenForRepo", method: "POST", url: "https://api.github.com/repos/alice/app/actions/runners/registration-token", auth: tokenAuth, want: denied},

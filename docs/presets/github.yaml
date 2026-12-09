@@ -42,10 +42,10 @@ serve:
         - {name: repos.listBranches, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches"}}
         - {name: repos.getBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}"}}
         - {name: repos.listTags, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/tags"}}
-        - {name: repos.getContent, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/contents/{path}"}}
+        - {name: repos.getContent, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/contents/{path*}"}}
         - {name: repos.getRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}"}}
         - {name: repos.listReleaseAssets, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}/assets"}}
-        - {name: git.getRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/ref/{ref}"}}
+        - {name: git.getRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/ref/{ref*}"}}
         - {name: git.getTree, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/trees/{tree_sha}"}}
         - {name: git.getBlob, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/blobs/{file_sha}"}}
         - {name: checks.listSuitesForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/check-suites"}}
@@ -107,7 +107,7 @@ serve:
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}
           show: [tag_name, name]
         - {name: repos.delete, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}"}}
-        - {name: git.deleteRef, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref}"}}
+        - {name: git.deleteRef, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref*}"}}
         - {name: actions.reRunWorkflow, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"}}
         - {name: actions.cancelWorkflowRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/cancel"}}
         - name: repos.createDeployKey

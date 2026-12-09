@@ -1,8 +1,8 @@
 # Grafana's HTTP API for gcx through the HTTP proxy (docs/REMOTE-PROXY.md).
-# The operations are the calls gcx makes to a Grafana server: its Kubernetes-style
-# /apis, datasource queries, alerting, annotations and service accounts. gcx's
-# Grafana Cloud product commands (SLO, IRM, k6, synthetic monitoring, …) call
-# other hosts and app plugin routes, and are not declared.
+# The operations are the calls gcx makes to a Grafana server. Synthetic
+# monitoring's reads pass as datasources.proxy and its writes are refused. gcx's
+# other Grafana Cloud products (SLO, IRM, k6, …) call app plugin routes or other
+# hosts, and are not declared.
 #
 # Replace the host with your Grafana's, and store a service account token once
 # in the dispatcher's own item:

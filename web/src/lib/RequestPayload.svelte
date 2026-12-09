@@ -74,7 +74,7 @@
     </div>
 
     {#if body}
-      <details class="commit-body-toggle">
+      <details class="commit-body-toggle disclosure">
         <summary>Show full message</summary>
         <pre class="text-block commit-body">{body}</pre>
       </details>
@@ -89,7 +89,7 @@
           <div class="file-path mono">{file}</div>
         {/each}
         {#if info.changed_files.length > shownFiles}
-          <details>
+          <details class="disclosure">
             <summary
               >{info.changed_files.length - shownFiles} more files</summary
             >
@@ -101,7 +101,7 @@
       </div>
     {/if}
 
-    <details class="secondary-meta">
+    <details class="secondary-meta disclosure">
       <summary>More details</summary>
       {#if info.committer && info.committer !== info.author}
         <div>Committer: {info.committer}</div>
@@ -262,12 +262,6 @@
     margin-bottom: 12px;
   }
 
-  .commit-body-toggle summary {
-    font-size: 12px;
-    color: var(--color-primary);
-    cursor: pointer;
-  }
-
   .changed-files {
     margin-bottom: 12px;
   }
@@ -287,20 +281,12 @@
   }
 
   .changed-files details summary {
-    font-size: 12px;
-    color: var(--color-primary);
-    cursor: pointer;
     padding-top: 4px;
   }
 
   .secondary-meta {
     font-size: 12px;
     color: var(--color-text-muted);
-  }
-
-  .secondary-meta summary {
-    color: var(--color-primary);
-    cursor: pointer;
   }
 
   .secondary-meta div {

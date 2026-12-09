@@ -99,7 +99,7 @@
     />
   </div>
   <PropsTable {rows} />
-  <details class="history-details" {open}>
+  <details class="history-details disclosure" {open}>
     <summary>Details</summary>
     <RequestPayload {request} />
     <PropsTable
@@ -195,12 +195,6 @@
   .resolution-approved {
     color: var(--color-success);
     background-color: rgba(34, 197, 94, 0.1);
-  }
-
-  .history-details summary {
-    font-size: 12px;
-    color: var(--color-primary);
-    cursor: pointer;
   }
 
   .history-details h4 {

@@ -135,7 +135,7 @@ func TestRecordSettledGPGSign_Resolution(t *testing.T) {
 
 	events := obs.Events()
 	ev := findEvent(events, settled(ResolutionApproved))
-	require.NotNil(t, ev, "expected an auto-approved end, got events: %v", events)
+	require.NotNil(t, ev, "expected an approved end by the trusted signer, got events: %v", events)
 	assert.Equal(t, id, ev.Request.ID, "event request ID")
 
 	assert.Zero(t, mgr.PendingCount(), "pending requests")

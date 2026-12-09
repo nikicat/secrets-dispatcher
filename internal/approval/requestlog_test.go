@@ -73,10 +73,7 @@ func TestRequestLogLines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		logs := captureLogLines(t)
 		mgr := NewManagerForTest(ManagerConfig{})
-		info := getSecretRequest()
-		info.SenderInfo = LocalSenderForTest("gh", "/usr/bin/gh")
-
-		call := startApproval(t.Context(), mgr, info)
+		call := startApproval(t.Context(), mgr, ghRead())
 		id := waitPendingID(t, mgr)
 		time.Sleep(3 * time.Second)
 		require.NoError(t, mgr.Decide(id, Approval(SurfaceWeb)))
@@ -133,12 +130,6 @@ func TestRequestLogLines_ShownFieldsAndRemoteRequester(t *testing.T) {
 // Each way a request ends names what decided it. A request that a burst rule
 // covers is logged but stays out of History.
 func TestRequestResolvedBy(t *testing.T) {
-	ghRead := func() RequestInfo {
-		info := getSecretRequest()
-		info.SenderInfo = LocalSenderForTest("gh", "/usr/bin/gh")
-		info.SenderInfo.Sender = busSender(":1.5").Sender
-		return info
-	}
 	// Starts a prompted request, ends it with end, and returns its ID.
 	prompted := func(t *testing.T, mgr *Manager, end func(context.CancelFunc, RequestID)) RequestID {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -241,7 +232,6 @@ func TestClose(t *testing.T) {
 		synctest.Wait()
 		require.Len(t, mgr.History(), 2)
 		for _, e := range mgr.History() {
-			assert.Equal(t, ResolutionCancelled, e.Decision.Resolution())
 			assert.Equal(t, decisionShutdown, e.Decision)
 		}
 	})

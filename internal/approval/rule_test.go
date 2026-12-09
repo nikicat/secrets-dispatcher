@@ -112,7 +112,7 @@ func TestEarnedRule_MatchesRetry(t *testing.T) {
 }
 
 // A process that sets its comm to a trusted app's name but runs another binary
-// is not auto-approved.
+// is not approved by a rule.
 func TestEarnedRule_CommSpoofDoesNotMatch(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -206,7 +206,7 @@ func TestEarnedRule_IntegrationWithRequireApproval(t *testing.T) {
 		Payload:    GetSecretPayload{Objects: SecretObjects{retry}},
 		SenderInfo: ghSender,
 	})
-	assert.NoError(t, err, "expected auto-approved")
+	assert.NoError(t, err, "expected approval by the temporary rule")
 }
 
 func TestEarnedRule_ListAndRemove(t *testing.T) {

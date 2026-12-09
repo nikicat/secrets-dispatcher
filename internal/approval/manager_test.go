@@ -70,7 +70,8 @@ func TestManager_Pending(t *testing.T) {
 	})
 }
 
-func TestManager_Cancel_Success(t *testing.T) {
+// DecisionCancelled ends the request, which RequireApproval reports as ErrDenied.
+func TestManager_Decide_Cancelled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
@@ -78,29 +79,17 @@ func TestManager_Cancel_Success(t *testing.T) {
 		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), DecisionCancelled))
 
 		_, err := call.wait()
-		// Cancel resolves the request as cancelled, which RequireApproval reports as ErrDenied.
 		assert.Equal(t, ErrDenied, err, "after cancel")
 
 		assert.Zero(t, mgr.PendingCount(), "request should be cleaned up after cancel")
 	})
 }
 
-func TestManager_Cancel_NotFound(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{})
-
-	assert.Equal(t, ErrNotFound, mgr.Decide("nonexistent-id", DecisionCancelled))
-}
-
-func TestManager_Approve_NotFound(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{})
-
-	assert.Equal(t, ErrNotFound, mgr.Decide("nonexistent-id", Approval(SurfaceCLI)))
-}
-
-func TestManager_Deny_NotFound(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{})
-
-	assert.Equal(t, ErrNotFound, mgr.Decide("nonexistent-id", Denial(SurfaceCLI)))
+func TestManager_Decide_NotFound(t *testing.T) {
+	for _, d := range []Decision{Approval(SurfaceCLI), Denial(SurfaceCLI), DecisionCancelled} {
+		mgr := NewManagerForTest(ManagerConfig{})
+		assert.Equal(t, ErrNotFound, mgr.Decide("nonexistent-id", d), "%s", d.Resolution())
+	}
 }
 
 func TestManager_Concurrent(t *testing.T) {
@@ -140,11 +129,10 @@ func TestManager_Concurrent(t *testing.T) {
 func TestManager_Disabled(t *testing.T) {
 	mgr := NewDisabledManager()
 
-	// Should auto-approve immediately, with a request kept out of History
 	id, _, err := mgr.RequireApproval(context.Background(), getSecretRequest())
-	assert.NoError(t, err, "disabled manager should auto-approve")
+	assert.NoError(t, err, "a disabled manager approves without asking")
 	assert.NotEmpty(t, id)
-	assert.Empty(t, mgr.History())
+	assert.Empty(t, mgr.History(), "a disabled manager keeps its requests out of History")
 
 	assert.Zero(t, mgr.PendingCount(), "disabled manager should have no pending requests")
 }
@@ -197,7 +185,7 @@ const (
 	evCancelled           = eventKind(ResolutionCancelled)
 )
 
-// Returns the kind of a request's end that settled it at once with the resolution.
+// Returns the event kind of a request that a rule or a settler decided at once with resolution r.
 func settled(r Resolution) eventKind { return "settled " + eventKind(r) }
 
 type testEvent struct {
@@ -298,7 +286,7 @@ func TestManager_Observer_Expired(t *testing.T) {
 	})
 }
 
-func TestManager_Observer_CancelMethod(t *testing.T) {
+func TestManager_Observer_DecidedCancelled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr, obs := newObservedManager(ManagerConfig{})
 
@@ -469,7 +457,7 @@ func TestApprovalCache_SameSenderItemApproved(t *testing.T) {
 		// A second request from the same sender for the same item, within the window,
 		// is approved without going pending.
 		_, err := requireAsProxy(context.Background(), mgr, info)
-		require.NoError(t, err, "expected auto-approval from cache")
+		require.NoError(t, err, "expected approval from the burst rule")
 		assert.Zero(t, mgr.PendingCount(), "cached approval should not create a pending request")
 	})
 }
@@ -541,7 +529,7 @@ func TestApprovalCache_DeleteBypassesCache(t *testing.T) {
 		call.wait()
 
 		_, err := requireAsProxy(context.Background(), mgr, info)
-		require.NoError(t, err, "GetSecret should be auto-approved from cache")
+		require.NoError(t, err, "GetSecret should be approved from the burst rule")
 
 		// A delete request does not use the cache, so it goes pending.
 		info.Payload = DeletePayload{Object: info.Payload.(GetSecretPayload).Objects[0]}
@@ -593,7 +581,7 @@ func TestCacheItemForSender_ApprovesRead(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 		_, _, err := mgr.RequireApproval(ctx, RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: caller})
-		assert.NoError(t, err, "GetSecret should be auto-approved after CacheItemForSender")
+		assert.NoError(t, err, "GetSecret should be approved from the burst rule CacheItemForSender added")
 	})
 }
 
@@ -1139,7 +1127,7 @@ func TestTrustRules_RequireApproval_Approve(t *testing.T) {
 		Payload:    SearchPayload{},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}},
 	})
-	require.NoError(t, err, "expected auto-approved")
+	require.NoError(t, err, "expected approval by a rule")
 	assert.Zero(t, mgr.PendingCount(), "trust rule approve should not create pending request")
 
 	assert.Equal(t, []eventKind{settled(ResolutionApproved)}, obs.Kinds())
@@ -1538,12 +1526,12 @@ func (o *onEnded) RequestEnded(e HistoryEntry) { o.f(e) }
 func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		approve func(*Manager, RequestID, Surface) error
+		approve func(*Manager, RequestID) error
 		settled func(*Manager, RequestInfo) bool
 	}{
-		{"burst rule", func(m *Manager, id RequestID, by Surface) error { return m.Decide(id, Approval(by)) }, (*Manager).burstCovers},
-		{"temporary rule", func(m *Manager, id RequestID, by Surface) error {
-			return m.ApproveAndAddRule(id, by, RuleDurationForTest)
+		{"burst rule", func(m *Manager, id RequestID) error { return m.Decide(id, Approval(SurfaceCLI)) }, (*Manager).burstCovers},
+		{"temporary rule", func(m *Manager, id RequestID) error {
+			return m.ApproveAndAddRule(id, SurfaceCLI, RuleDurationForTest)
 		}, func(m *Manager, info RequestInfo) bool {
 			_, ok := m.CheckApprovalRules(info)
 			return ok
@@ -1552,14 +1540,12 @@ func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Minute})
-				info := getSecretRequest()
-				info.SenderInfo = LocalSenderForTest("gh", "/usr/bin/gh")
-				info.SenderInfo.Sender = busSender(":1.5").Sender
+				info := ghRead()
 
 				var settled bool
 				mgr.Subscribe(&onEnded{f: func(HistoryEntry) { settled = tc.settled(mgr, info) }})
 				call := startApproval(t.Context(), mgr, info)
-				require.NoError(t, tc.approve(mgr, waitPendingID(t, mgr), SurfaceCLI))
+				require.NoError(t, tc.approve(mgr, waitPendingID(t, mgr)))
 				call.wait()
 				assert.True(t, settled, "observers heard of the end before the approval settled")
 			})

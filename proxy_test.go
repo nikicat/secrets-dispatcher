@@ -428,17 +428,17 @@ func TestProxyAliasPathOperations(t *testing.T) {
 	})
 }
 
-// Approving a GetSecret does not approve a later Delete of the same item from
-// the approval cache.
-func TestProxyItemDeleteNoAutoApprove(t *testing.T) {
+// The burst rule that approving a GetSecret adds does not cover a later Delete
+// of the same item.
+func TestProxyItemDeleteNotCoveredByBurstRule(t *testing.T) {
 	env := newTestEnv(t)
 
-	// Use approval window so GetSecret gets cached
+	// An approval window makes approving GetSecret add a burst rule
 	ap := env.startApprovalProxy(approval.ManagerConfig{ApprovalWindow: time.Minute})
 
 	itemPath := ap.mock.AddItem("Cached Secret", map[string]string{"app": "test"}, []byte("secret"))
 
-	// First: open session and GetSecret (approve it to populate cache)
+	// First: open session and GetSecret
 	serviceObj := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath)
 	sessionPath := openPlainSession(t, serviceObj)
 
@@ -450,7 +450,7 @@ func TestProxyItemDeleteNoAutoApprove(t *testing.T) {
 	require.NoError(t, ap.mgr.Decide(ap.events.pending(t).ID, approval.Approval(approval.SurfaceCLI)), "approve GetSecret")
 	require.NoError(t, awaitCall(t, gotSecret).Err, "GetSecret")
 
-	// Now try Delete — it should still require approval (not use cache)
+	// Now try Delete — the burst rule does not cover it, so it still requires approval
 	deleted := startCall(func() *dbus.Call {
 		return ap.client.Object(dbustypes.BusName, itemPath).Call(dbustypes.ItemInterface.Member("Delete"), 0)
 	})

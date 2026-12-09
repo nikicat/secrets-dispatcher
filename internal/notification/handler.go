@@ -32,53 +32,51 @@ const surface = approval.SurfaceNotification
 
 // A notification button and what a click on it does.
 type notificationAction struct {
-	key   actionKey
-	label string
+	Button
 	// Logged at debug level when run finds no such request.
 	notFound string
 	run      func(h *Handler, req approval.RequestID) error
 }
 
-func (a notificationAction) button() Button {
-	return Button{a.key, a.label}
-}
+// Logged when a click finds its request already decided or gone.
+const alreadyResolved = "request already resolved"
 
 var (
 	// A click on the notification body, which the freedesktop notification
 	// spec keys "default" and shows without a label.
 	openAction = notificationAction{
-		key: "default",
+		Key: "default",
 		run: func(h *Handler, req approval.RequestID) error {
 			return h.openURL(h.listenAddr.RequestURL(req))
 		},
 	}
 	approveAction = notificationAction{
-		key: "approve", label: "Approve", notFound: "request already resolved",
+		Key: "approve", Label: "Approve", notFound: alreadyResolved,
 		run: func(h *Handler, req approval.RequestID) error {
 			return h.approver.Decide(req, approval.Approval(surface))
 		},
 	}
 	approveAndAddRuleAction = notificationAction{
-		key: "approve_and_add_rule", label: "Approve " + ruleDurationLabel, notFound: "request already resolved",
+		Button: Button{"approve_and_add_rule", "Approve " + ruleDurationLabel}, notFound: alreadyResolved,
 		run: func(h *Handler, req approval.RequestID) error {
 			return h.approver.ApproveAndAddRule(req, surface, ruleDuration)
 		},
 	}
 	denyAction = notificationAction{
-		key: "deny", label: "Deny", notFound: "request already resolved",
+		Key: "deny", Label: "Deny", notFound: alreadyResolved,
 		run: func(h *Handler, req approval.RequestID) error {
 			return h.approver.Decide(req, approval.Denial(surface))
 		},
 	}
 	addRuleAction = notificationAction{
-		key: "add_rule", label: "Add rule", notFound: "no cancelled request to make a rule from",
+		Key: "add_rule", Label: "Add rule", notFound: "no cancelled request to make a rule from",
 		run: func(h *Handler, req approval.RequestID) error {
 			return h.approver.AddRuleFromCancelled(req, ruleDuration)
 		},
 	}
 	// Closing the notification is all it does.
 	dismissAction = notificationAction{
-		key: "dismiss", label: "Dismiss",
+		Key: "dismiss", Label: "Dismiss",
 		run: func(*Handler, approval.RequestID) error { return nil },
 	}
 )
@@ -87,7 +85,7 @@ var (
 var actionsByKey = func() map[actionKey]notificationAction {
 	byKey := make(map[actionKey]notificationAction)
 	for _, a := range []notificationAction{openAction, approveAction, approveAndAddRuleAction, denyAction, addRuleAction, dismissAction} {
-		byKey[a.key] = a
+		byKey[a.Key] = a
 	}
 	return byKey
 }()
@@ -214,9 +212,9 @@ func (h *Handler) handleAction(action Action) {
 	}
 	err := a.run(h, reqID)
 	if errors.Is(err, approval.ErrNotFound) {
-		slog.Debug(a.notFound, "action", a.key, reqID.LogAttr())
+		slog.Debug(a.notFound, "action", a.Key, reqID.LogAttr())
 	} else if err != nil {
-		slog.Error("notification action failed", "action", a.key, reqID.LogAttr(), "error", err)
+		slog.Error("notification action failed", "action", a.Key, reqID.LogAttr(), "error", err)
 	}
 }
 
@@ -245,7 +243,7 @@ func (h *Handler) RequestEnded(entry approval.HistoryEntry) {
 // 0019). It closes the previous refusal's notification, so only one refusal is
 // on screen.
 func (h *Handler) handleRefused(req *approval.Request) {
-	id, err := h.notifier.Notify(Message{Summary: "Request refused", Body: h.formatBody(req), Icon: "dialog-error", Buttons: []Button{openAction.button()}})
+	id, err := h.notifier.Notify(Message{Summary: "Request refused", Body: h.formatBody(req), Icon: "dialog-error", Buttons: []Button{openAction.Button}})
 	if err != nil {
 		slog.Error("failed to send the refusal notification", "error", err, req.ID.LogAttr())
 		return
@@ -295,11 +293,11 @@ func formatDurationShort(d time.Duration) string {
 }
 
 func (h *Handler) approvalButtons(req *approval.Request) []Button {
-	buttons := []Button{openAction.button(), approveAction.button()}
+	buttons := []Button{openAction.Button, approveAction.Button}
 	if req.EarnsRule() {
-		buttons = append(buttons, approveAndAddRuleAction.button())
+		buttons = append(buttons, approveAndAddRuleAction.Button)
 	}
-	return append(buttons, denyAction.button())
+	return append(buttons, denyAction.Button)
 }
 
 // Returns the notification that offers a temporary rule for a request that
@@ -313,7 +311,7 @@ func followUpMessage(req *approval.Request) Message {
 		Summary: fmt.Sprintf("%s timed out", invoker),
 		Body:    fmt.Sprintf("Approve similar requests for %s?", ruleDurationLabel),
 		Icon:    "dialog-question",
-		Buttons: []Button{addRuleAction.button(), dismissAction.button()},
+		Buttons: []Button{addRuleAction.Button, dismissAction.Button},
 	}
 }
 

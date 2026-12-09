@@ -153,7 +153,7 @@ func runAction(h *Handler, requestID approval.RequestID, a notificationAction) {
 	nID, _ := notificationOf(h, requestID)
 
 	actions := make(chan Action, 1)
-	actions <- Action{NotificationID: nID, ActionKey: a.key}
+	actions <- Action{NotificationID: nID, ActionKey: a.Key}
 	close(actions)
 	h.ListenActions(context.Background(), actions)
 }
@@ -603,7 +603,7 @@ func TestHandler_RefusedRequestNotifies(t *testing.T) {
 	msg := mock.onlyNotify(t)
 	assert.Equal(t, "Request refused", msg.Summary)
 	assert.Contains(t, msg.Body, "GET https://api.github.com/user")
-	assert.Equal(t, []Button{openAction.button()}, msg.Buttons)
+	assert.Equal(t, []Button{openAction.Button}, msg.Buttons)
 	runAction(h, "refused-1", openAction)
 	assert.Equal(t, "http://127.0.0.1:8484/?request=refused-1", opened)
 }
@@ -689,7 +689,7 @@ func TestHandler_ListenActions_AddRuleNotFound(t *testing.T) {
 	runAction(h, "gone-1", addRuleAction)
 
 	assert.Contains(t, logs.String(), "no cancelled request to make a rule from")
-	assert.NotContains(t, logs.String(), "already resolved")
+	assert.NotContains(t, logs.String(), alreadyResolved)
 }
 
 func TestHandler_ReverseMapCleanup(t *testing.T) {

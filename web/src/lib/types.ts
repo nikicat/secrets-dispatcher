@@ -10,11 +10,10 @@ export type Glob = string;
 // The ID of a request (approval.RequestID).
 export type RequestID = string;
 
-// The ID of a rule that an approval made (approval.RuleID).
+// A rule's ID (approval.RuleID).
 export type RuleID = string;
 
-// The name of the rule that decided a request: a config rule's name, or a
-// RuleID (approval.RuleLabel).
+// A rule's label (approval.RuleLabel).
 export type RuleLabel = string;
 
 // The name of the client that a request came through (approval.ClientName).
@@ -350,8 +349,7 @@ export interface Rule {
 // A rule from the config file (approval.ConfigRule).
 export type ConfigRule = Rule & { name?: RuleLabel };
 
-// A temporary rule, which an approval made and which expires
-// (approval.MadeRule).
+// A temporary rule (approval.MadeRule).
 export type MadeRule = Rule & { id: RuleID; expires_at: Timestamp };
 
 export type WSMessage =

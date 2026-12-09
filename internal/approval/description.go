@@ -81,7 +81,11 @@ func (p SearchPayload) Description() string {
 	return ""
 }
 
+// Returns the key's fingerprint when the summary shows its comment instead.
 func (p SSHSignPayload) Description() string {
+	if p.Comment == "" {
+		return ""
+	}
 	var d description
 	d.field("Key", p.Fingerprint)
 	return d.String()

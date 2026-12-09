@@ -79,9 +79,14 @@ func TestDescription(t *testing.T) {
 			want:    "Searches every item.",
 		},
 		{
-			name:    "an SSH key",
+			name:    "an SSH key with a comment, which the summary shows",
 			payload: SSHSignPayload{Fingerprint: "SHA256:a", Comment: "me@laptop", Destination: "github.com"},
 			want:    "Key: SHA256:a",
+		},
+		{
+			name:    "an SSH key without a comment, whose fingerprint the summary shows",
+			payload: SSHSignPayload{Fingerprint: "SHA256:a", Destination: "github.com"},
+			want:    "",
 		},
 		{
 			name: "a commit, whose committer differs from its author",

@@ -71,7 +71,7 @@ func (p WritePayload) Description() string     { return p.objects().description(
 func (p DeletePayload) Description() string    { return p.objects().description() }
 
 // Returns nothing when the search names attributes, since the summary shows
-// them, and "Searches every item." otherwise.
+// them. Returns "Searches every item." otherwise.
 func (p SearchPayload) Description() string {
 	if len(p.Attributes) == 0 {
 		return "Searches every item."

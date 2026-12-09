@@ -4,6 +4,7 @@ import {
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
+import { settings } from "../src/lib/settings.ts";
 
 // These tests verify the timestamp display toggle feature in the WebUI.
 // Users can click on timestamps to toggle between relative ("5 minutes ago")
@@ -82,16 +83,18 @@ test.describe("Timestamp Display Toggle", () => {
   });
 
   test("preference stored in localStorage", async ({ page }) => {
-    let format = await page.evaluate(() => localStorage.getItem("timeFormat"));
+    const stored = () =>
+      page.evaluate((k) => localStorage.getItem(k), settings.timeFormat.key);
+    let format = await stored();
     expect(format).toBeNull();
 
     await page.locator(".history-time").first().click();
 
-    format = await page.evaluate(() => localStorage.getItem("timeFormat"));
+    format = await stored();
     expect(format).toBe("absolute");
 
     await page.locator(".history-time").first().click();
-    format = await page.evaluate(() => localStorage.getItem("timeFormat"));
+    format = await stored();
     expect(format).toBe("relative");
   });
 });

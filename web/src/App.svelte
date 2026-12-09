@@ -17,6 +17,7 @@
   } from "./lib/types";
   import { exchangeToken, getStatus, createRule, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
+  import { settings } from "./lib/settings";
   import RequestCard from "./lib/RequestCard.svelte";
   import HistoryEntryCard from "./lib/HistoryEntry.svelte";
   import PropsTable from "./lib/PropsTable.svelte";
@@ -49,16 +50,10 @@
   let connected = $state(false);
   let sidebarOpen = $state(false);
   let historyOpen = $state(true);
-  let configRulesOpen = $state(
-    localStorage.getItem("configRulesOpen") === "true",
-  );
+  let configRulesOpen = $state(settings.configRulesOpen.get());
   let version = $state("");
-  let useAbsoluteTime = $state(
-    localStorage.getItem("timeFormat") === "absolute",
-  );
-  let notificationsEnabled = $state(
-    localStorage.getItem("notificationsEnabled") !== "false",
-  );
+  let timeFormat = $state(settings.timeFormat.get());
+  let notificationsEnabled = $state(settings.notificationsEnabled.get());
 
   // Single-request mode: when opened from a desktop notification
   let focusRequestId = $state<RequestID | null>(null);
@@ -98,19 +93,13 @@
   }
 
   function toggleTimeFormat() {
-    useAbsoluteTime = !useAbsoluteTime;
-    localStorage.setItem(
-      "timeFormat",
-      useAbsoluteTime ? "absolute" : "relative",
-    );
+    timeFormat = timeFormat === "absolute" ? "relative" : "absolute";
+    settings.timeFormat.set(timeFormat);
   }
 
   function toggleNotifications() {
     notificationsEnabled = !notificationsEnabled;
-    localStorage.setItem(
-      "notificationsEnabled",
-      notificationsEnabled ? "true" : "false",
-    );
+    settings.notificationsEnabled.set(notificationsEnabled);
     if (notificationsEnabled) {
       requestPermission();
     }
@@ -274,7 +263,7 @@
 
   function toggleConfigRules() {
     configRulesOpen = !configRulesOpen;
-    localStorage.setItem("configRulesOpen", configRulesOpen ? "true" : "false");
+    settings.configRulesOpen.set(configRulesOpen);
   }
 
   function formatRelativeTime(dateString: Timestamp): string {
@@ -310,7 +299,7 @@
   }
 
   function formatTime(dateString: Timestamp): string {
-    return useAbsoluteTime
+    return timeFormat === "absolute"
       ? formatAbsoluteTime(dateString)
       : formatRelativeTime(dateString);
   }

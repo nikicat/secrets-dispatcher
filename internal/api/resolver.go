@@ -57,8 +57,8 @@ func (r *Resolver) ApproveAndAddRule(id approval.RequestID, by approval.Surface,
 	}
 
 	if sign, ok := pending.GPGSign(); ok {
-		if !pending.HasApprovingRule() {
-			return approval.ErrNoApprovingRule
+		if !pending.EarnsRule() {
+			return approval.ErrEarnsNoRule
 		}
 		res, err := r.approveGPGSign(id, sign, approval.Approval(by))
 		if err != nil || !res.Succeeded() {

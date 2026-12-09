@@ -249,7 +249,7 @@ func formatDurationShort(d time.Duration) string {
 
 func (h *Handler) approvalButtons(req *approval.Request) []Button {
 	buttons := []Button{openButton, {actionApprove, "Approve"}}
-	if req.HasApprovingRule() {
+	if req.EarnsRule() {
 		buttons = append(buttons, Button{actionApproveAndAddRule, "Approve " + ruleDurationLabel})
 	}
 	return append(buttons, Button{actionDeny, "Deny"})
@@ -279,7 +279,7 @@ func (h *Handler) handleCancelled(req *approval.Request) {
 	h.closeFor(req.ID)
 
 	// The follow-up only offers a temporary rule.
-	if !req.HasApprovingRule() {
+	if !req.EarnsRule() {
 		return
 	}
 

@@ -36,11 +36,11 @@ func (c Choice) Rule() (Rule, bool) {
 	return c.rule, c.id == ChoiceAddRule
 }
 
-// Returns approve, then add_rule when the request is
-// HasApprovingRule, then deny.
+// Returns approve, add_rule when the request earns a temporary rule, and deny,
+// in that order.
 func (r *Request) Choices() []Choice {
 	choices := []Choice{ApproveChoice()}
-	if rule, err := r.ApprovingRule(); err == nil {
+	if rule, err := r.EarnedRule(); err == nil {
 		choices = append(choices, AddRuleChoice(rule))
 	}
 	return append(choices, DenyChoice())

@@ -38,7 +38,7 @@ func TestResolverApproveAndAddRule_GPGSign(t *testing.T) {
 	}
 }
 
-// Checks that a gpg_sign request that Request.HasApprovingRule rejects is refused
+// Checks that a gpg_sign request that Request.EarnsRule rejects is refused
 // before gpg runs, and that it stays pending.
 func TestResolverApproveAndAddRule_GPGSignWithoutExe(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
@@ -46,7 +46,7 @@ func TestResolverApproveAndAddRule_GPGSignWithoutExe(t *testing.T) {
 	r.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG")}}
 	id := mgr.Create(approval.CommitSignRequestForTest(approval.RemoteSenderForTest("git"), "repo"))
 
-	require.ErrorIs(t, r.ApproveAndAddRule(id, approval.SurfaceCLI, approval.RuleDurationForTest), approval.ErrNoApprovingRule)
+	require.ErrorIs(t, r.ApproveAndAddRule(id, approval.SurfaceCLI, approval.RuleDurationForTest), approval.ErrEarnsNoRule)
 
 	_, ok := mgr.GetPending(id)
 	assert.True(t, ok, "the request stays pending")

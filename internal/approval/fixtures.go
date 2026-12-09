@@ -34,7 +34,7 @@ func PayloadForTest(t RequestType) Payload {
 }
 
 // Returns a sender on the session bus whose invoker has the given command name
-// and executable. Request.HasApprovingRule accepts it.
+// and executable. Request.EarnsRule accepts it.
 func LocalSenderForTest(comm procutil.ProcessName, exe procutil.Path) SenderInfo {
 	const pid = 4242
 	return SenderInfo{
@@ -47,7 +47,7 @@ func LocalSenderForTest(comm procutil.ProcessName, exe procutil.Path) SenderInfo
 
 // Returns a sender on a remote client's bus, whose invoker has the given
 // command name and which has no process chain (ADR 0003).
-// Request.HasApprovingRule rejects it.
+// Request.EarnsRule rejects it.
 func RemoteSenderForTest(comm procutil.ProcessName) SenderInfo {
 	return SenderInfo{Client: "laptop", Invoker: &procutil.Invoker{Name: comm}}
 }

@@ -105,7 +105,7 @@ func writeResolveError(w http.ResponseWriter, err error, notFound string) {
 	switch {
 	case errors.Is(err, approval.ErrNotFound):
 		writeError(w, notFound, http.StatusNotFound)
-	case errors.Is(err, approval.ErrNoApprovingRule):
+	case errors.Is(err, approval.ErrEarnsNoRule):
 		writeError(w, err.Error(), http.StatusUnprocessableEntity)
 	default:
 		writeError(w, err.Error(), http.StatusInternalServerError)

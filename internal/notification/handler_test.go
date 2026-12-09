@@ -200,7 +200,7 @@ func TestHandler_RequestCreated(t *testing.T) {
 }
 
 // Checks that the notification offers "Approve 2m" only for a request that
-// Request.HasApprovingRule accepts.
+// Request.EarnsRule accepts.
 func TestHandler_RequestCreated_Actions(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -770,7 +770,7 @@ func TestDBusNotifier_CloseReconnectsOnClosedConn(t *testing.T) {
 	assert.NotErrorIs(t, err, dbus.ErrClosed, "Close should have reconnected")
 }
 
-// Checks that a cancelled request that Request.HasApprovingRule rejects closes
+// Checks that a cancelled request that Request.EarnsRule rejects closes
 // its notification and gets no add-rule follow-up.
 func TestHandler_CancelledRemoteRequest_NoFollowUp(t *testing.T) {
 	h, mock, _ := newTestHandler()

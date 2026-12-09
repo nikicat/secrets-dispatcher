@@ -29,9 +29,8 @@ var ErrIgnored = errors.New("request ignored by a rule")
 // Reports a request that a rule with action "deny" denied.
 var ErrDeniedByRule = errors.New("access denied by a rule")
 
-// Reports a request that Request.HasApprovingRule rejects, so no rule is made
-// from it.
-var ErrNoApprovingRule = errors.New("request has no local executable for a temporary rule to match")
+// Reports a request that earns no temporary rule.
+var ErrEarnsNoRule = errors.New("request has no local executable for a temporary rule to match")
 
 // Receives the manager's events, each in the goroutine that caused it.
 type Observer interface {
@@ -345,12 +344,12 @@ func (m *Manager) Decide(id RequestID, d Decision) error {
 
 // Approves the pending request through the surface by, as Decide does, and
 // adds the temporary rule it earns for d (ADR 0004). Errors as Decide does.
-// Errors with ErrNoApprovingRule, approving nothing, when the request earns no
+// Errors with ErrEarnsNoRule, approving nothing, when the request earns no
 // rule.
 func (m *Manager) ApproveAndAddRule(id RequestID, by Surface, d RuleDuration) error {
 	var rule Rule
 	return m.resolve(id, Approval(by), func(req *Request) (err error) {
-		rule, err = req.ApprovingRule()
+		rule, err = req.EarnedRule()
 		return err
 	}, func(*Request) { m.addMadeRule(rule, d) })
 }

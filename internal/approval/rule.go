@@ -164,20 +164,19 @@ func (s SenderInfo) connection() (connection, bool) {
 // Checks whether a rule made from this request could match a later one. Such
 // a rule names the invoker's executable (ADR 0005), which a tunnelled request
 // and one with an unresolved invoker lack.
-func (r *Request) HasApprovingRule() bool {
-	_, ok := r.SenderInfo.invokerExe()
-	return ok
+func (r *Request) EarnsRule() bool {
+	_, err := r.EarnedRule()
+	return err == nil
 }
 
-// Returns the rule that approves the requests whose invoker has the same
-// executable and that perform the same operation with the same parameter
-// values, but any item and label, since a client that retries a write creates
-// the item anew (ADR 0004, ADR 0020). It has no expiry yet. Errors with
-// ErrNoApprovingRule when the request is not HasApprovingRule.
-func (r *Request) ApprovingRule() (Rule, error) {
+// Returns the temporary rule the request earns: the same client, invoker
+// executable, operation and parameter values, any item and label, since a
+// retried write creates the item anew (ADR 0004, ADR 0020). Errors with
+// ErrEarnsNoRule when the invoker's executable is unknown.
+func (r *Request) EarnedRule() (Rule, error) {
 	exe, ok := r.SenderInfo.invokerExe()
 	if !ok {
-		return Rule{}, ErrNoApprovingRule
+		return Rule{}, ErrEarnsNoRule
 	}
 	return Rule{
 		Action:    RuleApprove,
@@ -371,9 +370,9 @@ func (m *Manager) burstCovers(info RequestInfo) bool {
 }
 
 // Adds the temporary rule that the request earns, for d, and returns it.
-// Errors as Request.ApprovingRule does.
+// Errors as Request.EarnedRule does.
 func (m *Manager) AddRuleFor(req *Request, d RuleDuration) (MadeRule, error) {
-	rule, err := req.ApprovingRule()
+	rule, err := req.EarnedRule()
 	if err != nil {
 		return MadeRule{}, err
 	}
@@ -390,10 +389,13 @@ func (m *Manager) CheckRules(info RequestInfo) (RuleMatch, bool) {
 	if i < 0 {
 		return RuleMatch{}, false
 	}
-	return RuleMatch{m.configRules[i].Rule, m.configRules[i].Name}, true
+	return m.configRules[i].match(), true
 }
 
-// Returns the rule as the request that it decides names it.
+// Returns the rule labelled by its name.
+func (r ConfigRule) match() RuleMatch { return RuleMatch{r.Rule, r.Name} }
+
+// Returns the rule labelled by its ID.
 func (r MadeRule) match() RuleMatch { return RuleMatch{r.Rule, RuleLabel(r.ID)} }
 
 // Returns the first active rule that an approval made and that decides the

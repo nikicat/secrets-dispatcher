@@ -127,6 +127,15 @@ button:disabled {
   background-color: var(--color-danger);
 }
 
+/* A heading inside a request's payload, whatever its kind. */
+.search-criteria h4,
+.items h4 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin: 0 0 8px 0;
+}
+
 /* A preformatted block, such as a commit body or YAML to copy. */
 .disclosure > summary {
   font-size: 12px;

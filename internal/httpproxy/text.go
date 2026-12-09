@@ -1,13 +1,17 @@
 package httpproxy
 
 import (
+	"cmp"
 	"errors"
-	"fmt"
+	"maps"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
 	"text/template/parse"
 
+	"github.com/jba/templatecheck"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
@@ -106,157 +110,90 @@ func (o Operation) text(d textData) (approval.OperationText, error) {
 	return approval.OperationText{Summary: summary, Description: description}, nil
 }
 
-// Errors when the template reads a field chain that data does not have, in any
-// branch or template it calls. The error starts with name.
+// Errors when the template, run with data, would read a name that data does not
+// have, in any branch, or would call a function or template wrongly. The error
+// calls the template name.
 func (t textTemplate) check(name string, data textData) error {
 	if t.IsZero() {
 		return nil
 	}
-	return textCheck{name: name, tmpl: t.tmpl}.template(t.tmpl, textDot{names: data})
-}
-
-// What dot holds where a template reads it: names, a value when names is nil,
-// or anything.
-type textDot struct {
-	names textData
-	any   bool
-}
-
-var anyDot = textDot{any: true}
-
-// Returns what the field chain reads from dot, or false when dot does not have it.
-func (d textDot) field(chain []string) (textDot, bool) {
-	for _, n := range chain {
-		if d.any {
-			return d, true
-		}
-		v, ok := d.names[n]
-		if !ok {
-			return textDot{}, false
-		}
-		names, _ := v.(textData)
-		d = textDot{names: names}
-	}
-	return d, true
-}
-
-// A walk of a template's parse tree that checks its field chains. Variables
-// other than $ read anything, so a template that renders is never rejected.
-type textCheck struct {
-	name  string
-	tmpl  *template.Template
-	stack []string
-	root  textDot
-}
-
-// Checks the template t run with dot, which is also its $.
-func (c textCheck) template(t *template.Template, dot textDot) error {
-	c.stack = append(c.stack, t.Name())
-	c.root = dot
-	return c.list(t.Tree.Root, dot)
-}
-
-func (c textCheck) list(l *parse.ListNode, dot textDot) error {
-	if l == nil {
-		return nil
-	}
-	for _, n := range l.Nodes {
-		if err := c.node(n, dot); err != nil {
+	// templatecheck checks against a Go type, whose fields are exported, so it
+	// runs on a copy whose names all start with X.
+	c := template.New(name).Funcs(textFuncs)
+	for _, tt := range t.tmpl.Templates() {
+		tree := tt.Tree.Copy()
+		exportNames(tree.Root)
+		if _, err := c.AddParseTree(cmp.Or(tt.Name(), name), tree); err != nil {
 			return err
 		}
+	}
+	if err := templatecheck.CheckText(c, reflect.New(data.structOf()).Elem().Interface()); err != nil {
+		return errors.New(exportedName.ReplaceAllString(err.Error(), "$1"))
 	}
 	return nil
 }
 
-func (c textCheck) node(n parse.Node, dot textDot) error {
+// A name in a templatecheck error, as exportNames spelled it.
+var exportedName = regexp.MustCompile(`\bX(\w)`)
+
+// Returns a struct type with a field X<name> for each name, a nested name's
+// field a struct of its own and any other's a string.
+func (d textData) structOf() reflect.Type {
+	var fields []reflect.StructField
+	for _, n := range slices.Sorted(maps.Keys(d)) {
+		typ := reflect.TypeFor[string]()
+		if nested, ok := d[n].(textData); ok {
+			typ = nested.structOf()
+		}
+		fields = append(fields, reflect.StructField{Name: "X" + n, Type: typ})
+	}
+	return reflect.StructOf(fields)
+}
+
+// Prefixes every field name the tree reads with X.
+func exportNames(n parse.Node) {
+	export := func(names []string) {
+		for i := range names {
+			names[i] = "X" + names[i]
+		}
+	}
 	switch n := n.(type) {
+	case *parse.ListNode:
+		if n != nil {
+			for _, c := range n.Nodes {
+				exportNames(c)
+			}
+		}
 	case *parse.ActionNode:
-		_, err := c.pipe(n.Pipe, dot)
-		return err
+		exportNames(n.Pipe)
 	case *parse.TemplateNode:
-		value, err := c.pipe(n.Pipe, dot)
-		if err != nil {
-			return err
-		}
-		return c.call(n.Name, value)
+		exportNames(n.Pipe)
 	case *parse.IfNode:
-		return c.branch(&n.BranchNode, dot, func(textDot) textDot { return dot })
+		exportNames(&n.BranchNode)
 	case *parse.WithNode:
-		return c.branch(&n.BranchNode, dot, func(value textDot) textDot { return value })
+		exportNames(&n.BranchNode)
 	case *parse.RangeNode:
-		return c.branch(&n.BranchNode, dot, func(textDot) textDot { return anyDot })
-	}
-	return nil
-}
-
-// Checks the template called name with dot, unless the walk is already in it.
-func (c textCheck) call(name string, dot textDot) error {
-	t := c.tmpl.Lookup(name)
-	if t == nil || slices.Contains(c.stack, name) {
-		return nil
-	}
-	return c.template(t, dot)
-}
-
-// Checks a branch. Its body reads the dot that body makes of the pipeline's
-// value. Its else reads the outer dot.
-func (c textCheck) branch(b *parse.BranchNode, dot textDot, body func(value textDot) textDot) error {
-	value, err := c.pipe(b.Pipe, dot)
-	if err != nil {
-		return err
-	}
-	if err := c.list(b.List, body(value)); err != nil {
-		return err
-	}
-	return c.list(b.ElseList, dot)
-}
-
-// Returns what the pipeline yields when it is one argument, or anything.
-func (c textCheck) pipe(p *parse.PipeNode, dot textDot) (textDot, error) {
-	value := anyDot
-	if p == nil {
-		return value, nil
-	}
-	for _, cmd := range p.Cmds {
-		for _, a := range cmd.Args {
-			v, err := c.arg(a, dot)
-			if err != nil {
-				return anyDot, err
-			}
-			if len(p.Cmds) == 1 && len(cmd.Args) == 1 {
-				value = v
-			}
-		}
-	}
-	return value, nil
-}
-
-// Returns what the argument reads, or anything when that is not known before
-// the template runs.
-func (c textCheck) arg(n parse.Node, dot textDot) (textDot, error) {
-	switch n := n.(type) {
-	case *parse.DotNode:
-		return dot, nil
-	case *parse.FieldNode:
-		return c.read(dot, n.Ident, n)
-	case *parse.VariableNode:
-		if n.Ident[0] == "$" {
-			return c.read(c.root, n.Ident[1:], n)
-		}
-	case *parse.ChainNode:
-		_, err := c.arg(n.Node, dot)
-		return anyDot, err
+		exportNames(&n.BranchNode)
+	case *parse.BranchNode:
+		exportNames(n.Pipe)
+		exportNames(n.List)
+		exportNames(n.ElseList)
 	case *parse.PipeNode:
-		_, err := c.pipe(n, dot)
-		return anyDot, err
+		if n != nil {
+			for _, c := range n.Cmds {
+				exportNames(c)
+			}
+		}
+	case *parse.CommandNode:
+		for _, a := range n.Args {
+			exportNames(a)
+		}
+	case *parse.FieldNode:
+		export(n.Ident)
+	case *parse.VariableNode:
+		export(n.Ident[1:])
+	case *parse.ChainNode:
+		exportNames(n.Node)
+		export(n.Field)
 	}
-	return anyDot, nil
-}
-
-func (c textCheck) read(dot textDot, chain []string, n parse.Node) (textDot, error) {
-	d, ok := dot.field(chain)
-	if !ok {
-		return d, fmt.Errorf("%s reads %s, which the operation does not declare", c.name, n)
-	}
-	return d, nil
 }

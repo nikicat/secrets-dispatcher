@@ -134,13 +134,17 @@ func TestOperationRejects(t *testing.T) {
 		`{name: a, request: {method: , path: /}}`:                        "no method",
 		`{name: a, request: {git: pull}}`:                                "unknown git service",
 		`{name: a, request: {graphql: {read: a}}}`:                       "unknown GraphQL operation type",
-		`{name: a, request: {method: GET, path: /x}, summary: "{{.y}}"}`: "summary reads .y, which the operation does not declare",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{.y}}"}`: `checking "summary" at <.y>: can't use field y`,
 		`{name: a, request: {method: GET, path: /x}, summary: "{{"}`:     "unclosed action",
-		`{name: a, request: {method: GET, path: /x}, show: [a], description: "{{with .a}}{{.}}{{else}}{{.typo}}{{end}}"}`: "description reads .typo",
-		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.typo}}{{end}}"}`:     "summary reads .typo",
-		`{name: a, request: {method: GET, path: /x}, show: [title], summary: "{{with .title}}{{.x}}{{end}}"}`:             "summary reads .x",
-		`{name: a, request: {method: GET, path: /x}, summary: "{{define \"t\"}}{{.typo}}{{end}}{{template \"t\" .}}"}`:    "summary reads .typo",
-		`{name: a, request: {method: GET, path: /x}, summary: "{{block \"t\" .}}{{.typo}}{{end}}"}`:                       "summary reads .typo",
+		`{name: a, request: {method: GET, path: /x}, show: [a], description: "{{with .a}}{{.}}{{else}}{{.typo}}{{end}}"}`: "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.typo}}{{end}}"}`:     "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [title], summary: "{{with .title}}{{.x}}{{end}}"}`:             "can't use field x in type string",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{define \"t\"}}{{.typo}}{{end}}{{template \"t\" .}}"}`:    "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{block \"t\" .}}{{.typo}}{{end}}"}`:                       "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{$x := .input}}{{$x.typo}}"}`:         "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [title], summary: "{{cut \"x\" .title}}"}`:                     "expected int",
+		`{name: a, request: {method: GET, path: /x}, summary: "{{template \"nope\"}}"}`:                                   "template \"nope\" not defined",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{range .input}}{{.}}{{end}}"}`:        "range can't iterate",
 	} {
 		var op Operation
 		assert.ErrorContains(t, yaml.Unmarshal([]byte(text), &op), want, text)
@@ -148,7 +152,7 @@ func TestOperationRejects(t *testing.T) {
 }
 
 // A template may read a declared name inside {{with}} of its parent, through $,
-// and through any variable, which the check does not follow.
+// and through a variable, which a branch may shadow or assign.
 func TestOperationAcceptsNestedRead(t *testing.T) {
 	var op Operation
 	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`), &op))
@@ -157,7 +161,6 @@ func TestOperationAcceptsNestedRead(t *testing.T) {
 		`{{$y := .input}}{{with .title}}{{$y := .}}{{.}}{{else}}{{$y.body}}{{end}}`,
 		`{{$y := .title}}{{with .input}}{{$y = .}}{{end}}{{$y.body}}`,
 		`{{$y := .title}}{{if true}}{{$y = .input}}{{end}}{{$y.body}}`,
-		`{{$y := .title}}{{range $i := 2}}{{if $i}}{{$y.body}}{{end}}{{$y = $.input}}{{end}}`,
 		`{{template "t" $x := .input}}{{$x.body}}{{define "t"}}{{.body}}{{end}}`,
 	} {
 		assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], summary: '`+summary+`'}`), &op), summary)

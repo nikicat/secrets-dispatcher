@@ -12,11 +12,11 @@
 
   let copiedPath = $state<string | null>(null);
 
-  function commitBody(msg: string): string {
-    const lines = msg.split("\n");
-    if (lines.length <= 1) return "";
-    const body = lines.slice(1).join("\n").replace(/^\n/, "");
-    return body.trimEnd();
+  // Returns the message without its subject line. Undefined when nothing
+  // follows the subject.
+  function commitBody(msg: string): string | undefined {
+    const body = msg.split("\n").slice(1).join("\n").replace(/^\n/, "");
+    return body.trimEnd() || undefined;
   }
 
   async function copyToClipboard(path: string) {
@@ -39,6 +39,7 @@
   </div>
 {:else if request.type === "gpg_sign"}
   {@const info = request.data}
+  {@const body = commitBody(info.commit_msg)}
   <div class="gpg-sign-content">
     <div class="commit-meta">
       {#if info.kind === "tag" && info.tag_name}
@@ -69,10 +70,10 @@
       {/if}
     </div>
 
-    {#if commitBody(info.commit_msg)}
+    {#if body}
       <details class="commit-body-toggle">
         <summary>Show full message</summary>
-        <pre class="text-block commit-body">{commitBody(info.commit_msg)}</pre>
+        <pre class="text-block commit-body">{body}</pre>
       </details>
     {/if}
 

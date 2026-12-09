@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type {
     HistoryEntry as HistoryEntryType,
     MadeRule,
@@ -37,6 +38,9 @@
     toggleTimeFormat,
     onAutoApprove,
   }: Props = $props();
+
+  // The user toggles it; a change of props does not reset it.
+  let detailsOpen = $state(untrack(() => open));
 
   const resolutionClasses: Record<Resolution, string> = {
     approved: "resolution-approved",
@@ -99,7 +103,7 @@
     />
   </div>
   <PropsTable {rows} />
-  <details class="history-details disclosure" {open}>
+  <details class="history-details disclosure" bind:open={detailsOpen}>
     <summary>Details</summary>
     <RequestPayload {request} />
     <PropsTable

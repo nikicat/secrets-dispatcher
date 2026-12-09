@@ -349,6 +349,8 @@
 
   // Group all auto-approved history entries with matching type + invoker + items
   interface HistoryGroup {
+    // Stays the same while the group gains entries, so its card keeps its state.
+    key: string;
     entry: HistoryEntry;
     count: number;
   }
@@ -376,8 +378,14 @@
           continue;
         }
         keyIndex.set(key, groups.length);
+        groups.push({ key: `auto:${key}`, entry, count: 1 });
+        continue;
       }
-      groups.push({ entry, count: 1 });
+      groups.push({
+        key: entry.request.id + entry.resolved_at,
+        entry,
+        count: 1,
+      });
     }
     return groups;
   });
@@ -706,51 +714,23 @@
             <p>Request not found</p>
           </div>
         {/if}
-      {:else if requests.length === 0}
-        <div class="empty-state">
-          <p>No pending requests</p>
-        </div>
-        <!-- Show history section below empty state -->
-        {#if history.length > 0}
-          <section class="history-section">
-            <button class="history-toggle" onclick={toggleHistory}>
-              <h2>Recent Activity ({history.length})</h2>
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                class:rotated={!historyOpen}
-              >
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
-            {#if historyOpen}
-              <ul class="history-list">
-                {#each groupedHistory as group (group.entry.request.id + group.entry.resolved_at)}
-                  {@render historyCard(group.entry, group.count)}
-                {/each}
-              </ul>
-            {/if}
+      {:else}
+        {#if requests.length === 0}
+          <div class="empty-state">
+            <p>No pending requests</p>
+          </div>
+        {:else}
+          <section>
+            <h2>Pending Requests ({requests.length})</h2>
+            {#each [...requests].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) as request (request.id)}
+              <RequestCard
+                {request}
+                onAction={handleAction}
+                {autoApproveDurationSeconds}
+              />
+            {/each}
           </section>
         {/if}
-      {:else}
-        <section>
-          <h2>Pending Requests ({requests.length})</h2>
-          {#each [...requests].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) as request (request.id)}
-            <RequestCard
-              {request}
-              onAction={handleAction}
-              {autoApproveDurationSeconds}
-            />
-          {/each}
-        </section>
-        <!-- Show history section below pending requests -->
         {#if history.length > 0}
           <section class="history-section">
             <button class="history-toggle" onclick={toggleHistory}>
@@ -772,7 +752,7 @@
             </button>
             {#if historyOpen}
               <ul class="history-list">
-                {#each groupedHistory as group (group.entry.request.id + group.entry.resolved_at)}
+                {#each groupedHistory as group (group.key)}
                   {@render historyCard(group.entry, group.count)}
                 {/each}
               </ul>

@@ -293,3 +293,38 @@ test("a history item opens to its details", async ({ page }) => {
     ),
   ).toBeVisible();
 });
+
+// A history item's details stay open while the page changes around it.
+test.describe("open details survive updates", () => {
+  test("a request that arrives", async ({ page }) => {
+    const sendToPage = await backend.openWithHistory(page, [
+      historyEntry("denied", { id: "denied-1" }),
+    ]);
+    const details = page.locator(".history-details");
+    await details.getByText("Details", { exact: true }).click();
+
+    sendToPage({
+      type: "request_created",
+      request: pendingRequest({ id: "pending-1" }),
+    });
+
+    await expect(page.getByText("Pending Requests (1)")).toBeVisible();
+    await expect(details).toHaveAttribute("open");
+  });
+
+  test("an entry that joins its group", async ({ page }) => {
+    const entry = (id: string) =>
+      historyEntry("auto_approved", {
+        id,
+        requester: { invoker: { name: "app.service", pid: 1000 } },
+      });
+    const sendToPage = await backend.openWithHistory(page, [entry("aa-1")]);
+    const details = page.locator(".history-details");
+    await details.getByText("Details", { exact: true }).click();
+
+    sendToPage({ type: "history_entry", history_entry: entry("aa-2") });
+
+    await expect(page.locator(".history-count")).toHaveText("×2");
+    await expect(details).toHaveAttribute("open");
+  });
+});

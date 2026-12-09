@@ -141,7 +141,6 @@ func TestOperationRejects(t *testing.T) {
 		`{name: a, request: {method: GET, path: /x}, show: [title], summary: "{{with .title}}{{.x}}{{end}}"}`:             "summary reads .x",
 		`{name: a, request: {method: GET, path: /x}, summary: "{{define \"t\"}}{{.typo}}{{end}}{{template \"t\" .}}"}`:    "summary reads .typo",
 		`{name: a, request: {method: GET, path: /x}, summary: "{{block \"t\" .}}{{.typo}}{{end}}"}`:                       "summary reads .typo",
-		`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{$x := .input}}{{$x.typo}}"}`:         "summary reads $x.typo",
 	} {
 		var op Operation
 		assert.ErrorContains(t, yaml.Unmarshal([]byte(text), &op), want, text)
@@ -149,7 +148,7 @@ func TestOperationRejects(t *testing.T) {
 }
 
 // A template may read a declared name inside {{with}} of its parent, through $,
-// and through a variable, which a branch may shadow or assign.
+// and through any variable, which the check does not follow.
 func TestOperationAcceptsNestedRead(t *testing.T) {
 	var op Operation
 	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], summary: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`), &op))
@@ -158,6 +157,8 @@ func TestOperationAcceptsNestedRead(t *testing.T) {
 		`{{$y := .input}}{{with .title}}{{$y := .}}{{.}}{{else}}{{$y.body}}{{end}}`,
 		`{{$y := .title}}{{with .input}}{{$y = .}}{{end}}{{$y.body}}`,
 		`{{$y := .title}}{{if true}}{{$y = .input}}{{end}}{{$y.body}}`,
+		`{{$y := .title}}{{range $i := 2}}{{if $i}}{{$y.body}}{{end}}{{$y = $.input}}{{end}}`,
+		`{{template "t" $x := .input}}{{$x.body}}{{define "t"}}{{.body}}{{end}}`,
 	} {
 		assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], summary: '`+summary+`'}`), &op), summary)
 	}

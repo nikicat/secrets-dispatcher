@@ -50,6 +50,12 @@ func (info RequestInfo) newRecord() *Request {
 	}
 }
 
+// Returns the History entry of a request that ends with res as it arrives,
+// without waiting for the user.
+func (info RequestInfo) settledNow(res Resolution) HistoryEntry {
+	return info.newRecord().historyEntry(res)
+}
+
 // Identifies one approval request for its whole life.
 type RequestID string
 

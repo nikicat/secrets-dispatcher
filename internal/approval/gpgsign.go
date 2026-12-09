@@ -391,9 +391,8 @@ func (r GPGSignRequest) LogAttrs() slog.Attr {
 // Records the gpg_sign request as approved without a prompt, and stores the
 // given gpg result on it. Returns the request's ID.
 func (m *Manager) RecordAutoApprovedGPGSign(info RequestInfo, res GPGResult) RequestID {
-	req := info.newRecord()
-	entry := req.historyEntry(ResolutionAutoApproved)
+	entry := info.settledNow(ResolutionAutoApproved)
 	entry.gpgResult = res
 	m.publishEnd(entry)
-	return req.ID
+	return entry.Request.ID
 }

@@ -446,7 +446,7 @@ func (m *Manager) Passthrough(info RequestInfo) error {
 func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) error {
 	slog.Info("rule matched", "rule", rule)
 	res, err := rule.Action.outcome()
-	entry := info.newRecord().historyEntry(res)
+	entry := info.settledNow(res)
 	entry.Rule = rule.Label
 	m.publishEnd(entry)
 	if err != nil {
@@ -469,5 +469,5 @@ func (m *Manager) Refuse(info RequestInfo) {
 // Records in History a request that was settled without waiting for the user,
 // and tells observers that it ended.
 func (m *Manager) record(res Resolution, info RequestInfo) {
-	m.publishEnd(info.newRecord().historyEntry(res))
+	m.publishEnd(info.settledNow(res))
 }

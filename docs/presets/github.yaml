@@ -272,6 +272,11 @@ serve:
         - github.actions.generateRunnerJitconfigForRepo
         - github.users.createPublicSshKeyForAuthenticatedUser
         - github.oauth.*
+    # Secret-scanning alerts contain the leaked secret values. The preset declares no
+    # secretScanning operation, and this rule keeps one added later out of github-reads.
+    - name: github-secret-scanning
+      action: deny
+      operation: [github.secretScanning.*]
     - name: github-reads
       action: approve
       client: "remote:*"

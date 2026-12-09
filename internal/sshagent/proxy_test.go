@@ -5,7 +5,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"log/slog"
 	"testing"
 	"testing/synctest"
 
@@ -50,7 +49,7 @@ func startSign(t *testing.T, ctx context.Context, destination string) pendingSig
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	proxy := newProxyAgent(ctx, newUpstream(t), mgr, approval.SenderInfo{
 		Invoker: &procutil.Invoker{Name: "test-proc"},
-	}, destination, slog.Default())
+	}, destination)
 
 	keys, err := proxy.List()
 	require.NoError(t, err)
@@ -69,7 +68,7 @@ func startSign(t *testing.T, ctx context.Context, destination string) pendingSig
 
 func TestProxyAgent_ListPassthrough(t *testing.T) {
 	mgr := approval.NewDisabledManager()
-	proxy := newProxyAgent(t.Context(), newUpstream(t), mgr, approval.SenderInfo{}, "", slog.Default())
+	proxy := newProxyAgent(t.Context(), newUpstream(t), mgr, approval.SenderInfo{}, "")
 
 	keys, err := proxy.List()
 	require.NoError(t, err)
@@ -124,7 +123,7 @@ func TestProxyAgent_SignEndsWithConnection(t *testing.T) {
 func TestProxyAgent_SignDisabledManager(t *testing.T) {
 	// With a disabled manager, sign should pass through immediately
 	mgr := approval.NewDisabledManager()
-	proxy := newProxyAgent(t.Context(), newUpstream(t), mgr, approval.SenderInfo{}, "", slog.Default())
+	proxy := newProxyAgent(t.Context(), newUpstream(t), mgr, approval.SenderInfo{}, "")
 
 	keys, _ := proxy.List()
 	require.NotEmpty(t, keys, "no keys")
@@ -137,7 +136,7 @@ func TestProxyAgent_SignDisabledManager(t *testing.T) {
 func TestProxyAgent_ExtensionPassthrough(t *testing.T) {
 	upstream := agent.NewKeyring()
 	mgr := approval.NewDisabledManager()
-	proxy := newProxyAgent(t.Context(), upstream, mgr, approval.SenderInfo{}, "", slog.Default())
+	proxy := newProxyAgent(t.Context(), upstream, mgr, approval.SenderInfo{}, "")
 
 	_, err := proxy.Extension("session-bind@openssh.com", []byte{})
 	assert.ErrorIs(t, err, agent.ErrExtensionUnsupported)

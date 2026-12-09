@@ -89,7 +89,7 @@ func (s *Server) handleConnection(ctx context.Context, clientConn net.Conn) {
 	defer upstreamConn.Close()
 
 	upstream := agent.NewClient(upstreamConn)
-	proxy := newProxyAgent(ctx, upstream, s.approval, senderInfo, destination, s.logger)
+	proxy := newProxyAgent(ctx, upstream, s.approval, senderInfo, destination)
 
 	// agent.ServeAgent handles the SSH agent protocol framing. It always
 	// returns an error, io.EOF when the client closes the connection.

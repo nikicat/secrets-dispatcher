@@ -6,6 +6,7 @@
   } from "./types";
   import ProcessChain from "./ProcessChain.svelte";
   import PropsTable, { type Rows } from "./PropsTable.svelte";
+  import RequestPayload from "./RequestPayload.svelte";
   import {
     autoApproveRule,
     isMadeFrom,
@@ -17,6 +18,8 @@
   interface Props {
     entry: HistoryEntryType;
     count?: number;
+    // Whether the details start open.
+    open?: boolean;
     tick: number;
     madeRules: MadeRule[];
     formatTime: (dateString: string) => string;
@@ -27,6 +30,7 @@
   let {
     entry,
     count = 1,
+    open = false,
     tick,
     madeRules,
     formatTime,
@@ -95,9 +99,17 @@
     />
   </div>
   <PropsTable {rows} />
-  {#if request.type === "http_request" && request.data.draft}
-    <details class="draft">
-      <summary>Declare the operation</summary>
+  <details class="history-details" {open}>
+    <summary>Details</summary>
+    <RequestPayload {request} />
+    <PropsTable
+      rows={{
+        rule: entry.rule,
+        resolved: new Date(entry.resolved_at).toLocaleString(),
+      }}
+    />
+    {#if request.type === "http_request" && request.data.draft}
+      <h4>Declare the operation</h4>
       <h4>
         Under <code>serve.http_apis</code> ›
         <code>{request.data.draft.api}</code>
@@ -107,8 +119,8 @@
       <pre class="text-block draft-yaml">{request.data.draft.operation}</pre>
       <h4>Under <code>serve.rules</code></h4>
       <pre class="text-block draft-yaml">{request.data.draft.rule}</pre>
-    </details>
-  {/if}
+    {/if}
+  </details>
   {#if entry.resolution === "cancelled" && autoApproveRule(request)}
     <button
       class="btn-auto-approve"
@@ -185,7 +197,13 @@
     background-color: rgba(34, 197, 94, 0.1);
   }
 
-  .draft h4 {
+  .history-details summary {
+    font-size: 12px;
+    color: var(--color-primary);
+    cursor: pointer;
+  }
+
+  .history-details h4 {
     margin: 8px 0 4px;
     font-size: 12px;
   }

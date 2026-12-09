@@ -164,6 +164,7 @@ type History[D any] struct {
 	Request    Record[D]           `json:"request"`
 	Resolution approval.Resolution `json:"resolution"`
 	ResolvedAt time.Time           `json:"resolved_at"`
+	Rule       string              `json:"rule,omitempty"`
 }
 
 type HistoryEntry = History[approval.Payload]
@@ -174,13 +175,14 @@ func convertHistoryEntry(entry approval.HistoryEntry) HistoryEntry {
 		Request:    convertRequest(entry.Request),
 		Resolution: entry.Resolution,
 		ResolvedAt: entry.ResolvedAt,
+		Rule:       entry.Rule,
 	}
 }
 
 // Returns the entry that convertHistoryEntry was given, as requestOf returns
 // its request.
 func entryOf(e HistoryEntry) approval.HistoryEntry {
-	return approval.HistoryEntry{Request: requestOf(e.Request), Resolution: e.Resolution, ResolvedAt: e.ResolvedAt}
+	return approval.HistoryEntry{Request: requestOf(e.Request), Resolution: e.Resolution, ResolvedAt: e.ResolvedAt, Rule: e.Rule}
 }
 
 // The body of GET /api/v1/log.

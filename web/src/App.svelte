@@ -405,10 +405,11 @@
   });
 </script>
 
-{#snippet historyCard(entry: HistoryEntry, count?: number)}
+{#snippet historyCard(entry: HistoryEntry, count?: number, open?: boolean)}
   <HistoryEntryCard
     {entry}
     {count}
+    {open}
     {tick}
     {madeRules}
     {formatTime}
@@ -694,7 +695,7 @@
           />
         {:else if refusedEntry}
           <ul class="history-list">
-            {@render historyCard(refusedEntry)}
+            {@render historyCard(refusedEntry, 1, true)}
           </ul>
         {:else if focusRequestGone}
           <div class="empty-state">

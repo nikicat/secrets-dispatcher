@@ -48,6 +48,7 @@ func TestHistoryEntryRoundTrip(t *testing.T) {
 				Request:    &approval.Request{ID: "id", RequestInfo: info, CreatedAt: time.Unix(1, 0)},
 				Resolution: approval.ResolutionApproved,
 				ResolvedAt: time.Unix(2, 0),
+				Rule:       "gh-reads",
 			}
 			assert.Equal(t, entry, entryOf(convertHistoryEntry(entry)))
 		})

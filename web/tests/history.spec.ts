@@ -135,7 +135,7 @@ test.describe("Request History UI", () => {
     await expect(badge).toHaveText("ignored");
 
     // The item label should be visible
-    await expect(page.getByText("Chrome Dummy")).toBeVisible();
+    await expect(page.locator(".history-items")).toHaveText("Chrome Dummy");
   });
 });
 
@@ -252,8 +252,9 @@ test("a refused HTTP request shows what to declare", async ({ page }) => {
   ]);
 
   await expect(page.locator(".history-resolution")).toHaveText("refused");
-  await page.getByText("Declare the operation").click();
-  await expect(page.locator(".draft h4").first()).toContainText("github");
+  await page.getByText("Details", { exact: true }).click();
+  await expect(page.getByText("Declare the operation")).toBeVisible();
+  await expect(page.getByText("Under serve.http_apis")).toContainText("github");
   const yaml = page.locator(".draft-yaml");
   await expect(yaml.nth(0)).toContainText("host: api.github.com");
   await expect(yaml.nth(1)).toContainText("client: remote:laptop");
@@ -261,4 +262,33 @@ test("a refused HTTP request shows what to declare", async ({ page }) => {
   // The link that a notification opens shows the request alone.
   await page.goto(`${backend.url}/?request=refused-1`);
   await expect(page.getByText("Declare the operation")).toBeVisible();
+});
+
+// A history item opens to the request's whole payload, the rule that settled
+// it, and when it ended.
+test("a history item opens to its details", async ({ page }) => {
+  await backend.openWithHistory(page, [
+    {
+      ...historyEntry("denied", {
+        id: "denied-1",
+        type: "http_request",
+        data: {
+          operation: "github.issues.comment",
+          method: "POST",
+          url: "https://api.github.com/repos/alice/x/issues/1/comments",
+        },
+      }),
+      rule: "deny-comments",
+    },
+  ]);
+
+  const details = page.locator(".history-details");
+  await expect(details.getByText("deny-comments")).not.toBeVisible();
+  await details.getByText("Details", { exact: true }).click();
+  await expect(details.getByText("deny-comments")).toBeVisible();
+  await expect(
+    details.getByText(
+      "POST https://api.github.com/repos/alice/x/issues/1/comments",
+    ),
+  ).toBeVisible();
 });

@@ -135,6 +135,8 @@ type HistoryEntry struct {
 	Request    *Request
 	Resolution Resolution
 	ResolvedAt time.Time
+	// The label of the rule that settled the request, when one did.
+	Rule string
 	// Set only by ApproveGPGSign and RecordAutoApprovedGPGSign.
 	gpgResult GPGResult
 }

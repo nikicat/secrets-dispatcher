@@ -446,7 +446,9 @@ func (m *Manager) Passthrough(info RequestInfo) error {
 func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) error {
 	slog.Info("rule matched", "rule", rule)
 	res, err := rule.Action.outcome()
-	m.record(res, info)
+	entry := info.newRecord().historyEntry(res)
+	entry.Rule = rule.Label
+	m.publishEnd(entry)
 	if err != nil {
 		return ruleError(err, rule.Label)
 	}

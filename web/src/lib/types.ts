@@ -297,6 +297,8 @@ export interface HistoryEntry {
   request: RequestRecord;
   resolution: Resolution;
   resolved_at: Timestamp;
+  // The label of the rule that settled the request, when one did.
+  rule?: string;
 }
 
 export interface TrustedSigner {

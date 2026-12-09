@@ -150,7 +150,9 @@ func TestGitHubPreset(t *testing.T) {
 	checkPreset(t, "github", []presetCase{
 		{op: "github.users.getAuthenticated", method: "GET", url: "https://api.github.com/user", auth: tokenAuth},
 		{op: "github.pulls.listFiles", method: "GET", url: "https://api.github.com/repos/alice/app/pulls/7/files", auth: tokenAuth},
-		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...dev", auth: tokenAuth},
+		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...fix/y", auth: tokenAuth},
+		{op: "github.repos.getBranch", method: "GET", url: "https://api.github.com/repos/alice/app/branches/fix/y", auth: tokenAuth},
+		{op: "github.repos.getReleaseByTag", method: "GET", url: "https://api.github.com/repos/alice/app/releases/tags/lib/v1.0.0", auth: tokenAuth},
 		{op: "github.repos.getContent", method: "GET", url: "https://api.github.com/repos/alice/app/contents/app/package.json", auth: tokenAuth},
 		{op: "github.git.getRef", method: "GET", url: "https://api.github.com/repos/alice/app/git/ref/heads/main", auth: tokenAuth},
 		{op: "github.actions.downloadJobLogsForWorkflowRun", method: "GET", url: "https://api.github.com/repos/alice/app/actions/jobs/9/logs", auth: tokenAuth},
@@ -164,6 +166,7 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.graphql.createPullRequest", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `mutation { createPullRequest(input: {title: "t"}) { clientMutationId } }`), contentType: jsonType, auth: tokenAuth, want: waits},
 		{op: "github.repos.createDeployKey", method: "POST", url: "https://api.github.com/repos/alice/app/keys", body: `{"key":"ssh-ed25519 AAAA"}`, contentType: jsonType, auth: tokenAuth, want: waits},
 		{op: "github.git.deleteRef", method: "DELETE", url: "https://api.github.com/repos/alice/app/git/refs/heads/fix/y", auth: tokenAuth, want: waits},
+		{op: "github.issues.removeLabel", method: "DELETE", url: "https://api.github.com/repos/alice/app/issues/7/labels/kind/bug", auth: tokenAuth, want: waits},
 		{op: "github.git.push", method: "POST", url: "https://github.com/alice/app.git/git-receive-pack", body: push, auth: gitAuth, want: waits},
 
 		{op: "github.actions.createRegistrationTokenForRepo", method: "POST", url: "https://api.github.com/repos/alice/app/actions/runners/registration-token", auth: tokenAuth, want: denied},

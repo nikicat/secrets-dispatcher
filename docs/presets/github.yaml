@@ -20,7 +20,7 @@ serve:
         - {name: repos.getRepoRulesets, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/rulesets"}}
         - {name: repos.listReleases, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}}
         - {name: repos.getLatestRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/latest"}}
-        - {name: repos.getReleaseByTag, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/tags/{tag}"}}
+        - {name: repos.getReleaseByTag, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/tags/{tag*}"}}
         - {name: repos.getReleaseAsset, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/assets/{asset_id}"}}
         - {name: issues.listForRepo, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues"}}
         - {name: issues.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}"}}
@@ -38,9 +38,9 @@ serve:
         - {name: repos.getCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}"}}
         - {name: repos.getCombinedStatusForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/status"}}
         - {name: repos.listCommitStatusesForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/statuses"}}
-        - {name: repos.compareCommits, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/compare/{basehead}"}}
+        - {name: repos.compareCommits, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/compare/{basehead*}"}}
         - {name: repos.listBranches, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches"}}
-        - {name: repos.getBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}"}}
+        - {name: repos.getBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}"}}
         - {name: repos.listTags, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/tags"}}
         - {name: repos.getContent, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/contents/{path*}"}}
         - {name: repos.getRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}"}}
@@ -155,7 +155,7 @@ serve:
         - name: issues.addLabels
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels"}
           show: [labels]
-        - {name: issues.removeLabel, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels/{name}"}}
+        - {name: issues.removeLabel, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels/{name*}"}}
         - name: issues.addAssignees
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/assignees"}
           show: [assignees]

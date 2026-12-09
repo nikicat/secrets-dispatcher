@@ -9,6 +9,7 @@
     MadeRule,
     TrustedSigner,
     RuleAction,
+    RequestID,
   } from "./lib/types";
   import { exchangeToken, getStatus, createRule, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
@@ -81,6 +82,12 @@
       clearTimeout(timer);
       pendingNotifications.delete(id);
     }
+  }
+
+  // A request left the pending list: it was resolved, expired or cancelled.
+  function endRequest(id: RequestID) {
+    cancelPendingNotification(id);
+    requests = requests.filter((r) => r.id !== id);
   }
 
   function toggleTimeFormat() {
@@ -156,19 +163,16 @@
         }
       },
       onRequestResolved: (id) => {
-        cancelPendingNotification(id);
+        endRequest(id);
         if (focusRequestId === id) window.close();
-        requests = requests.filter((r) => r.id !== id);
       },
       onRequestExpired: (id) => {
-        cancelPendingNotification(id);
+        endRequest(id);
         if (focusRequestId === id) focusRequestGone = true;
-        requests = requests.filter((r) => r.id !== id);
       },
       onRequestCancelled: (id) => {
-        cancelPendingNotification(id);
+        endRequest(id);
         if (focusRequestId === id) focusRequestGone = true;
-        requests = requests.filter((r) => r.id !== id);
       },
       onClientConnected: (client) => {
         // Add client if not already present. A client's name is unique.

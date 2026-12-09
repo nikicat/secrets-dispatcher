@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [notifications, gnome]
+tags: [notification, gnome]
 ---
 # Keep a burst of approval notifications from evicting pending ones
 
@@ -22,5 +22,6 @@ in the Tier-2 VM with more than three concurrent requests, keeping at most
 three open per source while measuring (more measures eviction, not expiry).
 
 ## Related
-Tnzb1p (PR #31) re-issues a pending request's notification after GNOME dismisses
-it. Weigh it against the options above before picking one.
+- Tnzb1p (PR #31) re-issues a pending request's notification after GNOME dismisses
+  it. Weigh it against the options above before picking one.
+- T8jvh8: coalescing a burst into one notification is the same fix.

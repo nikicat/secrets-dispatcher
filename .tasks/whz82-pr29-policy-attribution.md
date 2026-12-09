@@ -21,3 +21,6 @@ rule and the request's context.
 ## Next
 Review the design first. If it's wanted, ask the author to rebase, or rebase it
 with their consent. The embedded bundle must be rebuilt (`make embed-frontend`).
+
+## Related
+- The PRs stacked on it: T75jjt (#30), Tytty7 (#34), Tea918 (#35), Tdd5kv (#36).

@@ -21,3 +21,7 @@ the PR issues it again while the request is still pending.
 
 ## Next
 Review it alongside Thaxg6's design. Rerun CI on current `master` before merging.
+
+## Related
+- T8jvh8: a burst of requests floods the desktop.
+- Tbej8r: notification text per operation.

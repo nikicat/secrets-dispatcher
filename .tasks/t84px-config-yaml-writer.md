@@ -9,3 +9,6 @@ tags: [config, httpproxy, refactor]
 
 ## Decisions
 - Changing `File.Save` rewrites the indentation of a user's saved config once. Decide whether that is acceptable or whether the draft follows `File.Save` instead.
+
+## Related
+- Tp06fv: forward, which builds the draft.

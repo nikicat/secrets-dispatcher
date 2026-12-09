@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo]
+tags: [e2e, demo, refactor]
 ---
 # Panel accessible names are checked on noble only
 

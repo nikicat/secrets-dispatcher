@@ -17,3 +17,6 @@ stack, such as `gdm-password`, or a `pam_succeed_if` service filter), and an
 undo path removes the include line and `/etc/pam.d/secrets-dispatcher`.
 
 Found by the 2026-11-20 unsmell run (u16).
+
+## Related
+- Tea918 (PR #35): PAM unlocks the backend keyring at login.

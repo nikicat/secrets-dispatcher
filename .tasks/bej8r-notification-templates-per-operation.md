@@ -24,9 +24,12 @@ default. A default with no template behaves as today, or better.
 - Escaping: every client-controlled value is escaped for notification markup
   (ADR 0007), so the template engine must escape the values it fills in, not
   the template itself.
-- Whether the web UI's request summary uses the same template (see T75jjt,
-  Te6371).
+- Whether the web UI's request summary uses the same template (see T75jjt).
 
 ## Next
 List what a notification shows today for each request kind, mark what is
 noise and what is missing, then propose the template syntax and defaults.
+
+## Related
+- Tnzb1p (PR #31) changes what an approval notification shows.
+- T8jvh8: folding a burst into one notification changes its text.

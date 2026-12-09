@@ -9,3 +9,6 @@ tags: [presets, refactor]
 
 ## Next
 Found by unsmell run 20261209-150726 (sweep-1-4).
+
+## Related
+- Tvmmvn: checking the presets against newer specs.

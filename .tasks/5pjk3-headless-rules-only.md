@@ -1,6 +1,5 @@
 ---
 status: todo
-deps: [Tjk1e0]
 tags: [proxy, adr-0014]
 ---
 # The daemon runs on a server with rules only

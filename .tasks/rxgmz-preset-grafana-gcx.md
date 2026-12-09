@@ -21,3 +21,6 @@ approved by rule, and gcx works end to end from a container.
 ## Next
 Capture the requests gcx makes against a real stack, and list their hosts,
 paths and auth.
+
+## Related
+- Tbnvbk: the Kubernetes preset, also with per-user hosts and a zxc-dev Feature config.

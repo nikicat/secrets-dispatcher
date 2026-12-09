@@ -9,3 +9,6 @@ HistoryEntry, RequestCard and App.svelte write tints as rgba(59, 130, 246, 0.1) 
 
 ## Next
 color-mix(in srgb, var(--color-…) 10%, transparent) everywhere. Found by unsmell run 20261209-020107 (b2-20, x-7).
+
+## Related
+- Tpmnpy: the badge components these tints belong to.

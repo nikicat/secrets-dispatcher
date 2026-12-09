@@ -10,3 +10,7 @@ In `e2e/gnome/vm/qmpinput.py`:
 - `main` is an if-forest over the raw command lines that `demo.sh` writes, with the glide interpolation inline, unchecked `parts[0]`/`float(arg)`, and argv parsed at import time. Parse each line into a typed command in one function, dispatch through a table, extract `glide()`, and parse argv in `main`.
 
 Done when `make check-python` passes and the demo (`make demo`) still drives the VM.
+
+## Related
+- Tf7z8v: the window layout should follow the same screen size.
+- Tjqr70: a click through the notification would go through qmpinput.py.

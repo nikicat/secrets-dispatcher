@@ -19,3 +19,6 @@ rules (allow/deny/prompt by secret path).
 ## Next
 Decide whether pairing still earns its place now that remotes are identified per
 tunnel and per socket (ADR 0003, ADR 0011); if yes, pick the protocol.
+
+## Related
+- Per-client rules exist since PR #53 (the `client` matcher), so only the pairing itself is left.

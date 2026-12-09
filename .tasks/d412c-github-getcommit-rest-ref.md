@@ -9,3 +9,6 @@ tags: [proxy, presets]
 
 ## Next
 Move it below the `commits/{ref}/...` operations, then switch it. Found by unsmell run 20261209-150726 (b2-6).
+
+## Related
+- Teze2b: the other GitHub operations that need `{name*}`.

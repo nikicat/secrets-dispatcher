@@ -20,3 +20,6 @@ download works from a container.
 ## Next
 Adding a host makes a new CA for the API: install it again on each server
 (docs/REMOTE-PROXY.md, step 3).
+
+## Related
+- Tqndct: the same new-host and CA step, for GitHub uploads.

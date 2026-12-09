@@ -32,3 +32,6 @@ container.
 ## Next
 Capture the requests `kubectl get` and `helm list` make against a real
 cluster, and list their hosts, paths and auth.
+
+## Related
+- Trxgmz: the Grafana preset, also with per-user hosts and a zxc-dev Feature config.

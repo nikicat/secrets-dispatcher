@@ -36,3 +36,8 @@ the backend runs from boot under linger, and enables it on install.
 - Ask whether the two fix commits can stand alone on `master` as their own PR,
   apart from the stack.
 - Check the control-socket change against ADR 0009 and the e2e-gnome VM test.
+
+## Related
+- Tdd5kv (PR #36) is stacked on this PR.
+- Twhz82 (PR #29) is the bottom of the stack.
+- Tp4w8c: the companion's own PAM hook.

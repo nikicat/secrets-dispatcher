@@ -9,3 +9,6 @@ In `docs/presets/github.yaml`, the last parameter of `repos.compareCommits` (`{b
 
 ## Next
 Check per endpoint that GitHub accepts the slash unescaped. Each one's more specific siblings already come before it, so first-match-wins is safe. Found by unsmell run 20261209-150726 (b2-5).
+
+## Related
+- Td412c: repos.getCommit, which also needs reordering.

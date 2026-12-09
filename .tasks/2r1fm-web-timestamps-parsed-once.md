@@ -9,3 +9,6 @@ tags: [web, refactor]
 
 ## Next
 Change the parse in websocket.ts, the field types in types.ts, then every reader. Tfs59g (time module) moves the formatters but does not change the parsing; doing this one first makes its formatters simpler. Found by unsmell run 20261209-140551 (s-4).
+
+## Related
+- Tfs59g waits on this one.

@@ -15,3 +15,6 @@ operation that shows the asset name, and an upload works from a container.
 ## Next
 Adding a host makes a new CA for the API: install it again on each server
 (docs/REMOTE-PROXY.md, step 3).
+
+## Related
+- T7wkd9: the same new-host and CA step, for Slack files.

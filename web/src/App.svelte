@@ -370,6 +370,12 @@
     return ["auto", e.request.type, e.request.requester.name, ...items];
   }
 
+  let pendingNewestFirst = $derived(
+    requests.toSorted(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+    ),
+  );
+
   let groupedHistory: HistoryGroup[] = $derived(
     Array.from(Map.groupBy(history, historyGroupKey), ([key, entries]) => ({
       key,
@@ -710,7 +716,7 @@
         {:else}
           <section>
             <h2>Pending Requests ({requests.length})</h2>
-            {#each [...requests].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) as request (request.id)}
+            {#each pendingNewestFirst as request (request.id)}
               <RequestCard
                 {request}
                 onAction={handleAction}

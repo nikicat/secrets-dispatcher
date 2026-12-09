@@ -409,7 +409,7 @@
   <HistoryEntryCard
     {entry}
     {count}
-    open={focusRequestId !== null}
+    open={!!focusRequestId}
     {tick}
     {madeRules}
     {formatTime}

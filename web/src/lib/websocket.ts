@@ -4,26 +4,18 @@ import type {
   PendingRequest,
   RequestID,
   ResolvedResult,
-  ConfigRule,
   MadeRule,
   RuleID,
-  TrustedSigner,
   WSMessage,
+  WSSnapshotMessage,
 } from "./types";
 import { Backoff } from "./backoff";
 
+// A snapshot message whose absent fields are filled in.
+export type Snapshot = Required<Omit<WSSnapshotMessage, "type">>;
+
 export interface ApprovalWebSocketCallbacks {
-  onSnapshot?: (
-    requests: PendingRequest[],
-    clients: ClientInfo[],
-    history: HistoryEntry[],
-    version: string,
-    configRules: ConfigRule[],
-    madeRules: MadeRule[],
-    trustedSigners: TrustedSigner[],
-    autoApproveDurationSeconds: number,
-    notificationDelayMS: number,
-  ) => void;
+  onSnapshot?: (snapshot: Snapshot) => void;
   onRequestCreated?: (request: PendingRequest) => void;
   onRequestResolved?: (id: RequestID, result: ResolvedResult) => void;
   onRequestExpired?: (id: RequestID) => void;
@@ -152,17 +144,17 @@ export class ApprovalWebSocket {
           this.callbacks.onVersionMismatch?.();
           return;
         }
-        this.callbacks.onSnapshot?.(
-          msg.requests ?? [],
-          msg.clients ?? [],
-          msg.history ?? [],
-          msg.version ?? "",
-          msg.config_rules ?? [],
-          msg.made_rules ?? [],
-          msg.trusted_signers ?? [],
-          msg.auto_approve_duration_seconds,
-          msg.notification_delay_ms ?? 0,
-        );
+        this.callbacks.onSnapshot?.({
+          requests: msg.requests ?? [],
+          clients: msg.clients ?? [],
+          history: msg.history ?? [],
+          version: msg.version ?? "",
+          config_rules: msg.config_rules ?? [],
+          made_rules: msg.made_rules ?? [],
+          trusted_signers: msg.trusted_signers ?? [],
+          auto_approve_duration_seconds: msg.auto_approve_duration_seconds,
+          notification_delay_ms: msg.notification_delay_ms ?? 0,
+        });
         break;
       case "request_created":
         this.callbacks.onRequestCreated?.(msg.request);

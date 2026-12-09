@@ -123,26 +123,16 @@
 
   function startWebSocket() {
     ws = new ApprovalWebSocket({
-      onSnapshot: (
-        reqs,
-        cls,
-        hist,
-        ver,
-        cRules,
-        mRules,
-        signers,
-        aaDuration,
-        notifDelay,
-      ) => {
-        requests = reqs;
-        clients = cls;
-        history = hist;
-        version = ver;
-        configRules = cRules;
-        madeRules = mRules;
-        trustedSigners = signers;
-        autoApproveDurationSeconds = aaDuration;
-        notificationDelayMS = notifDelay;
+      onSnapshot: (snapshot) => {
+        requests = snapshot.requests;
+        clients = snapshot.clients;
+        history = snapshot.history;
+        version = snapshot.version;
+        configRules = snapshot.config_rules;
+        madeRules = snapshot.made_rules;
+        trustedSigners = snapshot.trusted_signers;
+        autoApproveDurationSeconds = snapshot.auto_approve_duration_seconds;
+        notificationDelayMS = snapshot.notification_delay_ms;
         loading = false;
         error = null;
         if (notificationsEnabled) requestPermission();

@@ -3,10 +3,10 @@ import type {
   ErrorResponse,
   PendingListResponse,
   RequestID,
+  RuleDuration,
   RuleID,
   StatusResponse,
 } from "./types";
-import type { RuleDuration } from "./settings";
 
 const API_BASE = "/api/v1";
 

@@ -3,7 +3,6 @@
   import type {
     HistoryEntry as HistoryEntryType,
     MadeRule,
-    RequestID,
     Resolution,
     Timestamp,
   } from "./types";
@@ -13,7 +12,7 @@
   import RuleDurationSelect, {
     ruleDuration,
   } from "./RuleDurationSelect.svelte";
-  import type { RuleDuration } from "./settings";
+  import { ApiError, createRule } from "./api";
   import { ruleToAdd, isMadeFrom, secretObjects, typeLabel } from "./payload";
   import { requesterText } from "./requester";
 
@@ -26,7 +25,6 @@
     madeRules: MadeRule[];
     formatTime: (dateString: Timestamp) => string;
     toggleTimeFormat: () => void;
-    onAddRule: (requestId: RequestID, duration: RuleDuration) => void;
   }
 
   let {
@@ -37,7 +35,6 @@
     madeRules,
     formatTime,
     toggleTimeFormat,
-    onAddRule,
   }: Props = $props();
 
   // The user toggles it; a change of props does not reset it.
@@ -68,6 +65,17 @@
       ? nonEmpty(request.data.attributes)
       : undefined) ?? nonEmpty(firstItem?.attributes)),
   });
+
+  let addRuleError = $state<string | null>(null);
+
+  async function addRule() {
+    addRuleError = null;
+    try {
+      await createRule(request.id, ruleDuration.value);
+    } catch (e) {
+      addRuleError = e instanceof ApiError ? e.message : "Failed to add rule";
+    }
+  }
 
   const hasMatchingRule = $derived.by(() => {
     const rule = ruleToAdd(request);
@@ -124,10 +132,13 @@
     {/if}
   </details>
   {#if entry.resolution === "cancelled" && ruleToAdd(request)}
+    {#if addRuleError}
+      <div class="action-error">{addRuleError}</div>
+    {/if}
     <div class="add-rule">
       <button
         class="btn-add-rule"
-        onclick={() => onAddRule(request.id, ruleDuration.value)}
+        onclick={addRule}
         title="Approve similar requests for {ruleDuration.value}"
         >{hasMatchingRule ? "Extend rule" : "Add rule"}</button
       >

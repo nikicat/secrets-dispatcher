@@ -1,5 +1,6 @@
 <script module lang="ts">
-  import { ruleDurations, settings } from "./settings";
+  import { settings } from "./settings";
+  import { ruleDurations } from "./types";
 
   // The duration of the next rule the user makes, shared by every select.
   export const ruleDuration = $state({ value: settings.ruleDuration.get() });

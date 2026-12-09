@@ -45,6 +45,10 @@ export type SystemdUnit = string;
 // A time in RFC 3339 form.
 export type Timestamp = string;
 
+// The durations the web UI offers for a temporary rule, as Go duration strings.
+export const ruleDurations = ["2m", "15m", "1h", "8h"] as const;
+export type RuleDuration = (typeof ruleDurations)[number];
+
 // The name of a git repository (approval.RepoName).
 export type RepoName = string;
 

@@ -1,5 +1,7 @@
 // The UI's preferences, kept in localStorage across reloads.
 
+import { ruleDurations, type RuleDuration } from "./types";
+
 // An on/off preference, stored as "true" or "false".
 class StoredFlag {
   constructor(
@@ -36,10 +38,6 @@ class StoredChoice<T extends string> {
 }
 
 export type TimeFormat = "relative" | "absolute";
-
-// The durations the web select offers, as Go duration strings.
-export const ruleDurations = ["2m", "15m", "1h", "8h"] as const;
-export type RuleDuration = (typeof ruleDurations)[number];
 
 export const settings = {
   configRulesOpen: new StoredFlag("configRulesOpen", false),

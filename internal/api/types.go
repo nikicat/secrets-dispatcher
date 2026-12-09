@@ -37,7 +37,7 @@ type Record[D any] struct {
 	Summary string `json:"summary"`
 	// The request's description (ADR 0016).
 	Description string `json:"description"`
-	// The payload of Type, which holds the request in full (ADR 0015).
+	// The payload of Type (ADR 0015), which holds the request in full (ADR 0016).
 	Data    D                 `json:"data"`
 	Choices []approval.Choice `json:"choices"`
 }

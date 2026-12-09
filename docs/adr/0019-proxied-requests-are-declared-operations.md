@@ -56,6 +56,12 @@ all.
 - **The approval shows the API, the operation, its parameters, its `show`
   fields and any field that a protocol decoder adds.** There is no generic
   view of a request.
+- **An operation may set its approval's summary and description.** (Amended
+  2026-12-09.) Each is a Go text/template over the operation's parameters and
+  its `show` fields. Task Tbej8r records why: a notification should show "what
+  the user needs to decide on a request and [leave] out the rest", and without
+  an operation's own text it "shows low-value details and misses the ones that
+  matter".
 - **A request that matches no operation is refused unasked.** The daemon shows
   a desktop notification about the refusal. The web UI shows the request as a
   draft operation and rule to fill in. Finding out what the request means may

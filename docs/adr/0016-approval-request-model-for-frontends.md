@@ -39,14 +39,11 @@ wants to handle a kind itself.**
 | `data`        | The structured data of the request, which holds it in full. Its format depends on `type`.                                                                                                                                                                                                 |
 | `choices`     | The answers the user can give: approve, deny, and approve with auto-approve when the request allows it ([ADR 0004](0004-per-request-approval.md)). The auto-approve choice carries the scope that its rule gets.                                                                          |
 
-- **The description is what decides, and `data` is the whole request.**
-  (Amended 2026-12-09: the description described the request in full, so a
-  notification could not show it.) Facts that do not change the decision, such
-  as a D-Bus path, a key id or a commit's parent, stay in `data`. A frontend
-  that shows a request in full and does not know its type shows `data` as
-  text, as the CLI's `show` does. An HTTP operation can set its own summary
-  and description with templates in the config
-  ([ADR 0019](0019-proxied-requests-are-declared-operations.md)).
+- **Facts that do not change the decision stay in `data`.** (Amended
+  2026-12-09: the description described the request in full, so a notification
+  could not show it.) Such facts are a D-Bus path, a key id or a commit's
+  parent. For an HTTP operation's own summary and description, see
+  [ADR 0019](0019-proxied-requests-are-declared-operations.md).
 - **The summary and the description are plain text with no formatting.** A
   frontend adds its own emphasis to its own layout, such as a bold first line.
   It decides how much of the text to show, and it escapes the text for its
@@ -57,13 +54,13 @@ wants to handle a kind itself.**
 - **The only per-kind knowledge every frontend needs is the label of each
   `type`.** The set is finite, so this is a table, not rendering code. A
   frontend that meets a type it does not know shows the summary and the
-  description.
+  description, and in a full view it shows `data` as text, as the CLI's `show`
+  does.
 - **A frontend shows what it does not know.** A requester type or a choice that
   a newer daemon sends keeps its name or its id, so a frontend shows it instead
   of failing.
 - **Custom handling is optional.** A frontend may read `data` for the kinds it
-  knows, for example to lay out a commit or to prefill a trust rule. Without
-  that, it shows the summary and the description.
+  knows, for example to lay out a commit or to prefill a trust rule.
 
 ## Consequences
 

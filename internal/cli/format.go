@@ -205,6 +205,7 @@ func (d *details) field(label, value string) {
 	fmt.Fprintf(d, "%-*s %s\n", labelWidth, label+":", value)
 }
 
+// Writes the request, with data as text so an unknown type shows in full (ADR 0016).
 func (d *details) request(req *RequestRecord) {
 	d.field("ID", string(req.ID))
 	d.field("Type", string(req.Type))
@@ -227,8 +228,7 @@ func (d *details) block(label, text string) {
 	}
 }
 
-// Returns a request's data as YAML, which shows the request in full
-// (ADR 0016), or "" when it is empty or does not decode.
+// Returns the request's data as YAML, or "" when it has none.
 func dataYAML(data json.RawMessage) string {
 	var v any
 	if yaml.Unmarshal(data, &v) != nil || v == nil {

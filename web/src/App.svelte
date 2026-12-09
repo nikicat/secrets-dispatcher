@@ -388,11 +388,6 @@
     })),
   );
 
-  // Called after approve/deny action to refresh (WebSocket will push update, but this ensures UI sync)
-  function handleAction() {
-    // No-op: WebSocket will push the update
-  }
-
   onMount(() => {
     handleAuth();
     const timer = setInterval(() => {
@@ -694,11 +689,7 @@
           (e) => e.request.id === focusRequestId && e.resolution === "refused",
         )}
         {#if focusedRequest}
-          <RequestCard
-            request={focusedRequest}
-            onAction={handleAction}
-            {autoApproveDurationSeconds}
-          />
+          <RequestCard request={focusedRequest} {autoApproveDurationSeconds} />
         {:else if refusedEntry}
           <ul class="history-list">
             {@render historyCard(refusedEntry)}
@@ -721,11 +712,7 @@
           <section>
             <h2>Pending Requests ({requests.length})</h2>
             {#each pendingNewestFirst as request (request.id)}
-              <RequestCard
-                {request}
-                onAction={handleAction}
-                {autoApproveDurationSeconds}
-              />
+              <RequestCard {request} {autoApproveDurationSeconds} />
             {/each}
           </section>
         {/if}

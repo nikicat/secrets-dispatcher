@@ -44,7 +44,7 @@ export const secretsHeadings: Record<SecretItemsRequest["type"], string> = {
 export function isSecretItems(
   request: RequestRecord,
 ): request is SecretItemsRequest {
-  return request.type in secretsHeadings;
+  return Object.hasOwn(secretsHeadings, request.type);
 }
 
 // Returns the type's label, or the type's own name for a type that a newer

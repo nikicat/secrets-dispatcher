@@ -801,7 +801,8 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 }
 
 // SearchItems and Unlock never prompt. A deny rule fails them with
-// AccessDenied. Otherwise they go upstream and are recorded as auto-approved.
+// AccessDenied. Otherwise they go upstream and are recorded as approved
+// without a prompt.
 func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 	const deniedSchema = "org.epiphany.FormPassword"
 
@@ -840,15 +841,15 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 	denied := map[string]string{"xdg:schema": deniedSchema}
 	t.Run("ServiceSearchDenied", func(t *testing.T) {
 		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
-		requireLatest(t, approval.RequestTypeSearch, "denied")
+		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
 	})
 	t.Run("CollectionSearchDenied", func(t *testing.T) {
 		requireDenied(t, coll.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
-		requireLatest(t, approval.RequestTypeSearch, "denied")
+		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
 	})
 	t.Run("UnlockDenied", func(t *testing.T) {
 		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath}), approval.DeniedByRuleForTest("deny-unlock"))
-		requireLatest(t, approval.RequestTypeUnlock, "denied")
+		requireLatest(t, approval.RequestTypeUnlock, approval.ResolutionDenied)
 	})
 	t.Run("SearchAllowed", func(t *testing.T) {
 		call := service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"xdg:schema": "org.gnome.keyring.Note"})

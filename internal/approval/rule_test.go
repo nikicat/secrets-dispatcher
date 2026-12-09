@@ -313,6 +313,26 @@ func TestRule_DedupRefreshesExpiry(t *testing.T) {
 	})
 }
 
+func TestRule_DedupNeverShortensExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{})
+		req := &Request{
+			ID:         "req-1",
+			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
+			SenderInfo: ghSender,
+		}
+
+		long, err := mgr.AddRuleFor(req, 8*time.Hour)
+		require.NoError(t, err)
+		short, err := mgr.AddRuleFor(req, time.Minute)
+		require.NoError(t, err)
+
+		assert.Equal(t, long.ID, short.ID, "expected same rule ID")
+		assert.Equal(t, long.ExpiresAt, short.ExpiresAt, "a shorter grant shortened the rule")
+		assert.Equal(t, long.ExpiresAt, mgr.ListMadeRules()[0].ExpiresAt, "a shorter grant shortened the rule")
+	})
+}
+
 func TestRule_DifferentAttributesNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 

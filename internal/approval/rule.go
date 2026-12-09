@@ -275,14 +275,17 @@ func CheckRuleDuration(ttl time.Duration) error {
 }
 
 // Adds the rule, which an approval made, to expire after ttl, and returns
-// it. When an equal rule exists, sets that rule's expiry instead.
+// it. When an equal rule exists, keeps the later of the two expiries, so a
+// second grant never shortens a rule.
 func (m *Manager) addMadeRule(rule Rule, ttl time.Duration) MadeRule {
 	expires := time.Now().Add(ttl)
 	msg := "rule added"
 	m.rulesMu.Lock()
 	var made MadeRule
 	if i := slices.IndexFunc(m.madeRules, func(r MadeRule) bool { return reflect.DeepEqual(r.Rule, rule) }); i >= 0 {
-		m.madeRules[i].ExpiresAt = expires
+		if expires.After(m.madeRules[i].ExpiresAt) {
+			m.madeRules[i].ExpiresAt = expires
+		}
 		made = m.madeRules[i]
 		msg = "rule refreshed"
 	} else {

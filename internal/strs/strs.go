@@ -4,6 +4,7 @@ package strs
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -14,6 +15,9 @@ func Cut(s string, n int) string {
 	}
 	return string([]rune(s)[:n-1]) + "…"
 }
+
+// Returns the words of s on one line, one space between each two.
+func OneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // Returns values as plain strings.
 func Of[T ~string](values []T) []string {

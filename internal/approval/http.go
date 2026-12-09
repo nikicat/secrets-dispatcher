@@ -127,7 +127,7 @@ type HTTPRequestPayload struct {
 // The texts that an operation's templates make of a request, each empty when
 // the operation has no such template.
 type OperationText struct {
-	// One line, which replaces the default summary.
+	// Replaces the default summary; Summary() makes it one line.
 	Summary string `json:"summary,omitempty"`
 	// The lines that replace the default description.
 	Description string `json:"description,omitempty"`
@@ -159,8 +159,6 @@ func (p HTTPRequestPayload) Summary() string {
 		return summaryLine(p.Text.Summary)
 	case p.runsNoOperation():
 		return summaryLine(p.requestLine())
-	case len(p.Parameters) == 0:
-		return string(p.Op)
 	}
 	return summaryLine(string(p.Op) + " " + p.Parameters.String())
 }
@@ -173,7 +171,7 @@ func (p HTTPRequestPayload) Description() string {
 		return d.String()
 	}
 	for _, f := range p.Shown {
-		d.field(string(f.Path), strings.Join(strings.Fields(f.Text()), " "))
+		d.field(string(f.Path), strs.OneLine(f.Text()))
 	}
 	return d.String()
 }

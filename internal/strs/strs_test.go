@@ -14,6 +14,10 @@ func TestCut(t *testing.T) {
 	assert.Equal(t, "hél…", Cut("héllo", 4))
 }
 
+func TestOneLine(t *testing.T) {
+	assert.Equal(t, "a b c", OneLine(" a\n\tb  c\n"))
+}
+
 func TestOf(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, Of([]name{"a", "b"}))
 	assert.Empty(t, Of[name](nil))

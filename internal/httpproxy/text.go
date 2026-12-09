@@ -79,7 +79,7 @@ func (o Operation) checkText() error {
 }
 
 // Returns what the operation's templates make of the parameters and shown
-// fields. The summary is one line.
+// fields.
 func (o Operation) render(params approval.Params, shown approval.ShownFields) (approval.OperationText, error) {
 	return o.text(params, shown, o.textData(""))
 }
@@ -99,5 +99,5 @@ func (o Operation) text(params approval.Params, shown approval.ShownFields, d te
 	if err != nil {
 		return approval.OperationText{}, err
 	}
-	return approval.OperationText{Summary: strings.Join(strings.Fields(summary), " "), Description: strings.TrimSpace(description)}, nil
+	return approval.OperationText{Summary: summary, Description: description}, nil
 }

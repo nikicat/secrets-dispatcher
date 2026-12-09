@@ -151,7 +151,7 @@ func TestOperationShowsBodyFields(t *testing.T) {
 }
 
 // An operation's templates read its path parameters and its shown fields, a
-// missing field as empty, and its summary is one line.
+// missing field as empty, and the payload shows the summary as one line.
 func TestOperationRender(t *testing.T) {
 	ops := mustOperations(`
 - name: pulls.update
@@ -164,5 +164,6 @@ func TestOperationRender(t *testing.T) {
 	require.NoError(t, err)
 	text, err := invs[0].op.render(invs[0].params, invs[0].shown)
 	require.NoError(t, err)
-	assert.Equal(t, approval.OperationText{Summary: "Edit PR app#7", Description: "State: closed\nlong…"}, text)
+	assert.Equal(t, approval.OperationText{Summary: "Edit PR app#7\n", Description: "State: closed\nlong…"}, text)
+	assert.Equal(t, "Edit PR app#7", approval.HTTPRequestPayload{Text: text}.Summary())
 }

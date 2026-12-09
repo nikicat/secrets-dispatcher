@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
@@ -36,12 +35,10 @@ type Payload interface {
 const maxSummaryRunes = 80
 
 // Returns s as one line, cut to maxSummaryRunes.
-func summaryLine(s string) string { return strs.Cut(oneLine(s), maxSummaryRunes) }
+func summaryLine(s string) string { return strs.Cut(strs.OneLine(s), maxSummaryRunes) }
 
 // Returns whether summaryLine cuts s.
-func summaryCuts(s string) bool { return utf8.RuneCountInString(oneLine(s)) > maxSummaryRunes }
-
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+func summaryCuts(s string) bool { return utf8.RuneCountInString(strs.OneLine(s)) > maxSummaryRunes }
 
 // One Secret Service object that a request is about: an item, or a collection.
 type SecretObject struct {

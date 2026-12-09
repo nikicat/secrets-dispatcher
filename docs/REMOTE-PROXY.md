@@ -152,11 +152,11 @@ Each approval shows up as an `http_request` from `remote:myserver`, with the
 operation, its parameters and the fields that the operation shows. Its summary
 is the operation's `summary` template, or else the operation and its
 parameters. Its description is the `description` template, or else one line per
-shown field. A template may call `cut N s`, which shortens a longer s to N
-characters, the last an ellipsis. A template that names a parameter or field
-the operation does not declare stops the config from loading. A shown field
-that the body lacks renders as empty. A rule can match the operation and its
-parameters, naming the operation as `<api>.<operation>`
+shown field. A template may call `cut N s` to shorten a text s to N characters.
+A text it shortens ends in an ellipsis. A template that names a parameter or
+field the operation does not declare stops the config from loading. A shown
+field that the body lacks renders as empty. A rule can match the operation and
+its parameters, naming the operation as `<api>.<operation>`
 ([TRUST-RULES.md](TRUST-RULES.md)). For example, these rules let fetches
 through and ask about comments outside your own repositories:
 

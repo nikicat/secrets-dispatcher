@@ -4,7 +4,6 @@ package approval
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -148,13 +147,6 @@ func (m *Manager) notify(deliver func(Observer)) {
 	}
 }
 
-// Logs the entry's end, records it in History, and tells observers that its
-// request ended.
-func (m *Manager) publishEnd(entry HistoryEntry) {
-	logResolved(entry)
-	m.recordEnd(entry)
-}
-
 // Records the entry in History, and tells observers that its request ended.
 func (m *Manager) recordEnd(entry HistoryEntry) {
 	m.pushHistory(entry)
@@ -206,9 +198,7 @@ func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id Req
 
 	if m.burstCovers(info) {
 		// Logged, but kept out of History, which a burst would flood (ADR 0004).
-		entry := m.newRequest(info).historyEntry(decisionBurst)
-		logResolved(entry)
-		return entry.Request.ID, false, nil
+		return m.settledEntry(info, decisionBurst).Request.ID, false, nil
 	}
 	if rule, ok := m.CheckRules(info); ok {
 		id, err := m.settleByRule(rule, info)
@@ -271,7 +261,7 @@ func (m *Manager) addPending(info RequestInfo) *pendingRequest {
 	return p
 }
 
-// Returns a new record of the request, which the log records as created.
+// Returns a new Request for info, and logs that it was created.
 func (m *Manager) newRequest(info RequestInfo) *Request {
 	req := info.newRecord()
 	slog.LogAttrs(context.Background(), slog.LevelInfo, "request created", req.logAttrs()...)
@@ -464,15 +454,10 @@ func (m *Manager) Passthrough(info RequestInfo) (RequestID, error) {
 }
 
 // Records the request as the given rule decides it. Returns the request's ID,
-// and the rule's error wrapped with the rule's name.
+// and errors as RuleMatch.decide does.
 func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) (RequestID, error) {
 	d, err := rule.decide()
 	return m.settle(info, d), err
-}
-
-// Returns err wrapped with the name of the rule that caused it.
-func ruleError(err error, rule RuleLabel) error {
-	return fmt.Errorf("%w: %s", err, rule)
 }
 
 // Records the request in History as refused unasked, and tells observers that
@@ -481,10 +466,17 @@ func (m *Manager) Refuse(info RequestInfo) RequestID {
 	return m.settle(info, decisionNoOperation)
 }
 
-// Records in History a request that d settled without waiting for the user,
-// and tells observers that it ended. Returns the request's ID.
+// Ends the request at once as d decides it. Returns the request's ID.
 func (m *Manager) settle(info RequestInfo, d Decision) RequestID {
-	entry := m.newRequest(info).historyEntry(d)
-	m.publishEnd(entry)
+	entry := m.settledEntry(info, d)
+	m.recordEnd(entry)
 	return entry.Request.ID
+}
+
+// Returns the History entry of a new request that d ends at once, and logs its
+// creation and end.
+func (m *Manager) settledEntry(info RequestInfo, d Decision) HistoryEntry {
+	entry := m.newRequest(info).historyEntry(d)
+	logResolved(entry)
+	return entry
 }

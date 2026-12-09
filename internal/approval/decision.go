@@ -193,6 +193,11 @@ func (r RuleMatch) decide() (Decision, error) {
 	return Decision{res, ruleDecider(r.Label)}, err
 }
 
+// Returns err wrapped with the name of the rule that caused it.
+func ruleError(err error, rule RuleLabel) error {
+	return fmt.Errorf("%w: %s", err, rule)
+}
+
 // Returns the decision of a rule that an approval made, which approves.
 func (r MadeRule) Decision() Decision {
 	d, _ := r.match().decide()

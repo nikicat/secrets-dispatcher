@@ -6,7 +6,6 @@ package approval
 
 import (
 	"cmp"
-	"encoding/json"
 	"time"
 
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -93,14 +92,18 @@ func DeniedByRuleForTest(rule RuleLabel) string {
 	return ruleError(ErrDeniedByRule, rule).Error()
 }
 
-// Returns the decision of res by the decider that the given JSON names. Panics
-// when it names none.
-func DecisionForTest(res Resolution, by string) Decision {
-	var d Decider
-	if err := json.Unmarshal([]byte(by), &d); err != nil {
-		panic(err)
-	}
-	return Decision{res, d.decider}
+// The decisions that the daemon makes without the user or a rule.
+var (
+	DecisionExpiredForTest     = decisionExpired
+	DecisionNoOperationForTest = decisionNoOperation
+	DecisionChromeDummyForTest = decisionChromeDummy
+	DecisionNoSecretForTest    = decisionNoSecret
+)
+
+// Returns the decision that a rule with the given label and action makes.
+func RuleDecisionForTest(label RuleLabel, action RuleAction) Decision {
+	d, _ := RuleMatch{Rule{Action: action}, label}.decide()
+	return d
 }
 
 // Returns the entry with the given gpg result, as ApproveGPGSign leaves it.

@@ -45,7 +45,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		pending)
 
 	history := render(t, func(f TextFormatter) error {
-		return f.FormatHistory([]HistoryEntry{historyEntry(RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, approval.DecisionForTest("approved", `{"kind":"rule","rule":"gh-reads"}`), time.Now().Add(time.Hour))})
+		return f.FormatHistory([]HistoryEntry{historyEntry(RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, approval.RuleDecisionForTest("gh-reads", approval.RuleApprove), time.Now().Add(time.Hour))})
 	})
 	assert.Equal(t, ""+
 		"ID        REQUESTER                 PID    UID  TYPE          RESULT      BY                SUMMARY               RESOLVED\n"+

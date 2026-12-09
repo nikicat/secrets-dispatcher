@@ -89,7 +89,7 @@ func TestWSMessage_JSON(t *testing.T) {
 		},
 		{
 			name: "request_expired",
-			msg:  goldenEnd(approval.DecisionForTest("expired", `{"kind":"ended","name":"expiry"}`))[0],
+			msg:  goldenEnd(approval.DecisionExpiredForTest)[0],
 			want: `{"type":"request_expired","id":"req-1","result":"expired"}`,
 		},
 		{
@@ -135,9 +135,9 @@ func TestWSMessage_JSON(t *testing.T) {
 // A request settled at once without gpg output sends only its History entry.
 func TestEndedMessages_HistoryEntryOnly(t *testing.T) {
 	for _, d := range []approval.Decision{
-		approval.DecisionForTest("ignored", `{"kind":"settled","name":"chrome_dummy"}`),
-		approval.DecisionForTest("approved", `{"kind":"settled","name":"no_secret"}`),
-		approval.DecisionForTest("denied", `{"kind":"rule","rule":"deny-all"}`),
+		approval.DecisionChromeDummyForTest,
+		approval.DecisionNoSecretForTest,
+		approval.RuleDecisionForTest("deny-all", approval.RuleDeny),
 	} {
 		msgs := goldenEnd(d)
 		require.Len(t, msgs, 1, d.By())

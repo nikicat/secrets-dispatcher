@@ -175,7 +175,7 @@ func refuse(h *Handler, id approval.RequestID) {
 	req := &approval.Request{ID: id, Payload: approval.HTTPRequestPayload{
 		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"), Draft: &approval.HTTPDraft{},
 	}}
-	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionForTest("refused", `{"kind":"settled","name":"no_operation"}`)})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionNoOperationForTest})
 }
 
 func TestHandler_RequestCreated(t *testing.T) {
@@ -243,10 +243,10 @@ func TestHandler_AllResolutionTypes(t *testing.T) {
 	decisions := []approval.Decision{
 		approval.Approval(approval.SurfaceWeb),
 		approval.Denial(approval.SurfaceWeb),
-		approval.DecisionForTest("expired", `{"kind":"ended","name":"expiry"}`),
+		approval.DecisionExpiredForTest,
 		approval.DecisionCancelled,
 		approval.DecisionTrustedSigner,
-		approval.DecisionForTest("ignored", `{"kind":"settled","name":"chrome_dummy"}`),
+		approval.DecisionChromeDummyForTest,
 	}
 
 	for _, decision := range decisions {

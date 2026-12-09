@@ -174,21 +174,11 @@
 {/if}
 
 <style>
-  .search-criteria {
-    margin-bottom: 16px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--color-border);
-  }
-
   .no-criteria {
     font-size: 13px;
     color: var(--color-text-muted);
     font-style: italic;
     margin: 0;
-  }
-
-  .items {
-    margin-bottom: 16px;
   }
 
   .search-criteria h4,
@@ -241,10 +231,6 @@
     background-color: var(--color-surface);
     color: var(--color-text);
     border-color: var(--color-text-muted);
-  }
-
-  .gpg-sign-content {
-    margin-bottom: 16px;
   }
 
   .commit-meta {

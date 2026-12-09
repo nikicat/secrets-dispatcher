@@ -98,7 +98,7 @@
     <span class="expires">Expires: {timeLeft}</span>
   </div>
 
-  <RequestPayload {request} />
+  <div class="payload"><RequestPayload {request} /></div>
 
   {#if error}
     <div class="error">{error}</div>
@@ -153,6 +153,10 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
     padding: 16px;
+    margin-bottom: 16px;
+  }
+
+  .payload {
     margin-bottom: 16px;
   }
 

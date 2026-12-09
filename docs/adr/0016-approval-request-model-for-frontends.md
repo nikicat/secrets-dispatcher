@@ -64,8 +64,9 @@ wants to handle a kind itself.**
   `auto_approved`.) `by` is an object tagged by `kind`: `user` with the
   `surface` the user answered through, `rule` with the rule's label, `settled`
   with the `name` of what settled the request at once, and `ended` with the
-  `name` of what ended a pending request without the user. A frontend that
-  meets a `name` it does not know shows it.
+  `name` of what ended a pending request without the user. Every `by` also
+  carries a `label`, the text a frontend shows for it, so a frontend shows a
+  decider it does not know.
 - **Custom handling is optional.** A frontend may read `data` for the kinds it
   knows, for example to lay out a commit or to prefill a trust rule.
 

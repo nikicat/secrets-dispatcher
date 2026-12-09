@@ -14,7 +14,7 @@ terms:
 
 | | Trust rule | Temporary rule | Approval cache |
 |--|--|--|--|
-| Comes from | `config.yaml` | an approval with a rule | any approval |
+| Comes from | `config.yaml` | an approval with a rule, or a cancelled request (ADR 0004) | any approval |
 | Selects requests by | matchers with globs | scopes with exact values | sender and item |
 | Decides | approve, deny, ignore | approve | approve |
 | Lasts | until the config changes | time-boxed (ADR 0004) | a short time |
@@ -41,13 +41,13 @@ operation with parameters, and only HTTP has it.
   deny rule any one. The requester is matched as ADR 0005 says, by client and
   process chain.
 - **A rule has an origin and may expire.** A rule in `config.yaml` lasts until
-  the user removes it. Approving with a rule makes a rule from the approved
-  request, with its requester's executable and its exact operation and
-  parameter values, which expires as ADR 0004 says. It leaves out the item
-  and its label, since a client that retries a write creates the item anew.
-  The two differ only in where they come from and how long they last, so in
-  the code a config rule and a made rule each wrap the same decision, and they
-  are listed apart.
+  the user removes it. An approval with a rule, or a cancelled request, makes a
+  rule from that request, with its requester's executable and its exact
+  operation and parameter values, which expires as ADR 0004 says. It leaves
+  out the item and its label, since a client that retries a write creates the
+  item anew. The two differ only in where they come from and how long they
+  last, so in the code a config rule and a made rule each wrap the same
+  decision, and they are listed apart.
 - **The approval cache is a rule that every approval makes.** Approving a
   read or a create of an item makes a rule that approves the same item for the
   same requester for `approval_window`, as ADR 0004 says. Its requester is the

@@ -82,9 +82,9 @@ and which identifiers can and can't be spoofed.
 
 ## Audit logging
 
-Every access attempt — approved, denied, or auto-ruled — is written to stderr as
-lines of key=value fields, which systemd-journald keeps when the dispatcher
-runs as the user service. The journal adds its own timestamp:
+Every request is written to stderr as lines of key=value fields, which
+systemd-journald keeps when the dispatcher runs as the user service. The
+journal adds its own timestamp:
 
 ```
 INF request created request_id=73da74fa-… type=get_secret operation=secret.read params="item=/org/freedesktop/secrets/collection/login/12 collection=login label=gh token" summary="gh token" requester="gh[4242] ← fish[4100]"
@@ -99,8 +99,7 @@ requester and each shown field cut to 100 characters, never the description.
 `by` in `request resolved` names who decided: the surface the user answered on
 (`notification`, `web`, `cli`), `rule` with the rule's label in `rule`, what
 ended a pending request (`expiry`, `cancelled`, `shutdown`), or what settled a
-request at once (`burst`, `disabled`,
-`trusted_signer`, ...). The deciders of
+request at once (`burst`, `disabled`, `trusted_signer`, ...). The deciders of
 [decision.go](../internal/approval/decision.go) list every name. The
 transport's `dbus_call` and `http_request` lines list the approval requests that
 the call made in `request_ids`.

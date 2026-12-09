@@ -12,7 +12,7 @@
   import RuleDurationSelect, {
     ruleDuration,
   } from "./RuleDurationSelect.svelte";
-  import { ApiError, createRule } from "./api";
+  import { createRule, failureMessage } from "./api";
   import { ruleToAdd, isMadeFrom, secretObjects, typeLabel } from "./payload";
   import { requesterText } from "./requester";
 
@@ -73,7 +73,7 @@
     try {
       await createRule(request.id, ruleDuration.value);
     } catch (e) {
-      addRuleError = e instanceof ApiError ? e.message : "Failed to add rule";
+      addRuleError = failureMessage(e, "Failed to add rule");
     }
   }
 

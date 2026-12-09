@@ -2,27 +2,20 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   historyEntry,
   pendingRequest,
+  ruleDecider,
   startTestBackend,
   secretKind,
   type TestBackend,
   testCommit,
+  userDecider,
 } from "./fixtures/test-utils.mts";
-import type {
-  Decider,
-  HistoryEntry,
-  RequestID,
-  Resolution,
-} from "../src/lib/types.ts";
+import type { HistoryEntry, RequestID, Resolution } from "../src/lib/types.ts";
 
 let backend: TestBackend;
 
 const appService = { invoker: { name: "app.service", pid: 1000 } };
 
-const appReads: Decider = {
-  kind: "rule",
-  rule: "app-reads",
-  label: "rule app-reads",
-};
+const appReads = ruleDecider("app-reads");
 
 const appByRule = (resolution: Resolution, id: RequestID) =>
   historyEntry(resolution, { id, requester: appService }, appReads);
@@ -234,21 +227,9 @@ test.describe("Grouping of entries settled at once", () => {
 
 test("the badge names the decider beside the resolution", async ({ page }) => {
   await backend.openWithHistory(page, [
-    historyEntry(
-      "approved",
-      { id: "by-web" },
-      { kind: "user", surface: "web", label: "via web" },
-    ),
-    historyEntry(
-      "denied",
-      { id: "by-cli" },
-      { kind: "user", surface: "cli", label: "via cli" },
-    ),
-    historyEntry(
-      "approved",
-      { id: "by-rule" },
-      { kind: "rule", rule: "gh-reads", label: "rule gh-reads" },
-    ),
+    historyEntry("approved", { id: "by-web" }, userDecider("web")),
+    historyEntry("denied", { id: "by-cli" }, userDecider("cli")),
+    historyEntry("approved", { id: "by-rule" }, ruleDecider("gh-reads")),
     historyEntry("expired", { id: "by-expiry" }),
   ]);
 
@@ -297,19 +278,15 @@ test("a refused HTTP request shows what to declare", async ({ page }) => {
 // A history item opens to the request's whole payload and when it ended.
 test("a history item opens to its details", async ({ page }) => {
   await backend.openWithHistory(page, [
-    historyEntry(
-      "denied",
-      {
-        id: "denied-1",
-        type: "http_request",
-        data: {
-          operation: "github.issues.comment",
-          method: "POST",
-          url: "https://api.github.com/repos/alice/x/issues/1/comments",
-        },
+    historyEntry("denied", {
+      id: "denied-1",
+      type: "http_request",
+      data: {
+        operation: "github.issues.comment",
+        method: "POST",
+        url: "https://api.github.com/repos/alice/x/issues/1/comments",
       },
-      { kind: "rule", rule: "deny-comments", label: "rule deny-comments" },
-    ),
+    }),
   ]);
 
   const details = await openDetails(page);

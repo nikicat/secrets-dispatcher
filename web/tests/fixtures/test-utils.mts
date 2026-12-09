@@ -25,6 +25,7 @@ import type {
   PendingRequest,
   Rule,
   RuleID,
+  RuleLabel,
   Timestamp,
   Requester,
   Resolution,
@@ -245,10 +246,22 @@ export function expiresIn(ms: number): string {
   return new Date(Date.now() + ms).toISOString();
 }
 
+/** Returns the decider that is the given rule. */
+export function ruleDecider(rule: RuleLabel): Decider {
+  return { kind: "rule", rule, label: `rule ${rule}` };
+}
+
+/** Returns the decider that is a user on the given surface. */
+export function userDecider(
+  surface: Extract<Decider, { kind: "user" }>["surface"],
+): Decider {
+  return { kind: "user", surface, label: `via ${surface}` };
+}
+
 // The usual decider of each resolution.
 const deciderOf: Record<Resolution, Decider> = {
-  approved: { kind: "user", surface: "web", label: "via web" },
-  denied: { kind: "user", surface: "web", label: "via web" },
+  approved: userDecider("web"),
+  denied: userDecider("web"),
   expired: { kind: "ended", name: "expiry", label: "expiry" },
   cancelled: { kind: "ended", name: "cancelled", label: "cancelled" },
   ignored: { kind: "settled", name: "chrome_dummy", label: "chrome_dummy" },

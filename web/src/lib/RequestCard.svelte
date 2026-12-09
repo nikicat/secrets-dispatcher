@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Choice, PendingRequest, RequestID } from "./types";
   import { ruleToAdd, typeLabel } from "./payload";
-  import { approve, approveAndAddRule, deny, ApiError } from "./api";
+  import { approve, approveAndAddRule, deny, failureMessage } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
   import RequestPayload from "./RequestPayload.svelte";
   import RuleDurationSelect, {
@@ -55,7 +55,7 @@
     try {
       await call(request.id);
     } catch (e) {
-      error = e instanceof ApiError ? e.message : fallback;
+      error = failureMessage(e, fallback);
     } finally {
       loading = null;
     }

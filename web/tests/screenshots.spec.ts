@@ -3,6 +3,7 @@ import {
   historyEntry,
   pendingRequest,
   PROJECT_ROOT,
+  ruleDecider,
   secretItem,
   startTestBackend,
   type SecretRequestType,
@@ -160,7 +161,7 @@ function makeHistory(): HistoryEntry[] {
     {
       id: "hist-2",
       resolution: "approved",
-      by: { kind: "rule", rule: "Firefox", label: "rule Firefox" },
+      by: ruleDecider("Firefox"),
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",
@@ -169,7 +170,7 @@ function makeHistory(): HistoryEntry[] {
     {
       id: "hist-3",
       resolution: "approved",
-      by: { kind: "rule", rule: "Firefox", label: "rule Firefox" },
+      by: ruleDecider("Firefox"),
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",
@@ -178,7 +179,7 @@ function makeHistory(): HistoryEntry[] {
     {
       id: "hist-4",
       resolution: "approved",
-      by: { kind: "rule", rule: "Firefox", label: "rule Firefox" },
+      by: ruleDecider("Firefox"),
       label: "GitHub Token",
       unit: "firefox.desktop",
       collection: "login",

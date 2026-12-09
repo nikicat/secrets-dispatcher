@@ -44,12 +44,10 @@ const (
 // starts it when the call comes in, adds what the call returns, and ends it
 // once with the error it replies with.
 type Call struct {
-	l       *Logger
+	auditRecord
 	method  string
 	attrs   []slog.Attr
 	ignored bool
-	// The approval requests that the call made, oldest first.
-	requests []approval.RequestID
 }
 
 // Starts the record of a call of the given method with the given arguments.
@@ -83,22 +81,20 @@ func (c *Call) End(reply *dbus.Error) {
 	if reply != nil {
 		attrs = append(attrs, slog.String("error", reply.Error()))
 	}
-	c.l.record(context.Background(), "dbus_call", []slog.Attr{slog.String("method", c.method)}, res, c.requests, attrs...)
+	c.write(context.Background(), "dbus_call", []slog.Attr{slog.String("method", c.method)}, res, attrs...)
 }
 
 // The audit record of one HTTP request, which the proxy ends once with its
 // outcome.
 type HTTPRecord struct {
-	l   *Logger
+	auditRecord
 	req *http.Request
-	// The approval requests that the HTTP request made, oldest first.
-	requests []approval.RequestID
 }
 
 // Starts the record of the given HTTP request, which made the given approval
 // requests.
 func (l *Logger) HTTP(req *http.Request, requests []approval.RequestID) *HTTPRecord {
-	return &HTTPRecord{l: l, req: req, requests: requests}
+	return &HTTPRecord{l: l, requests: requests, req: req}
 }
 
 // Writes the record of a request that got its upstream response.
@@ -126,16 +122,23 @@ func (r *HTTPRecord) end(res result, attrs ...slog.Attr) {
 		slog.String("method", r.req.Method),
 		slog.String("url", approval.HTTPURL{URL: *r.req.URL}.Endpoint()),
 	}
-	r.l.record(r.req.Context(), "http_request", subject, res, r.requests, attrs...)
+	r.write(r.req.Context(), "http_request", subject, res, attrs...)
+}
+
+// What a D-Bus call and an HTTP request record alike.
+type auditRecord struct {
+	l *Logger
+	// The approval requests that the call or HTTP request made, oldest first.
+	requests []approval.RequestID
 }
 
 // Writes one audit record of what the subject attributes name.
-func (l *Logger) record(ctx context.Context, msg string, subject []slog.Attr, res result, requests []approval.RequestID, attrs ...slog.Attr) {
-	all := append([]slog.Attr{slog.String("client", string(l.client))}, subject...)
+func (a auditRecord) write(ctx context.Context, msg string, subject []slog.Attr, res result, attrs ...slog.Attr) {
+	all := append([]slog.Attr{slog.String("client", string(a.l.client))}, subject...)
 	all = append(all, slog.String("result", string(res)))
 	all = append(all, attrs...)
-	if len(requests) > 0 {
-		all = append(all, slog.Any("request_ids", requests))
+	if len(a.requests) > 0 {
+		all = append(all, slog.Any("request_ids", a.requests))
 	}
-	l.LogAttrs(ctx, slog.LevelInfo, msg, all...)
+	a.l.LogAttrs(ctx, slog.LevelInfo, msg, all...)
 }

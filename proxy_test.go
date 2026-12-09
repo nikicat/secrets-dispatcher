@@ -927,8 +927,8 @@ func TestAliasMovedDuringPrompt(t *testing.T) {
 	assert.Equal(t, dbustypes.CollectionRef{Name: "default"}, ref)
 }
 
-// A call's dbus_call record names the requests that the call made, prompted or
-// not.
+// A call's dbus_call record names the approval requests that the call made,
+// prompted or not.
 func TestDBusCallRecordNamesItsRequests(t *testing.T) {
 	logs := testutil.CaptureLogs(t, slog.LevelInfo)
 	env := newTestEnv(t)

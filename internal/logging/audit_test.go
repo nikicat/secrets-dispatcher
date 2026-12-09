@@ -1,8 +1,6 @@
 package logging
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
@@ -15,19 +13,19 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
-// Returns a logger for client "c" whose records decode into the returned
-// function's result.
-func recordingLogger(t *testing.T) (*Logger, func() map[string]any) {
+// Returns a logger for client "c" and a function that returns its newest
+// record with the given message, without its time.
+func recordingLogger(t *testing.T) (*Logger, func(msg string) map[string]any) {
 	t.Helper()
-	var buf bytes.Buffer
-	l := &Logger{Logger: slog.New(slog.NewJSONHandler(&buf, nil)), client: "c"}
-	return l, func() map[string]any {
-		var rec map[string]any
-		require.NoError(t, json.Unmarshal(buf.Bytes(), &rec))
+	logs := testutil.CaptureLogs(t, slog.LevelInfo)
+	return New("c"), func(msg string) map[string]any {
+		found := logs.Records(msg, nil)
+		require.NotEmpty(t, found, "%q records", msg)
+		rec := found[len(found)-1]
 		delete(rec, "time")
-		buf.Reset()
 		return rec
 	}
 }
@@ -46,18 +44,18 @@ func TestCallEnd(t *testing.T) {
 	c := start()
 	c.Add(slog.String("item", "/col/i1"))
 	c.End(nil)
-	assert.Equal(t, want("ok", map[string]any{"item": "/col/i1"}), record())
+	assert.Equal(t, want("ok", map[string]any{"item": "/col/i1"}), record("dbus_call"))
 
 	c = start()
 	c.Ignore()
 	c.End(nil)
-	assert.Equal(t, want("ignored", nil), record())
+	assert.Equal(t, want("ignored", nil), record("dbus_call"))
 
 	start().End(dbustypes.ErrAccessDenied("no"))
-	assert.Equal(t, want("denied", map[string]any{"error": "no"}), record())
+	assert.Equal(t, want("denied", map[string]any{"error": "no"}), record("dbus_call"))
 
 	start().End(dbustypes.ErrFailed(dbus.ErrClosed))
-	assert.Equal(t, want("error", map[string]any{"error": dbus.ErrClosed.Error()}), record())
+	assert.Equal(t, want("error", map[string]any{"error": dbus.ErrClosed.Error()}), record("dbus_call"))
 }
 
 // A request's result follows its status or upstream error, and its URL leaves
@@ -72,16 +70,16 @@ func TestHTTPRequest(t *testing.T) {
 	}
 
 	l.HTTP(req, nil).Forwarded(404)
-	assert.Equal(t, want("ok", map[string]any{"status": 404.0}), record())
+	assert.Equal(t, want("ok", map[string]any{"status": 404.0}), record("http_request"))
 
 	l.HTTP(req, nil).Refused(401, "no")
-	assert.Equal(t, want("denied", map[string]any{"status": 401.0, "reason": "no"}), record())
+	assert.Equal(t, want("denied", map[string]any{"status": 401.0, "reason": "no"}), record("http_request"))
 
 	l.HTTP(req, nil).Refused(502, "down")
-	assert.Equal(t, want("error", map[string]any{"status": 502.0, "reason": "down"}), record())
+	assert.Equal(t, want("error", map[string]any{"status": 502.0, "reason": "down"}), record("http_request"))
 
 	l.HTTP(req, nil).Failed(errors.New("reset"))
-	assert.Equal(t, want("error", map[string]any{"error": "reset"}), record())
+	assert.Equal(t, want("error", map[string]any{"error": "reset"}), record("http_request"))
 }
 
 // A D-Bus call's and an HTTP request's records list the approval requests that
@@ -93,11 +91,11 @@ func TestRequestIDs(t *testing.T) {
 	c.Request("a")
 	c.Request("b")
 	c.End(nil)
-	assert.Equal(t, []any{"a", "b"}, record()["request_ids"])
+	assert.Equal(t, []any{"a", "b"}, record("dbus_call")["request_ids"])
 
 	l.Call("OpenSession").End(nil)
-	assert.NotContains(t, record(), "request_ids")
+	assert.NotContains(t, record("dbus_call"), "request_ids")
 
 	l.HTTP(httptest.NewRequest("GET", "https://api.example/x", nil), []approval.RequestID{"c", "d"}).Forwarded(200)
-	assert.Equal(t, []any{"c", "d"}, record()["request_ids"])
+	assert.Equal(t, []any{"c", "d"}, record("http_request")["request_ids"])
 }

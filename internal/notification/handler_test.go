@@ -688,8 +688,8 @@ func TestHandler_ListenActions_AddRuleNotFound(t *testing.T) {
 	h.shown.track("gone-1", 1)
 	runAction(h, "gone-1", addRuleAction)
 
-	assert.Contains(t, logs.String(), "no cancelled request to make a rule from")
-	assert.NotContains(t, logs.String(), alreadyResolved)
+	logs.Record(t, addRuleAction.notFound, map[string]any{"request_id": "gone-1"})
+	assert.Empty(t, logs.Records(alreadyResolved, nil))
 }
 
 func TestHandler_ReverseMapCleanup(t *testing.T) {

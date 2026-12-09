@@ -100,7 +100,7 @@ func TestLoadIgnoresAutoApproveDuration(t *testing.T) {
 	cfg, err := yamlFile(t, "serve:\n  auto_approve_duration: 5m\n").Load()
 	require.NoError(t, err)
 	cfg.Serve.WarnIgnoredKeys()
-	assert.Contains(t, logs.String(), "serve.auto_approve_duration is ignored")
+	logs.Record(t, ignoredAutoApproveDurationMsg, nil)
 }
 
 func TestDurationYAMLRoundTrip(t *testing.T) {

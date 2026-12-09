@@ -100,7 +100,9 @@ test.describe("Config Rules", () => {
       ],
     });
 
-    await expect(page.locator(".rule-entry")).toHaveCount(2);
+    await expect(page.locator(".config-rules-section .rule-entry")).toHaveCount(
+      2,
+    );
   });
 
   test("config rules section hidden when no rules", async ({ page }) => {

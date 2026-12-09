@@ -676,7 +676,7 @@ func TestHandler_ListenActions_ApproverError(t *testing.T) {
 	h.RequestCreated(approval.Pending{Request: secretRequest("err-1")})
 	runAction(h, "err-1", approveAction)
 
-	assert.Contains(t, logs.String(), "request_id=err-1")
+	logs.Record(t, "notification action failed", map[string]any{"request_id": "err-1"})
 }
 
 // Checks that an add-rule click finding no cancelled request logs that, not a resolved request.

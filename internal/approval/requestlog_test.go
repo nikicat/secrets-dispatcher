@@ -5,73 +5,21 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
-
-// Holds the default logger's records as JSON objects, one per write.
-type logLines struct {
-	mu    sync.Mutex
-	lines []map[string]any
-}
-
-func (l *logLines) Write(p []byte) (int, error) {
-	var line map[string]any
-	if err := json.Unmarshal(p, &line); err != nil {
-		return 0, err
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.lines = append(l.lines, line)
-	return len(p), nil
-}
-
-// Returns the records with the given message, oldest first.
-func (l *logLines) with(msg string) []map[string]any {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []map[string]any
-	for _, line := range l.lines {
-		if line["msg"] == msg {
-			out = append(out, line)
-		}
-	}
-	return out
-}
-
-// Returns the one record with the given message and request ID, failing the
-// test unless there is exactly one.
-func (l *logLines) of(t *testing.T, msg string, id RequestID) map[string]any {
-	t.Helper()
-	var found []map[string]any
-	for _, line := range l.with(msg) {
-		if line["request_id"] == string(id) {
-			found = append(found, line)
-		}
-	}
-	require.Len(t, found, 1, "%q lines of request %s", msg, id)
-	return found[0]
-}
-
-// Sends the default logger's records to the returned lines until the test ends.
-func captureLogLines(t *testing.T) *logLines {
-	lines := &logLines{}
-	orig := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(lines, nil)))
-	t.Cleanup(func() { slog.SetDefault(orig) })
-	return lines
-}
 
 // A prompted request logs what it asks for when created, and who decided it
 // and how long it waited when resolved.
 func TestRequestLogLines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		logs := captureLogLines(t)
+		logs := testutil.CaptureLogs(t, slog.LevelInfo)
 		mgr := NewManagerForTest(ManagerConfig{})
 		call := startApproval(t.Context(), mgr, ghRead())
 		id := waitPendingID(t, mgr)
@@ -79,7 +27,7 @@ func TestRequestLogLines(t *testing.T) {
 		require.NoError(t, mgr.Decide(id, Approval(SurfaceWeb)))
 		call.wait()
 
-		created := logs.of(t, "request created", id)
+		created := logs.Record(t, "request created", map[string]any{"request_id": string(id)})
 		delete(created, "time")
 		assert.Equal(t, map[string]any{
 			"level":      "INFO",
@@ -92,7 +40,7 @@ func TestRequestLogLines(t *testing.T) {
 			"requester":  "gh[4242]",
 		}, created)
 
-		resolved := logs.of(t, "request resolved", id)
+		resolved := logs.Record(t, "request resolved", map[string]any{"request_id": string(id)})
 		delete(resolved, "time")
 		assert.Equal(t, map[string]any{
 			"level":      "INFO",
@@ -108,7 +56,7 @@ func TestRequestLogLines(t *testing.T) {
 // A remote requester is named by its client, and a shown field is cut to 100
 // characters. The description stays out of the log.
 func TestRequestLogLines_ShownFieldsAndRemoteRequester(t *testing.T) {
-	logs := captureLogLines(t)
+	logs := testutil.CaptureLogs(t, slog.LevelInfo)
 	mgr := NewManagerForTest(ManagerConfig{})
 	body := strings.Repeat("x", 150)
 	payload := HTTPRequestPayload{
@@ -121,7 +69,7 @@ func TestRequestLogLines_ShownFieldsAndRemoteRequester(t *testing.T) {
 	}
 	id := mgr.Create(RequestInfo{Payload: payload, SenderInfo: SenderInfo{Client: RemoteName("laptop").Client()}})
 
-	created := logs.of(t, "request created", id)
+	created := logs.Record(t, "request created", map[string]any{"request_id": string(id)})
 	assert.Equal(t, "remote:laptop", created["requester"])
 	assert.Equal(t, map[string]any{"body": strings.Repeat("x", 99) + "…"}, created["shown"])
 	assert.NotContains(t, created, "description")
@@ -196,14 +144,14 @@ func TestRequestResolvedBy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				logs := captureLogLines(t)
+				logs := testutil.CaptureLogs(t, slog.LevelInfo)
 				mgr := NewManagerForTest(tt.cfg)
 
 				id := tt.run(t, mgr)
 				synctest.Wait() // History learns of an end after its waiter returns
 
-				logs.of(t, "request created", id)
-				resolved := logs.of(t, "request resolved", id)
+				logs.Record(t, "request created", map[string]any{"request_id": string(id)})
+				resolved := logs.Record(t, "request resolved", map[string]any{"request_id": string(id)})
 				for _, key := range []string{"time", "level", "msg", "request_id", "waited"} {
 					delete(resolved, key)
 				}

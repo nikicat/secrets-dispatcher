@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"log/slog"
-	"regexp"
-	"strings"
 	"testing"
 	"time"
 
@@ -947,13 +945,10 @@ func TestDBusCallRecordNamesItsRequests(t *testing.T) {
 	search := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath).Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"app": "test"})
 	require.NoError(t, search.Err, "SearchItems")
 
-	records := map[string]string{}
-	for line := range strings.Lines(logs.String()) {
-		if strings.Contains(line, "msg=dbus_call") {
-			records[regexp.MustCompile(`method=(\S+)`).FindStringSubmatch(line)[1]] = line
-		}
+	call := func(method string) map[string]any {
+		return logs.Record(t, "dbus_call", map[string]any{"method": method})
 	}
-	assert.Contains(t, records["Item.GetSecret"], "request_ids=["+string(read.ID)+"]")
-	assert.Contains(t, records["SearchItems"], "request_ids=["+string(ap.mgr.History()[0].Request.ID)+"]")
-	assert.NotContains(t, records["OpenSession"], "request_ids")
+	assert.Equal(t, []any{string(read.ID)}, call("Item.GetSecret")["request_ids"])
+	assert.Equal(t, []any{string(ap.mgr.History()[0].Request.ID)}, call("SearchItems")["request_ids"])
+	assert.NotContains(t, call("OpenSession"), "request_ids")
 }

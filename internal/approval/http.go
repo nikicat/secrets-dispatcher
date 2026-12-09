@@ -152,13 +152,13 @@ func (p HTTPRequestPayload) Operation() OperationName { return p.Op }
 func (p HTTPRequestPayload) Params() Params { return p.Parameters }
 
 // Returns the operation's summary text, or else the operation and its
-// parameters, or the HTTP method and URL when the request runs no operation.
+// parameters, or the HTTP method and endpoint when the request runs no operation.
 func (p HTTPRequestPayload) Summary() string {
 	switch {
 	case p.Text.Summary != "":
 		return summaryLine(p.Text.Summary)
 	case p.runsNoOperation():
-		return summaryLine(p.requestLine())
+		return summaryLine(string(p.Method) + " " + p.URL.Endpoint())
 	}
 	return summaryLine(string(p.Op) + " " + p.Parameters.String())
 }
@@ -177,8 +177,3 @@ func (p HTTPRequestPayload) Description() string {
 }
 
 func (p HTTPRequestPayload) runsNoOperation() bool { return p.Draft != nil }
-
-// Returns the HTTP method, a space and the URL.
-func (p HTTPRequestPayload) requestLine() string {
-	return string(p.Method) + " " + p.URL.String()
-}

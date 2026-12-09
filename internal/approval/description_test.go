@@ -126,13 +126,18 @@ func TestHTTPSummary(t *testing.T) {
 	assert.Equal(t, "github.repos.get owner=alice repo=x", p.Summary())
 }
 
-// An HTTP request that runs no operation is summed up by its method and URL.
+// An HTTP request that runs no operation is summed up by its method and endpoint.
 func TestHTTPSummaryRunsNoOperation(t *testing.T) {
-	p := HTTPRequestPayload{
-		Method: "DELETE", URL: HTTPURLForTest("https://api.github.com/repos/alice/x"),
-		Draft: &HTTPDraft{Operation: "op", Rule: "rule"},
+	tests := []struct{ url, want string }{
+		{"https://api.github.com/repos/alice/x", "DELETE https://api.github.com/repos/alice/x"},
+		{"https://bob:pw@api.github.com/repos/alice/x?token=secret#frag", "DELETE https://api.github.com/repos/alice/x"},
 	}
-	assert.Equal(t, "DELETE https://api.github.com/repos/alice/x", p.Summary())
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			p := HTTPRequestPayload{Method: "DELETE", URL: HTTPURLForTest(tt.url), Draft: &HTTPDraft{Operation: "op", Rule: "rule"}}
+			assert.Equal(t, tt.want, p.Summary())
+		})
+	}
 }
 
 // An HTTP URL's endpoint keeps the escaped path and drops what can carry a secret.

@@ -2,10 +2,8 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net"
-	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
@@ -35,11 +33,7 @@ func resolvePeerInfo(ctx context.Context, chains sender.ChainReader) approval.Se
 
 	chain := chains.Chain(peer.PID)
 	if slog.Default().Enabled(ctx, slog.LevelDebug) {
-		labels := make([]string, len(chain))
-		for i, p := range chain {
-			labels[i] = fmt.Sprintf("%s[%d]", p.Name, p.PID)
-		}
-		slog.Debug("process chain", "chain", strings.Join(labels, " → "))
+		slog.Debug("process chain", "chain", procutil.JoinChain(chain, procutil.Process.String))
 	}
 
 	invoker := procutil.Invoker{Name: peer.PID.Comm(), PID: peer.PID}

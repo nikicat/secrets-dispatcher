@@ -125,6 +125,17 @@ type Process struct {
 	CWD  *Path       `json:"cwd,omitempty"`
 }
 
+func (p Process) String() string { return fmt.Sprintf("%s[%d]", p.Name, p.PID) }
+
+// Returns the word of each process of chain joined by " ← ", in chain order.
+func JoinChain(chain []Process, word func(Process) string) string {
+	words := make([]string, len(chain))
+	for i, p := range chain {
+		words[i] = word(p)
+	}
+	return strings.Join(words, " ← ")
+}
+
 // Returns the process's executable, as PID.Exe reads it.
 func (p Process) ExePath() (Path, bool) {
 	if p.Exe == nil {

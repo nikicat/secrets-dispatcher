@@ -216,8 +216,6 @@ type SecretKind<T extends SecretRequestType> = Pick<
   "type" | "data"
 >;
 
-// The daemon's action of each secret request type, which of the given objects
-// a request of it names, and its type and data for them.
 const secretKinds: {
   [T in SecretRequestType]: {
     action: string;

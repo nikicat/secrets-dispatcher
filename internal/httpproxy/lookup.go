@@ -49,6 +49,9 @@ type LookupRequest struct {
 // How long a lookup may take before the approval goes on without it.
 const lookupTimeout = 2 * time.Second
 
+// The most of a lookup's answer that is read.
+const maxAnswerSize = 1 << 20
+
 // How long a lookup's answer is reused.
 const lookupTTL = 10 * time.Minute
 
@@ -209,7 +212,8 @@ func (l lookup) request(args []string) (*http.Request, requestPath, error) {
 type lookupKey struct {
 	api  approval.HTTPAPIName
 	name LookupName
-	// The arguments as a JSON array, so that no two lists share it.
+	// The arguments as a JSON array, so that two different argument lists
+	// never make the same key.
 	args string
 }
 
@@ -234,8 +238,9 @@ type apiLookups struct {
 var _ lookuper = apiLookups{}
 
 func (l apiLookups) lookup(name LookupName, args ...string) (string, error) {
+	fallback := strings.Join(args, " ")
 	if slices.Contains(args, "") {
-		return strings.Join(args, " "), nil
+		return fallback, nil
 	}
 	key := newLookupKey(l.api.Name, name, args)
 	if text, ok := l.h.lookupResults.Get(key); ok {
@@ -244,16 +249,14 @@ func (l apiLookups) lookup(name LookupName, args ...string) (string, error) {
 	text, err := l.send(name, args)
 	if err != nil {
 		slog.Warn("a lookup failed; the approval shows its arguments", "api", l.api.Name, "lookup", name, "error", err)
-		return strings.Join(args, " "), nil
+		return fallback, nil
 	}
 	l.h.lookupResults.Put(key, text, time.Now().Add(lookupTTL))
 	return string(text), nil
 }
 
 // Sends the lookup upstream with the API's secret, and returns the text its
-// format makes of the answer. Errors when the API has no such lookup, the
-// arguments do not fit its request, the answer is not a 2xx JSON object, or
-// the format fails on it.
+// format makes of the answer.
 func (l apiLookups) send(name LookupName, args []string) (lookupResult, error) {
 	lk, ok := l.api.lookups[name]
 	if !ok {
@@ -266,12 +269,8 @@ func (l apiLookups) send(name LookupName, args []string) (lookupResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 	defer cancel()
 	req = req.WithContext(ctx)
-	if lk.auth != NoAuth {
-		secret, err := l.h.backend.Read(ctx, l.api.secretAttributes())
-		if err != nil {
-			return "", fmt.Errorf("reading the upstream secret: %w", err)
-		}
-		req.Header.Set("Authorization", authorization{scheme: lk.auth}.with(string(secret)))
+	if err := l.h.authorize(req, l.api, authorization{scheme: lk.auth}); err != nil {
+		return "", err
 	}
 	rec := l.h.logger.HTTP(req, nil)
 	resp, err := l.h.transport.RoundTrip(req)
@@ -281,13 +280,23 @@ func (l apiLookups) send(name LookupName, args []string) (lookupResult, error) {
 	}
 	defer resp.Body.Close()
 	rec.Forwarded(resp.StatusCode)
-	if resp.StatusCode/100 != 2 {
-		return "", fmt.Errorf("upstream answered %s", resp.Status)
-	}
-	var answer templateValues
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer); err != nil {
-		return "", fmt.Errorf("the answer is no JSON object: %w", err)
+	answer, err := readAnswer(resp)
+	if err != nil {
+		return "", err
 	}
 	text, err := lk.Format.render(answer, noLookups{})
 	return lookupResult(text), err
+}
+
+// Returns the values of a lookup's answer. Errors when the status is not 2xx
+// or the body is no JSON object.
+func readAnswer(resp *http.Response) (templateValues, error) {
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("upstream answered %s", resp.Status)
+	}
+	var answer templateValues
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerSize)).Decode(&answer); err != nil {
+		return nil, fmt.Errorf("the answer is no JSON object: %w", err)
+	}
+	return answer, nil
 }

@@ -344,7 +344,7 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	if !ok {
 		return nil, nil, &refusal{status: http.StatusForbidden, reason: "no route of " + string(api.Name) + " matches the request"}
 	}
-	var auth authorization
+	auth := authorization{scheme: route.Auth}
 	if route.Auth != NoAuth {
 		if auth, ok = route.Auth.parse(req.Header.Get("Authorization")); !ok || !h.secrets[api.Name].matches(auth.credential) {
 			return nil, nil, &refusal{status: http.StatusUnauthorized, reason: "the client secret is missing or wrong", challenge: route.Auth.challenge()}
@@ -366,17 +366,27 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	if refused != nil {
 		return nil, ids, refused
 	}
-	if route.Auth == NoAuth {
-		return req, ids, nil
+	upstream := req.Clone(req.Context())
+	if err := h.authorize(upstream, api, auth); err != nil {
+		slog.Error("authorizing upstream", "api", api.Name, "error", err)
+		return nil, ids, &refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
+	}
+	return upstream, ids, nil
+}
+
+// Sets the request's Authorization to auth with the API's secret in place of
+// its credential, unless auth's scheme is NoAuth. Errors when the secret cannot
+// be read.
+func (h remoteHandler) authorize(req *http.Request, api *API, auth authorization) error {
+	if auth.scheme == NoAuth {
+		return nil
 	}
 	secret, err := h.backend.Read(req.Context(), api.secretAttributes())
 	if err != nil {
-		slog.Error("reading the upstream secret", "api", api.Name, "error", err)
-		return nil, ids, &refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
+		return fmt.Errorf("reading the upstream secret: %w", err)
 	}
-	upstream := req.Clone(req.Context())
-	upstream.Header.Set("Authorization", auth.with(string(secret)))
-	return upstream, ids, nil
+	req.Header.Set("Authorization", auth.with(string(secret)))
+	return nil
 }
 
 // Asks for approval of each payload in turn. Returns the IDs of the approval

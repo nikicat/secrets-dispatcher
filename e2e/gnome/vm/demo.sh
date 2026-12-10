@@ -6,14 +6,10 @@
 # cursor — then records the whole thing (GNOME Shell screencast, VP8/WebM).
 #
 # How the GUI is driven (the interesting part):
-#   - Locator: a tiny gnome-shell extension (locator-extension/, exported as
-#     org.gnome.Shell.SecretsDemoLocator) returns a shell element's on-screen
-#     rectangle by its label (see _matchByLabel in extension.js). gnome-shell's
-#     own accessibility (Cally) exposes no element geometry and there is no
-#     external API for it, so this is the GNOME-recommended path (an extension
-#     exporting D-Bus). It lets us aim at "the Approve button" by label, not
-#     by hardcoded pixels — a plain D-Bus query (wait_locate below), no
-#     ScreenCast, so no share indicator.
+#   - Locator: a gnome-shell extension (locator-extension/) returns a shell
+#     element's on-screen rectangle by its label, so the cursor aims at "the
+#     Approve button" by label, not by hardcoded pixels. wait_locate_snippet
+#     polls it; extension.js says why it is an extension.
 #   - Input: qmpinput.py drives the guest's virtio tablet + keyboard host-side
 #     over QEMU's QMP socket (the gui_* helpers below). It types the keyring
 #     password and glides the real cursor onto a located button and clicks it.
@@ -340,7 +336,8 @@ demo_install() {
     done
     "$RUN" wait-desktop
     # Wait for the locator D-Bus to answer (the extension restarts with the shell)
-    # before we drive the GUI, else the first wait_locate races a cold locator.
+    # before we drive the GUI, else the first wait_locate_snippet races a cold
+    # locator.
     vmssh 'for i in $(seq 40); do busctl --user call org.gnome.Shell \
         /org/gnome/Shell/SecretsDemoLocator org.gnome.Shell.SecretsDemoLocator \
         Dump >/dev/null 2>&1 && break; sleep 1; done'

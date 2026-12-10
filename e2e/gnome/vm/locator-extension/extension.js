@@ -1,16 +1,6 @@
-// Secrets Dispatcher Demo Locator — a test-only gnome-shell extension for the
-// Tier-2 demo harness.
-//
-// gnome-shell's UI is St-on-Clutter, whose accessibility layer (Cally) exposes
-// the object tree and labels but NOT element geometry (AT-SPI get_extents comes
-// back as INT_MIN), and there is no supported external API to query a shell
-// widget's position. The GNOME-recommended answer for automation is to run
-// inside the shell and export a D-Bus interface — which is all this does: walk
-// the stage for a button by its label (see _matchByLabel), and return its
-// transformed (screen, logical-pixel) rectangle. demo.sh feeds that rectangle
-// to host-side QMP input so the cursor glides to a button located by label, not
-// by a hardcoded coordinate. This is a plain D-Bus query — no ScreenCast — so it
-// never lights the "screen is being shared" indicator.
+// Test-only gnome-shell extension for the Tier-2 demo. The shell's accessibility
+// layer (Cally) reports no element geometry, so the demo asks the shell itself
+// over D-Bus. Unlike a ScreenCast, a D-Bus query lights no share indicator.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';

@@ -52,9 +52,13 @@ serve:
 	assert.Equal(t, string(out), string(outAgain))
 }
 
+func TestPresetUnknown(t *testing.T) {
+	_, err := yamlFile(t, "serve:\n  http_apis:\n    - {preset: nope}\n").Load()
+	assert.ErrorContains(t, err, `no preset "nope"`)
+}
+
 func TestPresetErrors(t *testing.T) {
 	for _, tc := range []struct{ name, entry, want string }{
-		{"unknown", `{preset: nope}`, `http_apis[0]: no preset "nope"`},
 		{"named", `{preset: github, name: gh}`, "http_apis[0]: preset github: a preset names its API"},
 		{"lookup clash", `{preset: github, lookups: {repository: {params: [id], request: {graphql: "query { viewer { login } }"}, format: x}}}`, "http_apis[0]: preset github: lookup repository: the preset has one"},
 		{"operation clash", `{preset: github, operations: [{name: git.push, request: {method: GET, host: github.com, path: /x}}]}`, "http_apis[0]: preset github: operation git.push: the preset has one"},

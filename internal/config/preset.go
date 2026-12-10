@@ -15,6 +15,15 @@ import (
 // The name of a preset that ships in the binary, such as github (ADR 0023).
 type PresetName string
 
+// Errors when the binary has no preset of the name.
+func (n *PresetName) UnmarshalText(text []byte) error {
+	if _, err := fs.Stat(presets.Files, string(text)+".yaml"); err != nil {
+		return fmt.Errorf("no preset %q", text)
+	}
+	*n = PresetName(text)
+	return nil
+}
+
 // An API of the config: written out in full, or a preset that the entry names
 // and adds to (ADR 0023). The hosts, routes and secret that the entry sets
 // replace the preset's, and its operations and lookups are added to them.
@@ -108,12 +117,12 @@ type preset struct {
 	rules []approval.ConfigRule
 }
 
-// Returns the embedded preset of the name. Errors when there is none, or when
-// its file is not one API written out in full.
+// Returns the embedded preset of the name. Errors when its file is not one API
+// written out in full.
 func loadPreset(name PresetName) (preset, error) {
 	data, err := fs.ReadFile(presets.Files, string(name)+".yaml")
 	if err != nil {
-		return preset{}, fmt.Errorf("no preset %q", name)
+		return preset{}, err
 	}
 	cfg, err := parseConfig(data)
 	if err != nil {

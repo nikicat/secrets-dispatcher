@@ -32,8 +32,7 @@ type LookupConfig struct {
 }
 
 // Config of the request a lookup sends upstream. Parameter values go only into
-// whole path segments, query values or GraphQL variables, so a client cannot
-// turn the request into another operation.
+// whole path segments, query values or GraphQL variables (ADR 0021).
 type LookupRequest struct {
 	// Optional when the API has one host.
 	Host   HostPattern         `yaml:"host,omitempty"`
@@ -228,8 +227,8 @@ func newLookupKey(api approval.HTTPAPIName, name LookupName, args []string) look
 type lookupResult string
 
 // An API's lookups, sent through a remote's handler. A lookup that fails
-// returns its arguments joined by spaces and logs why. A lookup with an empty
-// argument, from a field the request leaves out, is not sent.
+// returns its arguments joined by spaces and logs why (ADR 0021). A lookup with
+// an empty argument, from a field the request leaves out, is not sent.
 type apiLookups struct {
 	h   remoteHandler
 	api *API

@@ -202,8 +202,7 @@ type Proxy struct {
 	byHost    map[approval.HTTPHost]*API
 	transport *http.Transport
 	caCerts   http.Handler
-	// Shared by every remote: a lookup sends its API's secret, not the remote's,
-	// so its answer is the same for each.
+	// Every remote shares these answers (ADR 0021).
 	lookupResults expiring.Map[lookupKey, lookupResult]
 }
 

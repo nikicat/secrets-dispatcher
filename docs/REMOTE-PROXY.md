@@ -151,47 +151,50 @@ parameter. Its approval also shows each ref's old and new object.
 
 Each approval shows up as an `http_request` from `remote:myserver`, with the
 operation, its parameters and the fields that the operation shows. Its action,
-target and description are the operation's `action`, `target` and `description`
-templates (ADR 0021). Without them, the action is the operation's name, the
-target its path parameters' values joined by slashes, and the description one
-line per shown field. A template that makes only whitespace, or fails, shows
-the default too. A template may call `cut N s` to shorten a text s to N
-characters, and `oneLine s` to join its lines. A text `cut` shortens ends in an
-ellipsis. A template that names a
-parameter or field the operation does not declare, or calls a function or
-template wrongly, stops the config from loading. The template reads a record of
-those names, not a map, so `index`, `len` and `range` do not apply to it. A
-shown field that the body lacks renders as empty.
+target and description are the operation's `action`, `target` and
+`description` templates (ADR 0021). Without them, the action is the
+operation's full name, `<api>.<operation>`, the target its path parameters'
+values joined by slashes, and the description one line per shown field. A
+template that renders only whitespace, or fails, is replaced by the default. A
+template may call `cut N s` to shorten a text s to N characters, and
+`oneLine s` to join its lines. A text `cut` shortens ends in an ellipsis. A
+template that names a parameter or field the operation does not declare, or
+calls a function or template wrongly, stops the config from loading. The
+template reads a record of those names, not a map, so `index`, `len` and
+`range` do not apply to it. A shown field that the body lacks renders as empty.
 
 Some requests name what they act on only by an id, such as a GraphQL node id or
-a Slack channel id. An API's `lookups` turn such an id into a name: a template
-calls `{{lookup "repository" .input.repositoryId}}`, and the proxy sends the
-lookup's request upstream with the API's secret before it asks you. The text
-that its `format` template makes of the JSON answer is what the call returns:
+a Slack channel id. An API's `lookups` turn such an id into a name. A template
+calls `{{lookup "channel" .channel}}`, and the proxy sends the lookup's request
+upstream with the API's secret before a rule or you decide. The lookup's
+`format` template renders the JSON answer, and that text is what `lookup`
+returns to the template. Added to the Slack API of
+[presets/slack.yaml](presets/slack.yaml), this lookup names a channel:
 
 ```yaml
       lookups:
-        repository:
-          params: [id]                     # what a call passes, in order
-          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on Repository { nameWithOwner } } }"}
-          format: "{{.data.node.nameWithOwner}}"
-        channel:                           # a plain request: method, path, query
-          params: [channel]
-          request: {method: GET, path: /api/conversations.info, query: [channel]}
+        channel:
+          params: [channel]                # what a call passes, in order
+          request: {method: POST, path: /api/conversations.info, query: [channel]}
           format: "#{{.channel.name}}"
 ```
 
-A parameter's value goes into the request only as a whole path segment, a query
-value or a GraphQL variable, so a client cannot turn a lookup into another
-request. The request must run one of the API's operations, and goes to the
-lookup's `host`, which may be left out when the API has one. A lookup that
-fails, takes over 2 seconds or whose format fails returns its
-arguments, so the approval shows the id. Answers are kept for 10 minutes, and
-each lookup is in the request log. Rules never match a target, so a lookup
-changes only what the approval says. A rule can match the operation
-and its parameters, naming the operation as `<api>.<operation>`
-([TRUST-RULES.md](TRUST-RULES.md)). For example, these rules let fetches through
-and ask about comments outside your own repositories:
+A GraphQL lookup gives `graphql` in place of the method and query, as the
+`repository` lookup of [presets/github.yaml](presets/github.yaml) does. A
+parameter's value goes into the request only as a whole path segment, a query
+value or a GraphQL variable. The request must run one of the API's operations.
+The `host` may be left out when the API has only one host. A lookup returns its
+arguments, so that the approval shows the id, when it fails, takes over 2
+seconds, or its format fails. Answers are kept for 10 minutes. Each lookup that
+the proxy sends is in the audit log. Rules never match a target, so a lookup
+changes only what the approval says.
+[ADR 0021](adr/0021-a-request-is-subject-action-target-description.md) gives
+the reasons.
+
+A rule can match the operation and its parameters, naming the operation as
+`<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)). For example, these
+rules let fetches through and ask about comments outside your own
+repositories:
 
 ```yaml
 serve:

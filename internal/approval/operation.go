@@ -106,16 +106,6 @@ func (ps Params) String() string {
 	return strings.Join(words, " ")
 }
 
-// Returns the values joined by slashes, such as alice/x/42. A parameter with
-// several values joins them by commas.
-func (ps Params) Path() string {
-	words := make([]string, len(ps))
-	for i, p := range ps {
-		words[i] = p.joinedValues()
-	}
-	return strings.Join(words, "/")
-}
-
 // Alternative globs: a value matches them when it matches at least one.
 // Config spells one glob as a scalar and several as a list (ADR 0019).
 type Globs []Glob

@@ -64,13 +64,13 @@ func TestGraphQLRunsOperations(t *testing.T) {
 	invs, err := post(`mutation { addComment(input: {body: "hi"}) { id } }`)
 	require.NoError(t, err)
 	require.Len(t, invs, 1)
-	assert.Equal(t, approval.OperationName("issues.addComment"), invs[0].op.Name)
+	assert.Equal(t, OperationName("issues.addComment"), invs[0].op.Name)
 	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, invs[0].shown)
 
 	invs, err = post(`{ viewer { login } repo { id } }`)
 	require.NoError(t, err)
 	require.Len(t, invs, 2, "one per root field")
-	assert.Equal(t, approval.OperationName("read"), invs[1].op.Name)
+	assert.Equal(t, OperationName("read"), invs[1].op.Name)
 
 	_, err = post(`mutation { deleteRepository(id: 1) }`)
 	var none noOperationError

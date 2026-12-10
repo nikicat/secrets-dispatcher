@@ -35,11 +35,19 @@ func (p *Proxy) loadAPIs(ctx context.Context, cfgs []APIConfig) (apis, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: the proxy's CA: %w", cfg.Name, err)
 		}
-		protocols, err := protocolsOf(cfg.Operations)
+		ops, err := cfg.operationsWithDefaults()
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", cfg.Name, err)
 		}
-		apis = append(apis, API{APIConfig: cfg, CA: ca, protocols: protocols})
+		protocols, err := protocolsOf(ops)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", cfg.Name, err)
+		}
+		lookups, err := cfg.resolveLookups()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", cfg.Name, err)
+		}
+		apis = append(apis, API{APIConfig: cfg, CA: ca, protocols: protocols, lookups: lookups})
 	}
 	return apis, nil
 }

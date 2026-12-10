@@ -10,7 +10,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
-	"github.com/nikicat/secrets-dispatcher/internal/expiryset"
+	"github.com/nikicat/secrets-dispatcher/internal/expiring"
 	"github.com/nikicat/secrets-dispatcher/internal/randhex"
 )
 
@@ -29,19 +29,15 @@ type jti string
 type Auth struct {
 	token config.AuthToken
 
-	mu sync.Mutex
-	// sessions holds the set of live browser session IDs. Membership is the sole
-	// session check.
-	sessions map[sessionID]struct{}
+	// The live browser session IDs, each stored with an empty value. Membership
+	// is the sole session check.
+	sessions sync.Map
 	// The login-token nonces already redeemed, each held until its token expires.
-	usedJTIs expiryset.Set[jti]
+	usedJTIs expiring.Set[jti]
 }
 
 func newAuth(token config.AuthToken) *Auth {
-	return &Auth{
-		token:    token,
-		sessions: make(map[sessionID]struct{}),
-	}
+	return &Auth{token: token}
 }
 
 // Returns the Auth for the master token in dir. Reuses the token that dir
@@ -140,9 +136,7 @@ func (a *Auth) ValidateSession(r *http.Request) bool {
 	if err != nil || cookie.Value == "" {
 		return false
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	_, ok := a.sessions[sessionID(cookie.Value)]
+	_, ok := a.sessions.Load(sessionID(cookie.Value))
 	return ok
 }
 
@@ -161,9 +155,7 @@ func (a *Auth) SetSessionCookie(w http.ResponseWriter) error {
 	}
 	id := sessionID(s)
 
-	a.mu.Lock()
-	a.sessions[id] = struct{}{}
-	a.mu.Unlock()
+	a.sessions.Store(id, struct{}{})
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
@@ -178,7 +170,5 @@ func (a *Auth) SetSessionCookie(w http.ResponseWriter) error {
 // Records the nonce id as redeemed until exp. Reports false when the nonce
 // was already redeemed or exp has passed (ADR 0006).
 func (a *Auth) consumeJTI(id jti, exp time.Time) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	return a.usedJTIs.Add(id, exp)
 }

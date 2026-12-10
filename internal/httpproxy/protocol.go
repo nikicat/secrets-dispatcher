@@ -139,12 +139,6 @@ type invocation struct {
 	shown  approval.ShownFields
 }
 
-// Returns the parameters that the operation's path names.
-func (inv invocation) pathParams() approval.Params {
-	names := inv.op.URL.Path.params()
-	return slices.DeleteFunc(slices.Clone(inv.params), func(p approval.Param) bool { return !slices.Contains(names, p.Name) })
-}
-
 // A wire protocol that some HTTP requests speak, such as git's. It knows its
 // HTTP requests by the path that the server dispatches on, not by the body
 // (ADR 0014).
@@ -251,7 +245,7 @@ func (r httpRequest) noOperation(what string, key protocolKey, value any) noOper
 }
 
 // The name of a drafted operation, which the user replaces.
-const draftName approval.OperationName = "TODO"
+const draftName OperationName = "TODO"
 
 // Returns the text as one of the valid values. Errors when it is none of them,
 // naming the valid values in sorted order.

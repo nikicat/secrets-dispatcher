@@ -1,6 +1,6 @@
 ---
 status: todo
-deps: [Tcd5sc, T5bh87, Tpqx7w, Tkmcna, T7crx0, Thkcrq, Twsdpb]
+deps: [Tcd5sc, T5bh87, Tpqx7w, Tkmcna, T7crx0, Thkcrq, Twsdpb, T3vgev, Tqzhxn]
 tags: [approval, notification]
 ---
 
@@ -42,4 +42,5 @@ The steps are filed as their own tasks:
 - T5bh87: payloads and operation templates.
 - Tpqx7w: the notification.
 - Tkmcna: the web card and the CLI.
-- T7crx0: GraphQL targets from node ids.
+- T7crx0: an API declares lookups that name a target.
+- T3vgev, Tqzhxn: Slack and Grafana targets through those lookups.

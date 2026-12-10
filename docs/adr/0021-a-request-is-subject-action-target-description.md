@@ -65,5 +65,7 @@ Each request type fills them as follows:
   `target` in the presets and in configs.
 - A notification is titled by its action. Its first line is the subject and
   the target.
-- A GraphQL mutation names what it acts on only by a node id. Its target needs
-  a lookup before the approval (task T7crx0), or it shows the id.
+- A GraphQL mutation names what it acts on only by a node id, and Slack and
+  Grafana requests by a channel id or a uid. An API declares lookups that its
+  templates call to turn such an id into a name before the approval; a failed
+  lookup shows the id (docs/REMOTE-PROXY.md).

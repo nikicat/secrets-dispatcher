@@ -2,10 +2,12 @@ package httpproxy
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -13,16 +15,36 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
+// The name that an API gives one of its operations, such as issues.comment.
+type OperationName string
+
+// Errors when the text is not a valid approval.OperationName.
+func (n *OperationName) UnmarshalText(text []byte) error {
+	var full approval.OperationName
+	if err := full.UnmarshalText(text); err != nil {
+		return err
+	}
+	*n = OperationName(full)
+	return nil
+}
+
+// Returns the name that rules match, such as github.issues.comment (ADR 0020).
+func (n OperationName) in(api approval.HTTPAPIName) approval.OperationName {
+	return approval.OperationName(string(api) + "." + string(n))
+}
+
 // An action of an API, such as issues.comment. A proxied request reaches the
 // approver only as one of its API's operations (ADR 0019).
 type Operation struct {
-	Name approval.OperationName
+	Name OperationName
 	URL  urlPattern
 	// The body fields that the operation's approval shows.
 	Show []approval.FieldPath
 	// The templates that render to the approval's action, target and description
 	// (ADR 0021).
 	Action, Target, Description textTemplate
+	// What the approval shows where those templates make no text.
+	defaults textDefaults
 	// The key of the request that names the operation's protocol, such as git,
 	// and its value, such as push, which the protocol reads.
 	protocol protocolKey
@@ -56,12 +78,12 @@ const (
 // An operation as the config spells it. Its request has a host, a path, and
 // one protocol key. R is yaml.Node when read and any when written.
 type operationWire[R any] struct {
-	Name        approval.OperationName `yaml:"name"`
-	Request     map[string]R           `yaml:"request"`
-	Show        []approval.FieldPath   `yaml:"show,omitempty"`
-	Action      textTemplate           `yaml:"action,omitempty"`
-	Target      textTemplate           `yaml:"target,omitempty"`
-	Description textTemplate           `yaml:"description,omitempty"`
+	Name        OperationName        `yaml:"name"`
+	Request     map[string]R         `yaml:"request"`
+	Show        []approval.FieldPath `yaml:"show,omitempty"`
+	Action      textTemplate         `yaml:"action,omitempty"`
+	Target      textTemplate         `yaml:"target,omitempty"`
+	Description textTemplate         `yaml:"description,omitempty"`
 }
 
 func (o Operation) MarshalYAML() (any, error) {
@@ -156,4 +178,65 @@ func (o Operation) shown(body json.RawMessage) approval.ShownFields {
 		}
 	}
 	return shown
+}
+
+// Errors when a template calls a lookup that the API does not declare, or
+// passes it another number of arguments than its params.
+func (o Operation) checkLookups(lookups map[LookupName]LookupConfig) error {
+	var errs []error
+	for _, t := range []textTemplate{o.Action, o.Target, o.Description} {
+		calls, err := t.lookupCalls()
+		errs = append(errs, err)
+		for _, c := range calls {
+			l, ok := lookups[c.name]
+			switch {
+			case !ok:
+				errs = append(errs, fmt.Errorf("no lookup %q", c.name))
+			case c.args != len(l.Params):
+				errs = append(errs, fmt.Errorf("lookup %q takes %d arguments, and gets %d", c.name, len(l.Params), c.args))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// The default action, target and description of an operation's approval
+// (ADR 0021): its full name, its path parameters joined by slashes, and a line
+// per shown field.
+type textDefaults struct {
+	action, target, description textTemplate
+}
+
+// Returns the operation with the defaults of its approval's text, its action
+// being the given full name. Errors when a default does not parse.
+func (o Operation) withDefaults(name approval.OperationName) (Operation, error) {
+	var target, description []string
+	for _, p := range o.URL.Path.params() {
+		target = append(target, "{{index . "+indexKeys(string(p))+"}}")
+	}
+	for _, f := range o.Show {
+		v := "(index . " + indexKeys(string(f)) + ")"
+		description = append(description, "{{with "+v+"}}"+templateText(string(f))+": {{oneLine .}}\n{{end}}")
+	}
+	err := errors.Join(
+		o.defaults.action.UnmarshalText([]byte(templateText(string(name)))),
+		o.defaults.target.UnmarshalText([]byte(strings.Join(target, "/"))),
+		o.defaults.description.UnmarshalText([]byte(strings.Join(description, ""))),
+	)
+	return o, err
+}
+
+// Returns a dotted name's parts as quoted index keys, such as "input" "body",
+// since templateValues nests them.
+func indexKeys(dotted string) string {
+	var keys []string
+	for name := range strings.SplitSeq(dotted, ".") {
+		keys = append(keys, strconv.Quote(name))
+	}
+	return strings.Join(keys, " ")
+}
+
+// Returns a template that renders s as it is.
+func templateText(s string) string {
+	return "{{" + strconv.Quote(s) + "}}"
 }

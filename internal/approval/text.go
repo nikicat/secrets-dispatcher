@@ -94,15 +94,6 @@ func (d Description) IsZero() bool                     { return len(d.lines) == 
 func (d Description) MarshalText() ([]byte, error)     { return []byte(d.String()), nil }
 func (d *Description) UnmarshalText(text []byte) error { *d = DescriptionOf(string(text)); return nil }
 
-// Returns a line per field, labelled with the field's path.
-func (sf ShownFields) Description() Description {
-	var d Description
-	for _, f := range sf {
-		d.field(string(f.Path), f.Text())
-	}
-	return d
-}
-
 // Returns the label of the one object, or how many there are.
 func (s SecretObjects) targetName() TargetName {
 	if len(s) == 1 {

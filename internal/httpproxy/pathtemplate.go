@@ -24,6 +24,8 @@ type pathSegment interface {
 	match(m pathMatch) (pathMatch, bool)
 	// Returns the segment's parameter name, or false for a literal.
 	param() (approval.ParamName, bool)
+	// Returns the segment with its parameter's value in place.
+	fill(values map[approval.ParamName]string) string
 }
 
 // A path template's match so far.
@@ -52,12 +54,17 @@ func (l literalSegment) match(m pathMatch) (pathMatch, bool) {
 	return m, true
 }
 
-func (literalSegment) param() (approval.ParamName, bool) { return "", false }
+func (literalSegment) param() (approval.ParamName, bool)           { return "", false }
+func (l literalSegment) fill(map[approval.ParamName]string) string { return string(l) }
 
 type paramSegment approval.ParamName
 
 func (p paramSegment) match(m pathMatch) (pathMatch, bool) { return m.bind(approval.ParamName(p), 1) }
 func (p paramSegment) param() (approval.ParamName, bool)   { return approval.ParamName(p), true }
+
+func (p paramSegment) fill(values map[approval.ParamName]string) string {
+	return values[approval.ParamName(p)]
+}
 
 type restSegment approval.ParamName
 
@@ -69,6 +76,11 @@ func (r restSegment) match(m pathMatch) (pathMatch, bool) {
 }
 
 func (r restSegment) param() (approval.ParamName, bool) { return approval.ParamName(r), true }
+
+// Fills the rest as one segment, so a slash in the value stays inside it.
+func (r restSegment) fill(values map[approval.ParamName]string) string {
+	return values[approval.ParamName(r)]
+}
 
 // Returns the parts of a path between its slashes. Errors when the path does
 // not start with a slash.
@@ -120,14 +132,30 @@ func (p requestPath) String() string {
 // Returns the template that matches only the path. A segment that looks like a
 // {name} stays a literal.
 func literalPath(p requestPath) PathTemplate {
-	var text strings.Builder
 	var segments []pathSegment
 	for _, segment := range p {
-		text.WriteByte('/')
-		text.WriteString(url.PathEscape(segment))
 		segments = append(segments, literalSegment(segment))
 	}
-	return PathTemplate{text: text.String(), segments: segments}
+	return PathTemplate{text: p.escaped(), segments: segments}
+}
+
+// Returns the path with each parameter's value as one segment.
+func (t PathTemplate) fill(values map[approval.ParamName]string) requestPath {
+	p := make(requestPath, len(t.segments))
+	for i, segment := range t.segments {
+		p[i] = segment.fill(values)
+	}
+	return p
+}
+
+// Returns the path as a URL's path, each segment escaped.
+func (p requestPath) escaped() string {
+	var b strings.Builder
+	for _, segment := range p {
+		b.WriteByte('/')
+		b.WriteString(url.PathEscape(segment))
+	}
+	return b.String()
 }
 
 func (t PathTemplate) IsZero() bool                 { return t.text == "" }

@@ -154,12 +154,41 @@ operation, its parameters and the fields that the operation shows. Its action,
 target and description are the operation's `action`, `target` and `description`
 templates (ADR 0021). Without them, the action is the operation's name, the
 target its path parameters' values joined by slashes, and the description one
-line per shown field. A template may call `cut N s` to shorten a text s to N
-characters. A text it shortens ends in an ellipsis. A template that names a
+line per shown field. A template that makes only whitespace, or fails, shows
+the default too. A template may call `cut N s` to shorten a text s to N
+characters, and `oneLine s` to join its lines. A text `cut` shortens ends in an
+ellipsis. A template that names a
 parameter or field the operation does not declare, or calls a function or
 template wrongly, stops the config from loading. The template reads a record of
 those names, not a map, so `index`, `len` and `range` do not apply to it. A
-shown field that the body lacks renders as empty. A rule can match the operation
+shown field that the body lacks renders as empty.
+
+Some requests name what they act on only by an id, such as a GraphQL node id or
+a Slack channel id. An API's `lookups` turn such an id into a name: a template
+calls `{{lookup "repository" .input.repositoryId}}`, and the proxy sends the
+lookup's request upstream with the API's secret before it asks you. The text
+that its `format` template makes of the JSON answer is what the call returns:
+
+```yaml
+      lookups:
+        repository:
+          params: [id]                     # what a call passes, in order
+          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on Repository { nameWithOwner } } }"}
+          format: "{{.data.node.nameWithOwner}}"
+        channel:                           # a plain request: method, path, query
+          params: [channel]
+          request: {method: GET, path: /api/conversations.info, query: [channel]}
+          format: "#{{.channel.name}}"
+```
+
+A parameter's value goes into the request only as a whole path segment, a query
+value or a GraphQL variable, so a client cannot turn a lookup into another
+request. The request must run one of the API's operations, and goes to the
+lookup's `host`, which may be left out when the API has one. A lookup that
+fails, takes over 2 seconds or whose format fails returns its
+arguments, so the approval shows the id. Answers are kept for 10 minutes, and
+each lookup is in the request log. Rules never match a target, so a lookup
+changes only what the approval says. A rule can match the operation
 and its parameters, naming the operation as `<api>.<operation>`
 ([TRUST-RULES.md](TRUST-RULES.md)). For example, these rules let fetches through
 and ask about comments outside your own repositories:

@@ -163,6 +163,8 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.repos.getReleaseByTag", method: "GET", url: "https://api.github.com/repos/alice/app/releases/tags/lib/v1.0.0", auth: tokenAuth},
 		{op: "github.repos.getContent", method: "GET", url: "https://api.github.com/repos/alice/app/contents/app/package.json", auth: tokenAuth},
 		{op: "github.git.getRef", method: "GET", url: "https://api.github.com/repos/alice/app/git/ref/heads/main", auth: tokenAuth},
+		{op: "github.git.listRefs", method: "GET", url: "https://api.github.com/repos/alice/app/git/refs/tags/v1.0.0", auth: tokenAuth},
+		{op: "github.repos.listDeploymentStatuses", method: "GET", url: "https://api.github.com/repos/alice/app/deployments/3/statuses", auth: tokenAuth},
 		{op: "github.actions.downloadJobLogsForWorkflowRun", method: "GET", url: "https://api.github.com/repos/alice/app/actions/jobs/9/logs", auth: tokenAuth},
 		{op: "github.search.issuesAndPullRequests", method: "GET", url: "https://api.github.com/search/issues?q=bug", auth: tokenAuth},
 		{op: "github.graphql.query", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `{ viewer { login } }`), contentType: jsonType, auth: tokenAuth},
@@ -205,7 +207,7 @@ func presetReads(t *testing.T, name string) []string {
 		if inReads {
 			var op Operation
 			require.NoError(t, n.Decode(&op))
-			reads = append(reads, string(api.operation(op.Name)))
+			reads = append(reads, string(op.Name.in(api.Name)))
 		}
 	}
 	require.NotEmpty(t, reads)

@@ -18,6 +18,13 @@ func TestOneLine(t *testing.T) {
 	assert.Equal(t, "a b c", OneLine(" a\n\tb  c\n"))
 }
 
+func TestJoinNonEmpty(t *testing.T) {
+	parts := []string{"a", "", "b"}
+	assert.Equal(t, "a · b", JoinNonEmpty(" · ", parts...))
+	assert.Equal(t, []string{"a", "", "b"}, parts)
+	assert.Empty(t, JoinNonEmpty("\n", "", ""))
+}
+
 func TestOf(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, Of([]name{"a", "b"}))
 	assert.Empty(t, Of[name](nil))

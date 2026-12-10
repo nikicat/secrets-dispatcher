@@ -2,10 +2,9 @@ package notification
 
 import (
 	"log/slog"
-	"slices"
-	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
 // Shows proxy.UpstreamNotifier's notifications on the desktop.
@@ -60,9 +59,5 @@ func formatSlowUpstreamBody(req approval.RequestInfo) string {
 	if req.Payload != nil {
 		target = escapeMarkup(req.Payload.Target().String())
 	}
-	lines := []string{
-		target,
-		formatProcessChain(req.SenderInfo.ProcessChain, false),
-	}
-	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n")
+	return strs.JoinNonEmpty("\n", target, formatProcessChain(req.SenderInfo.ProcessChain, false))
 }

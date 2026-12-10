@@ -2,11 +2,11 @@ package notification
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
 // Escapes &, < and >, the characters special in a notification body, and
@@ -47,8 +47,8 @@ func (h *Handler) subject(s approval.SenderInfo) string {
 // Returns the request's notification body: the subject and the target in bold,
 // then the description, each escaped (ADR 0007, ADR 0021).
 func (h *Handler) formatBody(req *approval.Request) string {
-	head := []string{h.subject(req.SenderInfo), escapeMarkup(req.Payload.Target().String())}
-	body := "<b>" + strings.Join(slices.DeleteFunc(head, func(s string) bool { return s == "" }), " · ") + "</b>"
+	head := strs.JoinNonEmpty(" · ", h.subject(req.SenderInfo), escapeMarkup(req.Payload.Target().String()))
+	body := "<b>" + head + "</b>"
 	if description := req.Payload.Description(); !description.IsZero() {
 		body += "\n" + escapeMarkup(description.String())
 	}

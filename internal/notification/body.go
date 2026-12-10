@@ -44,8 +44,8 @@ func (h *Handler) subject(s approval.SenderInfo) string {
 	return client
 }
 
-// Returns the request's notification body: the subject and the target in bold,
-// then the description, each escaped (ADR 0007, ADR 0021).
+// Returns the request's notification body in markup, laid out as ADR 0021 says.
+// Every value in it is escaped (ADR 0007).
 func (h *Handler) formatBody(req *approval.Request) string {
 	head := strs.JoinNonEmpty(" · ", h.subject(req.SenderInfo), escapeMarkup(req.Payload.Target().String()))
 	body := "<b>" + head + "</b>"

@@ -15,7 +15,6 @@ type ExitStatus int
 
 // Exit statuses the thin client sets itself.
 const (
-	exitOK          ExitStatus = 0
 	exitRefused     ExitStatus = 1
 	exitSystemError ExitStatus = 2
 )

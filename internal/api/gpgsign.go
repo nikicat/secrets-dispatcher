@@ -1,12 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
-	"os/exec"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
@@ -17,38 +14,7 @@ type GPGRunner interface {
 	Sign(keyID approval.GPGKeyID, obj approval.SignedObject) gpgsign.Result
 }
 
-// Runs the first gpg in PATH that is not this binary.
-type defaultGPGRunner struct{}
-
-var _ GPGRunner = (*defaultGPGRunner)(nil)
-
-// Runs gpg with the flags that ADR 0008 records.
-func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObject) gpgsign.Result {
-	gpgPath, err := gpgsign.FindRealGPG()
-	if err != nil {
-		return gpgsign.NotRun{Reason: gpgsign.NotFound, Err: err}
-	}
-	cmd := exec.Command(gpgPath, "--status-fd=2", "-bsau", string(keyID))
-	cmd.Stdin = bytes.NewReader(obj)
-	// The signature and the status lines go to separate buffers, since status
-	// lines mixed into stdout would corrupt the signature.
-	var sigBuf, statusBuf bytes.Buffer
-	cmd.Stdout = &sigBuf
-	cmd.Stderr = &statusBuf
-	err = cmd.Run()
-	res := gpgsign.Ran{Status: statusBuf.Bytes()}
-	if err != nil {
-		exitErr, ok := errors.AsType[*exec.ExitError](err)
-		if !ok {
-			return gpgsign.NotRun{Reason: gpgsign.NotStarted, Err: err}
-		}
-		res.ExitCode = exitErr.ExitCode()
-	}
-	if res.Succeeded() {
-		res.Signature = sigBuf.Bytes()
-	}
-	return res
-}
+var _ GPGRunner = gpgsign.RealGPG{}
 
 // Signs git's objects that the Manager approves (ADR 0008).
 type GPGSigner struct {
@@ -59,7 +25,7 @@ type GPGSigner struct {
 
 // Returns a signer that runs the system's gpg.
 func NewGPGSigner(manager *approval.Manager, slowCalls proxy.SlowCallNotifier) *GPGSigner {
-	return &GPGSigner{manager: manager, gpg: &defaultGPGRunner{}, slowCalls: slowCalls}
+	return &GPGSigner{manager: manager, gpg: gpgsign.RealGPG{}, slowCalls: slowCalls}
 }
 
 // Returns how the request ended, with gpg's result when it was approved,

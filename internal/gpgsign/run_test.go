@@ -83,7 +83,7 @@ func TestRunDelegatesVerificationToRealGPG(t *testing.T) {
 
 	isolate := func(t *testing.T, gpgDir string) {
 		t.Helper()
-		// Prepend the fake gpg so FindRealGPG picks it up first (but keep the
+		// Prepend the fake gpg so findRealGPG picks it up first (but keep the
 		// real PATH so the fake's shell can still find cat/sh). The config,
 		// cookie and socket point at nonexistent paths, so if Run ever took the
 		// signing path instead of delegating it would fail loudly, not pass by
@@ -99,7 +99,7 @@ func TestRunDelegatesVerificationToRealGPG(t *testing.T) {
 		isolate(t, dir)
 
 		exit := Run(verifyArgs, strings.NewReader(payload))
-		require.Equal(t, exitOK, exit)
+		require.Equal(t, ExitStatus(0), exit)
 
 		got, err := os.ReadFile(capture)
 		require.NoError(t, err, "real gpg was never called — Run did not delegate verification")
@@ -145,7 +145,7 @@ func TestSignOutcomeReport(t *testing.T) {
 		outcome SignOutcome
 		want    ExitStatus
 	}{
-		{"approved", SignOutcome{signed{Ran{Signature: []byte("SIG")}}}, exitOK},
+		{"approved", SignOutcome{signed{Ran{Signature: []byte("SIG")}}}, 0},
 		{"approved, gpg failed", SignOutcome{signed{Ran{ExitCode: 3}}}, 3},
 		{"denied", SignOutcome{unsigned{approval.ResolutionDenied}}, exitRefused},
 		{"cancelled", SignOutcome{unsigned{approval.ResolutionCancelled}}, exitRefused},

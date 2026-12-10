@@ -17,6 +17,9 @@ type Result interface {
 	forGit(stdout, stderr io.Writer) ExitStatus
 	// Returns the result in a SignOutcome's wire form.
 	json() resultJSON
+	// Returns the result with gpg's buffered output. A Ran keeps the signature
+	// only when it succeeded.
+	withOutput(signature, status []byte) Result
 	slog.LogValuer
 }
 
@@ -47,9 +50,17 @@ func (r Ran) json() resultJSON {
 	return resultJSON{Signature: r.Signature, Status: r.Status, ExitCode: &r.ExitCode}
 }
 
+func (r Ran) withOutput(signature, status []byte) Result {
+	r.Status = status
+	if r.Succeeded() {
+		r.Signature = signature
+	}
+	return r
+}
+
 func (r Ran) LogValue() slog.Value { return slog.IntValue(r.ExitCode) }
 
-// Why the daemon could not run gpg.
+// Why gpg could not run.
 type NotRunReason string
 
 const (
@@ -57,17 +68,16 @@ const (
 	NotStarted NotRunReason = "not_started"
 )
 
-// The daemon could not run gpg.
 type NotRun struct {
 	Reason NotRunReason
-	// What went wrong, for the daemon's log.
+	// The cause. It stays in the process that tried to run gpg.
 	Err error
 }
 
 func (NotRun) Succeeded() bool { return false }
 
 func (r NotRun) forGit(_, stderr io.Writer) ExitStatus {
-	fmt.Fprintf(stderr, stderrPrefix+"the daemon could not run gpg: %s\n", r.Reason)
+	fmt.Fprintf(stderr, stderrPrefix+"could not run gpg: %s\n", r.Reason)
 	return exitSystemError
 }
 
@@ -76,6 +86,8 @@ func (r NotRun) json() resultJSON {
 	code := int(exitSystemError)
 	return resultJSON{NotRun: r.Reason, ExitCode: &code}
 }
+
+func (r NotRun) withOutput(_, _ []byte) Result { return r }
 
 func (r NotRun) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("not_run", string(r.Reason)), slog.Any("error", r.Err))

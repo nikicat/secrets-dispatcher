@@ -29,11 +29,11 @@ type signOutcome interface {
 	report() ExitStatus
 	json() signOutcomeJSON
 	resolution() approval.Resolution
-	gpgResult() approval.GPGResult
+	gpgResult() Result
 }
 
 // The request was approved, and the daemon ran gpg for it, or tried to.
-type signed struct{ gpg approval.GPGResult }
+type signed struct{ gpg Result }
 
 // The request ended without approval, or was not a gpg_sign request.
 type unsigned struct{ result approval.Resolution }
@@ -47,12 +47,12 @@ var (
 // request was signed.
 type signOutcomeJSON struct {
 	Result approval.Resolution `json:"result,omitempty"`
-	approval.GPGResultJSON
+	ResultJSON
 }
 
 // Returns the outcome of an approved request that the daemon signed with the
 // given gpg result.
-func Signed(gpg approval.GPGResult) SignOutcome { return SignOutcome{signed{gpg}} }
+func Signed(gpg Result) SignOutcome { return SignOutcome{signed{gpg}} }
 
 // Returns the outcome of a request that ended as res says, unsigned.
 func Unsigned(res approval.Resolution) SignOutcome { return SignOutcome{unsigned{res}} }
@@ -62,12 +62,12 @@ func (o SignOutcome) Result() approval.Resolution { return o.v.resolution() }
 
 // Returns what the daemon got from gpg for a signed request, and nil for any
 // other.
-func (o SignOutcome) GPG() approval.GPGResult { return o.v.gpgResult() }
+func (o SignOutcome) GPG() Result { return o.v.gpgResult() }
 
 func (signed) resolution() approval.Resolution     { return approval.ResolutionApproved }
-func (s signed) gpgResult() approval.GPGResult     { return s.gpg }
+func (s signed) gpgResult() Result                 { return s.gpg }
 func (u unsigned) resolution() approval.Resolution { return u.result }
-func (unsigned) gpgResult() approval.GPGResult     { return nil }
+func (unsigned) gpgResult() Result                 { return nil }
 
 func (o SignOutcome) MarshalJSON() ([]byte, error) { return json.Marshal(o.v.json()) }
 
@@ -78,7 +78,7 @@ func (o *SignOutcome) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
 	}
-	gpg, ok := w.GPGResultJSON.Result()
+	gpg, ok := w.ResultJSON.Result()
 	switch {
 	case ok && !w.Result.Approves():
 		return fmt.Errorf("gpg output for a request that ended %s", w.Result)

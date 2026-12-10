@@ -15,8 +15,8 @@ import (
 
 type GPGRunner interface {
 	// Returns what gpg produced when it signed the object with the given key,
-	// or why it could not run. A gpg that runs and fails is a GPGRan.
-	Sign(keyID approval.GPGKeyID, obj approval.SignedObject) approval.GPGResult
+	// or why it could not run. A gpg that runs and fails is a gpgsign.Ran.
+	Sign(keyID approval.GPGKeyID, obj approval.SignedObject) gpgsign.Result
 }
 
 // Runs the first gpg in PATH that is not this binary.
@@ -25,10 +25,10 @@ type defaultGPGRunner struct{}
 var _ GPGRunner = (*defaultGPGRunner)(nil)
 
 // Runs gpg with the flags that ADR 0008 records.
-func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObject) approval.GPGResult {
+func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObject) gpgsign.Result {
 	gpgPath, err := gpgsign.FindRealGPG()
 	if err != nil {
-		return approval.GPGNotRun{Reason: approval.GPGNotFound, Err: err}
+		return gpgsign.NotRun{Reason: gpgsign.NotFound, Err: err}
 	}
 	cmd := exec.Command(gpgPath, "--status-fd=2", "-bsau", string(keyID))
 	cmd.Stdin = bytes.NewReader(obj)
@@ -38,11 +38,11 @@ func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObje
 	cmd.Stdout = &sigBuf
 	cmd.Stderr = &statusBuf
 	err = cmd.Run()
-	res := approval.GPGRan{Status: statusBuf.Bytes()}
+	res := gpgsign.Ran{Status: statusBuf.Bytes()}
 	if err != nil {
 		exitErr, ok := errors.AsType[*exec.ExitError](err)
 		if !ok {
-			return approval.GPGNotRun{Reason: approval.GPGNotStarted, Err: err}
+			return gpgsign.NotRun{Reason: gpgsign.NotStarted, Err: err}
 		}
 		res.ExitCode = exitErr.ExitCode()
 	}
@@ -73,7 +73,7 @@ func (s *GPGSigner) sign(ctx context.Context, req approval.GPGSignRequest) gpgsi
 	if !res.Approves() {
 		return gpgsign.Unsigned(res)
 	}
-	gpg := s.slowCalls.Run(proxy.CallFor(entry), func() approval.GPGResult {
+	gpg := s.slowCalls.Run(proxy.CallFor(entry), func() gpgsign.Result {
 		return s.gpg.Sign(req.Sign.KeyID, req.Sign.SignedObject())
 	})
 	if gpg.Succeeded() {

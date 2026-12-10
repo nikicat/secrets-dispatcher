@@ -420,7 +420,9 @@ test.describe("GPG Sign Corner Cases", () => {
 test.describe("GPG Sign Approval Flow", () => {
   test("deny removes request from UI and adds to history", async ({ page }) => {
     await backend.authenticate(page);
-    await backend.createGPGSignRequest({ commit_msg: "feat: to be denied" });
+    const reqId = await backend.createGPGSignRequest({
+      commit_msg: "feat: to be denied",
+    });
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
@@ -435,9 +437,7 @@ test.describe("GPG Sign Approval Flow", () => {
     await expect(page.getByText("No pending requests")).toBeVisible();
 
     // History should contain the denied entry.
-    const historyEntry = page.locator(".history-entry", {
-      hasText: "Sign commit",
-    });
+    const historyEntry = historyRow(page, reqId);
     await expect(historyEntry).toBeVisible();
     await expect(historyEntry.locator(".history-resolution")).toHaveText(
       "denied",

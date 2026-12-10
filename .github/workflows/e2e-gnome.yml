@@ -36,8 +36,7 @@ jobs:
 
       - name: Install gnome-keyring stack
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
+          .github/actions/e2e-vm-setup/apt-install.sh \
             dbus dbus-daemon dbus-bin gnome-keyring libsecret-tools
 
       - run: make test-e2e-gnome

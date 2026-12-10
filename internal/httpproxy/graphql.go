@@ -29,14 +29,14 @@ type graphQLProtocol struct {
 type graphQLSpec map[graphQLOperationType]approval.Glob
 
 type graphQLOperation struct {
-	Operation
+	servedOperation
 	opType graphQLOperationType
 	field  approval.Glob
 }
 
 // Errors when the operation's graphql value does not map one operation type to
 // a glob.
-func (p *graphQLProtocol) add(o Operation) error {
+func (p *graphQLProtocol) add(o servedOperation) error {
 	var spec graphQLSpec
 	if err := o.pattern.Decode(&spec); err != nil {
 		return err
@@ -66,7 +66,7 @@ func (p *graphQLProtocol) invocations(r httpRequest) ([]invocation, bool, error)
 		if !ok {
 			return nil, true, r.noOperation("GraphQL "+f.String(), graphQLKey, graphQLSpec{f.opType: approval.MustGlob(string(f.field))})
 		}
-		invs[i] = invocation{o.Operation, params, o.shown(f.args)}
+		invs[i] = invocation{o.servedOperation, params, o.shown(f.args)}
 	}
 	return invs, true, nil
 }

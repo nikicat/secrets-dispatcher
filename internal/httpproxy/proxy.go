@@ -129,18 +129,17 @@ func (c APIConfig) Validate() error {
 }
 
 type resolvedAPI struct {
-	operations []Operation
-	protocols  protocolSet
-	lookups    map[LookupName]lookup
+	protocols protocolSet
+	lookups   map[LookupName]lookup
 }
 
 // Returns the API resolved. Errors when an operation's default does not parse,
 // or as protocolsOf and resolveLookups do.
 func (c APIConfig) resolve() (resolvedAPI, error) {
-	ops := make([]Operation, len(c.Operations))
+	ops := make([]servedOperation, len(c.Operations))
 	for i, o := range c.Operations {
 		var err error
-		if ops[i], err = o.withDefaults(o.Name.in(c.Name)); err != nil {
+		if ops[i], err = o.withDefaults(c.Name); err != nil {
 			return resolvedAPI{}, fmt.Errorf("%s: %w", o.Name, err)
 		}
 	}
@@ -152,7 +151,7 @@ func (c APIConfig) resolve() (resolvedAPI, error) {
 	if err != nil {
 		return resolvedAPI{}, err
 	}
-	return resolvedAPI{ops, protocols, lookups}, nil
+	return resolvedAPI{protocols, lookups}, nil
 }
 
 // Returns the API's host that the pattern names, or its only host for the
@@ -494,9 +493,9 @@ func (r refusal) response(req *http.Request) *http.Response {
 }
 
 // Returns one approval payload for each operation that the HTTP request runs
-// (ADR 0019), its templates' lookups sent to l. Errors as the API's
-// protocols do when the body does not decode, or when the HTTP request runs
-// something that is none of the API's operations.
+// (ADR 0019). The operations' templates send their lookup calls to l. Errors
+// as the API's protocols do when the body does not decode, or when the HTTP
+// request runs something that is none of the API's operations.
 func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload, error) {
 	invs, err := a.protocols.invocations(r)
 	if err != nil {
@@ -504,33 +503,32 @@ func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload
 	}
 	payloads := make([]approval.HTTPRequestPayload, len(invs))
 	for i, inv := range invs {
-		payloads[i] = inv.payload(r, inv.op.Name.in(a.Name), l)
+		payloads[i] = inv.payload(r, l)
 	}
 	return payloads, nil
 }
 
-// Returns the approval payload of the invocation, which runs the operation
-// named op. An action, target or description that its template leaves empty,
-// or that has no template, takes its default (ADR 0021).
-func (inv invocation) payload(r httpRequest, op approval.OperationName, l lookuper) approval.HTTPRequestPayload {
+// Returns the approval payload of the invocation (ADR 0021).
+func (inv invocation) payload(r httpRequest, l lookuper) approval.HTTPRequestPayload {
 	p := r.payload()
-	p.Op = op
+	p.Op = inv.op.fullName
 	p.Parameters = inv.params
 	p.Shown = inv.shown
 	d := inv.op.defaults
-	p.Act = approval.NewAction(inv.render(l, inv.op.Action, d.action))
-	p.Tgt = approval.NewTargetName(inv.render(l, inv.op.Target, d.target))
-	p.Desc = approval.DescriptionOf(inv.render(l, inv.op.Description, d.description))
+	p.Act = approval.NewAction(inv.render(l, inv.op.Action, d.Action))
+	p.Tgt = approval.NewTargetName(inv.render(l, inv.op.Target, d.Target))
+	p.Desc = approval.DescriptionOf(inv.render(l, inv.op.Description, d.Description))
 	return p
 }
 
-// Returns the text that the operation's template makes of the invocation, or
-// the default's when it makes only whitespace or fails, which it logs.
+// Returns the text that t makes of the invocation. When t fails or makes only
+// whitespace, returns the text of fallback instead (ADR 0021). A failure is
+// logged.
 func (inv invocation) render(l lookuper, t, fallback textTemplate) string {
 	values := inv.templateValues()
 	text, err := t.render(values, l)
 	if err != nil {
-		slog.Warn("an operation's template failed; the approval shows the default text", "operation", inv.op.Name, "error", err)
+		slog.Warn("an operation's template failed; the approval shows the default text", "operation", inv.op.fullName, "error", err)
 	}
 	if err != nil || strings.TrimSpace(text) == "" {
 		text, _ = fallback.render(values, l) // a default reads only declared names

@@ -134,7 +134,7 @@ func firstOperation[O urlMatcher](ops []O, r httpRequest, filter func(O) bool) (
 // An operation run with parameter values, such as issues.comment with
 // owner=alice, and the fields that its approval shows.
 type invocation struct {
-	op     Operation
+	op     servedOperation
 	params approval.Params
 	shown  approval.ShownFields
 }
@@ -145,7 +145,7 @@ type invocation struct {
 type protocol interface {
 	// Errors when the operation's protocol value is not one that the protocol
 	// reads.
-	add(o Operation) error
+	add(o servedOperation) error
 	// Returns what the HTTP request runs, or false when the HTTP request does
 	// not speak the protocol. Errors with noOperationError when it runs none of
 	// the protocol's operations, and otherwise when its body does not decode
@@ -173,7 +173,7 @@ type protocolSet struct {
 }
 
 // Errors when an operation names no protocol key, or as protocol.add does.
-func protocolsOf(ops []Operation) (protocolSet, error) {
+func protocolsOf(ops []servedOperation) (protocolSet, error) {
 	s := protocolSet{byKey: map[protocolKey]protocol{}, plain: &plainProtocol{}}
 	for key, newProtocol := range protocols {
 		s.byKey[key] = newProtocol()
@@ -186,7 +186,7 @@ func protocolsOf(ops []Operation) (protocolSet, error) {
 	return s, nil
 }
 
-func (s protocolSet) add(o Operation) error {
+func (s protocolSet) add(o servedOperation) error {
 	if o.protocol == plainKey {
 		return s.plain.add(o)
 	}

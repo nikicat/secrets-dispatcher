@@ -26,9 +26,9 @@ func mustOperations(text string) []Operation {
 // Returns what an HTTP request runs among the operations, as the proxy finds
 // it.
 func run(t *testing.T, ops []Operation, method, target, contentType, body string) ([]invocation, error) {
-	set, err := protocolsOf(ops)
+	resolved, err := APIConfig{Name: "github", Operations: ops}.resolve()
 	require.NoError(t, err)
-	return set.invocations(testRequest(t, method, target, contentType, body))
+	return resolved.protocols.invocations(testRequest(t, method, target, contentType, body))
 }
 
 // Returns the HTTP request as forward builds it.
@@ -176,11 +176,8 @@ func TestOperationShowsBodyFields(t *testing.T) {
 	assert.Empty(t, op.shown(nil))
 }
 
-// The templates read the path parameters and the shown fields. A missing field
-// reads as empty. The action and the target are one line each. An action that
-// renders only whitespace falls back to the operation's name, and a missing
-// target template to the path parameters. Without templates, the description
-// is a line per shown field that the body has.
+// An approval's text comes from the operation's templates, or from the
+// defaults where they make none (ADR 0021).
 func TestOperationRender(t *testing.T) {
 	ops := mustOperations(`
 - name: pulls.update
@@ -197,21 +194,18 @@ func TestOperationRender(t *testing.T) {
   request: {method: DELETE, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
   show: [title, body, input.state]
 `)
-	resolved, err := APIConfig{Operations: ops}.resolve()
-	require.NoError(t, err)
-	ops = resolved.operations
 	type rendered struct{ action, target, description string }
 	for _, tc := range []struct {
 		method, body string
 		want         rendered
 	}{
 		{"PATCH", `{"body":"long body","input":{"state":"closed"}}`, rendered{"Edit PR", "alice/app#7", "State: closed\nlong…"}},
-		{"GET", "", rendered{".pulls.get", "alice/app/7", ""}},
-		{"DELETE", `{"title":"a\nb","input":{"state":"closed"}}`, rendered{".pulls.delete", "alice/app/7", "title: a b\ninput.state: closed"}},
+		{"GET", "", rendered{"github.pulls.get", "alice/app/7", ""}},
+		{"DELETE", `{"title":"a\nb","input":{"state":"closed"}}`, rendered{"github.pulls.delete", "alice/app/7", "title: a b\ninput.state: closed"}},
 	} {
 		invs, err := run(t, ops, tc.method, "https://api.github.com/repos/alice/app/pulls/7", "application/json", tc.body)
 		require.NoError(t, err)
-		p := invs[0].payload(httpRequest{}, invs[0].op.Name.in(""), noLookups{})
+		p := invs[0].payload(httpRequest{}, noLookups{})
 		assert.Equal(t, tc.want, rendered{p.Action().String(), p.Target().String(), p.Description().String()}, tc.method)
 	}
 }

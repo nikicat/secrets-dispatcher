@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 	"text/template/parse"
@@ -135,7 +136,7 @@ func argAt(cmd *parse.CommandNode, i int) parse.Node {
 type templateValues map[string]any
 
 func (d templateValues) set(name string, value string) {
-	names := strings.Split(name, ".")
+	names := nameParts(name)
 	m := d
 	for _, n := range names[:len(names)-1] {
 		next, ok := m[n].(templateValues)
@@ -146,6 +147,19 @@ func (d templateValues) set(name string, value string) {
 		m = next
 	}
 	m[names[len(names)-1]] = value
+}
+
+// Returns the names that a dotted name nests in templateValues.
+func nameParts(dotted string) []string { return strings.Split(dotted, ".") }
+
+// Returns a dotted name's parts as quoted index keys, such as "input" "body",
+// which read what set wrote.
+func indexKeys(dotted string) string {
+	keys := nameParts(dotted)
+	for i, k := range keys {
+		keys[i] = strconv.Quote(k)
+	}
+	return strings.Join(keys, " ")
 }
 
 // Returns the names that the operation's templates may read: its path's
@@ -164,7 +178,11 @@ func (o Operation) templateValues() templateValues {
 // Errors when a template reads a name that the operation does not declare.
 func (o Operation) checkText() error {
 	d := o.templateValues()
-	return errors.Join(o.Action.check("action", d), o.Target.check("target", d), o.Description.check("description", d))
+	var errs []error
+	for name, t := range o.templates() {
+		errs = append(errs, t.check(name, d))
+	}
+	return errors.Join(errs...)
 }
 
 // Returns the invocation's parameters and shown fields by the names that the

@@ -28,12 +28,12 @@ type gitProtocol struct {
 }
 
 type gitOperation struct {
-	Operation
+	servedOperation
 	service gitService
 }
 
 // Errors when the operation's git value names no git service.
-func (p *gitProtocol) add(o Operation) error {
+func (p *gitProtocol) add(o servedOperation) error {
 	var service gitService
 	if err := o.pattern.Decode(&service); err != nil {
 		return err
@@ -62,7 +62,7 @@ func (p *gitProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
 	if !ok {
 		return nil, true, r.noOperation("git "+string(service), gitKey, service)
 	}
-	return []invocation{{o.Operation, append(params, pushParams...), shown}}, true, nil
+	return []invocation{{o.servedOperation, append(params, pushParams...), shown}}, true, nil
 }
 
 // Returns the git service that the HTTP request runs, or false.

@@ -189,7 +189,6 @@ func TestGitHubPreset(t *testing.T) {
 func presetReads(t *testing.T, name string) []string {
 	t.Helper()
 	cfg, _ := loadPreset(t, name)
-	api := &API{APIConfig: cfg}
 	var preset struct {
 		Serve struct {
 			APIs []struct {
@@ -207,7 +206,7 @@ func presetReads(t *testing.T, name string) []string {
 		if inReads {
 			var op Operation
 			require.NoError(t, n.Decode(&op))
-			reads = append(reads, string(op.Name.in(api.Name)))
+			reads = append(reads, string(op.Name.in(cfg.Name)))
 		}
 	}
 	require.NotEmpty(t, reads)

@@ -16,13 +16,13 @@ type plainProtocol struct {
 }
 
 type plainOperation struct {
-	Operation
+	servedOperation
 	method approval.HTTPMethod
 }
 
 // Errors when the method is missing or does not decode, or when the operation
 // has no path. A null method decodes without calling UnmarshalText.
-func (p *plainProtocol) add(o Operation) error {
+func (p *plainProtocol) add(o servedOperation) error {
 	var method approval.HTTPMethod
 	if err := o.pattern.Decode(&method); err != nil {
 		return err
@@ -44,5 +44,5 @@ func (p *plainProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
 	if !ok {
 		return nil, true, r.noOperation(string(r.method), plainKey, r.method)
 	}
-	return []invocation{{o.Operation, params, o.shown(r.json())}}, true, nil
+	return []invocation{{o.servedOperation, params, o.shown(r.json())}}, true, nil
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"reflect"
 	"slices"
@@ -40,15 +41,35 @@ type Operation struct {
 	URL  urlPattern
 	// The body fields that the operation's approval shows.
 	Show []approval.FieldPath
-	// The templates that render to the approval's action, target and description
-	// (ADR 0021).
-	Action, Target, Description textTemplate
-	// What the approval shows where those templates make no text.
-	defaults textDefaults
+	approvalText
 	// The key of the request that names the operation's protocol, such as git,
 	// and its value, such as push, which the protocol reads.
 	protocol protocolKey
 	pattern  yaml.Node
+}
+
+// The templates that render to an approval's action, target and description
+// (ADR 0021).
+type approvalText struct {
+	Action      textTemplate `yaml:"action,omitempty"`
+	Target      textTemplate `yaml:"target,omitempty"`
+	Description textTemplate `yaml:"description,omitempty"`
+}
+
+// Yields each template with its yaml name.
+func (t approvalText) templates() iter.Seq2[string, textTemplate] {
+	return func(yield func(string, textTemplate) bool) {
+		_ = yield("action", t.Action) && yield("target", t.Target) && yield("description", t.Description)
+	}
+}
+
+// An operation as an API serves it.
+type servedOperation struct {
+	Operation
+	// Such as github.issues.comment (ADR 0020).
+	fullName approval.OperationName
+	// The text its approval shows where its templates make none (ADR 0021).
+	defaults approvalText
 }
 
 type urlPattern struct {
@@ -78,12 +99,10 @@ const (
 // An operation as the config spells it. Its request has a host, a path, and
 // one protocol key. R is yaml.Node when read and any when written.
 type operationWire[R any] struct {
-	Name        OperationName        `yaml:"name"`
-	Request     map[string]R         `yaml:"request"`
-	Show        []approval.FieldPath `yaml:"show,omitempty"`
-	Action      textTemplate         `yaml:"action,omitempty"`
-	Target      textTemplate         `yaml:"target,omitempty"`
-	Description textTemplate         `yaml:"description,omitempty"`
+	Name         OperationName        `yaml:"name"`
+	Request      map[string]R         `yaml:"request"`
+	Show         []approval.FieldPath `yaml:"show,omitempty"`
+	approvalText `yaml:",inline"`
 }
 
 func (o Operation) MarshalYAML() (any, error) {
@@ -94,7 +113,7 @@ func (o Operation) MarshalYAML() (any, error) {
 	if !o.URL.Path.IsZero() {
 		request[pathKey] = o.URL.Path
 	}
-	return operationWire[any]{o.Name, request, o.Show, o.Action, o.Target, o.Description}, nil
+	return operationWire[any]{o.Name, request, o.Show, o.approvalText}, nil
 }
 
 // Errors when the request names no protocol key or several, when the protocol
@@ -108,7 +127,7 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode(&w); err != nil {
 		return err
 	}
-	*o = Operation{Name: w.Name, Show: w.Show, Action: w.Action, Target: w.Target, Description: w.Description}
+	*o = Operation{Name: w.Name, Show: w.Show, approvalText: w.approvalText}
 	if n, ok := w.Request[hostKey]; ok {
 		if err := n.Decode(&o.URL.Host); err != nil {
 			return err
@@ -127,7 +146,7 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 	for key, value := range w.Request {
 		o.protocol, o.pattern = protocolKey(key), value
 	}
-	if _, err := protocolsOf([]Operation{*o}); err != nil {
+	if _, err := protocolsOf([]servedOperation{{Operation: *o}}); err != nil {
 		return err
 	}
 	if err := o.checkText(); err != nil {
@@ -187,7 +206,7 @@ func (o Operation) shown(body json.RawMessage) approval.ShownFields {
 // lookupCall.check does.
 func (o Operation) checkLookups(lookups map[LookupName]lookup) error {
 	var errs []error
-	for _, t := range []textTemplate{o.Action, o.Target, o.Description} {
+	for _, t := range o.templates() {
 		calls, err := t.lookupCalls()
 		errs = append(errs, err)
 		for _, c := range calls {
@@ -197,40 +216,37 @@ func (o Operation) checkLookups(lookups map[LookupName]lookup) error {
 	return errors.Join(errs...)
 }
 
-// The default action, target and description of an operation's approval
-// (ADR 0021): its full name, its path parameters joined by slashes, and a line
-// per shown field.
-type textDefaults struct {
-	action, target, description textTemplate
+// Returns the operation as the named API serves it. Its default action is its
+// full name. Errors when a default does not parse.
+func (o Operation) withDefaults(api approval.HTTPAPIName) (servedOperation, error) {
+	served := servedOperation{Operation: o, fullName: o.Name.in(api)}
+	d := &served.defaults
+	err := errors.Join(
+		d.Action.UnmarshalText([]byte(templateText(string(served.fullName)))),
+		d.Target.UnmarshalText([]byte(defaultTarget(o.URL.Path.params()))),
+		d.Description.UnmarshalText([]byte(defaultDescription(o.Show))),
+	)
+	return served, err
 }
 
-// Returns the operation with the defaults of its approval's text, its action
-// being the given full name. Errors when a default does not parse.
-func (o Operation) withDefaults(name approval.OperationName) (Operation, error) {
-	var target, description []string
-	for _, p := range o.URL.Path.params() {
+// Returns the template of the default target, which joins the parameters by
+// slashes.
+func defaultTarget(params []approval.ParamName) string {
+	var target []string
+	for _, p := range params {
 		target = append(target, "{{index . "+indexKeys(string(p))+"}}")
 	}
-	for _, f := range o.Show {
-		v := "(index . " + indexKeys(string(f)) + ")"
-		description = append(description, "{{with "+v+"}}"+templateText(string(f))+": {{oneLine .}}\n{{end}}")
-	}
-	err := errors.Join(
-		o.defaults.action.UnmarshalText([]byte(templateText(string(name)))),
-		o.defaults.target.UnmarshalText([]byte(strings.Join(target, "/"))),
-		o.defaults.description.UnmarshalText([]byte(strings.Join(description, ""))),
-	)
-	return o, err
+	return strings.Join(target, "/")
 }
 
-// Returns a dotted name's parts as quoted index keys, such as "input" "body",
-// since templateValues nests them.
-func indexKeys(dotted string) string {
-	var keys []string
-	for name := range strings.SplitSeq(dotted, ".") {
-		keys = append(keys, strconv.Quote(name))
+// Returns the template of the default description, which has a line per shown
+// field that the body has.
+func defaultDescription(show []approval.FieldPath) string {
+	var b strings.Builder
+	for _, f := range show {
+		fmt.Fprintf(&b, "{{with (index . %s)}}%s: {{oneLine .}}\n{{end}}", indexKeys(string(f)), templateText(string(f)))
 	}
-	return strings.Join(keys, " ")
+	return b.String()
 }
 
 // Returns a template that renders s as it is.

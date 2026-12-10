@@ -1,12 +1,14 @@
 package config
 
 import (
+	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 
+	"github.com/nikicat/secrets-dispatcher/docs/presets"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 )
@@ -40,16 +42,20 @@ serve:
 	}
 	assert.Equal(t, []approval.RuleLabel{"grafana-new-tokens", "mine", "grafana-reads"}, names)
 
-	// The merged settings, written out, read back as the same settings.
-	out, err := yaml.Marshal(settings)
+	assertRereads(t, settings)
+}
+
+// Every embedded preset declares one full API.
+func TestEmbeddedPresetsLoad(t *testing.T) {
+	files, err := fs.Glob(presets.Files, "*.yaml")
 	require.NoError(t, err)
-	var reread Config
-	require.NoError(t, yaml.Unmarshal(out, &reread))
-	again, err := reread.WithDefaults()
-	require.NoError(t, err)
-	outAgain, err := yaml.Marshal(again)
-	require.NoError(t, err)
-	assert.Equal(t, string(out), string(outAgain))
+	require.NotEmpty(t, files)
+	for _, f := range files {
+		t.Run(f, func(t *testing.T) {
+			_, err := loadPreset(PresetName(strings.TrimSuffix(f, ".yaml")))
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestPresetUnknown(t *testing.T) {

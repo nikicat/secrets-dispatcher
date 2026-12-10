@@ -593,14 +593,24 @@ ssh:
 			out, err := yaml.Marshal(settings)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(out))
-
-			var reread Config
-			require.NoError(t, yaml.Unmarshal(out, &reread))
-			again, err := reread.WithDefaults()
-			require.NoError(t, err)
-			assert.Equal(t, settings, again)
+			assertRereads(t, settings)
 		})
 	}
+}
+
+// Checks that settings written out read back as the same settings. It compares
+// YAML text, since parsed operations carry yaml.Node positions.
+func assertRereads(t *testing.T, settings *Settings) {
+	t.Helper()
+	out, err := yaml.Marshal(settings)
+	require.NoError(t, err)
+	var reread Config
+	require.NoError(t, yaml.Unmarshal(out, &reread))
+	again, err := reread.WithDefaults()
+	require.NoError(t, err)
+	outAgain, err := yaml.Marshal(again)
+	require.NoError(t, err)
+	assert.Equal(t, string(out), string(outAgain))
 }
 
 // Every preset in docs/presets loads and resolves as a config file.

@@ -1,8 +1,8 @@
 package gpgsign
 
 import (
+	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -15,7 +15,7 @@ import (
 // Returns the first gpg in PATH that is not this binary, so the thin client
 // never runs itself when it is installed as gpg.program. Errors when PATH has
 // no other gpg.
-func FindRealGPG() (string, error) {
+func findRealGPG() (string, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -58,21 +58,38 @@ type passThroughCall struct {
 // gpg's exit status.
 func (p passThroughCall) run(c thinClient, stdin io.Reader) ExitStatus {
 	c.debugf("non-signing invocation, delegating to real gpg")
-	gpgPath, err := FindRealGPG()
+	return runRealGPG(p.args, stdin, os.Stdout, os.Stderr).forGit(os.Stdout, os.Stderr)
+}
+
+// Signs with the system's gpg, as ADR 0008 records.
+type RealGPG struct{}
+
+func (RealGPG) Sign(keyID approval.GPGKeyID, obj approval.SignedObject) Result {
+	// Status lines in stdout would corrupt the signature, so each gets its own buffer.
+	var sig, status bytes.Buffer
+	res := runRealGPG([]string{"--status-fd=2", "-bsau", string(keyID)}, bytes.NewReader(obj), &sig, &status)
+	return res.withOutput(sig.Bytes(), status.Bytes())
+}
+
+// Returns a Ran that holds only gpg's exit code, since its output went to the
+// given streams.
+func runRealGPG(args []string, stdin io.Reader, stdout, stderr io.Writer) Result {
+	gpgPath, err := findRealGPG()
 	if err != nil {
-		return systemError(fmt.Errorf("cannot locate real gpg for pass-through: %w", err))
+		return NotRun{Reason: NotFound, Err: err}
 	}
-	cmd := exec.Command(gpgPath, p.args...)
+	cmd := exec.Command(gpgPath, args...)
 	cmd.Stdin = stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-			return ExitStatus(exitErr.ExitCode())
+		exitErr, ok := errors.AsType[*exec.ExitError](err)
+		if !ok {
+			return NotRun{Reason: NotStarted, Err: err}
 		}
-		return systemError(fmt.Errorf("gpg pass-through failed: %w", err))
+		return Ran{ExitCode: exitErr.ExitCode()}
 	}
-	return exitOK
+	return Ran{}
 }
 
 // A call that asks the daemon for a signature by the given key (ADR 0008).

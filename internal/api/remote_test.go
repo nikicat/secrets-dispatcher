@@ -78,7 +78,7 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 
 	out := <-result
 	require.NoError(t, out.err)
-	assert.Equal(t, approval.ResolutionApproved, out.res.Result())
+	assert.Equal(t, approval.ResolutionApproved, out.res.Resolution())
 	assert.Equal(t, testSignature, out.res.GPG())
 }
 
@@ -90,7 +90,7 @@ func TestRemoteSign_ClientReadsEveryResolution(t *testing.T) {
 			require.NoError(t, rh.mgr.Decide(rh.waitPending(t).ID, d))
 			out := <-result
 			require.NoError(t, out.err)
-			assert.Equal(t, d.Resolution(), out.res.Result())
+			assert.Equal(t, d.Resolution(), out.res.Resolution())
 			assert.Equal(t, d.Resolution() == approval.ResolutionApproved, out.res.GPG() != nil, "a gpg result only on approval")
 		})
 	}
@@ -102,7 +102,7 @@ func TestRemoteSign_ClientReadsExpiry(t *testing.T) {
 	rh.waitPending(t)
 	out := <-result
 	require.NoError(t, out.err)
-	assert.Equal(t, approval.ResolutionExpired, out.res.Result())
+	assert.Equal(t, approval.ResolutionExpired, out.res.Resolution())
 	assert.Nil(t, out.res.GPG())
 }
 

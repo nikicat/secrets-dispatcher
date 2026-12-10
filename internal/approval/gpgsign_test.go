@@ -1,7 +1,6 @@
 package approval
 
 import (
-	"encoding/json"
 	"slices"
 	"sync"
 	"testing"
@@ -118,29 +117,4 @@ func TestCreate_GPGSign_Concurrent(t *testing.T) {
 	assert.Len(t, slices.Compact(slices.Sorted(slices.Values(ids))), n, "distinct IDs")
 
 	assert.Equal(t, n, mgr.PendingCount(), "pending requests")
-}
-
-// A result decodes back to itself, a missing gpg keeps its exit status for a
-// thin client that predates GPGNotRun, and a message without exit_code carries
-// no result.
-func TestGPGResultJSON(t *testing.T) {
-	for _, tc := range []struct {
-		res  GPGResult
-		json string
-	}{
-		{GPGRan{Signature: []byte("SIG"), Status: []byte("ok")}, `{"signature":"U0lH","gpg_status":"b2s=","exit_code":0}`},
-		{GPGRan{ExitCode: 2}, `{"exit_code":2}`},
-		{GPGNotRun{Reason: GPGNotFound}, `{"exit_code":2,"not_run":"not_found"}`},
-	} {
-		data, err := json.Marshal(tc.res.JSON())
-		require.NoError(t, err)
-		assert.JSONEq(t, tc.json, string(data))
-		var j GPGResultJSON
-		require.NoError(t, json.Unmarshal(data, &j))
-		got, ok := j.Result()
-		require.True(t, ok)
-		assert.Equal(t, tc.res, got)
-	}
-	_, ok := GPGResultJSON{}.Result()
-	assert.False(t, ok)
 }

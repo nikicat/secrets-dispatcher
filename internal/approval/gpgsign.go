@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"strings"
 	"unicode/utf8"
@@ -238,104 +237,6 @@ func (i *GPGSignInfo) UnmarshalJSON(data []byte) error {
 	}
 	*i = *info
 	return nil
-}
-
-// What the daemon got for one approved gpg_sign request: gpg's output
-// (GPGRan), or why gpg did not run (GPGNotRun).
-type GPGResult interface {
-	// Checks whether gpg ran and produced a signature.
-	Succeeded() bool
-	// Writes what git reads from gpg (ADR 0008): the status lines to stderr
-	// and, on success, the signature to stdout. Returns the exit status for
-	// git.
-	ForGit(stdout, stderr io.Writer) int
-	// Returns the result as messages carry it.
-	JSON() GPGResultJSON
-	slog.LogValuer
-	isGPGResult()
-}
-
-// What gpg produced when it ran.
-type GPGRan struct {
-	Signature []byte
-	Status    []byte
-	// gpg's own exit code.
-	ExitCode int
-}
-
-func (r GPGRan) Succeeded() bool { return r.ExitCode == 0 }
-
-func (r GPGRan) ForGit(stdout, stderr io.Writer) int {
-	stderr.Write(r.Status) //nolint:errcheck
-	if r.Succeeded() {
-		stdout.Write(r.Signature) //nolint:errcheck
-	}
-	return r.ExitCode
-}
-
-func (r GPGRan) JSON() GPGResultJSON {
-	return GPGResultJSON{Signature: r.Signature, Status: r.Status, ExitCode: &r.ExitCode}
-}
-
-func (r GPGRan) LogValue() slog.Value { return slog.IntValue(r.ExitCode) }
-
-func (GPGRan) isGPGResult() {}
-
-// Why the daemon could not run gpg.
-type GPGNotRunReason string
-
-const (
-	GPGNotFound   GPGNotRunReason = "not_found"
-	GPGNotStarted GPGNotRunReason = "not_started"
-)
-
-// The daemon could not run gpg.
-type GPGNotRun struct {
-	Reason GPGNotRunReason
-	// What went wrong, for the daemon's log.
-	Err error
-}
-
-func (GPGNotRun) Succeeded() bool { return false }
-
-// The exit status of a thin client that gets no signature through no fault of
-// gpg's. A thin client that predates GPGNotRun reads it as gpg's exit code.
-const gpgNotRunExitStatus = 2
-
-func (r GPGNotRun) ForGit(_, stderr io.Writer) int {
-	fmt.Fprintf(stderr, "[secrets-dispatcher] the daemon could not run gpg: %s\n", r.Reason)
-	return gpgNotRunExitStatus
-}
-
-func (r GPGNotRun) JSON() GPGResultJSON {
-	code := gpgNotRunExitStatus
-	return GPGResultJSON{NotRun: r.Reason, ExitCode: &code}
-}
-
-func (r GPGNotRun) LogValue() slog.Value {
-	return slog.GroupValue(slog.String("not_run", string(r.Reason)), slog.Any("error", r.Err))
-}
-
-func (GPGNotRun) isGPGResult() {}
-
-// A GPGResult as messages carry it, flat so that it sits beside a message's
-// other fields. ExitCode is set exactly when the message carries a result.
-type GPGResultJSON struct {
-	Signature []byte          `json:"signature,omitempty"`
-	Status    []byte          `json:"gpg_status,omitempty"`
-	ExitCode  *int            `json:"exit_code,omitempty"`
-	NotRun    GPGNotRunReason `json:"not_run,omitempty"`
-}
-
-// Returns the result that j carries, or false when it carries none.
-func (j GPGResultJSON) Result() (GPGResult, bool) {
-	switch {
-	case j.ExitCode == nil:
-		return nil, false
-	case j.NotRun != "":
-		return GPGNotRun{Reason: j.NotRun}, true
-	}
-	return GPGRan{Signature: j.Signature, Status: j.Status, ExitCode: *j.ExitCode}, true
 }
 
 func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }

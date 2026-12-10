@@ -15,7 +15,6 @@ type ExitStatus int
 
 // Exit statuses the thin client sets itself.
 const (
-	exitOK          ExitStatus = 0
 	exitRefused     ExitStatus = 1
 	exitSystemError ExitStatus = 2
 )
@@ -29,14 +28,14 @@ type signOutcome interface {
 	report() ExitStatus
 	json() signOutcomeJSON
 	resolution() approval.Resolution
-	gpgResult() approval.GPGResult
+	gpgResult() Result
 }
 
 // The request was approved, and the daemon ran gpg for it, or tried to.
-type signed struct{ gpg approval.GPGResult }
+type signed struct{ gpg Result }
 
 // The request ended without approval, or was not a gpg_sign request.
-type unsigned struct{ result approval.Resolution }
+type unsigned struct{ res approval.Resolution }
 
 var (
 	_ signOutcome = signed{}
@@ -46,28 +45,28 @@ var (
 // The wire form of a SignOutcome: the resolution, beside gpg's result when the
 // request was signed.
 type signOutcomeJSON struct {
-	Result approval.Resolution `json:"result,omitempty"`
-	approval.GPGResultJSON
+	Resolution approval.Resolution `json:"result,omitempty"`
+	resultJSON
 }
 
 // Returns the outcome of an approved request that the daemon signed with the
 // given gpg result.
-func Signed(gpg approval.GPGResult) SignOutcome { return SignOutcome{signed{gpg}} }
+func Signed(gpg Result) SignOutcome { return SignOutcome{signed{gpg}} }
 
 // Returns the outcome of a request that ended as res says, unsigned.
 func Unsigned(res approval.Resolution) SignOutcome { return SignOutcome{unsigned{res}} }
 
 // Returns how the request ended.
-func (o SignOutcome) Result() approval.Resolution { return o.v.resolution() }
+func (o SignOutcome) Resolution() approval.Resolution { return o.v.resolution() }
 
 // Returns what the daemon got from gpg for a signed request, and nil for any
 // other.
-func (o SignOutcome) GPG() approval.GPGResult { return o.v.gpgResult() }
+func (o SignOutcome) GPG() Result { return o.v.gpgResult() }
 
 func (signed) resolution() approval.Resolution     { return approval.ResolutionApproved }
-func (s signed) gpgResult() approval.GPGResult     { return s.gpg }
-func (u unsigned) resolution() approval.Resolution { return u.result }
-func (unsigned) gpgResult() approval.GPGResult     { return nil }
+func (s signed) gpgResult() Result                 { return s.gpg }
+func (u unsigned) resolution() approval.Resolution { return u.res }
+func (unsigned) gpgResult() Result                 { return nil }
 
 func (o SignOutcome) MarshalJSON() ([]byte, error) { return json.Marshal(o.v.json()) }
 
@@ -78,16 +77,16 @@ func (o *SignOutcome) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
 	}
-	gpg, ok := w.GPGResultJSON.Result()
+	gpg, ok := w.Result()
 	switch {
-	case ok && !w.Result.Approves():
-		return fmt.Errorf("gpg output for a request that ended %s", w.Result)
-	case !ok && w.Result.Approves():
-		return fmt.Errorf("%s without gpg output", w.Result)
+	case ok && !w.Resolution.Approves():
+		return fmt.Errorf("gpg output for a request that ended %s", w.Resolution)
+	case !ok && w.Resolution.Approves():
+		return fmt.Errorf("%s without gpg output", w.Resolution)
 	case ok:
 		o.v = signed{gpg}
 	default:
-		o.v = unsigned{w.Result}
+		o.v = unsigned{w.Resolution}
 	}
 	return nil
 }
@@ -96,10 +95,10 @@ func (o *SignOutcome) UnmarshalJSON(data []byte) error {
 // stderr otherwise. Returns the process exit status.
 func (o SignOutcome) report() ExitStatus { return o.v.report() }
 
-func (s signed) report() ExitStatus { return ExitStatus(s.gpg.ForGit(os.Stdout, os.Stderr)) }
+func (s signed) report() ExitStatus { return s.gpg.forGit(os.Stdout, os.Stderr) }
 
 func (s signed) json() signOutcomeJSON {
-	return signOutcomeJSON{approval.ResolutionApproved, s.gpg.JSON()}
+	return signOutcomeJSON{approval.ResolutionApproved, s.gpg.json()}
 }
 
 // What the thin client tells git, after "signing request", for each
@@ -113,15 +112,15 @@ var refusals = map[approval.Resolution]string{
 }
 
 func (u unsigned) report() ExitStatus {
-	msg, ok := refusals[u.result]
+	msg, ok := refusals[u.res]
 	if !ok {
-		return systemError(fmt.Errorf("unexpected result %q from the daemon", u.result))
+		return systemError(fmt.Errorf("unexpected result %q from the daemon", u.res))
 	}
 	errorf("signing request %s", msg)
 	return exitRefused
 }
 
-func (u unsigned) json() signOutcomeJSON { return signOutcomeJSON{Result: u.result} }
+func (u unsigned) json() signOutcomeJSON { return signOutcomeJSON{Resolution: u.res} }
 
 // Tells git on stderr why a sign request got no outcome. Returns exitRefused
 // when ctx was cancelled, because the user interrupted the request, and

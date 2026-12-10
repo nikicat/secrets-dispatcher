@@ -220,15 +220,15 @@ func TestHandleGPGSignRequest_DisplayBoundToTagObject(t *testing.T) {
 
 // A GPGRunner that returns a fixed result without running gpg.
 type fakeGPGRunner struct {
-	res approval.GPGResult
+	res gpgsign.Result
 }
 
-func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) approval.GPGResult {
+func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) gpgsign.Result {
 	return f.res
 }
 
 // A gpg result that signed.
-var testSignature = approval.GPGRan{Signature: []byte("FAKE_SIG"), Status: []byte("[GNUPG:] SIG_CREATED D")}
+var testSignature = gpgsign.Ran{Signature: []byte("FAKE_SIG"), Status: []byte("[GNUPG:] SIG_CREATED D")}
 
 // A gpg_sign request whose invoker's exe cannot be resolved stays pending, even
 // under a gpg_sign rule. The podman E2E suite covers a matching exe.
@@ -252,12 +252,12 @@ func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign")}}
 	for _, tt := range []struct {
 		name     string
-		res      approval.GPGResult
+		res      gpgsign.Result
 		wantRule bool
 	}{
-		{"signed", approval.GPGRan{Signature: []byte("SIG")}, true},
-		{"gpg failed", approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}, false},
-		{"gpg not found", approval.GPGNotRun{Reason: approval.GPGNotFound}, false},
+		{"signed", gpgsign.Ran{Signature: []byte("SIG")}, true},
+		{"gpg failed", gpgsign.Ran{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}, false},
+		{"gpg not found", gpgsign.NotRun{Reason: gpgsign.NotFound}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			mgr := approval.NewManagerForTest(approval.ManagerConfig{})

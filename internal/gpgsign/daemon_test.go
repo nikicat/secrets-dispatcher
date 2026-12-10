@@ -69,8 +69,8 @@ func signAnswered(t *testing.T, ctx context.Context, body string) (SignOutcome, 
 func TestSignThrough_Outcomes(t *testing.T) {
 	sig := []byte("-----BEGIN PGP SIGNATURE-----\ntest\n-----END PGP SIGNATURE-----")
 	for _, want := range []SignOutcome{
-		Signed(approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")}),
-		Signed(approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}),
+		Signed(Ran{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")}),
+		Signed(Ran{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}),
 		Unsigned(approval.ResolutionDenied),
 		Unsigned(approval.ResolutionExpired),
 		Unsigned(approval.ResolutionCancelled),

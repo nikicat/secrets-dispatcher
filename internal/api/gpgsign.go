@@ -1,12 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
-	"os/exec"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
@@ -14,43 +11,10 @@ import (
 )
 
 type GPGRunner interface {
-	// Returns what gpg produced when it signed the object with the given key,
-	// or why it could not run. A gpg that runs and fails is a GPGRan.
-	Sign(keyID approval.GPGKeyID, obj approval.SignedObject) approval.GPGResult
+	Sign(keyID approval.GPGKeyID, obj approval.SignedObject) gpgsign.Result
 }
 
-// Runs the first gpg in PATH that is not this binary.
-type defaultGPGRunner struct{}
-
-var _ GPGRunner = (*defaultGPGRunner)(nil)
-
-// Runs gpg with the flags that ADR 0008 records.
-func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObject) approval.GPGResult {
-	gpgPath, err := gpgsign.FindRealGPG()
-	if err != nil {
-		return approval.GPGNotRun{Reason: approval.GPGNotFound, Err: err}
-	}
-	cmd := exec.Command(gpgPath, "--status-fd=2", "-bsau", string(keyID))
-	cmd.Stdin = bytes.NewReader(obj)
-	// The signature and the status lines go to separate buffers, since status
-	// lines mixed into stdout would corrupt the signature.
-	var sigBuf, statusBuf bytes.Buffer
-	cmd.Stdout = &sigBuf
-	cmd.Stderr = &statusBuf
-	err = cmd.Run()
-	res := approval.GPGRan{Status: statusBuf.Bytes()}
-	if err != nil {
-		exitErr, ok := errors.AsType[*exec.ExitError](err)
-		if !ok {
-			return approval.GPGNotRun{Reason: approval.GPGNotStarted, Err: err}
-		}
-		res.ExitCode = exitErr.ExitCode()
-	}
-	if res.Succeeded() {
-		res.Signature = sigBuf.Bytes()
-	}
-	return res
-}
+var _ GPGRunner = gpgsign.RealGPG{}
 
 // Signs git's objects that the Manager approves (ADR 0008).
 type GPGSigner struct {
@@ -61,7 +25,7 @@ type GPGSigner struct {
 
 // Returns a signer that runs the system's gpg.
 func NewGPGSigner(manager *approval.Manager, slowCalls proxy.SlowCallNotifier) *GPGSigner {
-	return &GPGSigner{manager: manager, gpg: &defaultGPGRunner{}, slowCalls: slowCalls}
+	return &GPGSigner{manager: manager, gpg: gpgsign.RealGPG{}, slowCalls: slowCalls}
 }
 
 // Returns how the request ended, with gpg's result when it was approved,
@@ -73,7 +37,7 @@ func (s *GPGSigner) sign(ctx context.Context, req approval.GPGSignRequest) gpgsi
 	if !res.Approves() {
 		return gpgsign.Unsigned(res)
 	}
-	gpg := s.slowCalls.Run(proxy.CallFor(entry), func() approval.GPGResult {
+	gpg := s.slowCalls.Run(proxy.CallFor(entry), func() gpgsign.Result {
 		return s.gpg.Sign(req.Sign.KeyID, req.Sign.SignedObject())
 	})
 	if gpg.Succeeded() {

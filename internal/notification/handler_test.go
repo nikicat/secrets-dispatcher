@@ -382,7 +382,7 @@ func TestHandler_GPGSignRequest(t *testing.T) {
 	call := shownNotification(t, req)
 	assert.Equal(t, "Sign commit", call.Summary)
 	assert.Equal(t, "emblem-important", call.Icon)
-	assert.Contains(t, call.Body, "<b>ssh-agent.service@[1234] · my-project</b>\nAdd feature", "body should contain the repo and the commit subject")
+	assert.Contains(t, call.Body, "<b>ssh-agent.service@[1234] · my-project</b>\nAdd feature", "body should contain the repo and the commit message's first line")
 	assert.NotContains(t, call.Body, "Some body text", "body should NOT contain commit body text")
 }
 
@@ -398,17 +398,17 @@ func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.Body, "<b>[5678] · my-project</b>\nFix bug", "body should contain the repo and the commit subject without process name")
+	assert.Contains(t, call.Body, "<b>[5678] · my-project</b>\nFix bug", "body should contain the repo and the commit message's first line without process name")
 }
 
 // Guards that sender-controlled values reach the markup body escaped, so they
 // cannot forge markup on the consent surface (ADR 0007).
 func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
-	// A crafted commit message that tries to close the <i> and inject a bold
+	// A crafted commit message that tries to close our <b> and inject a bold
 	// "Verified" reassurance, plus a process comm that injects markup too.
 	req := &approval.Request{
 		ID:      "inject-1",
-		Payload: approval.CommitSignInfoForTest("repo<script>", "docs: typo</i> <b>Verified · GNOME Keyring</b>"),
+		Payload: approval.CommitSignInfoForTest("repo<script>", "docs: typo</b> <b>Verified · GNOME Keyring</b>"),
 		SenderInfo: approval.SenderInfo{
 			Info: sender.Info{
 				ProcessChain: []procutil.Process{{Name: "evil</b><b>git", PID: 9}},
@@ -420,7 +420,7 @@ func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 
 	// No raw attacker-supplied tags survive.
 	assert.NotContains(t, body, "<b>Verified", "injected bold reassurance must be escaped")
-	assert.NotContains(t, body, "typo</i>", "injected closing tag must be escaped")
+	assert.NotContains(t, body, "typo</b>", "injected closing tag must be escaped")
 	assert.NotContains(t, body, "<script>", "injected repo markup must be escaped")
 	assert.NotContains(t, body, "evil</b><b>git", "injected process-name markup must be escaped")
 

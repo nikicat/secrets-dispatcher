@@ -303,15 +303,13 @@ export type Resolution =
 export type ResolvedResult = Extract<Resolution, "approved" | "denied">;
 
 // Who or what decided a request (approval.Decider), and the label that shows it.
+// Settled and ended names are open: a newer daemon may send one this build
+// does not know (ADR 0016).
 export type Decider = { label: string } & (
   | { kind: "user"; surface: "notification" | "web" | "cli" }
   | { kind: "rule"; rule: RuleLabel }
-  | {
-      kind: "settled";
-      name:
-        "burst" | "disabled" | "no_secret" | "no_operation" | "chrome_dummy";
-    }
-  | { kind: "ended"; name: "expiry" | "cancelled" | "shutdown" }
+  | { kind: "settled"; name: string }
+  | { kind: "ended"; name: string }
 );
 
 export interface HistoryEntry {

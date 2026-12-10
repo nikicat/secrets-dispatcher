@@ -1,6 +1,6 @@
 # ADR 0023: presets ship in the binary, and a config names them
 
-Date: 2026-12-11 · Status: proposed
+Date: 2026-12-11 · Status: accepted
 
 Amends [ADR 0014](0014-http-credential-proxy.md) and
 [ADR 0019](0019-proxied-requests-are-declared-operations.md).

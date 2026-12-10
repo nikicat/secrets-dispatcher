@@ -8,11 +8,12 @@
 # How the GUI is driven (the interesting part):
 #   - Locator: a tiny gnome-shell extension (locator-extension/, exported as
 #     org.gnome.Shell.SecretsDemoLocator) returns a shell element's on-screen
-#     rectangle *by its visible label*. gnome-shell's own accessibility (Cally)
-#     exposes no element geometry and there is no external API for it, so this
-#     is the GNOME-recommended path (an extension exporting D-Bus). It lets us
-#     aim at "the Approve button" by text, not by hardcoded pixels — a plain
-#     D-Bus query (wait_locate below), no ScreenCast, so no share indicator.
+#     rectangle by its label (see _matchByLabel in extension.js). gnome-shell's
+#     own accessibility (Cally) exposes no element geometry and there is no
+#     external API for it, so this is the GNOME-recommended path (an extension
+#     exporting D-Bus). It lets us aim at "the Approve button" by label, not
+#     by hardcoded pixels — a plain D-Bus query (wait_locate below), no
+#     ScreenCast, so no share indicator.
 #   - Input: qmpinput.py drives the guest's virtio tablet + keyboard host-side
 #     over QEMU's QMP socket (the gui_* helpers below). It types the keyring
 #     password and glides the real cursor onto a located button and clicks it.

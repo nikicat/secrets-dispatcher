@@ -6,9 +6,9 @@
 // back as INT_MIN), and there is no supported external API to query a shell
 // widget's position. The GNOME-recommended answer for automation is to run
 // inside the shell and export a D-Bus interface — which is all this does: walk
-// the stage for a button whose visible label matches, and return its
+// the stage for a button by its label (see _matchByLabel), and return its
 // transformed (screen, logical-pixel) rectangle. demo.sh feeds that rectangle
-// to host-side QMP input so the cursor glides to a button located by *text*, not
+// to host-side QMP input so the cursor glides to a button located by label, not
 // by a hardcoded coordinate. This is a plain D-Bus query — no ScreenCast — so it
 // never lights the "screen is being shared" indicator.
 
@@ -58,17 +58,10 @@ export default class LocatorExtension extends Extension {
         this._dbus = null;
     }
 
-    // Locate returns the on-screen rectangle of the clickable element whose
-    // visible label equals `label`. It matches the label text anywhere (an
-    // St.Label, or an St.Button's label property), or the accessible name of a
-    // button that shows only an icon, and then walks up to the
-    // nearest clickable ancestor — notification action buttons and dialog
-    // buttons are built differently, so matching by text is more robust than
-    // matching a specific widget class. Coordinates are stage (screen) logical
-    // pixels, which map 1:1 to the QMP tablet's guest-pixel coordinate space
-    // (the guest runs at scale 1).
+    // Returns [found, x, y, w, h], the rectangle of the clickable element with
+    // `label`, in stage logical pixels: the guest pixels QMP uses at scale 1.
     Locate(label) {
-        const target = this._matchByText(global.stage, label);
+        const target = this._matchByLabel(global.stage, label);
         if (!target)
             return [false, 0, 0, 0, 0];
         const clickable = this._clickableAncestor(target);
@@ -142,8 +135,8 @@ export default class LocatorExtension extends Extension {
         return true;
     }
 
-    // ClickButton activates the clickable element whose visible label equals
-    // `label` (a notification's Approve/Deny) *in-process*, by emitting the
+    // ClickButton activates the clickable element with `label` (a
+    // notification's Approve/Deny) *in-process*, by emitting the
     // St.Button 'clicked' signal that notification actions connect to. The demo
     // still glides the real cursor onto the button first (over QMP) for the
     // on-camera "click", but the activation itself runs here — so it doesn't
@@ -151,7 +144,7 @@ export default class LocatorExtension extends Extension {
     // synthesized pointer click raced on slower hosts (the banner sometimes never
     // took the hover, so the click landed on nothing and the request timed out).
     ClickButton(label) {
-        const target = this._matchByText(global.stage, label);
+        const target = this._matchByLabel(global.stage, label);
         if (!target)
             return false;
         const btn = this._clickableAncestor(target);
@@ -166,7 +159,7 @@ export default class LocatorExtension extends Extension {
         return false;
     }
 
-    // Dump lists every visible labelled actor with its rectangle — a debugging
+    // Dump lists every visible actor with text, and its rectangle — a debugging
     // aid for finding how a given button is structured.
     Dump() {
         const lines = [];
@@ -188,13 +181,15 @@ export default class LocatorExtension extends Extension {
         return lines.join('\n');
     }
 
-    _matchByText(actor, label) {
+    // A label is an actor's visible text, or its accessible name, which a
+    // button that shows only an icon has instead.
+    _matchByLabel(actor, label) {
         if (!actor.visible)
             return null;
         if (this._textOf(actor) === label || actor.accessible_name === label)
             return actor;
         for (const child of actor.get_children()) {
-            const found = this._matchByText(child, label);
+            const found = this._matchByLabel(child, label);
             if (found)
                 return found;
         }

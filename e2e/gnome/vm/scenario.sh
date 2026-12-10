@@ -39,7 +39,7 @@
 set -euo pipefail
 
 BIN=$(readlink -f "${1:?usage: scenario.sh <secrets-dispatcher-binary> [leg...]}")
-# shellcheck source=lib.sh
+# shellcheck source=SCRIPTDIR/lib.sh
 source "$(dirname "$0")/lib.sh"
 KEYRING_PW=tier2-keyring-password
 ITEM_ATTRS="service tier2 user demo"

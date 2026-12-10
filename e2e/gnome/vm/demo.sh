@@ -57,7 +57,7 @@ OUT=$(realpath "${1:?usage: demo.sh <output-dir> <binary> [demo...]}")
 BIN=$(readlink -f "${2:?usage: demo.sh <output-dir> <binary> [demo...]}")
 shift 2
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-# shellcheck source=lib.sh
+# shellcheck source=SCRIPTDIR/lib.sh
 source "$SCRIPT_DIR/lib.sh"
 RECORD=$SCRIPT_DIR/record.sh
 EXT_UUID=secrets-demo-locator@secrets-dispatcher.nikicat
@@ -262,11 +262,6 @@ EOF'
         org.gnome.ScreenSaver SetActive b false 2>/dev/null || true'
     vmssh "gnome-extensions info $EXT_UUID | grep -q 'State: ACTIVE'" ||
         die "locator extension failed to activate"
-}
-
-die() {
-    echo "error: $*" >&2
-    exit 1
 }
 
 # abort_recording stops a failed demo's recording, keeps the video as

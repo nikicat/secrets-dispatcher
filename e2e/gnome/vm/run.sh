@@ -26,11 +26,8 @@
 #     id_ed25519[.pub]                          SSH keypair baked into the base
 #   instance (throwaway): $VM_DIR — overlay disk, seed iso, pidfile, logs
 set -euo pipefail
-
-die() {
-    echo "error: $*" >&2
-    exit 1
-}
+# shellcheck source=SCRIPTDIR/lib.sh
+source "$(dirname "$0")/lib.sh"
 
 arm64_firmware() {
     local fw
@@ -110,18 +107,6 @@ ssh_vm() {
 scp_vm() {
     (($# >= 2)) || die "usage: $0 scp <file...> <path>"
     scp -P "$SSH_PORT" "${SSH_OPTS[@]}" "${@:1:$#-1}" "e2e@127.0.0.1:${!#}"
-}
-
-# wait_for <description> <max-seconds> <command...>
-wait_for() {
-    local desc=$1 max=$2 i
-    shift 2
-    for ((i = 0; i < max; i++)); do
-        "$@" &>/dev/null && return 0
-        sleep 1
-    done
-    echo "error: timed out waiting for $desc" >&2
-    return 1
 }
 
 # overlay <backing> <path> [size]

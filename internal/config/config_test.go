@@ -95,11 +95,12 @@ serve:
 
 // The old keys load and are ignored, each with a warning.
 func TestLoadIgnoresOldKeys(t *testing.T) {
-	for _, tt := range []struct{ yaml, warning string }{
-		{"serve:\n  auto_approve_duration: 5m\n", ignoredAutoApproveDurationMsg},
-		{"serve:\n  trusted_signers:\n    - exe_path: /usr/bin/nvim\n", ignoredTrustedSignersMsg},
+	for _, tt := range []struct{ name, yaml, warning string }{
+		{"auto_approve_duration", "serve:\n  auto_approve_duration: 5m\n", ignoredAutoApproveDurationMsg},
+		{"trusted_signers list", "serve:\n  trusted_signers:\n    - exe_path: /usr/bin/nvim\n", ignoredTrustedSignersMsg},
+		{"trusted_signers scalar", "serve:\n  trusted_signers: nvim\n", ignoredTrustedSignersMsg},
 	} {
-		t.Run(tt.warning, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			logs := testutil.CaptureLogs(t, slog.LevelWarn)
 
 			cfg, err := yamlFile(t, tt.yaml).Load()

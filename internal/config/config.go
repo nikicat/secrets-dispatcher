@@ -150,18 +150,23 @@ func (cfg *Settings) validate() error {
 	return nil
 }
 
-// The warning for a config that sets the old auto_approve_duration key.
-const ignoredAutoApproveDurationMsg = "config key serve.auto_approve_duration is ignored: a temporary rule's duration is chosen when the rule is made"
+// Old keys, read only so that configs which set them still load.
+type ignoredKeys struct {
+	AutoApproveDuration *Duration `yaml:"auto_approve_duration,omitempty"`
+	TrustedSigners      any       `yaml:"trusted_signers,omitempty"`
+}
 
-// The warning for a config that sets the old trusted_signers key.
-const ignoredTrustedSignersMsg = "config key serve.trusted_signers is ignored: every git signing request prompts unless a rule decides it"
+const (
+	ignoredAutoApproveDurationMsg = "config key serve.auto_approve_duration is ignored: a temporary rule's duration is chosen when the rule is made"
+	ignoredTrustedSignersMsg      = "config key serve.trusted_signers is ignored: every git signing request prompts unless a rule decides it"
+)
 
 // Warns about the old keys that the config sets and that nothing reads.
-func (s ServeConfig) WarnIgnoredKeys() {
-	if s.IgnoredAutoApproveDuration != nil {
+func (k ignoredKeys) WarnIgnoredKeys() {
+	if k.AutoApproveDuration != nil {
 		slog.Warn(ignoredAutoApproveDurationMsg)
 	}
-	if s.IgnoredTrustedSigners != nil {
+	if k.TrustedSigners != nil {
 		slog.Warn(ignoredTrustedSignersMsg)
 	}
 }
@@ -230,21 +235,17 @@ func (t TopologyConfig) WithDefaults(rd RuntimeDir) TopologyConfig {
 
 // The settings of the serve command.
 type ServeConfig struct {
-	TopologyConfig   `yaml:",inline"`
-	LogLevel         LogLevel  `yaml:"log_level"`
-	LogFormat        LogFormat `yaml:"log_format"`
-	Timeout          Duration  `yaml:"timeout"`
-	HistoryLimit     int       `yaml:"history_limit"`
-	Notifications    *bool     `yaml:"notifications"`
-	ShowPIDs         *bool     `yaml:"show_pids"`
-	TrimProcessChain *bool     `yaml:"trim_process_chain"`
-	ApprovalWindow   Duration  `yaml:"approval_window"`
-	// An old key, read only so that configs which set it still load.
-	IgnoredAutoApproveDuration *Duration `yaml:"auto_approve_duration,omitempty"`
-	// An old key, read only so that configs which set it still load.
-	IgnoredTrustedSigners   []any    `yaml:"trusted_signers,omitempty"`
-	NotificationDelay       Duration `yaml:"notification_delay"`
-	IgnoreChromeDummySecret *bool    `yaml:"ignore_chrome_dummy_secret"`
+	TopologyConfig          `yaml:",inline"`
+	LogLevel                LogLevel  `yaml:"log_level"`
+	LogFormat               LogFormat `yaml:"log_format"`
+	Timeout                 Duration  `yaml:"timeout"`
+	HistoryLimit            int       `yaml:"history_limit"`
+	Notifications           *bool     `yaml:"notifications"`
+	ShowPIDs                *bool     `yaml:"show_pids"`
+	TrimProcessChain        *bool     `yaml:"trim_process_chain"`
+	ApprovalWindow          Duration  `yaml:"approval_window"`
+	NotificationDelay       Duration  `yaml:"notification_delay"`
+	IgnoreChromeDummySecret *bool     `yaml:"ignore_chrome_dummy_secret"`
 	// How long the upstream may take before a request is reported as slow.
 	// Unset means DefaultUpstreamSlowThreshold, and 0 turns the report off.
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
@@ -253,6 +254,7 @@ type ServeConfig struct {
 	UpstreamSlowAlways *bool                 `yaml:"upstream_slow_always,omitempty"`
 	Rules              []approval.ConfigRule `yaml:"rules,omitempty"`
 	ServeLists         `yaml:",inline"`
+	ignoredKeys        `yaml:",inline"`
 }
 
 // The serve settings that have no default.

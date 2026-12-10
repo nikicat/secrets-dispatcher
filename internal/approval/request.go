@@ -108,13 +108,15 @@ var resolutions = []Resolution{
 func (r Resolution) Approves() bool { return r == ResolutionApproved }
 
 // Returns nil when the resolution approves the request, ErrTimeout when the
-// request expired, and ErrDenied otherwise.
+// request expired, ErrIgnored when it was ignored, and ErrDenied otherwise.
 func (r Resolution) err() error {
 	switch {
 	case r.Approves():
 		return nil
 	case r == ResolutionExpired:
 		return ErrTimeout
+	case r == ResolutionIgnored:
+		return ErrIgnored
 	}
 	return ErrDenied
 }

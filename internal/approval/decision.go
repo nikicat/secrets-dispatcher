@@ -21,6 +21,10 @@ func (d Decision) By() Decider { return Decider{d.by} }
 
 func (d Decision) EndsPending() bool { return d.By().variant().endsPending() }
 
+// Returns the error that a request ending as d fails with, or nil when d
+// approves it.
+func (d Decision) err() error { return d.By().variant().err(d.resolution) }
+
 // Returns the resolution and the decider for the audit log.
 func (d Decision) logAttrs() []slog.Attr {
 	return append([]slog.Attr{slog.String("resolution", string(d.resolution))}, d.By().variant().logAttrs()...)
@@ -48,6 +52,9 @@ type decider interface {
 	wire() deciderWire
 	// Returns the text that a frontend shows for the decider.
 	label() string
+	// Returns the error that a request it ended as res fails with, or nil when
+	// res approves it.
+	err(res Resolution) error
 }
 
 // A decider on the API's wire. A known decider's label is derived from it, so
@@ -138,6 +145,24 @@ func (s settler) label() string          { return string(s) }
 func (r ruleDecider) label() string      { return "rule " + string(r) }
 func (o otherDecider) label() string     { return o.Label }
 
+func (Surface) err(res Resolution) error      { return res.err() }
+func (ender) err(res Resolution) error        { return res.err() }
+func (settler) err(res Resolution) error      { return res.err() }
+func (otherDecider) err(res Resolution) error { return res.err() }
+
+// Returns the resolution's error wrapped with the rule's label, or nil when res
+// approves. A denial errors with ErrDeniedByRule.
+func (r ruleDecider) err(res Resolution) error {
+	err := res.err()
+	if res == ResolutionDenied {
+		err = ErrDeniedByRule
+	}
+	if err == nil {
+		return nil
+	}
+	return ruleError(err, RuleLabel(r))
+}
+
 func (d Decider) Label() string { return d.variant().label() }
 
 func (d Decider) MarshalJSON() ([]byte, error) {
@@ -219,14 +244,9 @@ var (
 	decisionChromeDummy = Decision{ResolutionIgnored, byChromeDummy}
 )
 
-// Returns the decision that the rule makes, and its action's error wrapped
-// with the rule's label.
-func (r RuleMatch) decide() (Decision, error) {
-	res, err := r.Action.outcome()
-	if err != nil {
-		err = ruleError(err, r.Label)
-	}
-	return Decision{res, ruleDecider(r.Label)}, err
+// Returns the decision that the rule makes.
+func (r RuleMatch) decide() Decision {
+	return Decision{r.Action.outcome(), ruleDecider(r.Label)}
 }
 
 // Returns err wrapped with the name of the rule that caused it.
@@ -236,6 +256,5 @@ func ruleError(err error, rule RuleLabel) error {
 
 // Returns the decision of a rule that an approval made, which approves.
 func (r MadeRule) Decision() Decision {
-	d, _ := r.match().decide()
-	return d
+	return r.match().decide()
 }

@@ -203,7 +203,7 @@ func TestEarnedRule_IntegrationWithRequireApproval(t *testing.T) {
 
 	retry := ItemInCollectionForTest("default", "i99")
 	retry.Attributes = item.Attributes
-	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{retry}},
 		SenderInfo: ghSender,
 	})

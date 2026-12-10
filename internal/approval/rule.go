@@ -243,16 +243,15 @@ func matchesItems[T any](action RuleAction, items []T, match func(T) bool) bool 
 	return len(items) > 0 && !slices.ContainsFunc(items, func(it T) bool { return !match(it) })
 }
 
-// Returns how a request ends when a rule with this action decides it (ADR 0005),
-// and the error the request then fails with, or nil when the action approves.
-func (a RuleAction) outcome() (Resolution, error) {
+// Returns how a request ends when a rule with this action decides it (ADR 0005).
+func (a RuleAction) outcome() Resolution {
 	switch a {
 	case RuleIgnore:
-		return ResolutionIgnored, ErrIgnored
+		return ResolutionIgnored
 	case RuleDeny:
-		return ResolutionDenied, ErrDeniedByRule
+		return ResolutionDenied
 	}
-	return ResolutionApproved, nil
+	return ResolutionApproved
 }
 
 // The longest a temporary rule may last (ADR 0004).

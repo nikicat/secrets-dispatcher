@@ -94,7 +94,7 @@ func (p pendingRequest) wait(t *testing.T) error {
 // background, and returns the channel that receives RequireApproval's error.
 func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.SecretObject) <-chan error {
 	return testutil.Go(func() error {
-		_, _, err := mgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}, SenderInfo: approval.SenderInfo{Client: testClient}})
+		_, err := mgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}, SenderInfo: approval.SenderInfo{Client: testClient}})
 		return err
 	})
 }

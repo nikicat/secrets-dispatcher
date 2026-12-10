@@ -40,15 +40,10 @@ func (c senderCall) shown() approval.RequestInfo {
 }
 func (senderCall) prompted() bool { return false }
 
-// Returns the context of an upstream call made for info that no prompt gated.
-func RequestCall(info approval.RequestInfo) UpstreamCallContext {
-	return requestCall{info: info}
-}
-
-// Returns the context of an upstream call made for info after the user
-// approved info at a prompt.
-func PromptedCall(info approval.RequestInfo) UpstreamCallContext {
-	return requestCall{info: info, wasPrompted: true}
+// Returns the context of the upstream call that the entry's approved request
+// is for. The call is prompted when the user approved the request at a prompt.
+func CallFor(entry approval.HistoryEntry) UpstreamCallContext {
+	return requestCall{info: entry.Request.RequestInfo, wasPrompted: entry.Decision.EndsPending()}
 }
 
 // Returns the context of an upstream call that serves no approval request.

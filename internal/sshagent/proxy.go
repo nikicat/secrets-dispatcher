@@ -64,7 +64,7 @@ func (p *proxyAgent) signWithApproval(key ssh.PublicKey, data []byte, flags agen
 	sign := approval.SSHSignPayload{Fingerprint: ssh.FingerprintSHA256(key), Comment: p.findKeyComment(key), Destination: p.destination}
 
 	info := approval.RequestInfo{Payload: sign, SenderInfo: p.senderInfo}
-	if _, _, err := p.approval.RequireApproval(p.ctx, info); err != nil {
+	if _, err := p.approval.RequireApproval(p.ctx, info); err != nil {
 		return nil, fmt.Errorf("sign request denied: %w", err)
 	}
 

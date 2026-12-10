@@ -102,8 +102,7 @@ var (
 
 // Returns the decision that a rule with the given label and action makes.
 func RuleDecisionForTest(label RuleLabel, action RuleAction) Decision {
-	d, _ := RuleMatch{Rule{Action: action}, label}.decide()
-	return d
+	return RuleMatch{Rule{Action: action}, label}.decide()
 }
 
 // Adds the temporary rule made from the given request

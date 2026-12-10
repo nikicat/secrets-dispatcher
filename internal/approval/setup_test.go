@@ -49,15 +49,9 @@ func historyResolutions(mgr *Manager) []Resolution {
 
 // A RequireApproval call running in a goroutine of its own.
 type approvalCall struct {
-	done     chan struct{}
-	prompted bool
-	err      error
-}
-
-// Requires approval of info as the proxy does, without the request's ID.
-func requireAsProxy(ctx context.Context, mgr *Manager, info RequestInfo) (bool, error) {
-	_, prompted, err := mgr.RequireApproval(ctx, info)
-	return prompted, err
+	done  chan struct{}
+	entry HistoryEntry
+	err   error
 }
 
 // Calls RequireApproval in a new goroutine.
@@ -65,15 +59,15 @@ func startApproval(ctx context.Context, mgr *Manager, info RequestInfo) *approva
 	c := &approvalCall{done: make(chan struct{})}
 	go func() {
 		defer close(c.done)
-		c.prompted, c.err = requireAsProxy(ctx, mgr, info)
+		c.entry, c.err = mgr.RequireApproval(ctx, info)
 	}()
 	return c
 }
 
 // Waits until the call returns, and returns its result.
-func (c *approvalCall) wait() (prompted bool, err error) {
+func (c *approvalCall) wait() (HistoryEntry, error) {
 	<-c.done
-	return c.prompted, c.err
+	return c.entry, c.err
 }
 
 // Waits until every other goroutine of the synctest bubble is blocked, and

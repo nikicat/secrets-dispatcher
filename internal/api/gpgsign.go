@@ -68,17 +68,12 @@ func NewGPGSigner(manager *approval.Manager, slowCalls proxy.SlowCallNotifier) *
 // failure included. Only a signature keeps the rule its approval earned
 // (ADR 0004). Ending ctx cancels the request while it waits for the user.
 func (s *GPGSigner) sign(ctx context.Context, req approval.GPGSignRequest) gpgsign.SignOutcome {
-	// The error restates the resolution.
-	entry, rule, _ := s.manager.Verdict(ctx, req.Info())
+	entry, rule := s.manager.Verdict(ctx, req.Info())
 	res := entry.Decision.Resolution()
 	if !res.Approves() {
 		return gpgsign.Unsigned(res)
 	}
-	call := proxy.RequestCall(req.Info())
-	if entry.Decision.EndsPending() {
-		call = proxy.PromptedCall(req.Info())
-	}
-	gpg := s.slowCalls.Run(call, func() approval.GPGResult {
+	gpg := s.slowCalls.Run(proxy.CallFor(entry), func() approval.GPGResult {
 		return s.gpg.Sign(req.Sign.KeyID, req.Sign.SignedObject())
 	})
 	if gpg.Succeeded() {

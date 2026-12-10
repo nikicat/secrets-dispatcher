@@ -42,7 +42,7 @@ func notifierFor(n *mockNotifier) SlowCallNotifier {
 
 func TestSlowCallNotifierRun_FastCall(t *testing.T) {
 	notifier := &mockNotifier{}
-	ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}})
+	ctx := requestCall{info: approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}}}
 
 	call := notifierFor(notifier).Run(ctx, instantCall)
 
@@ -54,7 +54,7 @@ func TestSlowCallNotifierRun_FastCall(t *testing.T) {
 func TestSlowCallNotifierRun_SlowCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		notifier := &mockNotifier{}
-		ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}})
+		ctx := requestCall{info: approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}}}
 
 		call := notifierFor(notifier).Run(ctx, slowCall)
 
@@ -68,13 +68,13 @@ func TestSlowCallNotifierRun_SlowCall(t *testing.T) {
 }
 
 func TestSlowCallNotifierRun_NilNotifier(t *testing.T) {
-	call := SlowCallNotifier{Threshold: threshold}.Run(RequestCall(approval.RequestInfo{}), instantCall)
+	call := SlowCallNotifier{Threshold: threshold}.Run(requestCall{}, instantCall)
 	require.NotNil(t, call, "call with nil notifier")
 }
 
 func TestSlowCallNotifierRun_ZeroThreshold(t *testing.T) {
 	notifier := &mockNotifier{}
-	call := SlowCallNotifier{Notifier: notifier}.Run(RequestCall(approval.RequestInfo{}), instantCall)
+	call := SlowCallNotifier{Notifier: notifier}.Run(requestCall{}, instantCall)
 	require.NotNil(t, call, "call with zero threshold")
 	assert.Equal(t, 0, notifier.notifyCalls, "notify calls with zero threshold")
 }
@@ -109,13 +109,13 @@ func TestSlowCallNotifierRun_Always(t *testing.T) {
 	tests := []struct {
 		name      string
 		always    bool
-		call      func(approval.RequestInfo) UpstreamCallContext
+		prompted  bool
 		wantCalls int
 	}{
-		{"default, unprompted", false, RequestCall, 1},
-		{"default, prompted", false, PromptedCall, 0},
-		{"always, unprompted", true, RequestCall, 1},
-		{"always, prompted", true, PromptedCall, 1},
+		{"default, unprompted", false, false, 1},
+		{"default, prompted", false, true, 0},
+		{"always, unprompted", true, false, 1},
+		{"always, prompted", true, true, 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -123,7 +123,7 @@ func TestSlowCallNotifierRun_Always(t *testing.T) {
 				notifier := &mockNotifier{}
 				slow := notifierFor(notifier)
 				slow.Always = tc.always
-				slow.Run(tc.call(approval.RequestInfo{}), slowCall)
+				slow.Run(requestCall{wasPrompted: tc.prompted}, slowCall)
 				assert.Equal(t, tc.wantCalls, notifier.notifyCalls, "notify calls")
 			})
 		})

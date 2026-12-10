@@ -184,40 +184,34 @@ func (m *Manager) GetHistoryEntry(requestID RequestID) (HistoryEntry, bool) {
 	return m.history[i], true
 }
 
-// Blocks until the user decides, unless a rule decides first (ADR 0004).
-// Returns the request's ID, and reports whether the user approved at a prompt.
-// Errors as Verdict does.
-func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id RequestID, prompted bool, err error) {
-	entry, rule, err := m.Verdict(ctx, info)
+// Decides the request as Verdict does, and keeps the rule that its approval
+// earned. Returns how the request ended. Errors with ErrDenied, ErrTimeout,
+// ErrDeniedByRule, ErrIgnored or the context's error.
+func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (HistoryEntry, error) {
+	entry, rule := m.Verdict(ctx, info)
 	rule.Keep()
-	return entry.Request.ID, err == nil && entry.Decision.EndsPending(), err
+	if entry.Decision.Resolution() == ResolutionCancelled && ctx.Err() != nil {
+		return entry, ctx.Err()
+	}
+	return entry, entry.Decision.err()
 }
 
-// Blocks until the user decides, unless a rule decides first (ADR 0004). Returns the History entry of the request's end. Errors
-// with ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the context's
-// error, unless the request was approved. When it returns, History holds the
-// request, unless a burst rule or a disabled manager approved it. The observers
-// may learn of the end only after it returns. The rule that an approval earned
-// is held until the caller keeps it.
-func (m *Manager) Verdict(ctx context.Context, info RequestInfo) (HistoryEntry, HeldRule, error) {
+// Blocks until the user decides, unless a rule decides first (ADR 0004), and
+// returns how the request ended. The rule that an approval earned is held until
+// the caller keeps it. The observers may learn of the end only after it returns.
+func (m *Manager) Verdict(ctx context.Context, info RequestInfo) (HistoryEntry, HeldRule) {
 	switch {
 	case m.disabled:
-		return m.settleUnrecorded(info, decisionDisabled), HeldRule{}, nil
+		return m.settleUnrecorded(info, decisionDisabled), HeldRule{}
 	case m.dropsChromeDummyWrite(info):
-		return m.settle(info, decisionChromeDummy), HeldRule{}, ErrIgnored
+		return m.settle(info, decisionChromeDummy), HeldRule{}
 	case m.burstCovers(info):
-		return m.settleUnrecorded(info, decisionBurst), HeldRule{}, nil
+		return m.settleUnrecorded(info, decisionBurst), HeldRule{}
 	}
 	if rule, ok := m.CheckRules(info); ok {
-		entry, err := m.settleByRule(rule, info)
-		return entry, HeldRule{}, err
+		return m.settle(info, rule.decide()), HeldRule{}
 	}
-
-	entry, held := m.Await(ctx, info)
-	if entry.Decision.Resolution() == ResolutionCancelled && ctx.Err() != nil {
-		return entry, held, ctx.Err()
-	}
-	return entry, held, entry.Decision.Resolution().err()
+	return m.Await(ctx, info)
 }
 
 // Adds the request as pending, waits until it ends, and returns the History
@@ -402,18 +396,12 @@ func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 // request's ID. Errors with ErrDeniedByRule or ErrIgnored, wrapped with the
 // rule's name, when a deny or ignore rule matches.
 func (m *Manager) Passthrough(info RequestInfo) (RequestID, error) {
+	d := decisionNoSecret
 	if rule, ok := m.CheckRules(info); ok {
-		entry, err := m.settleByRule(rule, info)
-		return entry.Request.ID, err
+		d = rule.decide()
 	}
-	return m.settle(info, decisionNoSecret).Request.ID, nil
-}
-
-// Records the request as the given rule decides it. Returns its History entry,
-// and errors as RuleMatch.decide does.
-func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) (HistoryEntry, error) {
-	d, err := rule.decide()
-	return m.settle(info, d), err
+	entry := m.settle(info, d)
+	return entry.Request.ID, entry.Decision.err()
 }
 
 // Records the request in History as refused unasked, and tells observers that

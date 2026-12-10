@@ -146,14 +146,15 @@ func (r *Request) historyEntry(d Decision) HistoryEntry {
 	return HistoryEntry{Request: r, Decision: d, ResolvedAt: time.Now()}
 }
 
-// Returns the request's attributes for the audit log, without the description.
+// Returns the request's attributes for the audit log, without its context.
 func (r *Request) logAttrs() []slog.Attr {
 	return []slog.Attr{
 		r.ID.LogAttr(),
 		slog.String("type", string(r.Type())),
 		slog.String("operation", string(r.Payload.Operation())),
 		slog.String("params", r.Payload.Params().String()),
-		slog.String("summary", r.Payload.Summary()),
+		slog.String("action", r.Payload.Action().String()),
+		slog.String("target", r.Payload.Target().String()),
 		slog.String("requester", r.SenderInfo.Requester().Variant().logText()),
 		slog.Any("shown", r.Payload.shown()),
 	}

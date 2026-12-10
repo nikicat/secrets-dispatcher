@@ -57,7 +57,9 @@ all.
   fields and any field that a protocol decoder adds.** There is no generic
   view of a request.
 - **An operation may set its approval's summary and description.** (Amended
-  2026-12-09.) Each is a Go text/template over the operation's parameters and
+  2026-12-09. Amended 2026-12-10: they are now its `action`, `target` and
+  `description` templates, as
+  [ADR 0021](0021-a-request-is-subject-action-target-description.md) says.) Each is a Go text/template over the operation's parameters and
   its `show` fields. Task Tbej8r records why: a notification should show "what
   the user needs to decide on a request and [leave] out the rest", and without
   an operation's own text it "shows low-value details and misses the ones that

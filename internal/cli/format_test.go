@@ -33,13 +33,13 @@ func TestFormatTables_Layout(t *testing.T) {
 		ID:        "0123456789abcdef",
 		Type:      approval.RequestTypeGetSecret,
 		Requester: requesterForTest(approval.ClientLocal, "a-process-name-longer-than-twenty", 4242, 1000),
-		Summary:   "a label that is longer than the summary column",
+		Target:    approval.NewTargetName("a label that is longer than the WHAT column"),
 	}
 	pending := render(t, func(f TextFormatter) error {
 		return f.FormatPending([]PendingEntry{pendingEntry(req, time.Now().Add(-time.Minute))})
 	})
 	assert.Equal(t, ""+
-		"ID        REQUESTER                 PID    UID  TYPE          SUMMARY                    EXPIRES\n"+
+		"ID        REQUESTER                 PID    UID  TYPE          WHAT                       EXPIRES\n"+
 		"--------  --------------------  -------  -----  ------------  -------------------------  -------\n"+
 		"0123456…  a-process-name-long…     4242   1000  get_secret    a label that is longer t…  expired\n",
 		pending)
@@ -48,7 +48,7 @@ func TestFormatTables_Layout(t *testing.T) {
 		return f.FormatHistory([]HistoryEntry{historyEntry(RequestRecord{ID: "abc", Type: approval.RequestTypeGetSecret}, approval.RuleDecisionForTest("gh-reads", approval.RuleApprove), time.Now().Add(time.Hour))})
 	})
 	assert.Equal(t, ""+
-		"ID        REQUESTER                 PID    UID  TYPE          RESULT      BY                SUMMARY               RESOLVED\n"+
+		"ID        REQUESTER                 PID    UID  TYPE          RESULT      BY                WHAT                  RESOLVED\n"+
 		"--------  --------------------  -------  -----  ------------  ----------  ----------------  --------------------  --------\n"+
 		"abc       -                           -      -  get_secret    approved    rule gh-reads     -                     just now\n",
 		history)
@@ -57,13 +57,13 @@ func TestFormatTables_Layout(t *testing.T) {
 		ID:        "abc",
 		Type:      approval.RequestTypeGetSecret,
 		Requester: requesterForTest("клиент-с-длинным-именем", "", 4242, 1000),
-		Summary:   "пароль от почты на работе и дома",
+		Target:    approval.NewTargetName("пароль от почты на работе и дома"),
 	}
 	cut := render(t, func(f TextFormatter) error {
 		return f.FormatPending([]PendingEntry{pendingEntry(cyrillic, time.Now().Add(-time.Minute))})
 	})
 	assert.Equal(t, ""+
-		"ID        REQUESTER                 PID    UID  TYPE          SUMMARY                    EXPIRES\n"+
+		"ID        REQUESTER                 PID    UID  TYPE          WHAT                       EXPIRES\n"+
 		"--------  --------------------  -------  -----  ------------  -------------------------  -------\n"+
 		"abc       клиент-с-длинным-им…     4242   1000  get_secret    пароль от почты на работ…  expired\n",
 		cut)
@@ -81,10 +81,9 @@ func TestFormatEntry_PendingLayout(t *testing.T) {
 				Client: approval.ClientLocal,
 				Sender: new(sender.UniqueName(":1.42")), ConnectionPID: new(procutil.PID(1234)), SystemdUnit: "myapp.service",
 			}.Requester(),
-			Summary:     "pw",
-			Description: "Collection: login\nAttributes: user=alice",
-			Data:        json.RawMessage(`{"objects":[{"path":"/org/freedesktop/secrets/collection/login/1","label":"pw"}]}`),
-			Choices:     []approval.Choice{approval.ApproveChoice(), approval.DenyChoice()},
+			Action: approval.NewAction("Read secret"), Target: approval.NewTargetName("pw"), Description: approval.DescriptionOf("Collection: login\nAttributes: user=alice"),
+			Data:    json.RawMessage(`{"objects":[{"path":"/org/freedesktop/secrets/collection/login/1","label":"pw"}]}`),
+			Choices: []approval.Choice{approval.ApproveChoice(), approval.DenyChoice()},
 		},
 		time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC),
 	)
@@ -98,7 +97,8 @@ func TestFormatEntry_PendingLayout(t *testing.T) {
 		"PID:       1234\n"+
 		"Sender:    :1.42\n"+
 		"Created:   2026-11-22T10:00:00Z\n"+
-		"Summary:   pw\n"+
+		"Action:    Read secret\n"+
+		"Target:    pw\n"+
 		"Description:\n"+
 		"  Collection: login\n"+
 		"  Attributes: user=alice\n"+
@@ -129,17 +129,17 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 }
 
 // A request of a kind that a newer daemon sends shows its requester's name, its
-// summary, its choices and its data (ADR 0016).
+// action, its choices and its data (ADR 0016).
 func TestFormatEntry_UnknownKinds(t *testing.T) {
 	var entry PendingEntry
-	require.NoError(t, json.Unmarshal([]byte(`{"id":"abc","type":"http","summary":"GET api.github.com",
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"abc","type":"http","action":"GET","target":"api.github.com",
 		"requester":{"type":"robot","name":"r2","connection_pid":7},"description":"","data":{"host":"api.github.com"},
 		"choices":[{"id":"approve"},{"id":"add_rule","rule":{"action":"approve","client":"local","operation":["curl.get"]}},{"id":"maybe"}],
 		"expires_at":"2999-01-01T00:00:00Z"}`), &entry))
 	out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 	assert.Contains(t, out, "Type:      http\n")
 	assert.Contains(t, out, "Requester: r2\n")
-	assert.Contains(t, out, "Summary:   GET api.github.com\n")
+	assert.Contains(t, out, "Action:    GET\nTarget:    api.github.com\n")
 	assert.Contains(t, out, "Choices:   approve, add_rule, maybe\n")
 	assert.Contains(t, out, "Data:\n  host: api.github.com\n")
 }

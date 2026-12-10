@@ -105,7 +105,7 @@ func goldenValues() []goldenValue {
 		approval.HTTPRequestPayload{
 			Op: "slack.chat.postMessage", Shown: approval.ShownFields{{Path: "channel", Value: []byte(`"C1"`)}, {Path: "text", Value: []byte(`"hi"`)}},
 			Method: "POST", URL: approval.HTTPURLForTest("https://slack.com/api/chat.postMessage"),
-			Text: approval.OperationText{Summary: "Post to C1", Description: "hi"},
+			Act: approval.NewAction("Post to Slack"), Tgt: approval.NewTargetName("C1"), Desc: approval.DescriptionOf("hi"),
 		},
 		approval.HTTPRequestPayload{
 			Op: "github.git.push",
@@ -186,6 +186,7 @@ func goldenValues() []goldenValue {
 	}
 	refused := &approval.Request{ID: "req-refused", CreatedAt: at, SenderInfo: remote, Payload: approval.HTTPRequestPayload{
 		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"),
+		Act: approval.NewAction("GET"), Tgt: approval.NewTargetName("https://api.github.com/user"),
 		Draft: &approval.HTTPDraft{
 			API:       "github",
 			Operation: "- name: TODO\n  request:\n    host: api.github.com\n    method: GET\n    path: /user\n",

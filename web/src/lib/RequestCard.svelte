@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Choice, PendingRequest, RequestID } from "./types";
-  import { ruleToAdd, typeLabel } from "./payload";
+  import { headline, ruleToAdd, typeLabel } from "./payload";
   import { approve, approveAndAddRule, deny, failureMessage } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
   import RequestPayload from "./RequestPayload.svelte";
@@ -81,7 +81,7 @@
         </span>
       </div>
       <span class="item-summary">
-        {request.summary}
+        {headline(request)}
       </span>
       {#if request.description}
         <span class="item-description">{request.description}</span>

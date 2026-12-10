@@ -87,15 +87,16 @@ systemd-journald keeps when the dispatcher runs as the user service. The
 journal adds its own timestamp:
 
 ```
-INF request created request_id=73da74fa-… type=get_secret operation=secret.read params="item=/org/freedesktop/secrets/collection/login/12 collection=login label=gh token" summary="gh token" requester="gh[4242] ← fish[4100]"
+INF request created request_id=73da74fa-… type=get_secret operation=secret.read params="item=/org/freedesktop/secrets/collection/login/12 collection=login label=gh token" action="Read secret" target="gh token" requester="gh[4242] ← fish[4100]"
 INF request resolved request_id=73da74fa-… resolution=approved by=web waited=4.2s
 INF dbus_call client=local method=GetSecrets result=ok items=[/org/freedesktop/secrets/collection/login/12] request_ids=[73da74fa-…]
 ```
 
 The Manager writes `request created` and `request resolved` for every request
 of every kind, including a request that a rule or the dispatcher settles at
-once. `request created` names the operation, its parameters, the summary, the
-requester and each shown field cut to 100 characters, never the description.
+once. `request created` names the operation, its parameters, the action, the
+target, the requester and each shown field cut to 100 characters, never the
+description.
 `by` in `request resolved` names who decided: the surface the user answered on
 (`notification`, `web`, `cli`), `rule` with the rule's label in `rule`, what
 ended a pending request (`expiry`, `cancelled`, `shutdown`), or what settled a

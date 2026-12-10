@@ -61,7 +61,7 @@ func newTestClient(t *testing.T, token config.AuthToken, handler http.HandlerFun
 }
 
 func TestClient_Pending(t *testing.T) {
-	request := pendingEntry(RequestRecord{ID: "req-123", Summary: "Secret1", CreatedAt: time.Now(), Type: approval.RequestTypeGetSecret}, time.Now().Add(5*time.Minute))
+	request := pendingEntry(RequestRecord{ID: "req-123", Target: approval.NewTargetName("Secret1"), CreatedAt: time.Now(), Type: approval.RequestTypeGetSecret}, time.Now().Add(5*time.Minute))
 
 	const token config.AuthToken = "test-token"
 	client := newTestClient(t, token, func(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +162,7 @@ func TestClient_PartialID_NotFound(t *testing.T) {
 func TestClient_Find_Pending(t *testing.T) {
 	requests := pendingListOf(
 		pendingEntry(RequestRecord{ID: "req-111", Type: approval.RequestTypeGetSecret}, time.Time{}),
-		pendingEntry(RequestRecord{ID: "req-222", Type: approval.RequestTypeGetSecret, Summary: "two"}, time.Time{}),
+		pendingEntry(RequestRecord{ID: "req-222", Type: approval.RequestTypeGetSecret, Target: approval.NewTargetName("two")}, time.Time{}),
 	)
 
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +178,7 @@ func TestClient_Find_Pending(t *testing.T) {
 	require.NoError(t, err)
 	pending, ok := result.(PendingEntry)
 	require.True(t, ok, "expected a pending request, got %+v", result)
-	assert.Equal(t, "two", pending.Record().Summary)
+	assert.Equal(t, "two", pending.Record().Target.String())
 }
 
 func TestClient_Find_History(t *testing.T) {
@@ -190,7 +190,7 @@ func TestClient_Find_History(t *testing.T) {
 			json.NewEncoder(w).Encode(pendingList{})
 		case "/api/v1/log":
 			json.NewEncoder(w).Encode(historyListOf(
-				historyEntry(RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Summary: "old"}, approval.Approval(approval.SurfaceWeb), resolvedAt),
+				historyEntry(RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Target: approval.NewTargetName("old")}, approval.Approval(approval.SurfaceWeb), resolvedAt),
 			))
 		}
 	})
@@ -199,7 +199,7 @@ func TestClient_Find_History(t *testing.T) {
 	require.NoError(t, err)
 	entry, ok := result.(HistoryEntry)
 	require.True(t, ok, "expected a History entry, got %+v", result)
-	assert.Equal(t, "old", entry.Request.Summary)
+	assert.Equal(t, "old", entry.Request.Target.String())
 	assert.Equal(t, approval.ResolutionApproved, entry.Resolution)
 }
 

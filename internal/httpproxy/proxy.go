@@ -4,6 +4,7 @@
 package httpproxy
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -453,6 +454,9 @@ func (a *API) payloads(r httpRequest) ([]approval.HTTPRequestPayload, error) {
 }
 
 // Returns the approval payload of one operation that the HTTP request runs.
+// Without a template, its action is the operation's name, its object the
+// parameters' values joined by slashes, and its description the shown fields
+// (ADR 0021).
 func (a *API) payload(r httpRequest, inv invocation) approval.HTTPRequestPayload {
 	p := r.payload()
 	p.Op = a.operation(inv.op.Name)
@@ -462,8 +466,23 @@ func (a *API) payload(r httpRequest, inv invocation) approval.HTTPRequestPayload
 	if err != nil {
 		slog.Warn("an operation's template failed; the approval shows the default text", "operation", p.Op, "error", err)
 	}
-	p.Text = text
+	p.Act = approval.NewAction(cmp.Or(text.action, string(p.Op)))
+	p.Tgt = approval.NewTargetName(cmp.Or(text.target, joinedValues(inv.params)))
+	p.Desc = inv.shown.Description()
+	if text.description != "" {
+		p.Desc = approval.DescriptionOf(text.description)
+	}
 	return p
+}
+
+// Returns the parameters' values joined by slashes, several values of one
+// parameter by commas, such as alice/x/42.
+func joinedValues(ps approval.Params) string {
+	words := make([]string, len(ps))
+	for i, p := range ps {
+		words[i] = strings.Join(p.Values, ",")
+	}
+	return strings.Join(words, "/")
 }
 
 // An Authorization value that a client sent, split into its parts.

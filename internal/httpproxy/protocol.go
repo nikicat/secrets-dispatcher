@@ -42,9 +42,13 @@ func newHTTPRequest(req *http.Request, path requestPath) (httpRequest, error) {
 	return httpRequest{method, approval.HTTPURL{URL: *req.URL}, path, req.Header, body}, nil
 }
 
-// Returns the approval payload of the HTTP request with its method and URL.
+// Returns the approval payload of the HTTP request with its method and URL,
+// which are its action and target until an operation names them.
 func (r httpRequest) payload() approval.HTTPRequestPayload {
-	return approval.HTTPRequestPayload{Method: r.method, URL: r.url}
+	return approval.HTTPRequestPayload{
+		Method: r.method, URL: r.url,
+		Act: approval.NewAction(string(r.method)), Tgt: approval.NewTargetName(r.url.Endpoint()),
+	}
 }
 
 // Returns the body as JSON: a JSON body compacted, form fields as an object.

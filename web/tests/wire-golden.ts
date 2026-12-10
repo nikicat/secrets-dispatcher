@@ -58,7 +58,8 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "Token",
+      "action": "Read secret",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "objects": [
@@ -132,7 +133,8 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "Token",
+      "action": "Unlock",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "objects": [
@@ -186,7 +188,8 @@ export const pendingList: PendingListResponse = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "Token",
+      "action": "Write secret",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "object": {
@@ -237,7 +240,8 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "Token",
+      "action": "Delete secret",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "object": {
@@ -309,7 +313,8 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "service=github.com",
+      "action": "Search secrets",
+      "target": "service=github.com",
       "description": "",
       "data": {
         "attributes": {
@@ -353,8 +358,9 @@ export const pendingList: PendingListResponse = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "alice@laptop → github.com",
-      "description": "Key: SHA256:abc",
+      "action": "SSH sign",
+      "target": "alice@laptop",
+      "description": "Key: SHA256:abc\nHost: github.com",
       "data": {
         "fingerprint": "SHA256:abc",
         "comment": "alice@laptop",
@@ -399,8 +405,9 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "repo: fix: thing",
-      "description": "Author: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
+      "action": "Sign commit",
+      "target": "repo",
+      "description": "fix: thing\nAuthor: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
       "data": {
         "repo_name": "repo",
         "kind": "commit",
@@ -471,8 +478,9 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "repo: Release v1.0.0",
-      "description": "Tag: v1.0.0\nTagger: Alice \u003ca@x\u003e 1700000000 +0000",
+      "action": "Sign tag",
+      "target": "repo",
+      "description": "Release v1.0.0\nTag: v1.0.0\nTagger: Alice \u003ca@x\u003e 1700000000 +0000",
       "data": {
         "repo_name": "repo",
         "kind": "tag",
@@ -521,7 +529,8 @@ export const pendingList: PendingListResponse = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "repo: refs/heads/main",
+      "action": "Sign push",
+      "target": "repo",
       "description": "Pushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
       "data": {
         "repo_name": "repo",
@@ -572,7 +581,8 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "Post to C1",
+      "action": "Post to Slack",
+      "target": "C1",
       "description": "hi",
       "data": {
         "operation": "slack.chat.postMessage",
@@ -588,10 +598,9 @@ export const pendingList: PendingListResponse = {
         ],
         "method": "POST",
         "url": "https://slack.com/api/chat.postMessage",
-        "text": {
-          "summary": "Post to C1",
-          "description": "hi"
-        }
+        "action": "Post to Slack",
+        "target": "C1",
+        "description": "hi"
       },
       "choices": [
         {
@@ -645,8 +654,9 @@ export const pendingList: PendingListResponse = {
           }
         ]
       },
-      "summary": "github.git.push owner=alice repo=repo ref=refs/heads/main",
-      "description": "ref updates: [{\"ref\":\"refs/heads/main\",\"old\":\"0000000000000000000000000000000000000000\",\"new\":\"8754…",
+      "action": "",
+      "target": "",
+      "description": "",
       "data": {
         "operation": "github.git.push",
         "params": [
@@ -682,7 +692,8 @@ export const pendingList: PendingListResponse = {
           }
         ],
         "method": "POST",
-        "url": "https://github.com/alice/repo.git/git-receive-pack"
+        "url": "https://github.com/alice/repo.git/git-receive-pack",
+        "action": ""
       },
       "choices": [
         {
@@ -762,7 +773,8 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "Token",
+      "action": "Read secret",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "objects": [
@@ -836,7 +848,8 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "Token",
+      "action": "Unlock",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "objects": [
@@ -890,7 +903,8 @@ export const snapshot: WSMessage = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "Token",
+      "action": "Write secret",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "object": {
@@ -941,7 +955,8 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "Token",
+      "action": "Delete secret",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "object": {
@@ -1013,7 +1028,8 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "service=github.com",
+      "action": "Search secrets",
+      "target": "service=github.com",
       "description": "",
       "data": {
         "attributes": {
@@ -1057,8 +1073,9 @@ export const snapshot: WSMessage = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "alice@laptop → github.com",
-      "description": "Key: SHA256:abc",
+      "action": "SSH sign",
+      "target": "alice@laptop",
+      "description": "Key: SHA256:abc\nHost: github.com",
       "data": {
         "fingerprint": "SHA256:abc",
         "comment": "alice@laptop",
@@ -1103,8 +1120,9 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "repo: fix: thing",
-      "description": "Author: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
+      "action": "Sign commit",
+      "target": "repo",
+      "description": "fix: thing\nAuthor: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
       "data": {
         "repo_name": "repo",
         "kind": "commit",
@@ -1175,8 +1193,9 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "repo: Release v1.0.0",
-      "description": "Tag: v1.0.0\nTagger: Alice \u003ca@x\u003e 1700000000 +0000",
+      "action": "Sign tag",
+      "target": "repo",
+      "description": "Release v1.0.0\nTag: v1.0.0\nTagger: Alice \u003ca@x\u003e 1700000000 +0000",
       "data": {
         "repo_name": "repo",
         "kind": "tag",
@@ -1225,7 +1244,8 @@ export const snapshot: WSMessage = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "repo: refs/heads/main",
+      "action": "Sign push",
+      "target": "repo",
       "description": "Pushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
       "data": {
         "repo_name": "repo",
@@ -1276,7 +1296,8 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "Post to C1",
+      "action": "Post to Slack",
+      "target": "C1",
       "description": "hi",
       "data": {
         "operation": "slack.chat.postMessage",
@@ -1292,10 +1313,9 @@ export const snapshot: WSMessage = {
         ],
         "method": "POST",
         "url": "https://slack.com/api/chat.postMessage",
-        "text": {
-          "summary": "Post to C1",
-          "description": "hi"
-        }
+        "action": "Post to Slack",
+        "target": "C1",
+        "description": "hi"
       },
       "choices": [
         {
@@ -1349,8 +1369,9 @@ export const snapshot: WSMessage = {
           }
         ]
       },
-      "summary": "github.git.push owner=alice repo=repo ref=refs/heads/main",
-      "description": "ref updates: [{\"ref\":\"refs/heads/main\",\"old\":\"0000000000000000000000000000000000000000\",\"new\":\"8754…",
+      "action": "",
+      "target": "",
+      "description": "",
       "data": {
         "operation": "github.git.push",
         "params": [
@@ -1386,7 +1407,8 @@ export const snapshot: WSMessage = {
           }
         ],
         "method": "POST",
-        "url": "https://github.com/alice/repo.git/git-receive-pack"
+        "url": "https://github.com/alice/repo.git/git-receive-pack",
+        "action": ""
       },
       "choices": [
         {
@@ -1465,7 +1487,8 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "Token",
+        "action": "Read secret",
+        "target": "Token",
         "description": "Collection: login\nAttributes: service=github.com",
         "data": {
           "objects": [
@@ -1547,7 +1570,8 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "Token",
+        "action": "Unlock",
+        "target": "Token",
         "description": "Collection: login\nAttributes: service=github.com",
         "data": {
           "objects": [
@@ -1609,7 +1633,8 @@ export const snapshot: WSMessage = {
           "name": "laptop",
           "connection_pid": 7
         },
-        "summary": "Token",
+        "action": "Write secret",
+        "target": "Token",
         "description": "Collection: login\nAttributes: service=github.com",
         "data": {
           "object": {
@@ -1668,7 +1693,8 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "Token",
+        "action": "Delete secret",
+        "target": "Token",
         "description": "Collection: login\nAttributes: service=github.com",
         "data": {
           "object": {
@@ -1748,7 +1774,8 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "service=github.com",
+        "action": "Search secrets",
+        "target": "service=github.com",
         "description": "",
         "data": {
           "attributes": {
@@ -1800,8 +1827,9 @@ export const snapshot: WSMessage = {
           "name": "laptop",
           "connection_pid": 7
         },
-        "summary": "alice@laptop → github.com",
-        "description": "Key: SHA256:abc",
+        "action": "SSH sign",
+        "target": "alice@laptop",
+        "description": "Key: SHA256:abc\nHost: github.com",
         "data": {
           "fingerprint": "SHA256:abc",
           "comment": "alice@laptop",
@@ -1854,8 +1882,9 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "repo: fix: thing",
-        "description": "Author: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
+        "action": "Sign commit",
+        "target": "repo",
+        "description": "fix: thing\nAuthor: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
         "data": {
           "repo_name": "repo",
           "kind": "commit",
@@ -1934,8 +1963,9 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "repo: Release v1.0.0",
-        "description": "Tag: v1.0.0\nTagger: Alice \u003ca@x\u003e 1700000000 +0000",
+        "action": "Sign tag",
+        "target": "repo",
+        "description": "Release v1.0.0\nTag: v1.0.0\nTagger: Alice \u003ca@x\u003e 1700000000 +0000",
         "data": {
           "repo_name": "repo",
           "kind": "tag",
@@ -1992,7 +2022,8 @@ export const snapshot: WSMessage = {
           "name": "laptop",
           "connection_pid": 7
         },
-        "summary": "repo: refs/heads/main",
+        "action": "Sign push",
+        "target": "repo",
         "description": "Pushee: https://example.com/repo.git\nPusher: Alice \u003ca@x\u003e 1700000000 +0000\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main",
         "data": {
           "repo_name": "repo",
@@ -2051,7 +2082,8 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "Post to C1",
+        "action": "Post to Slack",
+        "target": "C1",
         "description": "hi",
         "data": {
           "operation": "slack.chat.postMessage",
@@ -2067,10 +2099,9 @@ export const snapshot: WSMessage = {
           ],
           "method": "POST",
           "url": "https://slack.com/api/chat.postMessage",
-          "text": {
-            "summary": "Post to C1",
-            "description": "hi"
-          }
+          "action": "Post to Slack",
+          "target": "C1",
+          "description": "hi"
         },
         "choices": [
           {
@@ -2132,8 +2163,9 @@ export const snapshot: WSMessage = {
             }
           ]
         },
-        "summary": "github.git.push owner=alice repo=repo ref=refs/heads/main",
-        "description": "ref updates: [{\"ref\":\"refs/heads/main\",\"old\":\"0000000000000000000000000000000000000000\",\"new\":\"8754…",
+        "action": "",
+        "target": "",
+        "description": "",
         "data": {
           "operation": "github.git.push",
           "params": [
@@ -2169,7 +2201,8 @@ export const snapshot: WSMessage = {
             }
           ],
           "method": "POST",
-          "url": "https://github.com/alice/repo.git/git-receive-pack"
+          "url": "https://github.com/alice/repo.git/git-receive-pack",
+          "action": ""
         },
         "choices": [
           {
@@ -2336,7 +2369,8 @@ export const requestCreated: WSMessage = {
         }
       ]
     },
-    "summary": "Token",
+    "action": "Read secret",
+    "target": "Token",
     "description": "Collection: login\nAttributes: service=github.com",
     "data": {
       "objects": [
@@ -2415,7 +2449,8 @@ export const historyEntry: WSMessage = {
           }
         ]
       },
-      "summary": "Token",
+      "action": "Read secret",
+      "target": "Token",
       "description": "Collection: login\nAttributes: service=github.com",
       "data": {
         "objects": [
@@ -2528,7 +2563,8 @@ export const historyEntryRefused: WSMessage = {
         "name": "laptop",
         "connection_pid": 7
       },
-      "summary": "GET https://api.github.com/user",
+      "action": "GET",
+      "target": "https://api.github.com/user",
       "description": "",
       "data": {
         "operation": "",
@@ -2538,7 +2574,9 @@ export const historyEntryRefused: WSMessage = {
           "api": "github",
           "operation": "- name: TODO\n  request:\n    host: api.github.com\n    method: GET\n    path: /user\n",
           "rule": "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n"
-        }
+        },
+        "action": "GET",
+        "target": "https://api.github.com/user"
       },
       "choices": [
         {

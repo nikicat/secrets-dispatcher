@@ -56,12 +56,12 @@ func slowUpstreamTitle(payload approval.Payload) string {
 // what the request is about and its sender's process chain, with every value
 // escaped (ADR 0007).
 func formatSlowUpstreamBody(req approval.RequestInfo) string {
-	var summary string
+	var target string
 	if req.Payload != nil {
-		summary = escapeMarkup(req.Payload.Summary())
+		target = escapeMarkup(req.Payload.Target().String())
 	}
 	lines := []string{
-		summary,
+		target,
 		formatProcessChain(req.SenderInfo.ProcessChain, false),
 	}
 	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n")

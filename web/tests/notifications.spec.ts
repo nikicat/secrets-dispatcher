@@ -124,7 +124,7 @@ test.describe("Browser Notifications", () => {
           label: "API Key",
           attributes: {},
         }),
-        summary: "API Key",
+        target: "API Key",
         requester: {
           connection_pid: 1234,
           invoker: undefined,
@@ -137,7 +137,7 @@ test.describe("Browser Notifications", () => {
       {
         title: "Secret request",
         options: {
-          body: "API Key\nFrom: my-app.service (UID 1000)",
+          body: "Read secret API Key\nFrom: my-app.service (UID 1000)",
           tag: "test-123",
           requireInteraction: true,
         },
@@ -161,7 +161,7 @@ test.describe("Browser Notifications", () => {
     expect(await notificationCalls(page)).toEqual([]);
   });
 
-  test("notification body shows the summary, the description and the PID", async ({
+  test("notification body shows the action, the target, the description and the PID", async ({
     page,
   }) => {
     await openWithRequests(page, HIDDEN_GRANTED, [
@@ -173,7 +173,7 @@ test.describe("Browser Notifications", () => {
           { path: "/secrets/key2", label: "Key 2", attributes: {} },
           { path: "/secrets/key3", label: "Key 3", attributes: {} },
         ),
-        summary: "3 items",
+        target: "3 items",
         description: "Key 1\nKey 2\nKey 3",
         requester: { connection_pid: 5678, invoker: undefined },
       }),
@@ -182,13 +182,13 @@ test.describe("Browser Notifications", () => {
     expect(await notificationCalls(page)).toMatchObject([
       {
         options: {
-          body: "3 items\nKey 1\nKey 2\nKey 3\nFrom: UID 1000 (PID 5678)",
+          body: "Read secret 3 items\nKey 1\nKey 2\nKey 3\nFrom: UID 1000 (PID 5678)",
         },
       },
     ]);
   });
 
-  test("notification body shows a search request's summary", async ({
+  test("notification body shows a search request's action and target", async ({
     page,
   }) => {
     await openWithRequests(page, HIDDEN_GRANTED, [
@@ -196,13 +196,18 @@ test.describe("Browser Notifications", () => {
         id: "test-search",
         type: "search",
         data: { attributes: { username: "admin" } },
-        summary: "username=admin",
+        action: "Search secrets",
+        target: "username=admin",
         requester: { connection_pid: 4321, invoker: undefined },
       }),
     ]);
 
     expect(await notificationCalls(page)).toMatchObject([
-      { options: { body: "username=admin\nFrom: UID 1000 (PID 4321)" } },
+      {
+        options: {
+          body: "Search secrets username=admin\nFrom: UID 1000 (PID 4321)",
+        },
+      },
     ]);
   });
 

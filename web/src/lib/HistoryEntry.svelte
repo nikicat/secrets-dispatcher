@@ -13,7 +13,13 @@
     ruleDuration,
   } from "./RuleDurationSelect.svelte";
   import { createRule, failureMessage } from "./api";
-  import { ruleToAdd, isMadeFrom, secretObjects, typeLabel } from "./payload";
+  import {
+    headline,
+    ruleToAdd,
+    isMadeFrom,
+    secretObjects,
+    typeLabel,
+  } from "./payload";
   import { requesterText } from "./requester";
 
   interface Props {
@@ -105,7 +111,7 @@
     >
   </div>
   <div class="history-entry-details">
-    <span class="history-items">{request.summary}</span>
+    <span class="history-items">{headline(request)}</span>
     <ProcessChain
       chain={request.requester.process_chain ?? []}
       fallbackText={requesterText(request.requester)}

@@ -93,7 +93,7 @@ test.describe("Request History UI", () => {
                 "xdg:schema": "_chrome_dummy_schema_for_unlocking",
               },
             }),
-            summary: "Chrome Safe Storage",
+            target: "Chrome Safe Storage",
             requester: { invoker: { name: "chrome.service", pid: 12345 } },
           }),
         },
@@ -120,7 +120,8 @@ test.describe("Request History UI", () => {
             "xdg:schema": "_chrome_dummy_schema_for_unlocking",
           },
         }),
-        summary: "Chrome Dummy",
+        action: "Write secret",
+        target: "Chrome Dummy",
         requester: {
           sender: ":1.200",
           invoker: { name: "chrome.service", pid: 54321 },
@@ -132,7 +133,9 @@ test.describe("Request History UI", () => {
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText("ignored");
 
-    await expect(page.locator(".history-items")).toHaveText("Chrome Dummy");
+    await expect(page.locator(".history-items")).toHaveText(
+      "Write secret Chrome Dummy",
+    );
   });
 });
 
@@ -252,13 +255,16 @@ test("a refused HTTP request shows what to declare", async ({ page }) => {
         operation: "",
         method: "GET",
         url: "https://api.github.com/user",
+        action: "GET",
+        target: "https://api.github.com/user",
         draft: {
           api: "github",
           operation: "- name: TODO\n  request:\n    host: api.github.com\n",
           rule: "- action: approve\n  client: remote:laptop\n",
         },
       },
-      summary: "GET https://api.github.com/user",
+      action: "GET",
+      target: "https://api.github.com/user",
     }),
   ]);
 
@@ -285,6 +291,8 @@ test("a history item opens to its details", async ({ page }) => {
         operation: "github.issues.comment",
         method: "POST",
         url: "https://api.github.com/repos/alice/x/issues/1/comments",
+        action: "Comment",
+        target: "alice/x#1",
       },
     }),
   ]);

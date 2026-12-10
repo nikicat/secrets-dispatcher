@@ -12,12 +12,11 @@ import (
 	"text/template/parse"
 
 	"github.com/jba/templatecheck"
-	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
-// A Go text/template that makes an approval's summary or description from a
-// request, such as "Edit PR {{.repo}}#{{.pull_number}}" (ADR 0016).
+// A Go text/template that makes an approval's action, target or description from a
+// request, such as "{{.owner}}/{{.repo}}#{{.pull_number}}" (ADR 0021).
 type textTemplate struct {
 	text string
 	tmpl *template.Template
@@ -81,12 +80,16 @@ func (o Operation) textData() textData {
 // Errors when a template reads a name that the operation does not declare.
 func (o Operation) checkText() error {
 	d := o.textData()
-	return errors.Join(o.Summary.check("summary", d), o.Description.check("description", d))
+	return errors.Join(o.Action.check("action", d), o.Target.check("target", d), o.Description.check("description", d))
 }
+
+// What an operation's templates make of a request, each empty when the
+// operation has no template for it or the template failed.
+type renderedText struct{ action, target, description string }
 
 // Returns what the operation's templates make of the invocation's parameters
 // and shown fields.
-func (inv invocation) text() (approval.OperationText, error) {
+func (inv invocation) text() (renderedText, error) {
 	d := inv.op.textData()
 	for _, p := range inv.params {
 		d.set(string(p.Name), p.Text())
@@ -97,17 +100,20 @@ func (inv invocation) text() (approval.OperationText, error) {
 	return inv.op.text(d)
 }
 
-// Returns what the operation's templates make of d.
-func (o Operation) text(d textData) (approval.OperationText, error) {
-	summary, err := o.Summary.render(d)
-	if err != nil {
-		return approval.OperationText{}, err
+// Returns what the operation's templates make of d. A template that fails
+// leaves its part empty, and its error is returned with the others.
+func (o Operation) text(d textData) (renderedText, error) {
+	var errs []error
+	render := func(t textTemplate) string {
+		text, err := t.render(d)
+		if err != nil {
+			errs = append(errs, err)
+			return ""
+		}
+		return text
 	}
-	description, err := o.Description.render(d)
-	if err != nil {
-		return approval.OperationText{}, err
-	}
-	return approval.OperationText{Summary: summary, Description: description}, nil
+	text := renderedText{render(o.Action), render(o.Target), render(o.Description)}
+	return text, errors.Join(errs...)
 }
 
 // Errors when the template, run with data, would read a name that data does not

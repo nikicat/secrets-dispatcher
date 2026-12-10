@@ -54,11 +54,11 @@ func TestAPIWire(t *testing.T) {
 		requester := approval.SenderInfo{Info: info, Client: client}.Requester()
 		apiRecord := api.RequestRecord{
 			ID: "req-1", CreatedAt: wireCreated, Type: approval.RequestTypeGPGSign, Requester: requester,
-			Summary: sign.Summary(), Description: sign.Description(), Data: sign, Choices: choices,
+			Action: sign.Action(), Target: sign.Target(), Description: sign.Description(), Data: sign, Choices: choices,
 		}
 		want := RequestRecord{
 			ID: "req-1", CreatedAt: wireCreated, Type: "gpg_sign", Requester: requester,
-			Summary: sign.Summary(), Description: sign.Description(), Data: data, Choices: choices,
+			Action: sign.Action(), Target: sign.Target(), Description: sign.Description(), Data: data, Choices: choices,
 		}
 		t.Run(string(client), func(t *testing.T) {
 			t.Run("pending", func(t *testing.T) {

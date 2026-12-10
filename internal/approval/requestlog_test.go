@@ -36,7 +36,8 @@ func TestRequestLogLines(t *testing.T) {
 			"type":       "get_secret",
 			"operation":  "secret.read",
 			"params":     "item=/test/item collection= label=",
-			"summary":    "/test/item",
+			"action":     "Read secret",
+			"target":     "/test/item",
 			"requester":  "gh[4242]",
 		}, created)
 
@@ -65,7 +66,7 @@ func TestRequestLogLines_ShownFieldsAndRemoteRequester(t *testing.T) {
 		Shown:      ShownFields{{Path: "body", Value: json.RawMessage(`"` + body + `"`)}},
 		Method:     "POST",
 		URL:        HTTPURLForTest("https://api.github.com/repos/o/r/issues/1/comments"),
-		Text:       OperationText{Description: "the full description"},
+		Desc:       DescriptionOf("the full description"),
 	}
 	id := mgr.Create(RequestInfo{Payload: payload, SenderInfo: SenderInfo{Client: RemoteName("laptop").Client()}})
 

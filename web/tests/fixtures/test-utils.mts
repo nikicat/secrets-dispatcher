@@ -352,7 +352,8 @@ export function pendingRequest({
   return {
     id: "test-request",
     ...secretKind("get_secret", secretItem("default", "Test Secret")),
-    summary: "Test Secret",
+    action: "Read secret",
+    target: "Test Secret",
     description: "",
     requester: { name: name ?? "", ...sender },
     created_at: new Date().toISOString(),

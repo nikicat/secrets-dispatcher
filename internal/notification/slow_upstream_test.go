@@ -91,7 +91,7 @@ func TestFormatSlowUpstreamBody(t *testing.T) {
 		{
 			name: "gpg sign item and process chain",
 			req:  approval.RequestInfo{Payload: approval.CommitSignInfoForTest("my-repo", "fix bug"), SenderInfo: chain("git", "zsh")},
-			want: "my-repo: fix bug\ngit ← zsh",
+			want: "my-repo\ngit ← zsh",
 		},
 		{
 			name: "process chain only",

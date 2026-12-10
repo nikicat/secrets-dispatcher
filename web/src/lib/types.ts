@@ -185,13 +185,17 @@ export interface HTTPRequestPayload {
   method: HTTPMethod;
   url: HTTPURL;
   draft?: HTTPDraft;
-  text?: OperationText;
+  action: string;
+  target?: string;
+  description?: string;
 }
 
-// What an operation's templates make of a request (approval.OperationText).
-export interface OperationText {
-  summary?: string;
-  description?: string;
+// What a request does, the full name of what it acts on, and the other lines
+// that decide its answer (ADR 0021).
+export interface RequestText {
+  action: string;
+  target: string;
+  description: string;
 }
 
 // Names an API that the HTTP proxy serves, such as github
@@ -228,12 +232,10 @@ export type Choice =
   { id: "approve" } | { id: "add_rule"; rule: Rule } | { id: "deny" };
 
 // What every kind of request carries (ADR 0016).
-interface RequestEnvelope {
+interface RequestEnvelope extends RequestText {
   id: RequestID;
   created_at: Timestamp;
   requester: Requester;
-  summary: string;
-  description: string;
   choices: Choice[];
 }
 

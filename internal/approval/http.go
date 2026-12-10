@@ -120,6 +120,8 @@ func (fs ShownFields) LogValue() slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
+var _ Payload = HTTPRequestPayload{}
+
 // One operation that an HTTP request runs, as its approval shows it. An HTTP
 // request that runs none of its API's operations is refused unasked, and its
 // payload carries a Draft instead of an operation (ADR 0019).
@@ -128,21 +130,16 @@ type HTTPRequestPayload struct {
 	// as github.issues.comment (ADR 0020). Empty when Draft is set.
 	Op OperationName `json:"operation"`
 	// The path template's parameters come first, in its order.
-	Parameters Params        `json:"params,omitempty"`
-	Shown      ShownFields   `json:"shown,omitempty"`
-	Method     HTTPMethod    `json:"method"`
-	URL        HTTPURL       `json:"url"`
-	Draft      *HTTPDraft    `json:"draft,omitempty"`
-	Text       OperationText `json:"text,omitzero"`
-}
-
-// The texts that an operation's templates make of a request, each empty when
-// the operation has no such template.
-type OperationText struct {
-	// Replaces the default summary. HTTPRequestPayload.Summary cuts it to one line.
-	Summary string `json:"summary,omitempty"`
-	// The lines that replace the default description.
-	Description string `json:"description,omitempty"`
+	Parameters Params      `json:"params,omitempty"`
+	Shown      ShownFields `json:"shown,omitempty"`
+	Method     HTTPMethod  `json:"method"`
+	URL        HTTPURL     `json:"url"`
+	Draft      *HTTPDraft  `json:"draft,omitempty"`
+	// What the request does, to what, and the rest, as the proxy rendered them
+	// from the operation (ADR 0021).
+	Act  Action      `json:"action"`
+	Tgt  TargetName  `json:"target,omitzero"`
+	Desc Description `json:"description,omitzero"`
 }
 
 // The operation and the rule that the user can add to the config to let
@@ -165,29 +162,6 @@ func (p HTTPRequestPayload) Params() Params { return p.Parameters }
 
 func (p HTTPRequestPayload) shown() ShownFields { return p.Shown }
 
-// Returns the operation's summary text, or else the operation and its
-// parameters, or the HTTP method and endpoint when the request runs no operation.
-func (p HTTPRequestPayload) Summary() string {
-	switch {
-	case p.Text.Summary != "":
-		return summaryLine(p.Text.Summary)
-	case p.runsNoOperation():
-		return summaryLine(string(p.Method) + " " + p.URL.Endpoint())
-	}
-	return summaryLine(string(p.Op) + " " + p.Parameters.String())
-}
-
-// Returns the operation's description text, or else one line per shown field.
-func (p HTTPRequestPayload) Description() string {
-	var d description
-	if p.Text.Description != "" {
-		d.text(p.Text.Description)
-		return d.String()
-	}
-	for _, f := range p.Shown {
-		d.field(string(f.Path), strs.OneLine(f.Text()))
-	}
-	return d.String()
-}
-
-func (p HTTPRequestPayload) runsNoOperation() bool { return p.Draft != nil }
+func (p HTTPRequestPayload) Action() Action           { return p.Act }
+func (p HTTPRequestPayload) Target() TargetName       { return p.Tgt }
+func (p HTTPRequestPayload) Description() Description { return p.Desc }

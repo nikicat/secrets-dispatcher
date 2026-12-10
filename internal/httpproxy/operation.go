@@ -18,8 +18,9 @@ type Operation struct {
 	URL  urlPattern
 	// The body fields that the operation's approval shows.
 	Show []approval.FieldPath
-	// The templates that render to approval.OperationText.
-	Summary, Description textTemplate
+	// The templates that render to the approval's action, target and description
+	// (ADR 0021).
+	Action, Target, Description textTemplate
 	// The key of the request that names the operation's protocol, such as git,
 	// and its value, such as push, which the protocol reads.
 	protocol protocolKey
@@ -56,7 +57,8 @@ type operationWire[R any] struct {
 	Name        approval.OperationName `yaml:"name"`
 	Request     map[string]R           `yaml:"request"`
 	Show        []approval.FieldPath   `yaml:"show,omitempty"`
-	Summary     textTemplate           `yaml:"summary,omitempty"`
+	Action      textTemplate           `yaml:"action,omitempty"`
+	Target      textTemplate           `yaml:"target,omitempty"`
 	Description textTemplate           `yaml:"description,omitempty"`
 }
 
@@ -68,17 +70,22 @@ func (o Operation) MarshalYAML() (any, error) {
 	if !o.URL.Path.IsZero() {
 		request[pathKey] = o.URL.Path
 	}
-	return operationWire[any]{o.Name, request, o.Show, o.Summary, o.Description}, nil
+	return operationWire[any]{o.Name, request, o.Show, o.Action, o.Target, o.Description}, nil
 }
 
 // Errors when the request names no protocol key or several, when the protocol
-// does not read its value, when a template does not parse, or as checkText does.
+// does not read its value, when a template does not parse, as checkText does,
+// or when it has a key that an operation does not, such as the summary that
+// ADR 0021 replaced.
 func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
+	if err := knownKeys(node, operationKeys); err != nil {
+		return err
+	}
 	var w operationWire[yaml.Node]
 	if err := node.Decode(&w); err != nil {
 		return err
 	}
-	*o = Operation{Name: w.Name, Show: w.Show, Summary: w.Summary, Description: w.Description}
+	*o = Operation{Name: w.Name, Show: w.Show, Action: w.Action, Target: w.Target, Description: w.Description}
 	if n, ok := w.Request[hostKey]; ok {
 		if err := n.Decode(&o.URL.Host); err != nil {
 			return err
@@ -102,6 +109,20 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 	}
 	if err := o.checkText(); err != nil {
 		return fmt.Errorf("%s: %w", o.Name, err)
+	}
+	return nil
+}
+
+// The keys of an operation, since node.Decode ignores the config's
+// KnownFields.
+var operationKeys = []string{"name", "request", "show", "action", "target", "description"}
+
+// Errors when the mapping has a key that keys lacks.
+func knownKeys(node *yaml.Node, keys []string) error {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if k := node.Content[i]; !slices.Contains(keys, k.Value) {
+			return fmt.Errorf("line %d: unknown key %q, expected one of %v", k.Line, k.Value, keys)
+		}
 	}
 	return nil
 }

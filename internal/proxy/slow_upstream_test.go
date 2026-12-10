@@ -58,7 +58,7 @@ func TestWithSlowNotify_SlowCall(t *testing.T) {
 		require.NotNil(t, call)
 		assert.Equal(t, 1, notifier.notifyCalls, "notify calls for slow call")
 		assert.Equal(t, 1, notifier.dismissCalls, "dismiss calls after slow call completes")
-		assert.Equal(t, "my-password", notifier.lastRequest.Payload.Summary())
+		assert.Equal(t, "my-password", notifier.lastRequest.Payload.Target().String())
 		assert.Equal(t, approval.RequestTypeGetSecret, notifier.lastRequest.Type())
 		assert.Equal(t, new(procutil.PID(1234)), notifier.lastRequest.SenderInfo.ConnectionPID)
 	})

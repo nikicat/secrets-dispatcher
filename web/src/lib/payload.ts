@@ -4,6 +4,7 @@ import type {
   MadeRule,
   RequestRecord,
   Rule,
+  RequestText,
   RequestType,
   SecretObject,
 } from "./types";
@@ -62,6 +63,11 @@ export function ruleToAdd(request: RequestRecord): Rule | undefined {
     }
   }
   return undefined;
+}
+
+// Returns the action and the target as one line, such as "Merge PR alice/x#42".
+export function headline(text: RequestText): string {
+  return `${text.action} ${text.target}`.trim();
 }
 
 // Returns the Secret Service objects that the request names, or none for a

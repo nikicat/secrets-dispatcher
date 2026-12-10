@@ -53,7 +53,7 @@ const secretRequest: WSRequestCreatedMessage = {
         username: "developer",
       },
     }),
-    summary: "GitHub Personal Access Token",
+    target: "GitHub Personal Access Token",
     requester: {
       sender: ":1.142",
       invoker: { name: "app-org.freedesktop.secrets.slice", pid: 48210 },
@@ -90,7 +90,9 @@ const gpgSignRequest: WSRequestCreatedMessage = {
   request: pendingRequest({
     id: "req-screenshot-gpg-001",
     type: "gpg_sign",
-    summary: "my-project: feat: add OAuth2 login flow",
+    action: "Sign commit",
+    target: "my-project",
+    description: "feat: add OAuth2 login flow",
     requester: {
       sender: "local",
       connection_pid: 49300,
@@ -209,7 +211,7 @@ function makeHistory(): HistoryEntry[] {
       {
         id: r.id,
         ...secretKind(r.type, secretItem(r.collection, r.label)),
-        summary: r.label,
+        target: r.label,
         requester: {
           invoker: { name: r.unit, pid: 10000 },
         },

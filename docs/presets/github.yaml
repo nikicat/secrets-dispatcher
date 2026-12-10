@@ -88,32 +88,39 @@ serve:
         - name: issues.create
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues"}
           show: [title, body]
-          summary: "Open issue in {{.owner}}/{{.repo}}: {{.title}}"
-          description: "{{.body}}"
+          action: "Open issue"
+          target: "{{.owner}}/{{.repo}}"
+          description: "{{.title}}\n{{.body}}"
         - name: issues.update
           request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}"}
           show: [state, title, body]
-          summary: "Edit issue {{.owner}}/{{.repo}}#{{.issue_number}}"
+          action: "Edit issue"
+          target: "{{.owner}}/{{.repo}}#{{.issue_number}}"
           description: "{{with .state}}State: {{.}}\n{{end}}{{with .title}}Title: {{.}}\n{{end}}{{.body}}"
         - name: issues.createComment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/comments"}
           show: [body]
-          summary: "Comment on {{.owner}}/{{.repo}}#{{.issue_number}}"
+          action: "Comment"
+          target: "{{.owner}}/{{.repo}}#{{.issue_number}}"
           description: "{{.body}}"
         - name: pulls.create
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls"}
           show: [title, head, base]
-          summary: "Open PR in {{.owner}}/{{.repo}}: {{.title}}"
-          description: "{{.head}} → {{.base}}"
+          action: "Open PR"
+          target: "{{.owner}}/{{.repo}}"
+          description: "{{.title}}\n{{.head}} → {{.base}}"
         - name: pulls.update
           request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
           show: [title, body, base, state]
-          summary: "Edit PR {{.owner}}/{{.repo}}#{{.pull_number}}"
+          action: "Edit PR"
+          target: "{{.owner}}/{{.repo}}#{{.pull_number}}"
           description: "{{with .state}}State: {{.}}\n{{end}}{{with .base}}Base: {{.}}\n{{end}}{{with .title}}Title: {{.}}\n{{end}}{{.body}}"
         - name: pulls.merge
           request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/merge"}
           show: [merge_method]
-          summary: "Merge PR {{.owner}}/{{.repo}}#{{.pull_number}}{{with .merge_method}} by {{.}}{{end}}"
+          action: "Merge PR"
+          target: "{{.owner}}/{{.repo}}#{{.pull_number}}"
+          description: "{{with .merge_method}}Method: {{.}}{{end}}"
         - name: repos.createRelease
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}
           show: [tag_name, name]
@@ -130,7 +137,7 @@ serve:
         - name: graphql.addComment
           request: {host: api.github.com, graphql: {mutation: addComment}}
           show: [input.body]
-          summary: "Comment on GitHub"
+          action: "Comment"
           description: "{{.input.body}}"
         - name: graphql.createIssue
           request: {host: api.github.com, graphql: {mutation: createIssue}}
@@ -139,27 +146,28 @@ serve:
         - name: graphql.createPullRequest
           request: {host: api.github.com, graphql: {mutation: createPullRequest}}
           show: [input.title, input.baseRefName, input.headRefName]
-          summary: "Open PR: {{.input.title}}"
-          description: "{{.input.headRefName}} → {{.input.baseRefName}}"
+          action: "Open PR"
+          description: "{{.input.title}}\n{{.input.headRefName}} → {{.input.baseRefName}}"
         - name: graphql.mergePullRequest
           request: {host: api.github.com, graphql: {mutation: mergePullRequest}}
           show: [input.mergeMethod]
         - name: graphql.updatePullRequest
           request: {host: api.github.com, graphql: {mutation: updatePullRequest}}
           show: [input.title, input.body, input.baseRefName, input.state]
-          summary: "Edit PR{{with .input.title}}: {{.}}{{end}}"
-          description: "{{with .input.state}}State: {{.}}\n{{end}}{{with .input.baseRefName}}Base: {{.}}\n{{end}}{{.input.body}}"
+          action: "Edit PR"
+          description: "{{with .input.state}}State: {{.}}\n{{end}}{{with .input.baseRefName}}Base: {{.}}\n{{end}}{{with .input.title}}Title: {{.}}\n{{end}}{{.input.body}}"
         - {name: graphql.closePullRequest, request: {host: api.github.com, graphql: {mutation: closePullRequest}}}
         - name: graphql.addPullRequestReview
           request: {host: api.github.com, graphql: {mutation: addPullRequestReview}}
           show: [input.event, input.body]
-          summary: "Review PR{{with .input.event}}: {{.}}{{end}}"
-          description: "{{.input.body}}"
+          action: "Review PR"
+          description: "{{with .input.event}}Verdict: {{.}}\n{{end}}{{.input.body}}"
         - name: pulls.createReview
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/reviews"}
           show: [event, body]
-          summary: "Review PR {{.owner}}/{{.repo}}#{{.pull_number}}{{with .event}}: {{.}}{{end}}"
-          description: "{{.body}}"
+          action: "Review PR"
+          target: "{{.owner}}/{{.repo}}#{{.pull_number}}"
+          description: "{{with .event}}Verdict: {{.}}\n{{end}}{{.body}}"
         - name: pulls.createReviewComment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/comments"}
           show: [path, line, body]

@@ -51,12 +51,12 @@ func (h *Handler) formatBody(req *approval.Request) string {
 		b.WriteString(senderHeader(req.SenderInfo))
 		tag = "i"
 	}
-	if summary := req.Payload.Summary(); summary != "" {
-		fmt.Fprintf(&b, "<%s>%s</%s>", tag, escapeMarkup(summary), tag)
+	if headline := req.Payload.Action().On(req.Payload.Target()); headline != "" {
+		fmt.Fprintf(&b, "<%s>%s</%s>", tag, escapeMarkup(headline), tag)
 	}
-	if description := req.Payload.Description(); description != "" {
+	if description := req.Payload.Description(); !description.IsZero() {
 		b.WriteByte('\n')
-		b.WriteString(escapeMarkup(description))
+		b.WriteString(escapeMarkup(description.String()))
 	}
 	if len(chain) > 0 {
 		b.WriteByte('\n')

@@ -71,8 +71,8 @@ test.describe("GPG Sign Card Rendering", () => {
     // Badge should say "GPG Sign".
     await expect(card.locator(".type-badge--gpg_sign")).toHaveText("GPG Sign");
 
-    // Commit subject shown in item-summary.
-    await expect(card.locator(".item-summary")).toContainText(
+    // Commit subject shown in the context.
+    await expect(card.locator(".item-description")).toContainText(
       "fix: resolve null pointer in parser",
     );
 
@@ -107,7 +107,7 @@ test.describe("GPG Sign Card Rendering", () => {
     await expect(card).toBeVisible();
 
     // Subject line shown.
-    await expect(card.locator(".item-summary")).toContainText(
+    await expect(card.locator(".item-description")).toContainText(
       "feat: add OAuth2 support",
     );
 
@@ -169,7 +169,9 @@ test.describe("GPG Sign Corner Cases", () => {
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
-    await expect(card.locator(".item-summary")).toContainText("Initial commit");
+    await expect(card.locator(".item-description")).toContainText(
+      "Initial commit",
+    );
 
     // No changed files section should appear.
     await expect(card.locator(".changed-files")).not.toBeVisible();
@@ -191,7 +193,7 @@ test.describe("GPG Sign Corner Cases", () => {
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
-    await expect(card.locator(".item-summary")).toContainText(
+    await expect(card.locator(".item-description")).toContainText(
       "chore: empty commit for CI trigger",
     );
 
@@ -215,7 +217,7 @@ test.describe("GPG Sign Corner Cases", () => {
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
-    await expect(card.locator(".item-summary")).toContainText(
+    await expect(card.locator(".item-description")).toContainText(
       "Merge branch 'feature/auth' into main",
     );
 
@@ -243,7 +245,7 @@ test.describe("GPG Sign Corner Cases", () => {
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
-    await expect(card.locator(".item-summary")).toContainText(
+    await expect(card.locator(".item-description")).toContainText(
       "fix: correct typo in handler",
     );
 
@@ -364,7 +366,7 @@ test.describe("GPG Sign Corner Cases", () => {
           label: "ChainItem",
           attributes: {},
         }),
-        summary: "ChainItem",
+        target: "ChainItem",
         requester: {
           sender: ":1.42",
           invoker: { name: "claude", pid: 1234 },
@@ -434,7 +436,7 @@ test.describe("GPG Sign Approval Flow", () => {
 
     // History should contain the denied entry.
     const historyEntry = page.locator(".history-entry", {
-      hasText: "feat: to be denied",
+      hasText: "Sign commit",
     });
     await expect(historyEntry).toBeVisible();
     await expect(historyEntry.locator(".history-resolution")).toHaveText(
@@ -472,7 +474,7 @@ test.describe("GPG Sign Approval Flow", () => {
 
     // Card should appear without page reload.
     await expect(page.locator(".card--gpg_sign")).toBeVisible();
-    await expect(page.locator(".item-summary")).toContainText(
+    await expect(page.locator(".item-description")).toContainText(
       "chore: test websocket delivery",
     );
 

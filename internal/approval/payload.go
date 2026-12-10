@@ -1,24 +1,26 @@
 package approval
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 
 	"github.com/godbus/dbus/v5"
 
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
-	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
 // The data that only one kind of request carries, and what the shared code
 // asks of it (ADR 0015).
 type Payload interface {
 	Type() RequestType
-	// Returns the request's summary, at most maxSummaryRunes long (ADR 0016).
-	Summary() string
-	// Returns the request's description, at most maxDescriptionLines lines (ADR 0016).
-	Description() string
+	// Returns what the request does (ADR 0021).
+	Action() Action
+	// Returns the full name of what the request acts on. Zero when it names
+	// nothing, such as a search for every item.
+	Target() TargetName
+	// Returns the lines besides the action and the target that decide the
+	// request's answer.
+	Description() Description
 	// Returns the operation that the request performs (ADR 0020). Empty for an
 	// HTTP request that runs no operation (ADR 0019).
 	Operation() OperationName
@@ -29,15 +31,6 @@ type Payload interface {
 	// (ADR 0019).
 	shown() ShownFields
 }
-
-// The most characters of a summary (ADR 0016).
-const maxSummaryRunes = 80
-
-// Returns s as one line, cut to maxSummaryRunes.
-func summaryLine(s string) string { return strs.Truncate(strs.OneLine(s), maxSummaryRunes) }
-
-// Checks whether summaryLine cuts s.
-func summaryCuts(s string) bool { return summaryLine(s) != strs.OneLine(s) }
 
 // One Secret Service object that a request is about: an item, or a collection.
 type SecretObject struct {
@@ -80,18 +73,6 @@ func (s SecretObjects) Paths() []dbus.ObjectPath {
 	return paths
 }
 
-// Returns the label of the one object, or the number of objects, or "" for
-// none.
-func (s SecretObjects) summary() string {
-	switch len(s) {
-	case 0:
-		return ""
-	case 1:
-		return summaryLine(s[0].DisplayLabel())
-	}
-	return fmt.Sprintf("%d items", len(s))
-}
-
 // Returns the item, the collection, the label and each attribute, with one
 // value per object, so that a rule's every and any reach each object
 // (ADR 0005). An object outside any collection, or without an attribute that
@@ -128,6 +109,8 @@ func (s SecretObjects) params() Params {
 	return ps
 }
 
+var _ Payload = GetSecretPayload{}
+
 // What a get_secret request reads.
 type GetSecretPayload struct {
 	Objects SecretObjects `json:"objects"`
@@ -135,9 +118,10 @@ type GetSecretPayload struct {
 
 func (GetSecretPayload) Type() RequestType        { return RequestTypeGetSecret }
 func (GetSecretPayload) shown() ShownFields       { return nil }
-func (p GetSecretPayload) Summary() string        { return p.Objects.summary() }
 func (GetSecretPayload) Operation() OperationName { return OperationSecretRead }
 func (p GetSecretPayload) Params() Params         { return p.Objects.params() }
+
+var _ Payload = UnlockPayload{}
 
 // What an unlock request unlocks.
 type UnlockPayload struct {
@@ -146,9 +130,10 @@ type UnlockPayload struct {
 
 func (UnlockPayload) Type() RequestType        { return RequestTypeUnlock }
 func (UnlockPayload) shown() ShownFields       { return nil }
-func (p UnlockPayload) Summary() string        { return p.Objects.summary() }
 func (UnlockPayload) Operation() OperationName { return OperationSecretUnlock }
 func (p UnlockPayload) Params() Params         { return p.Objects.params() }
+
+var _ Payload = WritePayload{}
 
 // The item that a write request creates or changes. Each write asks, since it
 // changes the keyring (ADR 0004).
@@ -158,10 +143,11 @@ type WritePayload struct {
 
 func (WritePayload) Type() RequestType        { return RequestTypeWrite }
 func (WritePayload) shown() ShownFields       { return nil }
-func (p WritePayload) Summary() string        { return summaryLine(p.Object.DisplayLabel()) }
 func (WritePayload) Operation() OperationName { return OperationSecretWrite }
 func (p WritePayload) Params() Params         { return p.objects().params() }
 func (p WritePayload) objects() SecretObjects { return SecretObjects{p.Object} }
+
+var _ Payload = DeletePayload{}
 
 // The item or collection that a delete request deletes. Each delete asks,
 // since it changes the keyring (ADR 0004).
@@ -171,10 +157,11 @@ type DeletePayload struct {
 
 func (DeletePayload) Type() RequestType        { return RequestTypeDelete }
 func (DeletePayload) shown() ShownFields       { return nil }
-func (p DeletePayload) Summary() string        { return summaryLine(p.Object.DisplayLabel()) }
 func (DeletePayload) Operation() OperationName { return OperationSecretDelete }
 func (p DeletePayload) Params() Params         { return p.objects().params() }
 func (p DeletePayload) objects() SecretObjects { return SecretObjects{p.Object} }
+
+var _ Payload = SearchPayload{}
 
 // What a search request searches for.
 type SearchPayload struct {
@@ -183,14 +170,6 @@ type SearchPayload struct {
 
 func (SearchPayload) Type() RequestType  { return RequestTypeSearch }
 func (SearchPayload) shown() ShownFields { return nil }
-
-// Returns the attributes searched for, or "all" when there are none.
-func (p SearchPayload) Summary() string {
-	if len(p.Attributes) == 0 {
-		return "all"
-	}
-	return summaryLine(p.Attributes.String())
-}
 
 func (SearchPayload) Operation() OperationName { return OperationSecretSearch }
 
@@ -203,6 +182,8 @@ func (p SearchPayload) Params() Params {
 	return ps
 }
 
+var _ Payload = SSHSignPayload{}
+
 // The key that an ssh_sign request signs with, and the host it is for.
 type SSHSignPayload struct {
 	Fingerprint string `json:"fingerprint"`
@@ -213,18 +194,6 @@ type SSHSignPayload struct {
 
 func (SSHSignPayload) Type() RequestType  { return RequestTypeSSHSign }
 func (SSHSignPayload) shown() ShownFields { return nil }
-
-// Returns the key's comment, or else its fingerprint, and the host when known.
-func (p SSHSignPayload) Summary() string {
-	key := p.Comment
-	if key == "" {
-		key = p.Fingerprint
-	}
-	if p.Destination != "" {
-		return summaryLine(key + " → " + p.Destination)
-	}
-	return summaryLine(key)
-}
 
 func (SSHSignPayload) Operation() OperationName { return OperationSSHSign }
 

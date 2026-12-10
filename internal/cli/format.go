@@ -49,7 +49,7 @@ func (f TextFormatter) FormatPending(entries []PendingEntry) error {
 	}
 
 	t := requestTable(
-		[]column[PendingEntry]{{title: "SUMMARY", width: 25, value: func(e PendingEntry) string { return e.Record().Summary }}},
+		[]column[PendingEntry]{{title: "WHAT", width: 25, value: func(e PendingEntry) string { return e.Record().Action.On(e.Record().Target) }}},
 		lastColumn[PendingEntry]{title: "EXPIRES", value: func(e PendingEntry) string { return timeLeftUntil(e.ExpiresAt).String() }},
 	)
 	t.writeHeader(f.W)
@@ -212,8 +212,9 @@ func (d *details) request(req *RequestRecord) {
 	d.field("Type", string(req.Type))
 	d.requester(req.Requester)
 	d.field("Created", req.CreatedAt.Format(time.RFC3339))
-	d.field("Summary", req.Summary)
-	d.block("Description", req.Description)
+	d.field("Action", req.Action.String())
+	d.field("Target", req.Target.String())
+	d.block("Description", req.Description.String())
 	d.block("Data", dataYAML(req.Data))
 }
 
@@ -312,7 +313,7 @@ func (f TextFormatter) FormatHistory(entries []HistoryEntry) error {
 		[]column[HistoryEntry]{
 			{title: "RESULT", width: 10, value: func(e HistoryEntry) string { return string(e.Resolution) }},
 			{title: "BY", width: 16, value: func(e HistoryEntry) string { return e.By.Label() }},
-			{title: "SUMMARY", width: 20, value: func(e HistoryEntry) string { return e.Request.Summary }},
+			{title: "WHAT", width: 20, value: func(e HistoryEntry) string { return e.Request.Action.On(e.Request.Target) }},
 		},
 		lastColumn[HistoryEntry]{title: "RESOLVED", value: func(e HistoryEntry) string { return formatAgo(e.ResolvedAt) }},
 	)

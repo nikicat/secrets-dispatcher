@@ -1,5 +1,5 @@
 import type { PendingRequest } from "./types";
-import { typeLabel } from "./payload";
+import { headline, typeLabel } from "./payload";
 import { requesterText } from "./requester";
 
 /**
@@ -80,10 +80,10 @@ export function showRequestNotification(request: PendingRequest): void {
   };
 }
 
-// Returns the request's summary and description, then who asks.
+// Returns what the request does and to what, the other facts, then who asks.
 function formatBody(request: PendingRequest): string {
   const lines = [
-    request.summary,
+    headline(request),
     request.description,
     `From: ${requesterText(request.requester)}`,
   ];

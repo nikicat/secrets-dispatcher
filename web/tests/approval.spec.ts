@@ -109,7 +109,8 @@ test.describe("Approval Flow", () => {
       expect(req).toHaveProperty("id");
       expect(req).toHaveProperty("type");
       expect(req).toHaveProperty("requester");
-      expect(req).toHaveProperty("summary");
+      expect(req).toHaveProperty("action");
+      expect(req).toHaveProperty("target");
       expect(req).toHaveProperty("description");
       expect(req).toHaveProperty("data");
       expect(req).toHaveProperty("choices");

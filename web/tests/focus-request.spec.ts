@@ -67,7 +67,7 @@ test.describe("Focus Mode — Basic Display", () => {
 
     const card = page.locator(".card");
     await expect(card).toBeVisible();
-    await expect(card.locator(".item-summary")).toContainText(
+    await expect(card.locator(".item-description")).toContainText(
       "feat: focused request",
     );
     await expect(page.locator(".card")).toHaveCount(1);
@@ -114,10 +114,10 @@ test.describe("Focus Mode — Basic Display", () => {
     await openFocused(page, reqId1);
 
     await expect(page.locator(".card")).toHaveCount(1);
-    await expect(page.locator(".item-summary")).toContainText(
+    await expect(page.locator(".item-description")).toContainText(
       "feat: request one",
     );
-    await expect(page.locator(".item-summary")).not.toContainText(
+    await expect(page.locator(".item-description")).not.toContainText(
       "feat: request two",
     );
 
@@ -224,7 +224,7 @@ test.describe("Focus Mode — Auth Integration", () => {
 
     const card = page.locator(".card");
     await expect(card).toBeVisible();
-    await expect(card.locator(".item-summary")).toContainText(
+    await expect(card.locator(".item-description")).toContainText(
       "feat: auth + focus",
     );
 

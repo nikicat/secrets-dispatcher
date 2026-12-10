@@ -52,9 +52,11 @@ type SignedPayload interface {
 	// push certificate's subject lists the refs that the push updates.
 	Subject() string
 	toWire(*gpgSignInfoWire)
-	// Writes the lines of the request's description that the object's kind
+	// Adds the lines of the request's description that the object's kind
 	// decides.
-	describe(d *description)
+	describe(d *Description)
+	// Returns the action of signing the object, such as "Sign commit".
+	action() string
 	// Returns the object with the files staged in the working tree, which only
 	// a commit keeps. Errors when a commit's staged files cannot be listed.
 	withStagedFiles(staged StagedFiles) (SignedPayload, error)
@@ -93,6 +95,10 @@ type SignedPush struct {
 func (SignedCommit) Kind() GPGSignKind { return GPGSignCommit }
 func (SignedTag) Kind() GPGSignKind    { return GPGSignTag }
 func (SignedPush) Kind() GPGSignKind   { return GPGSignPush }
+
+func (SignedCommit) action() string { return "Sign commit" }
+func (SignedTag) action() string    { return "Sign tag" }
+func (SignedPush) action() string   { return "Sign push" }
 
 func (c SignedCommit) Subject() string { return firstLine(c.Message) }
 func (t SignedTag) Subject() string    { return firstLine(t.Message) }
@@ -164,6 +170,8 @@ type StagedFiles interface {
 type ListedFiles []RepoPath
 
 func (f ListedFiles) List() ([]RepoPath, error) { return f, nil }
+
+var _ Payload = (*GPGSignInfo)(nil)
 
 // A gpg_sign request's object and its context. RepoName describes the working
 // tree, not the signed object (ADR 0008).
@@ -351,16 +359,6 @@ func (e HistoryEntry) GPGOutput() GPGResult { return e.gpgResult }
 func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
 
 func (*GPGSignInfo) shown() ShownFields { return nil }
-
-func (i *GPGSignInfo) Summary() string { return summaryLine(i.summaryText()) }
-
-// Returns the repository name and the object's subject.
-func (i *GPGSignInfo) summaryText() string {
-	if subject := i.signed.Subject(); subject != "" {
-		return string(i.RepoName) + ": " + subject
-	}
-	return string(i.RepoName)
-}
 
 func (*GPGSignInfo) Operation() OperationName { return OperationGPGSign }
 

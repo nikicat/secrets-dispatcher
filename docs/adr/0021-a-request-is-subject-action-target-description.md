@@ -20,35 +20,35 @@ A request is shown by the label of its type, a summary and a description
 
 ## Decision
 
-**A request is shown as its subject, action, object and context.**
+**A request is shown as its subject, action, target and description.**
 
-| Part      | What it is                                                                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `subject` | Who asks: the requester (ADR 0016), meaning a process chain or a remote client. The daemon takes it from the sender. No payload or template writes it.                               |
-| `action`  | What the request does, such as "Merge PR", "Sign commit" or "Read secret". One line of plain text, at most 40 characters.                                                            |
-| `object`  | The full name of what it acts on, which stands on its own: `owner/repo#42`, `#channel`, a secret's label, a key. One line of plain text, at most 80 characters. It may be empty.     |
-| `context` | Every other fact that decides the answer: the merge method, a comment's body, a commit's message, the collection. At most 5 lines of at most 100 characters, as the description was. |
+| Part          | What it is                                                                                                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subject`     | Who asks: the requester (ADR 0016), meaning a process chain or a remote client. The daemon takes it from the sender. No payload or template writes it.                           |
+| `action`      | What the request does, such as "Merge PR", "Sign commit" or "Read secret". One line of plain text, at most 40 characters.                                                        |
+| `target`      | The full name of what it acts on, which stands on its own: `owner/repo#42`, `#channel`, a secret's label, a key. One line of plain text, at most 80 characters. It may be empty. |
+| `description` | Everything else that decides the answer: the merge method, a comment's body, a commit's message, the collection. At most 5 lines of 100 characters, such as "Author: Alice".     |
 
 - **The subject comes only from the sender.** A payload cannot forge who asks,
   or leave it out.
-- **The object is a full name, not a part that the context completes.** The
-  user reads `owner/repo#42` without the context, and a frontend can show the
-  subject and the object on one line.
+- **The target is a full name, not a part that the description completes.** The
+  user reads `owner/repo#42` without the description, and a frontend can show the
+  subject and the target on one line.
 - **The action replaces the label of the type wherever a request is shown.**
   The type stays in the model for rules and for custom handling. A frontend no
   longer needs a table of labels.
-- **An operation writes its action, object and context as templates** over its
+- **An operation writes its action, target and description as templates** over its
   parameters and its `show` fields, as it writes its summary and description
   today (ADR 0019). Without a template:
   - the action is the operation's name;
-  - the object is built from its path parameters;
-  - the context holds its `show` fields.
+  - the target is built from its path parameters;
+  - the description holds a line per `show` field.
 - **The daemon writes all three in its own language** (ADR 0017), as it writes
   the summary today.
 
 Each request type fills them as follows:
 
-| Request            | Action                           | Object            | Context                             |
+| Request            | Action                           | Target            | Description                         |
 | ------------------ | -------------------------------- | ----------------- | ----------------------------------- |
 | get_secret, unlock | Read secret, Unlock              | the item's label  | collection, attributes, other items |
 | write, delete      | Write secret, Delete secret      | the item's label  | collection, attributes              |
@@ -59,11 +59,11 @@ Each request type fills them as follows:
 
 ## Consequences
 
-- The summary and the description go. The API's JSON, the request log, the
-  notification, the web card and the CLI change shape, and the operations'
-  `summary` and `description` templates become `action`, `object` and
-  `context` in the presets and in configs.
+- The summary goes, and the description no longer holds the target. The
+  API's JSON, the request log, the notification, the web card and the CLI
+  change shape, and the operations' `summary` templates become `action` and
+  `target` in the presets and in configs.
 - A notification is titled by its action. Its first line is the subject and
-  the object.
-- A GraphQL mutation names what it acts on only by a node id. Its object needs
+  the target.
+- A GraphQL mutation names what it acts on only by a node id. Its target needs
   a lookup before the approval (task T7crx0), or it shows the id.

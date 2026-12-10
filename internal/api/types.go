@@ -33,10 +33,11 @@ type Record[D any] struct {
 	CreatedAt time.Time            `json:"created_at"`
 	Type      approval.RequestType `json:"type"`
 	Requester approval.Requester   `json:"requester"`
-	// The request's summary (ADR 0016).
-	Summary string `json:"summary"`
-	// The request's description (ADR 0016).
-	Description string `json:"description"`
+	// What the request does, to what, and the other lines that decide its
+	// answer (ADR 0021).
+	Action      approval.Action      `json:"action"`
+	Target      approval.TargetName  `json:"target"`
+	Description approval.Description `json:"description"`
 	// The payload of Type (ADR 0015), which holds the request in full (ADR 0016).
 	Data    D                 `json:"data"`
 	Choices []approval.Choice `json:"choices"`
@@ -51,7 +52,8 @@ func convertRequest(req *approval.Request) RequestRecord {
 		CreatedAt:   req.CreatedAt,
 		Type:        req.Type(),
 		Requester:   req.SenderInfo.Requester(),
-		Summary:     req.Payload.Summary(),
+		Action:      req.Payload.Action(),
+		Target:      req.Payload.Target(),
 		Description: req.Payload.Description(),
 		Data:        req.Payload,
 		Choices:     req.Choices(),

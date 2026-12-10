@@ -26,6 +26,7 @@
     showRequestNotification,
   } from "./lib/notifications";
   import {
+    headline,
     ruleProcess,
     ruleParams,
     secretObjects,
@@ -346,7 +347,7 @@
     if (e.by.kind !== "rule" && e.by.kind !== "settled")
       return ["entry", e.request.id];
     const paths = secretObjects(e.request).map((o) => o.path);
-    const items = paths.length ? paths : [e.request.summary];
+    const items = paths.length ? paths : [headline(e.request)];
     return [
       "settled",
       e.resolution,

@@ -22,12 +22,12 @@ A request is shown by the label of its type, a summary and a description
 
 **A request is shown as its subject, action, target and description.**
 
-| Part          | What it is                                                                                                                                                                       |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `subject`     | Who asks: the requester (ADR 0016), meaning a process chain or a remote client. The daemon takes it from the sender. No payload or template writes it.                           |
-| `action`      | What the request does, such as "Merge PR", "Sign commit" or "Read secret". One line of plain text, at most 40 characters.                                                        |
-| `target`      | The full name of what it acts on, which stands on its own: `owner/repo#42`, `#channel`, a secret's label, a key. One line of plain text, at most 80 characters. It may be empty. |
-| `description` | Everything else that decides the answer: the merge method, a comment's body, a commit's message, the collection. At most 5 lines of 100 characters, such as "Author: Alice".     |
+| Part          | What it is                                                                                                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subject`     | Who asks: the requester (ADR 0016), meaning a process chain or a remote client. The daemon takes it from the sender. No payload or template writes it.                                          |
+| `action`      | What the request does, such as "Merge PR", "Sign commit" or "Read secret". One line of plain text, at most 40 characters.                                                                       |
+| `target`      | The full name of what it acts on, which stands on its own: `owner/repo#42`, `#channel`, a secret's label, a key. One line of plain text, at most 80 characters. It may be empty.                |
+| `description` | Everything else that decides the answer: the merge method, a comment's body, a commit's message, the collection. At most 5 lines, each at most 100 characters. A line may read "Author: Alice". |
 
 - **The subject comes only from the sender.** A payload cannot forge who asks,
   or leave it out.

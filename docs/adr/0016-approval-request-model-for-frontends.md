@@ -31,7 +31,8 @@ anything about its kind. The structured data stays available for a frontend that
 wants to handle a kind itself.**
 
 (Amended 2026-12-10: [ADR 0021](0021-a-request-is-subject-action-target-description.md)
-replaces `summary` and `description` with `action`, `target` and `description`.)
+replaces `summary` and `description` with `action`, `target` and `description`,
+and the action replaces the label of the type.)
 
 | Field         | What it is                                                                                                                                                                                                                                                                                |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor]
+tags: [e2e, demo, refactor]
 ---
 # The VM demos abort a recording through one function
 

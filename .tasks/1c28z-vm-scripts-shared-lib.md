@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor]
+tags: [e2e, refactor]
 ---
 # The VM demo and scenario scripts share their helpers
 

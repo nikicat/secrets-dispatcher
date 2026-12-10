@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor]
+tags: [gpg, refactor]
 ---
 # The gpg thin client reports how and by whom a request ended
 

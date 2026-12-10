@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor]
+tags: [api, refactor]
 ---
 # The snapshotMsg doc does not read back its tags
 

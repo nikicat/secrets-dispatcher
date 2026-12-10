@@ -186,18 +186,18 @@ parameter. Its approval also shows each ref's old and new object.
 
 Each approval shows up as an `http_request` from `remote:myserver`, with the
 operation, its parameters and the fields that the operation shows. Its action,
-target and description are the operation's `action`, `target` and
-`description` templates (ADR 0021). Without them, the action is the operation's name, the
-target its parameters' values joined by slashes, and the description one line per
-shown field. A template may call `cut N s` to shorten a text s to N characters.
-A text it shortens ends in an ellipsis. A template that names a parameter or
-field the operation does not declare, or calls a function or template wrongly,
-stops the config from loading. The template reads a record of those names, not
-a map, so `index`, `len` and `range` do not apply to it. A shown field that the
-body lacks renders as empty. A rule can match the operation and its parameters,
-naming the operation as `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)).
-For example, these rules let fetches through and ask about comments outside
-your own repositories:
+target and description are the operation's `action`, `target` and `description`
+templates (ADR 0021). Without them, the action is the operation's name, the
+target its path parameters' values joined by slashes, and the description one
+line per shown field. A template may call `cut N s` to shorten a text s to N
+characters. A text it shortens ends in an ellipsis. A template that names a
+parameter or field the operation does not declare, or calls a function or
+template wrongly, stops the config from loading. The template reads a record of
+those names, not a map, so `index`, `len` and `range` do not apply to it. A
+shown field that the body lacks renders as empty. A rule can match the operation
+and its parameters, naming the operation as `<api>.<operation>`
+([TRUST-RULES.md](TRUST-RULES.md)). For example, these rules let fetches through
+and ask about comments outside your own repositories:
 
 ```yaml
 serve:

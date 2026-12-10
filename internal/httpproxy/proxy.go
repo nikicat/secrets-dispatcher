@@ -471,7 +471,7 @@ func (a *API) payload(r httpRequest, inv invocation) approval.HTTPRequestPayload
 		return text
 	}
 	p.Act = cmp.Or(approval.NewAction(render(inv.op.Action)), approval.NewAction(string(p.Op)))
-	p.Tgt = cmp.Or(approval.NewTargetName(render(inv.op.Target)), approval.NewTargetName(inv.params.Path()))
+	p.Tgt = cmp.Or(approval.NewTargetName(render(inv.op.Target)), approval.NewTargetName(inv.pathParams().Path()))
 	p.Desc = approval.DescriptionOf(render(inv.op.Description))
 	if p.Desc.IsZero() {
 		p.Desc = inv.shown.Description()

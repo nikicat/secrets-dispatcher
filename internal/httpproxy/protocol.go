@@ -139,6 +139,12 @@ type invocation struct {
 	shown  approval.ShownFields
 }
 
+// Returns the parameters that the operation's path names, which come before
+// those that a body decoder adds.
+func (inv invocation) pathParams() approval.Params {
+	return inv.params[:len(inv.op.URL.Path.params())]
+}
+
 // A wire protocol that some HTTP requests speak, such as git's. It knows its
 // HTTP requests by the path that the server dispatches on, not by the body
 // (ADR 0014).

@@ -20,20 +20,25 @@ pinentry, which shows the key, not the commit.
   name via `git rev-parse --show-toplevel`, staged files via
   `git diff --cached --name-only`), and submits it to the daemon over the local
   API socket with the master token ([ADR 0006](0006-api-auth-cookie-and-login-token.md)).
-- The daemon shows the request, waits for a decision, then **runs gpg
-  itself** (`--status-fd=2 -bsau <key>`) and returns the
-  signature, the status lines and the exit status, which the thin client passes
-  back to git.
+- The daemon has the request decided, by a rule or by the user, then **runs
+  gpg itself** (`--status-fd=2 -bsau <key>`) and returns the signature, the
+  status lines and the exit status, which the thin client passes back to git.
 - The repository name and the staged files describe the working tree, not the
   bytes being signed, so the daemon cannot check them, and any process that
   speaks the socket protocol could forge them. The prompt therefore shows the
   author, committer and message that the daemon reads from the bytes it signs,
   not the ones the client reported.
-- No allow-list skips the prompt. (Amended 2026-12-10: a `trusted_signers`
-  list approved signing without a prompt when a listed app was in the
-  requester's chain. It was removed, because anything that runs or replaces
-  that app, or names its own repository like a trusted one, could get the
-  user's key to sign without asking.)
+- Config rules decide `gpg.sign` as they decide every operation
+  ([ADR 0020](0020-requests-are-operations-and-rules-decide-them.md)). No
+  allow-list of its own skips the prompt. (Amended 2026-12-10: a
+  `trusted_signers` list approved signing without a prompt when a listed app
+  was in the requester's chain. It was removed, because any process that the
+  app starts, or that starts or replaces the app, could get the user's key to
+  sign without asking. So could any process that reports a trusted
+  repository's name, since the client reports that name. A `gpg.sign` rule is
+  the user's explicit choice, written as every other rule is. Since `repo` is
+  reported by the client, a rule that must hold against forgery matches on
+  `exe` or `invoker`, not on `repo`.)
 - Only a commit carries the staged files. They describe the tree of the commit
   being made, so for a tag or a push certificate they would mislead the
   prompt.

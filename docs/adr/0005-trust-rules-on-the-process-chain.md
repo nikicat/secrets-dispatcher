@@ -30,8 +30,8 @@ argv are set by the process itself.
   is authoritative for managed services. **`name`** (`comm`, 15 characters) and
   **`args`** are self-reported and advisory only.
 - GPG signing has no allow-list of its own. (Amended 2026-12-10: the
-  `trusted_signers` list, keyed on the path of the app that starts the commit,
-  was removed, as [ADR 0008](0008-gpg-signing-through-gpg-program.md) says.)
+  `trusted_signers` list was removed, as
+  [ADR 0008](0008-gpg-signing-through-gpg-program.md) says.)
 
 ## Consequences
 
@@ -39,5 +39,6 @@ argv are set by the process itself.
   "unknown-script → curl → dbus-send wants the GitHub token".
 - A `deny` written on `name` or `args` is not a control; the docs and the
   `secrets-rule` skill steer rules to `exe`.
-- Requests that arrive over a tunnel have no local process chain, so local
-  rules cannot match them ([ADR 0011](0011-remote-signing-through-per-remote-sockets.md)).
+- Requests that arrive over a tunnel have no local process chain, so a rule's
+  process matchers cannot match them, and a rule names them by client
+  ([ADR 0011](0011-remote-signing-through-per-remote-sockets.md)).

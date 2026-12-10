@@ -136,19 +136,19 @@ func (w plainLookupWire) request() (LookupRequest, error) {
 type lookupShape interface {
 	// Errors when the request cannot carry params' values.
 	check(params []approval.ParamName) error
-	// Returns what the request sends for the parameters' values.
-	message(values map[approval.ParamName]string) lookupMessage
+	// Returns what the request sends for the parameters.
+	message(params approval.Params) lookupMessage
 	// Returns the request as the config spells it, with the host.
 	wire(host HostPattern) any
 }
 
 // What a lookup sends upstream, before its path is filled.
 type lookupMessage struct {
-	method      approval.HTTPMethod
-	path        PathTemplate
-	query       url.Values
-	body        []byte
-	contentType string
+	method approval.HTTPMethod
+	path   PathTemplate
+	query  url.Values
+	// A JSON body, or nil for none.
+	body json.RawMessage
 }
 
 // A GraphQL document, POSTed with the parameters as its variables.
@@ -166,13 +166,17 @@ func (g graphQLLookup) check(params []approval.ParamName) error {
 	return checkUses(g.document.variables, params)
 }
 
-func (g graphQLLookup) message(values map[approval.ParamName]string) lookupMessage {
-	body, _ := json.Marshal(map[string]any{"query": g.document.text, "variables": values}) // strings always marshal
+func (g graphQLLookup) message(params approval.Params) lookupMessage {
+	variables := map[string]any{}
+	for _, name := range g.document.variables {
+		variables[string(name)] = paramValue(params, name)
+	}
+	body, _ := json.Marshal(graphQLBody{query: g.document.text, variables: variables}) // strings always marshal
 	path := g.path
 	if path.IsZero() {
-		path = literalPath(requestPath{strings.TrimPrefix(graphQLPath, "/")})
+		path = literalPath(graphQLPath)
 	}
-	return lookupMessage{http.MethodPost, path, nil, body, "application/json"}
+	return lookupMessage{http.MethodPost, path, nil, body}
 }
 
 func (g graphQLLookup) wire(host HostPattern) any {
@@ -240,12 +244,12 @@ func checkUses(used, params []approval.ParamName) error {
 	return nil
 }
 
-func (p plainLookup) message(values map[approval.ParamName]string) lookupMessage {
+func (p plainLookup) message(params approval.Params) lookupMessage {
 	query := url.Values{}
 	for _, name := range p.query {
-		query.Set(string(name), values[name])
+		query[string(name)] = params.Values(name)
 	}
-	return lookupMessage{p.method, p.path, query, nil, ""}
+	return lookupMessage{p.method, p.path, query, nil}
 }
 
 func (p plainLookup) wire(host HostPattern) any {
@@ -334,53 +338,69 @@ func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, err
 
 // Returns the lookup's request with every argument x, for the checks at load.
 func (l lookup) sampleRequest() (*http.Request, requestPath, error) {
-	sample := make([]string, len(l.Params))
-	for i := range sample {
-		sample[i] = "x"
-	}
-	return l.request(sample)
+	return l.request(slices.Repeat(lookupArgs{"x"}, len(l.Params)))
 }
 
 // Returns the lookup's HTTP request for the arguments, with no Authorization,
 // and its path. Errors when the arguments do not match the params, or when the
 // path cannot be filled.
-func (l lookup) request(args []string) (*http.Request, requestPath, error) {
-	if len(args) != len(l.Params) {
-		return nil, nil, fmt.Errorf("%d arguments for %d params", len(args), len(l.Params))
+func (l lookup) request(args lookupArgs) (*http.Request, requestPath, error) {
+	params, err := args.params(l.Params)
+	if err != nil {
+		return nil, nil, err
 	}
-	values := map[approval.ParamName]string{}
-	for i, p := range l.Params {
-		values[p] = args[i]
-	}
-	msg := l.Request.shape.message(values)
-	path, err := msg.path.fill(values)
+	msg := l.Request.shape.message(params)
+	path, err := msg.path.fill(params)
 	if err != nil {
 		return nil, nil, err
 	}
 	u := path.url()
-	u.Scheme, u.Host, u.RawQuery = "https", l.host.String(), msg.query.Encode()
+	u.Scheme, u.Host, u.RawQuery = apiScheme, l.host.String(), msg.query.Encode()
 	req, err := http.NewRequest(string(msg.method), u.String(), bytes.NewReader(msg.body))
 	if err != nil {
 		return nil, nil, err
 	}
-	if msg.contentType != "" {
-		req.Header.Set("Content-Type", msg.contentType)
+	if msg.body != nil {
+		req.Header.Set("Content-Type", jsonMediaType)
 	}
 	return req, path, nil
+}
+
+// The arguments that a lookup is called with, in the order of its params.
+type lookupArgs []string
+
+// Returns the arguments as the parameters' values. Errors when their count
+// differs from the params'.
+func (a lookupArgs) params(names []approval.ParamName) (approval.Params, error) {
+	if len(a) != len(names) {
+		return nil, fmt.Errorf("%d arguments for %d params", len(a), len(names))
+	}
+	params := make(approval.Params, len(names))
+	for i, name := range names {
+		params[i] = approval.Param{Name: name, Values: []string{a[i]}}
+	}
+	return params, nil
+}
+
+// Returns the arguments joined by spaces.
+func (a lookupArgs) fallback() string { return strings.Join(a, " ") }
+
+// Reports whether no argument is empty.
+func (a lookupArgs) complete() bool { return !slices.Contains(a, "") }
+
+// Returns the arguments as a JSON array, so that two different argument lists
+// never make the same key.
+func (a lookupArgs) key() string {
+	data, _ := json.Marshal(a) // a []string always marshals
+	return string(data)
 }
 
 // A lookup, named by its API and its name, and the arguments it is called with.
 type lookupKey struct {
 	api  approval.HTTPAPIName
 	name LookupName
-	// The arguments as a JSON array, so that two different argument lists
-	// never make the same key.
+	// The arguments' key.
 	args string
-}
-
-func newLookupKey(api approval.HTTPAPIName, name LookupName, args []string) lookupKey {
-	data, _ := json.Marshal(args) // a []string always marshals
-	return lookupKey{api, name, string(data)}
 }
 
 // The text that a lookup's format makes of an upstream answer, such as
@@ -398,19 +418,19 @@ type apiLookups struct {
 
 var _ lookuper = apiLookups{}
 
-func (l apiLookups) lookup(name LookupName, args ...string) (string, error) {
-	fallback := strings.Join(args, " ")
-	if slices.Contains(args, "") {
-		return fallback, nil
+func (l apiLookups) lookup(name LookupName, values ...string) (string, error) {
+	args := lookupArgs(values)
+	if !args.complete() {
+		return args.fallback(), nil
 	}
-	key := newLookupKey(l.api.Name, name, args)
+	key := lookupKey{l.api.Name, name, args.key()}
 	if text, ok := l.h.lookupResults.Get(key); ok {
 		return string(text), nil
 	}
 	text, err := l.send(name, args)
 	if err != nil {
 		slog.Warn("a lookup failed; the approval shows its arguments", "api", l.api.Name, "lookup", name, "error", err)
-		return fallback, nil
+		return args.fallback(), nil
 	}
 	l.h.lookupResults.Put(key, text, time.Now().Add(lookupTTL))
 	return string(text), nil
@@ -418,7 +438,7 @@ func (l apiLookups) lookup(name LookupName, args ...string) (string, error) {
 
 // Sends the lookup upstream with the API's secret, and returns the text its
 // format makes of the answer.
-func (l apiLookups) send(name LookupName, args []string) (lookupResult, error) {
+func (l apiLookups) send(name LookupName, args lookupArgs) (lookupResult, error) {
 	lk, ok := l.api.lookups[name]
 	if !ok {
 		return "", fmt.Errorf("no lookup %q", name)

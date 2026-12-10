@@ -125,9 +125,9 @@ const (
 )
 
 // The path suffix that each git service's requests are known by (ADR 0014).
-var gitServicePaths = map[gitService]string{
-	gitPushService:  "/git-receive-pack",
-	gitFetchService: "/git-upload-pack",
+var gitServicePaths = map[gitService]requestPath{
+	gitPushService:  {"git-receive-pack"},
+	gitFetchService: {"git-upload-pack"},
 }
 
 // Errors when the text names no git service.

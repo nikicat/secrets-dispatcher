@@ -26,7 +26,7 @@ type pathSegment interface {
 	param() (approval.ParamName, bool)
 	// Returns the segments that stand in the segment's place, or the error of
 	// paramSegments.
-	fill(values map[approval.ParamName]string) ([]string, error)
+	fill(params approval.Params) (requestPath, error)
 }
 
 // A path template's match so far.
@@ -57,8 +57,8 @@ func (l literalSegment) match(m pathMatch) (pathMatch, bool) {
 
 func (literalSegment) param() (approval.ParamName, bool) { return "", false }
 
-func (l literalSegment) fill(map[approval.ParamName]string) ([]string, error) {
-	return []string{string(l)}, nil
+func (l literalSegment) fill(approval.Params) (requestPath, error) {
+	return requestPath{string(l)}, nil
 }
 
 type paramSegment approval.ParamName
@@ -66,8 +66,9 @@ type paramSegment approval.ParamName
 func (p paramSegment) match(m pathMatch) (pathMatch, bool) { return m.bind(approval.ParamName(p), 1) }
 func (p paramSegment) param() (approval.ParamName, bool)   { return approval.ParamName(p), true }
 
-func (p paramSegment) fill(values map[approval.ParamName]string) ([]string, error) {
-	return paramSegments(approval.ParamName(p), []string{values[approval.ParamName(p)]})
+func (p paramSegment) fill(params approval.Params) (requestPath, error) {
+	name := approval.ParamName(p)
+	return paramSegments(name, requestPath{paramValue(params, name)})
 }
 
 type restSegment approval.ParamName
@@ -81,13 +82,23 @@ func (r restSegment) match(m pathMatch) (pathMatch, bool) {
 
 func (r restSegment) param() (approval.ParamName, bool) { return approval.ParamName(r), true }
 
-func (r restSegment) fill(values map[approval.ParamName]string) ([]string, error) {
-	return paramSegments(approval.ParamName(r), strings.Split(values[approval.ParamName(r)], "/"))
+func (r restSegment) fill(params approval.Params) (requestPath, error) {
+	name := approval.ParamName(r)
+	return paramSegments(name, strings.Split(paramValue(params, name), "/"))
+}
+
+// Returns the parameter's one value, or "" when params lacks it.
+func paramValue(params approval.Params, name approval.ParamName) string {
+	values := params.Values(name)
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
 }
 
 // Returns the parts as the named parameter's segments. Errors when a part is
 // empty, . or .., which a server may resolve.
-func paramSegments(name approval.ParamName, parts []string) ([]string, error) {
+func paramSegments(name approval.ParamName, parts requestPath) (requestPath, error) {
 	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
 			return nil, fmt.Errorf("%s holds %q, which cannot be a path segment", name, part)
@@ -156,10 +167,10 @@ func literalPath(p requestPath) PathTemplate {
 // Returns the path with a {name} value as one segment and a {name*} value
 // split at its slashes, so that fill inverts match (ADR 0019). Errors when a
 // parameter's segment is empty, . or .., which a server may resolve.
-func (t PathTemplate) fill(values map[approval.ParamName]string) (requestPath, error) {
+func (t PathTemplate) fill(params approval.Params) (requestPath, error) {
 	var p requestPath
 	for _, segment := range t.segments {
-		parts, err := segment.fill(values)
+		parts, err := segment.fill(params)
 		if err != nil {
 			return nil, err
 		}

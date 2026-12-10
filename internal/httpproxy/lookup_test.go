@@ -2,7 +2,6 @@ package httpproxy
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -72,17 +71,14 @@ func newLookupUpstream(t *testing.T) *lookupUpstream {
 	u.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/graphql" && r.Method == "POST":
-			var body struct {
-				Query     string            `json:"query"`
-				Variables map[string]string `json:"variables"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if !strings.Contains(body.Query, "node(") {
+			data, _ := io.ReadAll(r.Body)
+			body, _ := parseGraphQLBody(data)
+			if !strings.Contains(body.query, "node(") {
 				io.WriteString(w, `{"data":{}}`)
 				return
 			}
 			u.count(r)
-			if body.Variables["id"] == "R_1" {
+			if body.variables["id"] == "R_1" {
 				io.WriteString(w, `{"data":{"node":{"nameWithOwner":"alice/app"}}}`)
 				return
 			}
@@ -129,9 +125,9 @@ func serveLookups(t *testing.T, u *lookupUpstream, mgr *approval.Manager) lookup
 
 // Sends the request through the proxy as the client, and returns the target
 // that its approval showed.
-func (p lookupProxy) target(method, path, contentType, body string) string {
+func (p lookupProxy) target(method approval.HTTPMethod, path, contentType, body string) string {
 	p.t.Helper()
-	req, err := http.NewRequest(method, p.upstream.URL+path, strings.NewReader(body))
+	req, err := http.NewRequest(string(method), p.upstream.URL+path, strings.NewReader(body))
 	require.NoError(p.t, err)
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Authorization", bearer(string(clientSecret)))

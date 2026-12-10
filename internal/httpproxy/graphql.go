@@ -103,7 +103,7 @@ func (t *graphQLOperationType) UnmarshalText(text []byte) (err error) {
 
 // The path suffix that GraphQL requests are known by, since a server
 // dispatches on the path (ADR 0014).
-const graphQLPath = "/graphql"
+var graphQLPath = requestPath{"graphql"}
 
 // Returns the root fields of the operation that a GraphQL-over-HTTP body runs.
 // Errors when the body is not one operation that a server would run, or
@@ -144,6 +144,16 @@ type graphQLBody struct {
 	query         string
 	operationName string
 	variables     map[string]any
+}
+
+// Returns the body as GraphQL over HTTP spells it, without an empty operation
+// name.
+func (b graphQLBody) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Query         string         `json:"query"`
+		OperationName string         `json:"operationName,omitempty"`
+		Variables     map[string]any `json:"variables"`
+	}{b.query, b.operationName, b.variables})
 }
 
 // Errors when the body is no JSON object with a query, or its operation name

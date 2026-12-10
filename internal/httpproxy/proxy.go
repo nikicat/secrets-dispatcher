@@ -356,6 +356,9 @@ func roundTrip(req *http.Request, ctx *goproxy.ProxyCtx, rec *logging.HTTPRecord
 	return resp, nil
 }
 
+// The only scheme that an API's hosts take.
+const apiScheme = "https"
+
 // Asks for approval of the operations that an HTTP request to an API's host
 // runs (ADR 0019). Returns the HTTP request to send upstream. On a route with
 // auth, that is a copy that carries the upstream secret. A request to a host
@@ -368,7 +371,7 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	if api == nil {
 		return req, nil, nil
 	}
-	if req.URL.Scheme != "https" {
+	if req.URL.Scheme != apiScheme {
 		return nil, nil, &refusal{status: http.StatusForbidden, reason: "an API's host takes only HTTPS"}
 	}
 	path, err := parseRequestPath(req.URL)

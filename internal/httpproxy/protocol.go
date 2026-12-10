@@ -51,6 +51,9 @@ func (r httpRequest) payload() approval.HTTPRequestPayload {
 	}
 }
 
+// The media type of a JSON body.
+const jsonMediaType = "application/json"
+
 // Returns the body as JSON: a JSON body compacted, form fields as an object.
 // Returns nil when the body is empty, does not parse, or is of another type.
 func (r httpRequest) json() json.RawMessage {
@@ -59,7 +62,7 @@ func (r httpRequest) json() json.RawMessage {
 	}
 	mediaType, _, _ := mime.ParseMediaType(r.header.Get("Content-Type"))
 	switch {
-	case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
+	case mediaType == jsonMediaType || strings.HasSuffix(mediaType, "+json"):
 		var b bytes.Buffer
 		if json.Compact(&b, r.body) != nil {
 			return nil
@@ -103,8 +106,9 @@ func (r httpRequest) decodedBody() (io.Reader, error) {
 }
 
 // Checks whether the HTTP request is a POST to a path that ends in the suffix.
-func (r httpRequest) postsTo(suffix string) bool {
-	return r.method == http.MethodPost && strings.HasSuffix(r.path.String(), suffix)
+func (r httpRequest) postsTo(suffix requestPath) bool {
+	n := len(r.path) - len(suffix)
+	return r.method == http.MethodPost && n >= 0 && slices.Equal(r.path[n:], suffix)
 }
 
 // A thing that an HTTP request's host and path select, such as an operation.

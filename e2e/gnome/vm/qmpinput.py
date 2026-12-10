@@ -151,25 +151,14 @@ CHAR2KEY["_"] = Keystroke("minus", True)
 CHAR2KEY["."] = Keystroke("dot", False)
 CHAR2KEY["/"] = Keystroke("slash", False)
 
-# `key NAME` -> QKeyCode for the named keys the demo presses.
-NAMED = {"enter": "ret", "esc": "esc", "tab": "tab", "backspace": "backspace", "space": "spc"}
-
-
-def load_pos(default: Point) -> Point:
-    try:
-        with open(STATE) as f:
-            x, y = f.read().split()
-            return Point(float(x), float(y))
-    except OSError, ValueError:
-        return default
-
-
-def save_pos(p: Point) -> None:
-    try:
-        with open(STATE, "w") as f:
-            f.write(f"{p.x} {p.y}")
-    except OSError:
-        pass
+# `key NAME` -> the keystroke for the named keys the demo presses.
+NAMED: dict[str, Keystroke] = {
+    "enter": Keystroke("ret", False),
+    "esc": Keystroke("esc", False),
+    "tab": Keystroke("tab", False),
+    "backspace": Keystroke("backspace", False),
+    "space": CHAR2KEY[" "],
+}
 
 
 class QMP:
@@ -209,13 +198,55 @@ class QMP:
             ]
         )
 
+
+def ease(t: float) -> float:  # ease-in-out
+    return 3 * t * t - 2 * t * t * t
+
+
+class Input:
+    def __init__(self, qmp: QMP) -> None:
+        self.qmp = qmp
+        self.at = self._load()
+        qmp.abs_to(self.at)
+
+    def _load(self) -> Point:
+        try:
+            with open(STATE) as f:
+                x, y = f.read().split()
+                return Point(float(x), float(y))
+        except OSError, ValueError:
+            return self.qmp.screen.parked
+
+    def save(self) -> None:
+        try:
+            with open(STATE, "w") as f:
+                f.write(f"{self.at.x} {self.at.y}")
+        except OSError:
+            pass
+
+    def move(self, to: Point) -> None:
+        self.qmp.abs_to(to)
+        self.at = to
+
+    def park(self) -> None:
+        self.move(self.qmp.screen.parked)
+
+    def glide(self, to: Point) -> None:
+        start = self.at
+        steps = max(8, min(60, int(math.dist(start, to) / 12)))
+        for i in range(1, steps + 1):
+            t = ease(i / steps)
+            self.qmp.abs_to(Point(start.x + (to.x - start.x) * t, start.y + (to.y - start.y) * t))
+            time.sleep(0.016)
+        self.at = to
+
     def click(self) -> None:
-        self.send([{"type": "btn", "data": {"down": True, "button": "left"}}])
+        self.qmp.send([{"type": "btn", "data": {"down": True, "button": "left"}}])
         time.sleep(0.08)
-        self.send([{"type": "btn", "data": {"down": False, "button": "left"}}])
+        self.qmp.send([{"type": "btn", "data": {"down": False, "button": "left"}}])
 
     def _key(self, qcode: str, down: bool) -> None:
-        self.send([{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": qcode}}}])
+        self.qmp.send([{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": qcode}}}])
 
     def tap(self, k: Keystroke) -> None:
         if k.shift:
@@ -227,7 +258,7 @@ class QMP:
             self._key("shift", False)
         time.sleep(0.045)  # human pace
 
-    def type_text(self, text: str) -> None:
+    def type(self, text: str) -> None:
         for ch in text:
             k = CHAR2KEY.get(ch)
             if k is None:
@@ -236,78 +267,56 @@ class QMP:
             self.tap(k)
 
 
-def ease(t: float) -> float:  # ease-in-out
-    return 3 * t * t - 2 * t * t * t
-
-
-def glide(q: QMP, start: Point, end: Point) -> None:
-    steps = max(8, min(60, int(math.dist(start, end) / 12)))
-    for i in range(1, steps + 1):
-        t = ease(i / steps)
-        q.abs_to(Point(start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t))
-        time.sleep(0.016)
-
-
-# The script's commands. Each runs with the pointer at `at` and returns
-# where it leaves the pointer.
-
-
 @dataclass(frozen=True)
 class Glide:
     to: Point
 
-    def run(self, q: QMP, at: Point) -> Point:
-        glide(q, at, self.to)
-        return self.to
+    def run(self, inp: Input) -> None:
+        inp.glide(self.to)
 
 
 @dataclass(frozen=True)
 class Move:
     to: Point
 
-    def run(self, q: QMP, at: Point) -> Point:
-        q.abs_to(self.to)
-        return self.to
+    def run(self, inp: Input) -> None:
+        inp.move(self.to)
 
 
 @dataclass(frozen=True)
 class Park:
-    def run(self, q: QMP, at: Point) -> Point:
-        return Move(q.screen.parked).run(q, at)
+    def run(self, inp: Input) -> None:
+        inp.park()
 
 
 @dataclass(frozen=True)
 class Click:
-    def run(self, q: QMP, at: Point) -> Point:
-        q.click()
-        return at
+    def run(self, inp: Input) -> None:
+        inp.click()
 
 
 @dataclass(frozen=True)
 class Type:
     text: str
 
-    def run(self, q: QMP, at: Point) -> Point:
-        q.type_text(self.text)
-        return at
+    def run(self, inp: Input) -> None:
+        inp.type(self.text)
 
 
 @dataclass(frozen=True)
 class Key:
-    qcode: str
+    stroke: Keystroke
 
-    def run(self, q: QMP, at: Point) -> Point:
-        q.tap(Keystroke(self.qcode, False))
-        return at
+    def run(self, inp: Input) -> None:
+        inp.tap(self.stroke)
 
 
 @dataclass(frozen=True)
 class Sleep:
     seconds: float
 
-    def run(self, q: QMP, at: Point) -> Point:
+    def run(self, inp: Input) -> None:
         time.sleep(self.seconds)
-        return at
 
 
 ScriptCommand = Glide | Move | Park | Click | Type | Key | Sleep
@@ -325,7 +334,8 @@ def parse_key(arg: str) -> Key:
     return Key(NAMED[name])
 
 
-# Each command's parser, given the rest of its line; they raise ValueError.
+# Parsers for each command take the rest of the line after its name.
+# They raise ValueError on a bad argument.
 PARSERS: dict[str, Callable[[str], ScriptCommand]] = {
     "glide": lambda arg: Glide(parse_point(arg)),
     "move": lambda arg: Move(parse_point(arg)),
@@ -349,9 +359,7 @@ def main() -> None:
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     screen = Screen(int(sys.argv[2]), int(sys.argv[3]))
-    q = QMP(sys.argv[1], screen)
-    at = load_pos(screen.parked)
-    q.abs_to(at)
+    inp = Input(QMP(sys.argv[1], screen))
     for line in sys.stdin:
         line = line.rstrip("\n")
         if not line.strip():
@@ -360,8 +368,8 @@ def main() -> None:
             command = parse_command(line)
         except ValueError as e:
             sys.exit(f"qmpinput: {line!r}: {e}")
-        at = command.run(q, at)
-    save_pos(at)
+        command.run(inp)
+    inp.save()
 
 
 if __name__ == "__main__":

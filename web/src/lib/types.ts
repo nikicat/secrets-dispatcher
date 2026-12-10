@@ -185,18 +185,19 @@ export interface HTTPRequestPayload {
   method: HTTPMethod;
   url: HTTPURL;
   draft?: HTTPDraft;
-  action: string;
-  target?: string;
-  description?: string;
+  action: Action;
+  target?: TargetName;
+  description?: Description;
 }
 
-// What a request does, the full name of what it acts on, and the other lines
-// that decide its answer (ADR 0021).
-export interface RequestText {
-  action: string;
-  target: string;
-  description: string;
-}
+// What a request does (approval.Action, ADR 0021).
+export type Action = string;
+
+// The full name of what a request acts on (approval.TargetName, ADR 0021).
+export type TargetName = string;
+
+// The lines that decide a request's answer (approval.Description, ADR 0021).
+export type Description = string;
 
 // Names an API that the HTTP proxy serves, such as github
 // (approval.HTTPAPIName).
@@ -232,11 +233,14 @@ export type Choice =
   { id: "approve" } | { id: "add_rule"; rule: Rule } | { id: "deny" };
 
 // What every kind of request carries (ADR 0016).
-interface RequestEnvelope extends RequestText {
+interface RequestEnvelope {
   id: RequestID;
   created_at: Timestamp;
   requester: Requester;
   choices: Choice[];
+  action: Action;
+  target: TargetName;
+  description: Description;
 }
 
 // A request as a History entry carries it: the envelope, and the data that its

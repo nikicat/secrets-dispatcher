@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -75,10 +77,9 @@ func (o Operation) MarshalYAML() (any, error) {
 
 // Errors when the request names no protocol key or several, when the protocol
 // does not read its value, when a template does not parse, as checkText does,
-// or when it has a key that an operation does not, such as the summary that
-// ADR 0021 replaced.
+// or when the operation has a key that operationWire does not.
 func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
-	if err := knownKeys(node, operationKeys); err != nil {
+	if err := knownKeys[operationWire[yaml.Node]](node); err != nil {
 		return err
 	}
 	var w operationWire[yaml.Node]
@@ -113,12 +114,14 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// The keys of an operation, since node.Decode ignores the config's
-// KnownFields.
-var operationKeys = []string{"name", "request", "show", "action", "target", "description"}
-
-// Errors when the mapping has a key that keys lacks.
-func knownKeys(node *yaml.Node, keys []string) error {
+// Errors when the mapping has a key that no yaml tag of W names, since
+// node.Decode ignores the config's KnownFields.
+func knownKeys[W any](node *yaml.Node) error {
+	var keys []string
+	for f := range reflect.TypeFor[W]().Fields() {
+		key, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		keys = append(keys, key)
+	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		if k := node.Content[i]; !slices.Contains(keys, k.Value) {
 			return fmt.Errorf("line %d: unknown key %q, expected one of %v", k.Line, k.Value, keys)

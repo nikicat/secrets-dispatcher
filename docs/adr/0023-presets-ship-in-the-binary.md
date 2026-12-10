@@ -22,14 +22,13 @@ copying it.**
 ```yaml
 http_apis:
   - preset: github
-    secret: {service: "gh:github.com"}
 ```
 
-- **A preset gives the API's name, hosts, routes, operations, lookups and
-  rules.** The config gives what is the user's: the secret item, the host when
-  the preset's is a placeholder, and its own rules. An entry's hosts, routes and
-  secret replace the preset's. It may not rename the API, since the preset's
-  rules match its name.
+- **A preset gives the API's name, hosts, routes, secret item, operations,
+  lookups and rules.** The config gives what is the user's: the host when the
+  preset's is a placeholder, the secret item when it differs from the preset's,
+  and its own rules. An entry's hosts, routes and secret replace the preset's.
+  It may not rename the API, since the preset's rules match its name.
 - **A config may add to a preset's API.** Operations and lookups it declares
   are added to the preset's. A name that the preset already uses is an error at
   load, so a preset's operation is never silently replaced. A config removes an

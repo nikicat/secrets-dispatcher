@@ -24,9 +24,7 @@ type textTemplate struct {
 	tmpl *template.Template
 }
 
-// Functions a text template may call besides the builtins. cut N s returns
-// strs.Truncate(s, N), and oneLine s strs.OneLine(s). lookup NAME ARGS...
-// returns what the API's lookup of that name answers; render binds it.
+// The functions a template may call besides the builtins (docs/REMOTE-PROXY.md).
 var textFuncs = template.FuncMap{
 	"cut":          func(n int, s string) string { return strs.Truncate(s, n) },
 	"oneLine":      strs.OneLine,
@@ -76,8 +74,6 @@ func (t textTemplate) render(data templateValues, l lookuper) (string, error) {
 	return b.String(), err
 }
 
-// A call of lookup in a template: the lookup's name and how many arguments it
-// passes.
 type lookupCall struct {
 	name LookupName
 	args int
@@ -179,7 +175,7 @@ func (t textTemplate) check(name string, data templateValues) error {
 		return nil
 	}
 	// templatecheck checks against a Go type, whose fields are exported, so it
-	// runs on a copy whose names all start with X.
+	// runs on a copy whose names all start with exportPrefix.
 	c := template.New(name).Funcs(textFuncs)
 	for _, tt := range t.tmpl.Templates() {
 		tree := tt.Tree.Copy()
@@ -194,11 +190,14 @@ func (t textTemplate) check(name string, data templateValues) error {
 	return nil
 }
 
-// A name in a templatecheck error, as exportNames spelled it.
-var exportedName = regexp.MustCompile(`\bX(\w)`)
+// Starts every name in the copy that templatecheck checks, making it exported.
+const exportPrefix = "X"
 
-// Returns a struct type with a field X<name> for each name, a nested name's
-// field a struct of its own and any other's a string.
+// A name in a templatecheck error, as exportNames spelled it.
+var exportedName = regexp.MustCompile(`\b` + regexp.QuoteMeta(exportPrefix) + `(\w)`)
+
+// Returns a struct type with a field exportPrefix+name for each name, a nested
+// name's field a struct of its own and any other's a string.
 func (d templateValues) structOf() reflect.Type {
 	var fields []reflect.StructField
 	for _, n := range slices.Sorted(maps.Keys(d)) {
@@ -206,12 +205,12 @@ func (d templateValues) structOf() reflect.Type {
 		if nested, ok := d[n].(templateValues); ok {
 			typ = nested.structOf()
 		}
-		fields = append(fields, reflect.StructField{Name: "X" + n, Type: typ})
+		fields = append(fields, reflect.StructField{Name: exportPrefix + n, Type: typ})
 	}
 	return reflect.StructOf(fields)
 }
 
-// Prefixes every field name the tree reads with X.
+// Prefixes every field name the tree reads with exportPrefix.
 func exportNames(root parse.Node) {
 	for n := range nodes(root) {
 		switch n := n.(type) {
@@ -225,10 +224,10 @@ func exportNames(root parse.Node) {
 	}
 }
 
-// Prefixes each name with X.
+// Prefixes each name with exportPrefix.
 func export(names []string) {
 	for i := range names {
-		names[i] = "X" + names[i]
+		names[i] = exportPrefix + names[i]
 	}
 }
 

@@ -46,6 +46,8 @@ serve:
         - {name: pulls.listFiles, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/files"}}
         - {name: pulls.listReviewComments, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/comments"}}
         - {name: pulls.listReviews, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/reviews"}}
+        - {name: pulls.getReview, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}"}}
+        - {name: pulls.listCommentsForReview, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/comments"}}
         - {name: pulls.listCommits, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/commits"}}
         - {name: pulls.listRequestedReviewers, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers"}}
         - {name: issues.listLabelsForRepo, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/labels"}}

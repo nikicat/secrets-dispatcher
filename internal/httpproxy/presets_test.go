@@ -159,6 +159,7 @@ func TestGitHubPreset(t *testing.T) {
 	checkPreset(t, "github", []presetCase{
 		{op: "github.users.getAuthenticated", method: "GET", url: "https://api.github.com/user", auth: tokenAuth},
 		{op: "github.pulls.listFiles", method: "GET", url: "https://api.github.com/repos/alice/app/pulls/7/files", auth: tokenAuth},
+		{op: "github.pulls.getReview", method: "GET", url: "https://api.github.com/repos/alice/app/pulls/7/reviews/9", auth: tokenAuth},
 		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...fix/y", auth: tokenAuth},
 		{op: "github.repos.getBranch", method: "GET", url: "https://api.github.com/repos/alice/app/branches/fix/y", auth: tokenAuth},
 		{op: "github.repos.getReleaseByTag", method: "GET", url: "https://api.github.com/repos/alice/app/releases/tags/lib/v1.0.0", auth: tokenAuth},

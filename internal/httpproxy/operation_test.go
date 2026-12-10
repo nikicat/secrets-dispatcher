@@ -176,10 +176,10 @@ func TestOperationShowsBodyFields(t *testing.T) {
 	assert.Empty(t, op.shown(nil))
 }
 
-// An operation's templates read its path parameters and its shown fields, a
-// missing field as empty, and the payload shows the action and the target as
-// one line each. An action that renders only whitespace falls back to the
-// operation's name.
+// The templates read the path parameters and the shown fields. A missing field
+// reads as empty. The action and the target are one line each. An action that
+// renders only whitespace falls back to the operation's name, and a missing
+// target template to the path parameters.
 func TestOperationRender(t *testing.T) {
 	ops := mustOperations(`
 - name: pulls.update
@@ -193,16 +193,17 @@ func TestOperationRender(t *testing.T) {
   show: [title]
   action: "{{with .title}}Get {{.}}{{end}}\n"
 `)
+	type rendered struct{ action, target, description string }
 	for _, tc := range []struct {
 		method, body string
-		want         [3]string
+		want         rendered
 	}{
-		{"PATCH", `{"body":"long body","input":{"state":"closed"}}`, [3]string{"Edit PR", "alice/app#7", "State: closed\nlong…"}},
-		{"GET", "", [3]string{".pulls.get", "alice/app/7", ""}},
+		{"PATCH", `{"body":"long body","input":{"state":"closed"}}`, rendered{"Edit PR", "alice/app#7", "State: closed\nlong…"}},
+		{"GET", "", rendered{".pulls.get", "alice/app/7", ""}},
 	} {
 		invs, err := run(t, ops, tc.method, "https://api.github.com/repos/alice/app/pulls/7", "application/json", tc.body)
 		require.NoError(t, err)
 		p := (&API{}).payload(httpRequest{}, invs[0])
-		assert.Equal(t, tc.want, [3]string{p.Action().String(), p.Target().String(), p.Description().String()}, tc.method)
+		assert.Equal(t, tc.want, rendered{p.Action().String(), p.Target().String(), p.Description().String()}, tc.method)
 	}
 }

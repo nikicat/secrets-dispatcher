@@ -213,9 +213,8 @@ func TestHandler_RequestCreated(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Secret requested", call.Summary)
-	assert.Contains(t, call.Body, "<b>ssh-agent.service</b>@user@remote[1234]", "body should contain proc@client[pid] header")
-	assert.Contains(t, call.Body, "<i>Read secret GitHub Token</i>", "body should contain italic secret label")
+	assert.Equal(t, "Read secret", call.Summary)
+	assert.Equal(t, "<b>ssh-agent.service@user@remote[1234] · GitHub Token</b>", call.Body)
 }
 
 // Checks that the notification offers "Approve 2m" only for a request that
@@ -302,8 +301,8 @@ func TestHandler_FormatBody_Search(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Secrets searched", call.Summary)
-	assert.Contains(t, call.Body, "<i>Search secrets service=github</i>", "body should contain italic search attributes")
+	assert.Equal(t, "Search secrets", call.Summary)
+	assert.Equal(t, "<b>service=github</b>", call.Body)
 }
 
 func TestHandler_FormatBody_MultipleItems(t *testing.T) {
@@ -317,7 +316,7 @@ func TestHandler_FormatBody_MultipleItems(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.Body, "<i>Read secret 3 items</i>", "body should show italic item count")
+	assert.Equal(t, "<b>3 items</b>\nSecret1\nSecret2\nSecret3", call.Body)
 }
 
 func TestHandler_FormatBody_PIDOnly(t *testing.T) {
@@ -334,7 +333,7 @@ func TestHandler_FormatBody_PIDOnly(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.Body, "<b>user@host</b>[5678]", "body should show client[pid]")
+	assert.Equal(t, "<b>user@host[5678] · Secret</b>", call.Body)
 }
 
 func TestHandler_FormatBody_SenderHeader(t *testing.T) {
@@ -346,17 +345,17 @@ func TestHandler_FormatBody_SenderHeader(t *testing.T) {
 		{
 			name:   "name, client and pid",
 			sender: approval.SenderInfo{Client: "a<b", Info: sender.Info{Invoker: &procutil.Invoker{Name: "x&y", PID: 7}}},
-			want:   "<b>x&amp;y</b>@a&lt;b[7]: ",
+			want:   "x&amp;y@a&lt;b[7]",
 		},
 		{
 			name:   "client and pid",
 			sender: approval.SenderInfo{Client: "a<b", Info: sender.Info{ConnectionPID: new(procutil.PID(7))}},
-			want:   "<b>a&lt;b</b>[7]: ",
+			want:   "a&lt;b[7]",
 		},
 		{
 			name:   "client only",
 			sender: approval.SenderInfo{Client: "a<b"},
-			want:   "<b>a&lt;b</b>: ",
+			want:   "a&lt;b",
 		},
 	}
 	h, _, _ := newTestHandler()
@@ -364,7 +363,7 @@ func TestHandler_FormatBody_SenderHeader(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := secretRequest("sender-header-1")
 			req.SenderInfo = tt.sender
-			assert.Equal(t, tt.want+"<i>Read secret Secret</i>", h.formatBody(req))
+			assert.Equal(t, "<b>"+tt.want+" · Secret</b>", h.formatBody(req))
 		})
 	}
 }
@@ -383,7 +382,7 @@ func TestHandler_GPGSignRequest(t *testing.T) {
 	call := shownNotification(t, req)
 	assert.Equal(t, "Sign commit", call.Summary)
 	assert.Equal(t, "emblem-important", call.Icon)
-	assert.Contains(t, call.Body, "<i>Sign commit my-project</i>\nAdd feature", "body should contain the repo and the commit subject")
+	assert.Contains(t, call.Body, "<b>ssh-agent.service@[1234] · my-project</b>\nAdd feature", "body should contain the repo and the commit subject")
 	assert.NotContains(t, call.Body, "Some body text", "body should NOT contain commit body text")
 }
 
@@ -399,7 +398,7 @@ func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.Body, "<i>Sign commit my-project</i>\nFix bug", "body should contain the repo and the commit subject without process name")
+	assert.Contains(t, call.Body, "<b>[5678] · my-project</b>\nFix bug", "body should contain the repo and the commit subject without process name")
 }
 
 // Guards that sender-controlled values reach the markup body escaped, so they
@@ -430,7 +429,7 @@ func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 	assert.Contains(t, body, "repo&lt;script&gt;", "escaped repo name should be present")
 
 	// Our own wrapping markup is intact.
-	assert.Contains(t, body, "<b>Sign commit repo&lt;script&gt;</b>", "our own <b> tag must remain literal")
+	assert.Contains(t, body, "<b>evil&lt;/b&gt;&lt;b&gt;git · repo&lt;script&gt;</b>", "our own <b> tag must remain literal")
 }
 
 // Guards against over-escaping: quotes in the markup body stay as they are
@@ -462,7 +461,7 @@ func TestHandler_DeleteRequest(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Deletion requested", call.Summary)
+	assert.Equal(t, "Delete secret", call.Summary)
 	assert.Equal(t, "dialog-warning", call.Icon)
 	assert.Contains(t, call.Body, "GitHub Token", "body should contain item label")
 }
@@ -482,8 +481,7 @@ func TestHandler_FormatBody_DeleteWithProcessChain(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Contains(t, call.Body, "<b>Delete secret My Secret</b>", "body should contain bold item label")
-	assert.Contains(t, call.Body, "secret-tool", "body should contain process chain")
+	assert.Equal(t, "<b>bash ← secret-tool · My Secret</b>", call.Body)
 }
 
 func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
@@ -504,21 +502,21 @@ func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 		showPIDs bool
 		want     string
 	}{
-		{false, "<b>Delete secret My Secret</b>\na&lt;b ← secret-tool"},
-		{true, "<b>Delete secret My Secret</b>\na&lt;b[100] ← secret-tool[200]"},
+		{false, "<b>a&lt;b ← secret-tool · My Secret</b>"},
+		{true, "<b>a&lt;b[100] ← secret-tool[200] · My Secret</b>"},
 	} {
 		h := NewHandler(&mockNotifier{}, &mockApprover{}, HandlerConfig{ListenAddr: "127.0.0.1:8484", ShowPIDs: tt.showPIDs})
 		assert.Equal(t, tt.want, h.formatBody(req), "showPIDs=%v", tt.showPIDs)
 	}
 }
 
-// The description follows the action and the target, escaped.
+// The description follows the subject and the target, escaped.
 func TestHandler_FormatBody_Description(t *testing.T) {
 	payload := approval.HTTPRequestPayload{Op: "github.issues.createComment", Act: approval.NewAction("Comment"), Tgt: approval.NewTargetName("a/b#1"), Desc: approval.DescriptionOf("<b>hi</b>")}
 	h, _, _ := newTestHandler()
 	chain := sender.Info{ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}}
-	assert.Equal(t, "<b>Comment a/b#1</b>\n&lt;b&gt;hi&lt;/b&gt;\ngh", h.formatBody(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Info: chain}}))
-	assert.Equal(t, "<b>remote:x</b>: <i>Comment a/b#1</i>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Client: "remote:x"}}))
+	assert.Equal(t, "<b>gh · a/b#1</b>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Info: chain}}))
+	assert.Equal(t, "<b>remote:x · a/b#1</b>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Client: "remote:x"}}))
 }
 
 func TestHandler_WriteRequest(t *testing.T) {
@@ -529,14 +527,14 @@ func TestHandler_WriteRequest(t *testing.T) {
 	}
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "Secret write requested", call.Summary)
+	assert.Equal(t, "Write secret", call.Summary)
 	assert.Equal(t, "dialog-warning", call.Icon)
 	assert.Contains(t, call.Body, "New Secret", "body should contain item label")
 }
 
 func TestHandler_GetSecretIcon(t *testing.T) {
 	call := shownNotification(t, secretRequest("secret-icon-1"))
-	assert.Equal(t, "Secret requested", call.Summary)
+	assert.Equal(t, "Read secret", call.Summary)
 	assert.Equal(t, "dialog-password", call.Icon)
 }
 
@@ -602,8 +600,8 @@ func TestHandler_RefusedRequestNotifies(t *testing.T) {
 	refuse(h, "refused-1")
 
 	msg := mock.onlyNotify(t)
-	assert.Equal(t, "Request refused", msg.Summary)
-	assert.Contains(t, msg.Body, "GET https://api.github.com/user")
+	assert.Equal(t, "Refused: GET", msg.Summary)
+	assert.Contains(t, msg.Body, "https://api.github.com/user")
 	assert.Equal(t, []Button{openAction.Button}, msg.Buttons)
 	runAction(h, "refused-1", openAction)
 	assert.Equal(t, "http://127.0.0.1:8484/?request=refused-1", opened)

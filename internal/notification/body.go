@@ -2,6 +2,7 @@ package notification
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -26,41 +27,30 @@ func formatProcessChain(chain []procutil.Process, showPIDs bool) string {
 	return procutil.JoinChain(chain, func(p procutil.Process) string { return escapeMarkup(word(p)) })
 }
 
-// Returns the markup header "<b>name</b>@client[pid]: " for s, with each value
-// escaped. The name and the pid are left out when unknown. A request without a
-// process chain is shown by the client it came from (ADR 0003).
-func senderHeader(s approval.SenderInfo) string {
+// Returns who sent the request, escaped (ADR 0007): its process chain, or else
+// its client as name@client[pid], with the unknown parts left out (ADR 0003).
+func (h *Handler) subject(s approval.SenderInfo) string {
+	if len(s.ProcessChain) > 0 {
+		return formatProcessChain(s.ProcessChain, h.showPIDs)
+	}
 	client := escapeMarkup(string(s.Client))
 	pid, pidKnown := s.DisplayPID()
 	if name := s.DisplayName(); name != "" {
-		return fmt.Sprintf("<b>%s</b>@%s[%d]: ", escapeMarkup(name), client, pid)
+		return fmt.Sprintf("%s@%s[%d]", escapeMarkup(name), client, pid)
 	}
 	if pidKnown {
-		return fmt.Sprintf("<b>%s</b>[%d]: ", client, pid)
+		return fmt.Sprintf("%s[%d]", client, pid)
 	}
-	return fmt.Sprintf("<b>%s</b>: ", client)
+	return client
 }
 
-// Returns the request's notification body, with every value that a client
-// controls escaped (ADR 0007).
+// Returns the request's notification body: the subject and the target in bold,
+// then the description, each escaped (ADR 0007, ADR 0021).
 func (h *Handler) formatBody(req *approval.Request) string {
-	var b strings.Builder
-	chain := req.SenderInfo.ProcessChain
-	tag := "b"
-	if len(chain) == 0 {
-		b.WriteString(senderHeader(req.SenderInfo))
-		tag = "i"
-	}
-	if headline := req.Payload.Action().On(req.Payload.Target()); headline != "" {
-		fmt.Fprintf(&b, "<%s>%s</%s>", tag, escapeMarkup(headline), tag)
-	}
+	head := []string{h.subject(req.SenderInfo), escapeMarkup(req.Payload.Target().String())}
+	body := "<b>" + strings.Join(slices.DeleteFunc(head, func(s string) bool { return s == "" }), " · ") + "</b>"
 	if description := req.Payload.Description(); !description.IsZero() {
-		b.WriteByte('\n')
-		b.WriteString(escapeMarkup(description.String()))
+		body += "\n" + escapeMarkup(description.String())
 	}
-	if len(chain) > 0 {
-		b.WriteByte('\n')
-		b.WriteString(formatProcessChain(chain, h.showPIDs))
-	}
-	return b.String()
+	return body
 }

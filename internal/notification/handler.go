@@ -244,7 +244,7 @@ func (h *Handler) RequestEnded(entry approval.HistoryEntry) {
 // 0019). It closes the previous refusal's notification, so only one refusal is
 // on screen.
 func (h *Handler) handleRefused(req *approval.Request) {
-	id, err := h.notifier.Notify(Message{Summary: "Request refused", Body: h.formatBody(req), Icon: "dialog-error", Buttons: []Button{openAction.Button}})
+	id, err := h.notifier.Notify(Message{Summary: "Refused: " + req.Payload.Action().String(), Body: h.formatBody(req), Icon: "dialog-error", Buttons: []Button{openAction.Button}})
 	if err != nil {
 		slog.Error("failed to send the refusal notification", "error", err, req.ID.LogAttr())
 		return
@@ -257,23 +257,17 @@ func (h *Handler) handleRefused(req *approval.Request) {
 	h.closeFor(prev)
 }
 
-// Returns the title and the icon of a request's notification.
-func notificationMeta(t approval.RequestType) (title, icon string) {
+// Returns the icon of a request's notification.
+func notificationIcon(t approval.RequestType) string {
 	switch t {
 	case approval.RequestTypeGPGSign:
-		return "Sign commit", "emblem-important"
-	case approval.RequestTypeSearch:
-		return "Secrets searched", "dialog-password"
-	case approval.RequestTypeDelete:
-		return "Deletion requested", "dialog-warning"
-	case approval.RequestTypeWrite:
-		return "Secret write requested", "dialog-warning"
-	case approval.RequestTypeSSHSign:
-		return "SSH key requested", "dialog-password"
+		return "emblem-important"
+	case approval.RequestTypeDelete, approval.RequestTypeWrite:
+		return "dialog-warning"
 	case approval.RequestTypeHTTP:
-		return "HTTP request", "network-transmit"
+		return "network-transmit"
 	default:
-		return "Secret requested", "dialog-password"
+		return "dialog-password"
 	}
 }
 
@@ -317,8 +311,7 @@ func followUpMessage(req *approval.Request) Message {
 }
 
 func (h *Handler) sendNotification(req *approval.Request) {
-	title, icon := notificationMeta(req.Type())
-	id, err := h.notifier.Notify(Message{Summary: title, Body: h.formatBody(req), Icon: icon, Buttons: h.approvalButtons(req)})
+	id, err := h.notifier.Notify(Message{Summary: req.Payload.Action().String(), Body: h.formatBody(req), Icon: notificationIcon(req.Type()), Buttons: h.approvalButtons(req)})
 	if err != nil {
 		slog.Error("failed to send notification", "error", err, req.ID.LogAttr())
 		return

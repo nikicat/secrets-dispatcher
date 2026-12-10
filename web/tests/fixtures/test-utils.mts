@@ -203,31 +203,80 @@ export function secretItem(collection: string, label: string): SecretObject {
   };
 }
 
-/** A request's type with the data of that type. */
+/** A request's type with the data, the action and the target of that type. */
 export type RequestKind<R = PendingRequest> = R extends PendingRequest
-  ? Pick<R, "type" | "data">
+  ? Pick<R, "type" | "data" | "action" | "target">
   : never;
 
 export type SecretRequestType = SecretItemsRequest["type"];
 
+// The type and data of a secret request of type T.
+type SecretKind<T extends SecretRequestType> = Pick<
+  Extract<PendingRequest, { type: T }>,
+  "type" | "data"
+>;
+
+// The daemon's action of each secret request type, which of the given objects
+// a request of it names, and its type and data for them.
+const secretKinds: {
+  [T in SecretRequestType]: {
+    action: string;
+    named: (objects: SecretObject[]) => SecretObject[];
+    of: (named: SecretObject[]) => SecretKind<T>;
+  };
+} = {
+  get_secret: {
+    action: "Read secret",
+    named: all,
+    of: (objects) => ({ type: "get_secret", data: { objects } }),
+  },
+  unlock: {
+    action: "Unlock",
+    named: all,
+    of: (objects) => ({ type: "unlock", data: { objects } }),
+  },
+  write: {
+    action: "Write secret",
+    named: first,
+    of: ([object]) => ({ type: "write", data: { object } }),
+  },
+  delete: {
+    action: "Delete secret",
+    named: first,
+    of: ([object]) => ({ type: "delete", data: { object } }),
+  },
+};
+
+function all(objects: SecretObject[]): SecretObject[] {
+  return objects;
+}
+
+function first(objects: SecretObject[]): SecretObject[] {
+  return objects.slice(0, 1);
+}
+
+// Returns the label of the one object, or how many there are.
+function targetName(objects: SecretObject[]): string {
+  if (objects.length === 1) return objects[0].label || objects[0].path;
+  return objects.length === 0 ? "" : `${objects.length} items`;
+}
+
 /**
- * Returns the type and data of a request of the given type for the given
- * objects. A write or a delete names only the first.
+ * Returns the type, data, action and target of a request of the given type
+ * for the given objects, as internal/approval/text.go derives them. A write or
+ * a delete names only the first object.
  */
 export function secretKind(
   type: SecretRequestType,
   ...objects: SecretObject[]
 ): RequestKind {
-  switch (type) {
-    case "get_secret":
-      return { type, data: { objects } };
-    case "unlock":
-      return { type, data: { objects } };
-    case "write":
-      return { type, data: { object: objects[0] } };
-    case "delete":
-      return { type, data: { object: objects[0] } };
-  }
+  const kind = secretKinds[type];
+  const named = kind.named(objects);
+  return {
+    ...kind.of(named),
+    action: kind.action,
+    target: targetName(named),
+  };
 }
 
 /**
@@ -352,8 +401,6 @@ export function pendingRequest({
   return {
     id: "test-request",
     ...secretKind("get_secret", secretItem("default", "Test Secret")),
-    action: "Read secret",
-    target: "Test Secret",
     description: "",
     requester: { name: name ?? "", ...sender },
     created_at: new Date().toISOString(),

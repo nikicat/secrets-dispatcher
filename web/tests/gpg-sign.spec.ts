@@ -366,7 +366,6 @@ test.describe("GPG Sign Corner Cases", () => {
           label: "ChainItem",
           attributes: {},
         }),
-        target: "ChainItem",
         requester: {
           sender: ":1.42",
           invoker: { name: "claude", pid: 1234 },

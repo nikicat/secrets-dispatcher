@@ -16,15 +16,23 @@ const (
 	maxLineRunes        = 100
 )
 
+// One line of text, cut to a bound.
+type oneLine struct{ text string }
+
+func newOneLine(s string, maxRunes int) oneLine {
+	return oneLine{strs.Truncate(strs.OneLine(s), maxRunes)}
+}
+
+func (l oneLine) String() string               { return l.text }
+func (l oneLine) IsZero() bool                 { return l.text == "" }
+func (l oneLine) MarshalText() ([]byte, error) { return []byte(l.text), nil }
+
 // What a request does, such as "Merge PR": one line, at most maxActionRunes
 // long (ADR 0021).
-type Action struct{ text string }
+type Action struct{ oneLine }
 
-func NewAction(s string) Action { return Action{strs.Truncate(strs.OneLine(s), maxActionRunes)} }
+func NewAction(s string) Action { return Action{newOneLine(s, maxActionRunes)} }
 
-func (a Action) String() string                   { return a.text }
-func (a Action) IsZero() bool                     { return a.text == "" }
-func (a Action) MarshalText() ([]byte, error)     { return []byte(a.text), nil }
 func (a *Action) UnmarshalText(text []byte) error { *a = NewAction(string(text)); return nil }
 
 // Returns the action on the target as one line, such as "Merge PR alice/x#42".
@@ -32,15 +40,10 @@ func (a Action) On(t TargetName) string { return strings.TrimSpace(a.text + " " 
 
 // The full name of what a request acts on, which stands on its own, such as
 // alice/x#42: one line, at most maxTargetRunes long (ADR 0021).
-type TargetName struct{ text string }
+type TargetName struct{ oneLine }
 
-func NewTargetName(s string) TargetName {
-	return TargetName{strs.Truncate(strs.OneLine(s), maxTargetRunes)}
-}
+func NewTargetName(s string) TargetName { return TargetName{newOneLine(s, maxTargetRunes)} }
 
-func (t TargetName) String() string                   { return t.text }
-func (t TargetName) IsZero() bool                     { return t.text == "" }
-func (t TargetName) MarshalText() ([]byte, error)     { return []byte(t.text), nil }
 func (t *TargetName) UnmarshalText(text []byte) error { *t = NewTargetName(string(text)); return nil }
 
 // The lines besides the action and the target that decide a request's answer,

@@ -255,5 +255,7 @@ is `repos.getLatestRelease`. A Slack operation is named by its Web API method.
 A Grafana operation is named by its API area and what it does, since Grafana's
 Kubernetes-style `/apis` paths are declared once for every resource.
 To add an operation, take it from a refused request's draft in the web UI's
-history. Then run `scripts/check-presets.py` to check it against the services'
-published specs. It checks the GitHub and Slack presets.
+history. To add it to a preset, put it in the preset's file in `docs/presets/`.
+Then run `scripts/check-presets.py` to check it against the services' published
+specs. It checks the GitHub and Slack presets. To add it only for your config,
+put it under the entry's `operations`.

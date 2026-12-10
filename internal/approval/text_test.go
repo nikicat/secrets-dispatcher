@@ -32,76 +32,76 @@ func TestText(t *testing.T) {
 	tests := []struct {
 		name    string
 		payload Payload
-		want    shown
+		want    rendered
 	}{
 		{
 			name:    "one item, its attributes sorted by key",
 			payload: GetSecretPayload{Objects: SecretObjects{item}},
-			want:    shown{"Read secret", "MySecret", "Collection: login\nAttributes: service=ssh, user=alice"},
+			want:    rendered{"Read secret", "MySecret", "Collection: login\nAttributes: service=ssh, user=alice"},
 		},
 		{
 			name:    "several items",
 			payload: UnlockPayload{Objects: SecretObjects{item, other}},
-			want:    shown{"Unlock", "2 items", "Collection: login\nMySecret (service=ssh, user=alice)\nOther"},
+			want:    rendered{"Unlock", "2 items", "Collection: login\nMySecret (service=ssh, user=alice)\nOther"},
 		},
 		{
 			name:    "more items than a description has lines",
 			payload: UnlockPayload{Objects: SecretObjects{other, other, other, other, other, other}},
-			want:    shown{"Unlock", "6 items", "Collection: login\nOther\nOther\nOther\n… 3 more"},
+			want:    rendered{"Unlock", "6 items", "Collection: login\nOther\nOther\nOther\n… 3 more"},
 		},
 		{
 			name:    "an item outside any collection",
 			payload: DeletePayload{Object: SecretObject{Path: "/org/x", Label: "pw"}},
-			want:    shown{"Delete secret", "pw", ""},
+			want:    rendered{"Delete secret", "pw", ""},
 		},
 		{
 			name:    "a search for attributes",
 			payload: SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}},
-			want:    shown{"Search secrets", "service=gh", ""},
+			want:    rendered{"Search secrets", "service=gh", ""},
 		},
 		{
 			name:    "a search for every item",
 			payload: SearchPayload{},
-			want:    shown{"Search secrets", "", "Searches every item."},
+			want:    rendered{"Search secrets", "", "Searches every item."},
 		},
 		{
 			name:    "an SSH key with a comment",
 			payload: SSHSignPayload{Fingerprint: "SHA256:a", Comment: "me@laptop", Destination: "github.com"},
-			want:    shown{"SSH sign", "me@laptop", "Key: SHA256:a\nHost: github.com"},
+			want:    rendered{"SSH sign", "me@laptop", "Key: SHA256:a\nHost: github.com"},
 		},
 		{
 			name:    "an SSH key without a comment",
 			payload: SSHSignPayload{Fingerprint: "SHA256:a"},
-			want:    shown{"SSH sign", "SHA256:a", ""},
+			want:    rendered{"SSH sign", "SHA256:a", ""},
 		},
 		{
 			name: "a commit, whose committer differs from its author",
 			payload: signInfo(t,
 				"tree 0\nparent deadbeef\nauthor Alice <a@x> 1 +0000\ncommitter Bob <b@x> 1 +0000\n\nfix: correct typo\n\nLonger description here.\n",
 				"main.go", "go.sum"),
-			want: shown{"Sign commit", "myrepo", "fix: correct typo\nAuthor: Alice <a@x> 1 +0000\nCommitter: Bob <b@x> 1 +0000\nFiles (2): main.go, go.sum"},
+			want: rendered{"Sign commit", "myrepo", "fix: correct typo\nAuthor: Alice <a@x> 1 +0000\nCommitter: Bob <b@x> 1 +0000\nFiles (2): main.go, go.sum"},
 		},
 		{
 			name:    "an annotated tag",
 			payload: signInfo(t, "object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"),
-			want:    shown{"Sign tag", "myrepo", "v1\nTag: v1.0\nTagger: Alice <a@x>"},
+			want:    rendered{"Sign tag", "myrepo", "v1\nTag: v1.0\nTagger: Alice <a@x>"},
 		},
 		{
 			name: "a push certificate whose ref updates hold whole hashes",
 			payload: signInfo(t, "certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n"+
 				mainUpdate+"\n"+tagUpdate+"\n"),
-			want: shown{"Sign push", "myrepo", "Pushee: https://x/r.git\nPusher: Alice <a@x>\n" + mainUpdate + "\n" + tagUpdate},
+			want: rendered{"Sign push", "myrepo", "Pushee: https://x/r.git\nPusher: Alice <a@x>\n" + mainUpdate + "\n" + tagUpdate},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, shown{tt.payload.Action().String(), tt.payload.Target().String(), tt.payload.Description().String()})
+			assert.Equal(t, tt.want, rendered{tt.payload.Action().String(), tt.payload.Target().String(), tt.payload.Description().String()})
 		})
 	}
 }
 
 // A request's action, target and description as a person reads them.
-type shown struct{ action, target, description string }
+type rendered struct{ action, target, description string }
 
 // An action and a target are one line each, cut to their bounds.
 func TestActionAndTargetBounds(t *testing.T) {

@@ -38,6 +38,11 @@ type signed struct{ gpg approval.GPGResult }
 // The request ended without approval, or was not a gpg_sign request.
 type unsigned struct{ result approval.Resolution }
 
+var (
+	_ signOutcome = signed{}
+	_ signOutcome = unsigned{}
+)
+
 // The wire form of a SignOutcome: the resolution, beside gpg's result when the
 // request was signed.
 type signOutcomeJSON struct {

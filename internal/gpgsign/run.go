@@ -165,6 +165,8 @@ func gitRepoName() (approval.RepoName, error) {
 // The files staged in the work tree, as git lists them.
 type gitStagedFiles struct{}
 
+var _ approval.StagedFiles = gitStagedFiles{}
+
 // Errors as runGitCommand does.
 func (gitStagedFiles) List() ([]approval.RepoPath, error) {
 	out, err := runGitCommand("diff", "--cached", "--name-only")

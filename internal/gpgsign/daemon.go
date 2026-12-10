@@ -32,6 +32,8 @@ func socketAPI(socketPath unixsock.Path, credential apiclient.Credential) apicli
 // remote's identity (ADR 0011).
 type remoteSocketIdentity struct{}
 
+var _ apiclient.Credential = remoteSocketIdentity{}
+
 func (remoteSocketIdentity) Authorize(http.Header) {}
 
 // Submits the given sign info at the given path of api, and blocks until the

@@ -32,7 +32,7 @@ func goldenEnd(d approval.Decision) []WSMessage {
 	return endedMessages(approval.HistoryEntry{Request: goldenRequest(), Decision: d, ResolvedAt: goldenTime})
 }
 
-// Pins the JSON of every WebSocket message type, which the web UI decodes.
+// Pins the JSON of every WebSocket message type.
 func TestWSMessage_JSON(t *testing.T) {
 	pending := approval.Pending{Request: goldenRequest(), ExpiresAt: goldenTime.Add(time.Minute)}
 	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Decision: approval.Approval(approval.SurfaceWeb), ResolvedAt: goldenTime})
@@ -121,7 +121,7 @@ func TestWSMessage_JSON(t *testing.T) {
 	}
 }
 
-// A request settled at once without gpg output sends only its History entry.
+// Checks that a request settled at once sends only its History entry.
 func TestEndedMessages_HistoryEntryOnly(t *testing.T) {
 	for _, d := range []approval.Decision{
 		approval.DecisionChromeDummyForTest,

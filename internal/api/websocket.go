@@ -74,10 +74,9 @@ type requestCreatedMsg struct {
 	Request PendingRequest `json:"request"`
 }
 
-// The payload of the messages that report how a request ended.
 type requestEnd struct {
 	ID     approval.RequestID  `json:"id"`
-	Result approval.Resolution `json:"result,omitempty"`
+	Result approval.Resolution `json:"result"`
 }
 
 type requestResolvedMsg struct{ requestEnd }

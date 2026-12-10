@@ -57,7 +57,7 @@ func TestPresetErrors(t *testing.T) {
 		{"unknown", `{preset: nope}`, `http_apis[0]: no preset "nope"`},
 		{"named", `{preset: github, name: gh}`, "http_apis[0]: preset github: a preset names its API"},
 		{"lookup clash", `{preset: github, lookups: {repository: {params: [id], request: {graphql: "query { viewer { login } }"}, format: x}}}`, "http_apis[0]: preset github: lookup repository: the preset has one"},
-		{"operation clash", `{preset: github, operations: [{name: git.push, request: {method: GET, host: github.com, path: /x}}]}`, `duplicate name "git.push"`},
+		{"operation clash", `{preset: github, operations: [{name: git.push, request: {method: GET, host: github.com, path: /x}}]}`, "http_apis[0]: preset github: operation git.push: the preset has one"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := yamlFile(t, "serve:\n  http_apis:\n    - "+tc.entry+"\n").Load()

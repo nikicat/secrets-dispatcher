@@ -30,9 +30,9 @@ http_apis:
   and its own rules. An entry's hosts, routes and secret replace the preset's.
   It may not rename the API, since the preset's rules match its name.
 - **A config may add to a preset's API.** Operations and lookups it declares
-  are added to the preset's. A name that the preset already uses is an error at
-  load, so a preset's operation is never silently replaced. A config removes an
-  operation by denying it with a rule.
+  are added to the preset's. A name that the preset already uses is an error
+  when the config is resolved, so a preset's operation is never silently
+  replaced. A config removes an operation by denying it with a rule.
 - **A preset's deny rules come before the config's rules, and its other rules
   after them.** The first rule that matches decides (ADR 0020). So a preset's
   floor, such as denying the endpoints that mint tokens, holds whatever the

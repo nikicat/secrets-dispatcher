@@ -243,9 +243,9 @@ serve:
 
 An entry's `hosts`, `routes` and `secret` replace the preset's, and its
 `operations` and `lookups` are added to the preset's. An operation or lookup
-that the preset already has fails the load, so to drop one, deny it with a
-rule. A preset's deny rules come before your rules, and its other rules after
-them. `secrets-dispatcher config show --defaults` prints the merged config.
+with a name that the preset already uses is an error. To drop one of the
+preset's operations, deny it with a rule. A preset's deny rules come before
+your rules, and its other rules after them. `secrets-dispatcher config show --defaults` prints the merged config.
 gcx takes the client secret as `GRAFANA_TOKEN` and your Grafana's URL as
 `GRAFANA_SERVER`.
 

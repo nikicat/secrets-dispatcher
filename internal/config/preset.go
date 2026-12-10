@@ -66,8 +66,7 @@ func (es HTTPAPIEntries) resolve(own []approval.ConfigRule) (servedAPIs, error) 
 }
 
 // Returns the preset's API with the entry's additions. Errors when the entry
-// names the API, or adds a lookup that the preset already has. An operation
-// that the preset already has fails APIConfig.Validate.
+// names the API, or adds an operation or lookup that the preset already has.
 func (e HTTPAPIEntry) mergedInto(api httpproxy.APIConfig) (httpproxy.APIConfig, error) {
 	if e.Name != "" {
 		return api, errors.New("a preset names its API, and its rules match that name")
@@ -80,6 +79,11 @@ func (e HTTPAPIEntry) mergedInto(api httpproxy.APIConfig) (httpproxy.APIConfig, 
 	}
 	if e.Secret != nil {
 		api.Secret = e.Secret
+	}
+	for _, op := range e.Operations {
+		if slices.ContainsFunc(api.Operations, func(o httpproxy.Operation) bool { return o.Name == op.Name }) {
+			return api, fmt.Errorf("operation %s: the preset has one", op.Name)
+		}
 	}
 	api.Operations = append(api.Operations, e.Operations...)
 	if len(e.Lookups) > 0 {

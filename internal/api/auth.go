@@ -29,8 +29,7 @@ type jti string
 type Auth struct {
 	token config.AuthToken
 
-	// The live browser session IDs, each stored with an empty value. Membership
-	// is the sole session check.
+	// The live browser session IDs. Membership is the only session check.
 	sessions sync.Map
 	// The login-token nonces already redeemed, each held until its token expires.
 	usedJTIs expiring.Set[jti]

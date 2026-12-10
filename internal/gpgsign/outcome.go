@@ -96,7 +96,7 @@ func (o *SignOutcome) UnmarshalJSON(data []byte) error {
 // stderr otherwise. Returns the process exit status.
 func (o SignOutcome) report() ExitStatus { return o.v.report() }
 
-func (s signed) report() ExitStatus { return ExitStatus(s.gpg.ForGit(os.Stdout, os.Stderr)) }
+func (s signed) report() ExitStatus { return s.gpg.ForGit(os.Stdout, os.Stderr) }
 
 func (s signed) json() signOutcomeJSON {
 	return signOutcomeJSON{approval.ResolutionApproved, s.gpg.JSON()}

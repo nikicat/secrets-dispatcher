@@ -14,7 +14,7 @@ type Result interface {
 	// Writes what git reads from gpg (ADR 0008): the status lines to stderr
 	// and, on success, the signature to stdout. Returns the exit status for
 	// git.
-	ForGit(stdout, stderr io.Writer) int
+	ForGit(stdout, stderr io.Writer) ExitStatus
 	// Returns the result as messages carry it.
 	JSON() ResultJSON
 	slog.LogValuer
@@ -36,12 +36,12 @@ type Ran struct {
 
 func (r Ran) Succeeded() bool { return r.ExitCode == 0 }
 
-func (r Ran) ForGit(stdout, stderr io.Writer) int {
+func (r Ran) ForGit(stdout, stderr io.Writer) ExitStatus {
 	stderr.Write(r.Status) //nolint:errcheck
 	if r.Succeeded() {
 		stdout.Write(r.Signature) //nolint:errcheck
 	}
-	return r.ExitCode
+	return ExitStatus(r.ExitCode)
 }
 
 func (r Ran) JSON() ResultJSON {
@@ -69,17 +69,14 @@ type NotRun struct {
 
 func (NotRun) Succeeded() bool { return false }
 
-// The exit status of a thin client that gets no signature through no fault of
-// gpg's. A thin client that predates NotRun reads it as gpg's exit code.
-const notRunExitStatus = 2
-
-func (r NotRun) ForGit(_, stderr io.Writer) int {
+func (r NotRun) ForGit(_, stderr io.Writer) ExitStatus {
 	fmt.Fprintf(stderr, "[secrets-dispatcher] the daemon could not run gpg: %s\n", r.Reason)
-	return notRunExitStatus
+	return exitSystemError
 }
 
 func (r NotRun) JSON() ResultJSON {
-	code := notRunExitStatus
+	// A thin client that predates NotRun reads this as gpg's exit code.
+	code := int(exitSystemError)
 	return ResultJSON{NotRun: r.Reason, ExitCode: &code}
 }
 

@@ -153,7 +153,7 @@ func TestSignOutcomeReport(t *testing.T) {
 		{"ignored", SignOutcome{unsigned{approval.ResolutionIgnored}}, exitRefused},
 		{"refused", SignOutcome{unsigned{approval.ResolutionRefused}}, exitRefused},
 		{"unknown", SignOutcome{unsigned{"bogus"}}, exitSystemError},
-		{"gpg not found", SignOutcome{signed{NotRun{Reason: NotFound}}}, 2},
+		{"gpg not found", SignOutcome{signed{NotRun{Reason: NotFound}}}, exitSystemError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

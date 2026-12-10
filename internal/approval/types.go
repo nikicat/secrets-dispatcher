@@ -59,19 +59,6 @@ func (s SenderInfo) hasLocalProcess() bool {
 	return len(s.ProcessChain) > 0 || s.SystemdUnit != ""
 }
 
-// The name of a repository's top-level directory, as the gpg thin client
-// reports it (ADR 0008).
-type RepoName string
-
-// Reports whether some process in the chain has an executable that satisfies
-// the given predicate.
-func chainHasExe(chain []procutil.Process, match func(procutil.Path) bool) bool {
-	return slices.ContainsFunc(chain, func(p procutil.Process) bool {
-		exe, ok := p.ExePath()
-		return ok && match(exe)
-	})
-}
-
 // Selects requests by the processes in the sender's chain. Only Exe and Unit
 // are authoritative (ADR 0005). An omitted field constrains nothing, but no
 // ProcessMatcher matches a sender without a local process (ADR 0005).
@@ -108,7 +95,10 @@ func (pm *ProcessMatcher) matches(senderInfo SenderInfo) bool {
 		}
 	}
 	chain := senderInfo.ProcessChain
-	if !pm.Exe.IsZero() && !chainHasExe(chain, func(exe procutil.Path) bool { return pm.Exe.Matches(string(exe)) }) {
+	if !pm.Exe.IsZero() && !slices.ContainsFunc(chain, func(p procutil.Process) bool {
+		exe, ok := p.ExePath()
+		return ok && pm.Exe.Matches(string(exe))
+	}) {
 		return false
 	}
 	if !pm.Name.IsZero() && !slices.ContainsFunc(chain, func(p procutil.Process) bool {

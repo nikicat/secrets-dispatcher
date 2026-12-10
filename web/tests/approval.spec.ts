@@ -4,7 +4,6 @@ import {
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
-import type { PendingListResponse } from "../src/lib/types.ts";
 
 // These tests verify the approval flow of the WebUI.
 
@@ -99,10 +98,7 @@ test.describe("Approval Flow", () => {
   test("pending list response has the request envelope", async () => {
     const reqId = await backend.createGPGSignRequest({ repo_name: "envelope" });
 
-    const res = await backend.api(`/api/v1/pending`);
-    expect(res.status).toBe(200);
-    const data = (await res.json()) as PendingListResponse;
-    const req = data.requests.find((r) => r.id === reqId);
+    const req = (await backend.pending()).find((r) => r.id === reqId);
     expect(req?.action).toBe("Sign commit");
     expect(req?.target).toBe("envelope");
     expect(req?.description).toBeTruthy();

@@ -6,7 +6,6 @@ import {
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
-import type { PendingListResponse } from "../src/lib/types.ts";
 
 // These tests verify GPG commit signing approval flow in the WebUI.
 // They exercise the /api/v1/gpg-sign/request endpoint and the UI rendering
@@ -28,9 +27,7 @@ test.describe("GPG Sign API", () => {
     expect(reqId).toBeTruthy();
 
     // Verify it appears in the pending list.
-    const pending = await backend.api(`/api/v1/pending`);
-    const data = (await pending.json()) as PendingListResponse;
-    const found = data.requests.find((r) => r.id === reqId);
+    const found = (await backend.pending()).find((r) => r.id === reqId);
     expect(found?.type).toBe("gpg_sign");
     expect(found?.type === "gpg_sign" && found.data.key_id).toBe("ABCD1234");
 

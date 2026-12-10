@@ -108,27 +108,36 @@ func (u *lookupUpstream) count(r *http.Request) {
 	u.lastPath.Store(r.URL.EscapedPath())
 }
 
+// The proxy for lookupAPI, with its client, upstream and approval manager.
+type lookupProxy struct {
+	t        *testing.T
+	client   *http.Client
+	upstream *lookupUpstream
+	mgr      *approval.Manager
+}
+
 // Starts the proxy for lookupAPI in front of the upstream, which also answers
 // the lookups that go to port 443.
-func serveLookups(t *testing.T, u *lookupUpstream, mgr *approval.Manager) *http.Client {
-	return serveProxy(t, u.Server, lookupAPI(t), mgr, func(px *Proxy) {
+func serveLookups(t *testing.T, u *lookupUpstream, mgr *approval.Manager) lookupProxy {
+	client := serveProxy(t, u.Server, lookupAPI(t), mgr, func(px *Proxy) {
 		px.transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, u.Listener.Addr().String())
 		}
 	}).client
+	return lookupProxy{t: t, client: client, upstream: u, mgr: mgr}
 }
 
-// Sends the GraphQL document through the proxy, and returns the target that
-// its approval showed.
-func lookupTarget(t *testing.T, c *http.Client, u *lookupUpstream, mgr *approval.Manager, method, path, contentType, body string) string {
-	t.Helper()
-	req, err := http.NewRequest(method, u.URL+path, strings.NewReader(body))
-	require.NoError(t, err)
+// Sends the request through the proxy as the client, and returns the target
+// that its approval showed.
+func (p lookupProxy) target(method, path, contentType, body string) string {
+	p.t.Helper()
+	req, err := http.NewRequest(method, p.upstream.URL+path, strings.NewReader(body))
+	require.NoError(p.t, err)
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Authorization", bearer(string(clientSecret)))
-	status, _ := send(t, c, req)
-	require.Equal(t, http.StatusOK, status)
-	return mgr.History()[0].Request.Payload.Target().String()
+	status, _ := send(p.t, p.client, req)
+	require.Equal(p.t, http.StatusOK, status)
+	return p.mgr.History()[0].Request.Payload.Target().String()
 }
 
 // A template's lookup goes upstream with the upstream secret, names the target,
@@ -140,9 +149,9 @@ func TestLookupNamesTheTarget(t *testing.T) {
 		rule(approval.RuleApprove, "*.pr"),
 		rule(approval.RuleApprove, "*.tag"),
 	}})
-	c := serveLookups(t, u, mgr)
+	px := serveLookups(t, u, mgr)
 	pr := func(id string) string {
-		return lookupTarget(t, c, u, mgr, "POST", "/api/graphql", "application/json",
+		return px.target("POST", "/api/graphql", "application/json",
 			graphQLRequest(t, `mutation { createPullRequest(input: {repositoryId: "`+id+`"}) { clientMutationId } }`))
 	}
 
@@ -153,7 +162,7 @@ func TestLookupNamesTheTarget(t *testing.T) {
 	assert.Equal(t, "R_2", pr("R_2"), "a null node fails the format, so the id shows")
 
 	tag := func(file string) string {
-		return lookupTarget(t, c, u, mgr, "POST", "/api/tag", "application/x-www-form-urlencoded", "file="+file)
+		return px.target("POST", "/api/tag", "application/x-www-form-urlencoded", "file="+file)
 	}
 	assert.Equal(t, "Release one", tag("v1"))
 	assert.Equal(t, "a/..", tag("a%2F.."), "a slash stays inside its segment, and the 404 shows the value")
@@ -173,45 +182,38 @@ func TestLookupConfigIsChecked(t *testing.T) {
 		fmt.Sprintf(`operations[%d]: lookup "release" takes 1 arguments, and gets 2`, at("tag")): func(c *APIConfig) {
 			c.Operations[at("tag")].Target = mustText(t, `{{lookup "release" .file .file}}`)
 		},
-		"lookups.release: its format calls lookup": func(c *APIConfig) {
-			l := c.Lookups["release"]
+		"lookups.release: its format calls lookup": withLookup("release", func(l *LookupConfig) {
 			l.Format = mustText(t, `{{lookup "repository" .title}}`)
-			c.Lookups["release"] = l
-		},
-		"lookups.release: no format": func(c *APIConfig) {
-			l := c.Lookups["release"]
-			l.Format = textTemplate{}
-			c.Lookups["release"] = l
-		},
-		"lookups.release: the request uses tag, which params lacks": func(c *APIConfig) {
-			l := c.Lookups["release"]
+		}),
+		"lookups.release: no format": withLookup("release", func(l *LookupConfig) { l.Format = textTemplate{} }),
+		"lookups.release: the request uses tag, which params lacks": withLookup("release", func(l *LookupConfig) {
 			l.Request.Query = []approval.ParamName{"tag"}
-			c.Lookups["release"] = l
-		},
-		"lookups.release: the request leaves extra unused": func(c *APIConfig) {
-			l := c.Lookups["release"]
+		}),
+		"lookups.release: the request leaves extra unused": withLookup("release", func(l *LookupConfig) {
 			l.Params = append(l.Params, "extra")
-			c.Lookups["release"] = l
-		},
-		"lookups.release: no operation matches GET": func(c *APIConfig) {
-			l := c.Lookups["release"]
+		}),
+		"lookups.release: no operation matches GET": withLookup("release", func(l *LookupConfig) {
 			require.NoError(t, l.Request.Path.UnmarshalText([]byte("/api/{file}")))
-			c.Lookups["release"] = l
-		},
-		"lookups.release: no route matches": func(c *APIConfig) {
-			l := c.Lookups["release"]
+		}),
+		"lookups.release: no route matches": withLookup("release", func(l *LookupConfig) {
 			require.NoError(t, l.Request.Path.UnmarshalText([]byte("/other/{file}")))
-			c.Lookups["release"] = l
-		},
-		"lookups.repository: the request needs either graphql, or a method and a path": func(c *APIConfig) {
-			l := c.Lookups["repository"]
+		}),
+		"lookups.repository: the request needs either graphql, or a method and a path": withLookup("repository", func(l *LookupConfig) {
 			l.Request.Method = "POST"
-			c.Lookups["repository"] = l
-		},
+		}),
 	} {
 		c := lookupAPI(t)
 		edit(&c)
 		assert.ErrorContains(t, c.Validate(), want)
+	}
+}
+
+// Returns an edit of an API that applies edit to its named lookup.
+func withLookup(name LookupName, edit func(*LookupConfig)) func(*APIConfig) {
+	return func(c *APIConfig) {
+		l := c.Lookups[name]
+		edit(&l)
+		c.Lookups[name] = l
 	}
 }
 

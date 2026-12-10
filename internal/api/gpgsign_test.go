@@ -227,7 +227,7 @@ func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) approval.
 	return f.res
 }
 
-// The result of the fakeGPGRunner that testHandlers sets up.
+// A gpg result that signed.
 var testSignature = approval.GPGRan{Signature: []byte("FAKE_SIG"), Status: []byte("[GNUPG:] SIG_CREATED D")}
 
 // A gpg_sign request whose invoker's exe cannot be resolved stays pending, even

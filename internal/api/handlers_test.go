@@ -14,7 +14,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
-	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 	"github.com/stretchr/testify/assert"
@@ -69,13 +68,13 @@ func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.Re
 	return rr
 }
 
-// Returns handlers over the given manager, with a test auth and one client.
+// Returns handlers over the given manager, with a test auth, one client and a
+// gpg that returns testSignature.
 func testHandlers(t *testing.T, mgr *approval.Manager) *Handlers {
 	t.Helper()
-	auth := newTestAuth(t)
-	signer := NewGPGSigner(mgr, proxy.SlowCallNotifier{})
-	signer.gpg = &fakeGPGRunner{res: testSignature}
-	return NewHandlers(ServerConfig{Manager: mgr, Signer: signer, Auth: auth}, oneClient(testClient, testSocket))
+	h := NewHandlers(ServerConfig{Manager: mgr, Auth: newTestAuth(t)}, oneClient(testClient, testSocket))
+	h.signer.gpg = &fakeGPGRunner{res: testSignature}
+	return h
 }
 
 // A get_secret request that a test started and that its manager holds pending.

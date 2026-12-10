@@ -23,7 +23,6 @@ const remoteTimeout = 5 * time.Second
 // A server with remote "alice-laptop" open on a real socket, signing with a fake gpg.
 type remoteHarness struct {
 	mgr    *approval.Manager
-	h      *Handlers
 	server *Server
 	socket unixsock.Path
 }
@@ -44,13 +43,12 @@ func newRemoteHarnessExpiring(t *testing.T, timeout time.Duration) *remoteHarnes
 	t.Helper()
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Timeout: timeout})
 	h := testHandlers(t, mgr)
-	h.signer.gpg = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}}
 	server := &Server{handlers: h, httpServer: &http.Server{}}
 	require.NoError(t, server.ServeAPISocket(config.RuntimeDir(t.TempDir())))
 	socket, err := server.ServeRemote("alice-laptop")
 	require.NoError(t, err)
 	t.Cleanup(func() { server.Shutdown(context.Background()) }) //nolint:errcheck
-	return &remoteHarness{mgr: mgr, h: h, server: server, socket: socket}
+	return &remoteHarness{mgr: mgr, server: server, socket: socket}
 }
 
 // Runs the thin client's remote call in the background.
@@ -83,7 +81,7 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 	out := <-result
 	require.NoError(t, out.err)
 	assert.Equal(t, approval.ResolutionApproved, out.res.Result())
-	assert.Equal(t, approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}, out.res.GPG())
+	assert.Equal(t, testSignature, out.res.GPG())
 }
 
 func TestRemoteSign_ClientReadsEveryResolution(t *testing.T) {

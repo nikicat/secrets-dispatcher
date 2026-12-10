@@ -13,7 +13,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
-	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
@@ -22,7 +21,7 @@ func TestServer_Integration(t *testing.T) {
 	auth := newTestAuth(t)
 
 	// Use port 0 to get a random available port
-	server, err := NewServer(ServerConfig{Addr: "127.0.0.1:0", Manager: mgr, Signer: NewGPGSigner(mgr, proxy.SlowCallNotifier{}), Auth: auth}, oneClient(testClient, "/remote/socket"))
+	server, err := NewServer(ServerConfig{Addr: "127.0.0.1:0", Manager: mgr, Auth: auth}, oneClient(testClient, "/remote/socket"))
 	require.NoError(t, err, "NewServer")
 	require.NoError(t, server.Start(), "Start")
 	defer server.Shutdown(context.Background())

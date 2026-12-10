@@ -576,8 +576,8 @@ func (c serveCmd) Run(ctx context.Context) error {
 	apiServer, err := api.NewServer(api.ServerConfig{
 		Addr:              settings.Listen,
 		Manager:           d.approvals,
-		Signer:            api.NewGPGSigner(d.approvals, slowCalls),
 		Auth:              auth,
+		SlowCalls:         slowCalls,
 		Chains:            chains,
 		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),
 	}, down)

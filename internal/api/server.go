@@ -12,6 +12,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
@@ -33,8 +34,9 @@ type Server struct {
 type ServerConfig struct {
 	Addr    config.ListenAddr
 	Manager *approval.Manager
-	Signer  *GPGSigner
 	Auth    *Auth
+	// Reports a slow gpg.
+	SlowCalls proxy.SlowCallNotifier
 	// Reads the process chains of GPG sign requests' callers.
 	Chains sender.ChainReader
 	// How long browser clients wait before notifying of a new request. Zero

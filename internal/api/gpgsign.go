@@ -92,14 +92,19 @@ func (s *GPGSigner) sign(ctx context.Context, req approval.GPGSignRequest) gpgsi
 	return gpgsign.Signed(res, gpg)
 }
 
-// Answers a gpg-sign request with how it ended, as GPGSigner.sign says. A
+// Answers a gpg-sign request from sender with how it ended, as sign says. A
 // dropped connection cancels it. Errors as decodeSignRequest does.
-func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) {
+func (s *GPGSigner) serve(w http.ResponseWriter, r *http.Request, sender approval.SenderInfo) {
 	sign, ok := decodeSignRequest(w, r)
 	if !ok {
 		return
 	}
-	writeJSON(w, h.signer.sign(r.Context(), approval.GPGSignRequest{Sign: sign, Sender: resolvePeerInfo(r.Context(), h.chains)}))
+	writeJSON(w, s.sign(r.Context(), approval.GPGSignRequest{Sign: sign, Sender: sender}))
+}
+
+// Answers a local gpg-sign request as GPGSigner.serve does.
+func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) {
+	h.signer.serve(w, r, resolvePeerInfo(r.Context(), h.chains))
 }
 
 // Decodes a gpg-sign request body. Errors as decodeBody does, and with 400

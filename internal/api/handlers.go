@@ -30,7 +30,7 @@ type Handlers struct {
 func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
 	return &Handlers{
 		manager:        cfg.Manager,
-		signer:         cfg.Signer,
+		signer:         NewGPGSigner(cfg.Manager, cfg.SlowCalls),
 		clientProvider: provider,
 		auth:           cfg.Auth,
 		chains:         cfg.Chains,

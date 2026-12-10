@@ -10,31 +10,16 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
-// One remote's signing handler. The socket identifies the remote (ADR 0011), so
-// it takes no token and serves only gpgsign.RemoteSignPath.
-type remoteSigner struct {
-	name     approval.RemoteName
-	handlers *Handlers
-}
-
 // Opens the named remote's signing socket in the server's runtime directory.
-// Errors as serveRemoteSocket does.
+// The socket identifies the remote (ADR 0011), so it takes no token and serves
+// only gpgsign.RemoteSignPath. Errors as serveRemoteSocket does.
 func (s *Server) ServeRemote(name approval.RemoteName) (unixsock.Path, error) {
-	rs := &remoteSigner{name: name, handlers: s.handlers}
+	sender := approval.SenderInfo{Client: name.Client()}
 	mux := http.NewServeMux()
-	mux.HandleFunc(gpgsign.RemoteSignPath, rs.handleSign)
+	mux.HandleFunc(gpgsign.RemoteSignPath, func(w http.ResponseWriter, r *http.Request) {
+		s.handlers.signer.serve(w, r, sender)
+	})
 	return s.serveRemoteSocket(name, config.RuntimeDir.RemoteSocket, mux, "remote socket server error")
-}
-
-// Answers the remote's gpg-sign request with its resolution. A dropped
-// connection cancels the request.
-func (rs *remoteSigner) handleSign(w http.ResponseWriter, r *http.Request) {
-	sign, ok := decodeSignRequest(w, r)
-	if !ok {
-		return
-	}
-
-	writeJSON(w, rs.handlers.signer.sign(r.Context(), approval.GPGSignRequest{Sign: sign, Sender: approval.SenderInfo{Client: rs.name.Client()}}))
 }
 
 // Opens the named remote's HTTP proxy socket (ADR 0014), which serves h.

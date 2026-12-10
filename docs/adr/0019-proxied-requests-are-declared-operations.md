@@ -1,6 +1,7 @@
 # ADR 0019: proxied requests are decoded to declared operations
 
-Date: 2026-12-07 · Status: accepted
+Date: 2026-12-07 · Status: accepted, amended by
+[ADR 0023](0023-presets-ship-in-the-binary.md)
 
 Amends [ADR 0014](0014-http-credential-proxy.md).
 

@@ -1,7 +1,8 @@
 # ADR 0014: an HTTP proxy that attaches credentials after approval
 
 Date: 2026-11-18 · Status: accepted, amended by
-[ADR 0019](0019-proxied-requests-are-declared-operations.md)
+[ADR 0019](0019-proxied-requests-are-declared-operations.md) and
+[ADR 0023](0023-presets-ship-in-the-binary.md)
 
 ## Context
 

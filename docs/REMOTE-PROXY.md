@@ -229,9 +229,25 @@ daemon, it makes a new CA for that API, so run step 3 on the server again.
 [presets/grafana.yaml](presets/grafana.yaml) declare a GitHub API for gh and
 git, a Slack API for its Web API and a Grafana API for gcx, with rules. Reads
 pass, writes wait for your approval, and the endpoints that make a new token
-are denied. Paste each list under `serve:` into your config, and narrow the
-rules' `client` to your remotes. gcx takes the client secret as
-`GRAFANA_TOKEN` and your Grafana's URL as `GRAFANA_SERVER`.
+are denied. The presets ship in the binary, so a config names one rather than
+copying it ([ADR 0023](adr/0023-presets-ship-in-the-binary.md)):
+
+```yaml
+serve:
+  http_apis:
+    - preset: github
+    - preset: grafana
+      hosts: [grafana.example.org]   # your Grafana's host
+      secret: {service: gcx}         # where the token is, when not in the dispatcher's own item
+```
+
+An entry's `hosts`, `routes` and `secret` replace the preset's, and its
+`operations` and `lookups` are added to the preset's. An operation or lookup
+with a name that the preset already uses is an error. To drop one of the
+preset's operations, deny it with a rule. A preset's deny rules come before
+your rules, and its other rules after them. `secrets-dispatcher config show --defaults` prints the merged config.
+gcx takes the client secret as `GRAFANA_TOKEN` and your Grafana's URL as
+`GRAFANA_SERVER`.
 
 Each preset is a hand-picked set of operations. A GitHub REST operation is
 named by its operation id in GitHub's REST spec, so `repos/get-latest-release`
@@ -239,5 +255,7 @@ is `repos.getLatestRelease`. A Slack operation is named by its Web API method.
 A Grafana operation is named by its API area and what it does, since Grafana's
 Kubernetes-style `/apis` paths are declared once for every resource.
 To add an operation, take it from a refused request's draft in the web UI's
-history. Then run `scripts/check-presets.py` to check it against the services'
-published specs. It checks the GitHub and Slack presets.
+history. To add it to a preset, put it in the preset's file in `docs/presets/`.
+Then run `scripts/check-presets.py` to check it against the services' published
+specs. It checks the GitHub and Slack presets. To add it only for your config,
+put it under the entry's `operations`.

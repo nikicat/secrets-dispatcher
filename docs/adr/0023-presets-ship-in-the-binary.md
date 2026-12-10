@@ -1,6 +1,6 @@
 # ADR 0023: presets ship in the binary, and a config names them
 
-Date: 2026-12-11 · Status: proposed
+Date: 2026-12-11 · Status: accepted
 
 Amends [ADR 0014](0014-http-credential-proxy.md) and
 [ADR 0019](0019-proxied-requests-are-declared-operations.md).
@@ -22,21 +22,22 @@ copying it.**
 ```yaml
 http_apis:
   - preset: github
-    secret: {service: "gh:github.com"}
 ```
 
-- **A preset gives the API's hosts, routes, operations, lookups and rules.** The
-  config gives what is the user's: the secret item, and the clients that a
-  rule names.
+- **A preset gives the API's name, hosts, routes, secret item, operations,
+  lookups and rules.** The config gives what is the user's: the host when the
+  preset's is a placeholder, the secret item when it differs from the preset's,
+  and its own rules. An entry's hosts, routes and secret replace the preset's.
+  It may not rename the API, since the preset's rules match its name.
 - **A config may add to a preset's API.** Operations and lookups it declares
-  are added to the preset's. A name that the preset already uses is an error at
-  load, so a preset's operation is never silently replaced. A config removes an
-  operation by denying it with a rule.
+  are added to the preset's. A name that the preset already uses is an error
+  when the config is resolved, so a preset's operation is never silently
+  replaced. A config removes an operation by denying it with a rule.
 - **A preset's deny rules come before the config's rules, and its other rules
   after them.** The first rule that matches decides (ADR 0020). So a preset's
   floor, such as denying the endpoints that mint tokens, holds whatever the
   config approves, and a config's own rule beats a preset's approval.
-- **`config show` prints the merged config**, so the whole API can still be read
+- **`config show --defaults` prints the merged config**, so the whole API can still be read
   in one place.
 - **An API with no `preset` is written out in full, as before.**
 

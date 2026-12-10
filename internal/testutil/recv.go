@@ -44,3 +44,11 @@ func NoRecv[T any](t testing.TB, ch <-chan T, msgAndArgs ...any) {
 	default:
 	}
 }
+
+// Runs fn in a goroutine of its own, and returns the channel that yields its
+// result.
+func Go[T any](fn func() T) <-chan T {
+	ch := make(chan T, 1)
+	go func() { ch <- fn() }()
+	return ch
+}

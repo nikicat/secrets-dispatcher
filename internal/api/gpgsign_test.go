@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -52,9 +54,7 @@ func jsonString(t *testing.T, object approval.SignedObject) string {
 // Posts the given body as postGPGSign does, in the background. The returned
 // channel yields the response once the request ends.
 func postGPGSignAsync(t *testing.T, h *Handlers, body string) <-chan *httptest.ResponseRecorder {
-	out := make(chan *httptest.ResponseRecorder, 1)
-	go func() { out <- postGPGSign(t, h, body) }()
-	return out
+	return testutil.Go(func() *httptest.ResponseRecorder { return postGPGSign(t, h, body) })
 }
 
 // Posts the given body as postGPGSign does, and returns the request it leaves
@@ -65,7 +65,7 @@ func postGPGSignPending(t *testing.T, mgr *approval.Manager, h *Handlers, body s
 	p := waitPending(t, mgr)
 	t.Cleanup(func() {
 		mgr.Decide(p.ID, approval.DecisionCancelled) //nolint:errcheck // decided meanwhile is fine
-		<-done
+		testutil.Recv(t, done, time.Second, "the post did not end")
 	})
 	return p
 }
@@ -86,7 +86,7 @@ func TestHandleGPGSignRequest_Outcome(t *testing.T) {
 
 			require.NoError(t, mgr.Decide(waitPending(t, mgr).ID, tt.decision))
 
-			assert.Equal(t, tt.want, decodeResponse[gpgsign.SignOutcome](t, <-done, http.StatusOK))
+			assert.Equal(t, tt.want, decodeResponse[gpgsign.SignOutcome](t, testutil.Recv(t, done, time.Second, "the post did not end"), http.StatusOK))
 		})
 	}
 }
@@ -261,16 +261,14 @@ func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 			mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 			signer := testHandlers(t, mgr).signer
 			signer.gpg = &fakeGPGRunner{res: tt.res}
-			done := make(chan gpgsign.SignOutcome, 1)
-			go func() {
-				info := approval.CommitSignRequestForTest(local, "repo")
-				req, _ := info.GPGSign()
-				done <- signer.sign(t.Context(), req)
-			}()
+			done := testutil.Go(func() gpgsign.SignOutcome {
+				req, _ := approval.CommitSignRequestForTest(local, "repo").GPGSign()
+				return signer.sign(t.Context(), req)
+			})
 
 			require.NoError(t, mgr.ApproveAndAddRule(waitPending(t, mgr).ID, approval.SurfaceCLI, approval.RuleDurationForTest))
 
-			assert.Equal(t, gpgsign.Signed(approval.ResolutionApproved, tt.res), <-done)
+			assert.Equal(t, gpgsign.Signed(approval.ResolutionApproved, tt.res), testutil.Recv(t, done, time.Second, "sign did not return"))
 			assert.Equal(t, tt.wantRule, len(mgr.ListMadeRules()) == 1)
 		})
 	}

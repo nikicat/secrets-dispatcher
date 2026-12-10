@@ -55,12 +55,10 @@ func newRemoteHarnessExpiring(t *testing.T, timeout time.Duration) *remoteHarnes
 func (rh *remoteHarness) signAsync(t *testing.T, ctx context.Context) <-chan remoteSignOutcome {
 	t.Helper()
 	info := approval.CommitSignInfoForTest("repo", "fix: remote")
-	out := make(chan remoteSignOutcome, 1)
-	go func() {
+	return testutil.Go(func() remoteSignOutcome {
 		res, err := gpgsign.SignRemote(ctx, rh.socket, info)
-		out <- remoteSignOutcome{res: res, err: err}
-	}()
-	return out
+		return remoteSignOutcome{res: res, err: err}
+	})
 }
 
 func (rh *remoteHarness) waitPending(t *testing.T) *approval.Request {

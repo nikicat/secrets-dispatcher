@@ -39,8 +39,10 @@ A request is shown by the label of its type, a summary and a description
   longer needs a table of labels.
 - **An operation writes its action, target and description as templates** over its
   parameters and its `show` fields, as it wrote its summary and description
-  (ADR 0019). Without a template:
-  - the action is the operation's name;
+  (ADR 0019). Without a template, or when its template renders only
+  whitespace or fails, a default takes its place, so an approval always shows
+  some text. The failure is logged. The defaults are:
+  - the action is the operation's full name, `<api>.<operation>`;
   - the target is built from its path parameters;
   - the description holds a line per `show` field.
 - **The daemon writes all three in its own language** (ADR 0017), as it wrote
@@ -65,5 +67,20 @@ Each request type fills them as follows:
   `target` in the presets and in configs.
 - A notification is titled by its action. Its first line is the subject and
   the target.
-- A GraphQL mutation names what it acts on only by a node id. Its target needs
-  a lookup before the approval (task T7crx0), or it shows the id.
+- A GraphQL mutation names what it acts on only by a node id. Slack and
+  Grafana requests name it by a channel id or a uid. An API declares lookups
+  that its templates call to turn such an id into a name:
+  - A lookup is sent upstream with the API's own secret before a rule or the
+    user decides, since the approval needs the name to show.
+  - Argument values go only into whole path segments, query values or GraphQL
+    variables, so a client cannot turn a lookup into another request.
+  - A lookup runs exactly one of the API's operations, checked at load, so it
+    reads only what the API already allows.
+  - A lookup that fails shows its arguments, so the approval shows the id. It
+    fails on an error, after 2 seconds, on a non-2xx answer or when its format
+    fails. It never fails the request, since a lookup only changes what the
+    approval says.
+  - Rules never match on the target, so a lookup changes only text, never a
+    decision.
+  - Answers are kept for 10 minutes and shared by every remote. A lookup sends
+    the API's secret, not the remote's, so its answer is the same for each.

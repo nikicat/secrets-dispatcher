@@ -15,8 +15,7 @@ Done when a Slack approval names the channel as `#name`.
 
 ## Next
 
-Reuse the lookup that T7crx0 designs for GraphQL node ids: one
-`conversations.info` call with the same credential before the approval, or
-widen T7crx0 to "an operation declares a lookup for its target".
+Add a `channel` lookup (`conversations.info`) to the Slack preset and call it
+from each write's target, as T7crx0's lookups allow.
 
 Found by unsmell run 20261210-125943 (finding b4-7).

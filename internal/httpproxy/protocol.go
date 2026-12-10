@@ -51,6 +51,9 @@ func (r httpRequest) payload() approval.HTTPRequestPayload {
 	}
 }
 
+// The media type of a JSON body.
+const jsonMediaType = "application/json"
+
 // Returns the body as JSON: a JSON body compacted, form fields as an object.
 // Returns nil when the body is empty, does not parse, or is of another type.
 func (r httpRequest) json() json.RawMessage {
@@ -59,7 +62,7 @@ func (r httpRequest) json() json.RawMessage {
 	}
 	mediaType, _, _ := mime.ParseMediaType(r.header.Get("Content-Type"))
 	switch {
-	case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
+	case mediaType == jsonMediaType || strings.HasSuffix(mediaType, "+json"):
 		var b bytes.Buffer
 		if json.Compact(&b, r.body) != nil {
 			return nil
@@ -103,8 +106,9 @@ func (r httpRequest) decodedBody() (io.Reader, error) {
 }
 
 // Checks whether the HTTP request is a POST to a path that ends in the suffix.
-func (r httpRequest) postsTo(suffix string) bool {
-	return r.method == http.MethodPost && strings.HasSuffix(r.path.String(), suffix)
+func (r httpRequest) postsTo(suffix requestPath) bool {
+	n := len(r.path) - len(suffix)
+	return r.method == http.MethodPost && n >= 0 && slices.Equal(r.path[n:], suffix)
 }
 
 // A thing that an HTTP request's host and path select, such as an operation.
@@ -134,15 +138,9 @@ func firstOperation[O urlMatcher](ops []O, r httpRequest, filter func(O) bool) (
 // An operation run with parameter values, such as issues.comment with
 // owner=alice, and the fields that its approval shows.
 type invocation struct {
-	op     Operation
+	op     servedOperation
 	params approval.Params
 	shown  approval.ShownFields
-}
-
-// Returns the parameters that the operation's path names.
-func (inv invocation) pathParams() approval.Params {
-	names := inv.op.URL.Path.params()
-	return slices.DeleteFunc(slices.Clone(inv.params), func(p approval.Param) bool { return !slices.Contains(names, p.Name) })
 }
 
 // A wire protocol that some HTTP requests speak, such as git's. It knows its
@@ -151,7 +149,7 @@ func (inv invocation) pathParams() approval.Params {
 type protocol interface {
 	// Errors when the operation's protocol value is not one that the protocol
 	// reads.
-	add(o Operation) error
+	add(o servedOperation) error
 	// Returns what the HTTP request runs, or false when the HTTP request does
 	// not speak the protocol. Errors with noOperationError when it runs none of
 	// the protocol's operations, and otherwise when its body does not decode
@@ -179,7 +177,7 @@ type protocolSet struct {
 }
 
 // Errors when an operation names no protocol key, or as protocol.add does.
-func protocolsOf(ops []Operation) (protocolSet, error) {
+func protocolsOf(ops []servedOperation) (protocolSet, error) {
 	s := protocolSet{byKey: map[protocolKey]protocol{}, plain: &plainProtocol{}}
 	for key, newProtocol := range protocols {
 		s.byKey[key] = newProtocol()
@@ -192,7 +190,7 @@ func protocolsOf(ops []Operation) (protocolSet, error) {
 	return s, nil
 }
 
-func (s protocolSet) add(o Operation) error {
+func (s protocolSet) add(o servedOperation) error {
 	if o.protocol == plainKey {
 		return s.plain.add(o)
 	}
@@ -251,7 +249,7 @@ func (r httpRequest) noOperation(what string, key protocolKey, value any) noOper
 }
 
 // The name of a drafted operation, which the user replaces.
-const draftName approval.OperationName = "TODO"
+const draftName OperationName = "TODO"
 
 // Returns the text as one of the valid values. Errors when it is none of them,
 // naming the valid values in sorted order.

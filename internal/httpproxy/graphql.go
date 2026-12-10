@@ -29,14 +29,14 @@ type graphQLProtocol struct {
 type graphQLSpec map[graphQLOperationType]approval.Glob
 
 type graphQLOperation struct {
-	Operation
+	servedOperation
 	opType graphQLOperationType
 	field  approval.Glob
 }
 
 // Errors when the operation's graphql value does not map one operation type to
 // a glob.
-func (p *graphQLProtocol) add(o Operation) error {
+func (p *graphQLProtocol) add(o servedOperation) error {
 	var spec graphQLSpec
 	if err := o.pattern.Decode(&spec); err != nil {
 		return err
@@ -66,7 +66,7 @@ func (p *graphQLProtocol) invocations(r httpRequest) ([]invocation, bool, error)
 		if !ok {
 			return nil, true, r.noOperation("GraphQL "+f.String(), graphQLKey, graphQLSpec{f.opType: approval.MustGlob(string(f.field))})
 		}
-		invs[i] = invocation{o.Operation, params, o.shown(f.args)}
+		invs[i] = invocation{o.servedOperation, params, o.shown(f.args)}
 	}
 	return invs, true, nil
 }
@@ -103,7 +103,7 @@ func (t *graphQLOperationType) UnmarshalText(text []byte) (err error) {
 
 // The path suffix that GraphQL requests are known by, since a server
 // dispatches on the path (ADR 0014).
-const graphQLPath = "/graphql"
+var graphQLPath = requestPath{"graphql"}
 
 // Returns the root fields of the operation that a GraphQL-over-HTTP body runs.
 // Errors when the body is not one operation that a server would run, or
@@ -144,6 +144,16 @@ type graphQLBody struct {
 	query         string
 	operationName string
 	variables     map[string]any
+}
+
+// Returns the body as GraphQL over HTTP spells it, without an empty operation
+// name.
+func (b graphQLBody) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Query         string         `json:"query"`
+		OperationName string         `json:"operationName,omitempty"`
+		Variables     map[string]any `json:"variables"`
+	}{b.query, b.operationName, b.variables})
 }
 
 // Errors when the body is no JSON object with a query, or its operation name

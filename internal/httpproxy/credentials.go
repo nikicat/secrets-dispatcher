@@ -35,11 +35,11 @@ func (p *Proxy) loadAPIs(ctx context.Context, cfgs []APIConfig) (apis, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: the proxy's CA: %w", cfg.Name, err)
 		}
-		protocols, err := protocolsOf(cfg.Operations)
+		resolved, err := cfg.resolve()
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", cfg.Name, err)
 		}
-		apis = append(apis, API{APIConfig: cfg, CA: ca, protocols: protocols})
+		apis = append(apis, API{cfg, ca, resolved})
 	}
 	return apis, nil
 }

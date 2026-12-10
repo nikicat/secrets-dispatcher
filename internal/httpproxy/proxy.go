@@ -4,7 +4,6 @@
 package httpproxy
 
 import (
-	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/expiring"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
@@ -88,11 +88,14 @@ type APIConfig struct {
 	// gh keeps.
 	Secret     dbustypes.Attributes `yaml:"secret,omitempty"`
 	Operations []Operation          `yaml:"operations,omitempty"`
+	// The requests that the operations' templates may call (ADR 0021).
+	Lookups map[LookupName]LookupConfig `yaml:"lookups,omitempty"`
 }
 
 // Errors when a field is missing, when a route or an operation names a host
-// the API does not list, or when two operations share a name. Each field's
-// type checks its own value when the config is read.
+// the API does not list, when two operations share a name, or as resolve and
+// Operation.checkLookups do. Each field's type checks its own value when the
+// config is read.
 func (c APIConfig) Validate() error {
 	switch {
 	case c.Name == "":
@@ -110,15 +113,60 @@ func (c APIConfig) Validate() error {
 			return fmt.Errorf("%s: routes[%d]: host %s is not one of the API's hosts", c.Name, i, r.Host)
 		}
 	}
+	if i := strs.FirstRepeat(c.Operations, func(o Operation) OperationName { return o.Name }); i >= 0 {
+		return fmt.Errorf("%s: operations[%d]: duplicate name %q", c.Name, i, c.Operations[i].Name)
+	}
+	resolved, err := c.resolve()
+	if err != nil {
+		return fmt.Errorf("%s: %w", c.Name, err)
+	}
 	for i, o := range c.Operations {
-		if err := o.validate(c.Hosts); err != nil {
+		if err := errors.Join(o.validate(c.Hosts), o.checkLookups(resolved.lookups)); err != nil {
 			return fmt.Errorf("%s: operations[%d]: %w", c.Name, i, err)
 		}
 	}
-	if i := strs.FirstRepeat(c.Operations, func(o Operation) approval.OperationName { return o.Name }); i >= 0 {
-		return fmt.Errorf("%s: operations[%d]: duplicate name %q", c.Name, i, c.Operations[i].Name)
-	}
 	return nil
+}
+
+type resolvedAPI struct {
+	protocols protocolSet
+	lookups   map[LookupName]lookup
+}
+
+// Returns the API resolved. Errors when an operation's default does not parse,
+// or as protocolsOf and resolveLookups do.
+func (c APIConfig) resolve() (resolvedAPI, error) {
+	ops := make([]servedOperation, len(c.Operations))
+	for i, o := range c.Operations {
+		var err error
+		if ops[i], err = o.withDefaults(c.Name); err != nil {
+			return resolvedAPI{}, fmt.Errorf("%s: %w", o.Name, err)
+		}
+	}
+	protocols, err := protocolsOf(ops)
+	if err != nil {
+		return resolvedAPI{}, err
+	}
+	lookups, err := c.resolveLookups(protocols)
+	if err != nil {
+		return resolvedAPI{}, err
+	}
+	return resolvedAPI{protocols, lookups}, nil
+}
+
+// Returns the API's host that the pattern names, or its only host for the
+// zero pattern. Errors when the pattern is zero and the API has several hosts,
+// or when it names a host the API does not list.
+func (c APIConfig) host(p HostPattern) (approval.HTTPHost, error) {
+	switch {
+	case p.IsZero() && len(c.Hosts) != 1:
+		return p.HTTPHost, errors.New("no host, and the API has several")
+	case p.IsZero():
+		return c.Hosts[0], nil
+	case !p.in(c.Hosts):
+		return p.HTTPHost, fmt.Errorf("host %s is not one of the API's hosts", p.HTTPHost)
+	}
+	return p.HTTPHost, nil
 }
 
 // Returns the route that decides a request to the host and path, or false.
@@ -168,8 +216,8 @@ func (apis APIConfigs) Validate() (at int, err error) {
 type API struct {
 	APIConfig
 	// The API's own CA. It signs only for Hosts (ADR 0014).
-	CA        tls.Certificate
-	protocols protocolSet
+	CA tls.Certificate
+	resolvedAPI
 }
 
 type Config struct {
@@ -190,6 +238,8 @@ type Proxy struct {
 	byHost    map[approval.HTTPHost]*API
 	transport *http.Transport
 	caCerts   http.Handler
+	// Every remote shares these answers (ADR 0021).
+	lookupResults expiring.Map[lookupKey, lookupResult]
 }
 
 // Returns the proxy for the APIs in cfg. An API whose stored CA is missing,
@@ -306,6 +356,9 @@ func roundTrip(req *http.Request, ctx *goproxy.ProxyCtx, rec *logging.HTTPRecord
 	return resp, nil
 }
 
+// The only scheme that an API's hosts take.
+const apiScheme = "https"
+
 // Asks for approval of the operations that an HTTP request to an API's host
 // runs (ADR 0019). Returns the HTTP request to send upstream. On a route with
 // auth, that is a copy that carries the upstream secret. A request to a host
@@ -318,7 +371,7 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	if api == nil {
 		return req, nil, nil
 	}
-	if req.URL.Scheme != "https" {
+	if req.URL.Scheme != apiScheme {
 		return nil, nil, &refusal{status: http.StatusForbidden, reason: "an API's host takes only HTTPS"}
 	}
 	path, err := parseRequestPath(req.URL)
@@ -329,7 +382,7 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	if !ok {
 		return nil, nil, &refusal{status: http.StatusForbidden, reason: "no route of " + string(api.Name) + " matches the request"}
 	}
-	var auth authorization
+	auth := authorization{scheme: route.Auth}
 	if route.Auth != NoAuth {
 		if auth, ok = route.Auth.parse(req.Header.Get("Authorization")); !ok || !h.secrets[api.Name].matches(auth.credential) {
 			return nil, nil, &refusal{status: http.StatusUnauthorized, reason: "the client secret is missing or wrong", challenge: route.Auth.challenge()}
@@ -338,7 +391,7 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	r, err := newHTTPRequest(req, path)
 	var payloads []approval.HTTPRequestPayload
 	if err == nil {
-		payloads, err = api.payloads(r)
+		payloads, err = api.payloads(r, apiLookups{h, api})
 	}
 	var none noOperationError
 	switch {
@@ -351,17 +404,27 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	if refused != nil {
 		return nil, ids, refused
 	}
-	if route.Auth == NoAuth {
-		return req, ids, nil
+	upstream := req.Clone(req.Context())
+	if err := h.authorize(upstream, api, auth); err != nil {
+		slog.Error("authorizing upstream", "api", api.Name, "error", err)
+		return nil, ids, &refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
+	}
+	return upstream, ids, nil
+}
+
+// Sets the request's Authorization to auth with the API's secret in place of
+// its credential, unless auth's scheme is NoAuth. Errors when the secret cannot
+// be read.
+func (h remoteHandler) authorize(req *http.Request, api *API, auth authorization) error {
+	if auth.scheme == NoAuth {
+		return nil
 	}
 	secret, err := h.backend.Read(req.Context(), api.secretAttributes())
 	if err != nil {
-		slog.Error("reading the upstream secret", "api", api.Name, "error", err)
-		return nil, ids, &refusal{status: http.StatusBadGateway, reason: "the upstream secret is unavailable"}
+		return fmt.Errorf("reading the upstream secret: %w", err)
 	}
-	upstream := req.Clone(req.Context())
-	upstream.Header.Set("Authorization", auth.with(string(secret)))
-	return upstream, ids, nil
+	req.Header.Set("Authorization", auth.with(string(secret)))
+	return nil
 }
 
 // Asks for approval of each payload in turn. Returns the IDs of the approval
@@ -398,19 +461,13 @@ func (a *API) draft(client approval.ClientName, op Operation) *approval.HTTPDraf
 	rule := approval.Rule{
 		Action:    approval.RuleApprove,
 		Client:    approval.MustGlob(string(client)),
-		Operation: approval.Globs{approval.MustGlob(string(a.operation(op.Name)))},
+		Operation: approval.Globs{approval.MustGlob(string(op.Name.in(a.Name)))},
 	}
 	return &approval.HTTPDraft{
 		API:       a.Name,
 		Operation: configYAML([]Operation{op}),
 		Rule:      configYAML([]approval.Rule{rule}),
 	}
-}
-
-// Returns the name that rules match for the API's operation, such as
-// github.issues.comment.
-func (a *API) operation(name approval.OperationName) approval.OperationName {
-	return approval.OperationName(string(a.Name) + "." + string(name))
 }
 
 // Returns the value as YAML with two-space indents, as config.yaml.example
@@ -439,44 +496,47 @@ func (r refusal) response(req *http.Request) *http.Response {
 }
 
 // Returns one approval payload for each operation that the HTTP request runs
-// (ADR 0019). Errors as the API's protocols do when the body does not decode,
-// or when the HTTP request runs something that is none of the API's operations.
-func (a *API) payloads(r httpRequest) ([]approval.HTTPRequestPayload, error) {
+// (ADR 0019). The operations' templates send their lookup calls to l. Errors
+// as the API's protocols do when the body does not decode, or when the HTTP
+// request runs something that is none of the API's operations.
+func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload, error) {
 	invs, err := a.protocols.invocations(r)
 	if err != nil {
 		return nil, err
 	}
 	payloads := make([]approval.HTTPRequestPayload, len(invs))
 	for i, inv := range invs {
-		payloads[i] = a.payload(r, inv)
+		payloads[i] = inv.payload(r, l)
 	}
 	return payloads, nil
 }
 
-// Returns the approval payload of one operation that the HTTP request runs.
-// An action, target or description that its template leaves empty, or that has
-// no template, takes its default (ADR 0021).
-func (a *API) payload(r httpRequest, inv invocation) approval.HTTPRequestPayload {
+// Returns the approval payload of the invocation (ADR 0021).
+func (inv invocation) payload(r httpRequest, l lookuper) approval.HTTPRequestPayload {
 	p := r.payload()
-	p.Op = a.operation(inv.op.Name)
+	p.Op = inv.op.fullName
 	p.Parameters = inv.params
 	p.Shown = inv.shown
-	d := inv.textData()
-	render := func(t textTemplate) string {
-		text, err := t.render(d)
-		if err != nil {
-			slog.Warn("an operation's template failed; the approval shows the default text", "operation", p.Op, "error", err)
-			return ""
-		}
-		return text
-	}
-	p.Act = cmp.Or(approval.NewAction(render(inv.op.Action)), approval.NewAction(string(p.Op)))
-	p.Tgt = cmp.Or(approval.NewTargetName(render(inv.op.Target)), approval.NewTargetName(inv.pathParams().Path()))
-	p.Desc = approval.DescriptionOf(render(inv.op.Description))
-	if p.Desc.IsZero() {
-		p.Desc = inv.shown.Description()
-	}
+	d := inv.op.defaults
+	p.Act = approval.NewAction(inv.render(l, inv.op.Action, d.Action))
+	p.Tgt = approval.NewTargetName(inv.render(l, inv.op.Target, d.Target))
+	p.Desc = approval.DescriptionOf(inv.render(l, inv.op.Description, d.Description))
 	return p
+}
+
+// Returns the text that t makes of the invocation. When t fails or makes only
+// whitespace, returns the text of fallback instead (ADR 0021). A failure is
+// logged.
+func (inv invocation) render(l lookuper, t, fallback textTemplate) string {
+	values := inv.templateValues()
+	text, err := t.render(values, l)
+	if err != nil {
+		slog.Warn("an operation's template failed; the approval shows the default text", "operation", inv.op.fullName, "error", err)
+	}
+	if err != nil || strings.TrimSpace(text) == "" {
+		text, _ = fallback.render(values, l) // a default reads only declared names
+	}
+	return text
 }
 
 // An Authorization value that a client sent, split into its parts.

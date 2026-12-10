@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +11,22 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
+
+// A body that graphQLBody writes reads back the same, and an empty operation
+// name is left out.
+func TestGraphQLBodyRoundTrips(t *testing.T) {
+	for _, b := range []graphQLBody{
+		{query: "query Q($id: ID!) { node(id: $id) { id } }", operationName: "Q", variables: map[string]any{"id": "R_1"}},
+		{query: "{ viewer { login } }", variables: map[string]any{}},
+	} {
+		data, err := json.Marshal(b)
+		require.NoError(t, err)
+		got, err := parseGraphQLBody(data)
+		require.NoError(t, err)
+		assert.Equal(t, b, got)
+		assert.Equal(t, b.operationName != "", strings.Contains(string(data), "operationName"))
+	}
+}
 
 // A GraphQL request selects the root fields of the operation that it runs,
 // each with its arguments, variables filled in. A body that the server would
@@ -64,13 +81,13 @@ func TestGraphQLRunsOperations(t *testing.T) {
 	invs, err := post(`mutation { addComment(input: {body: "hi"}) { id } }`)
 	require.NoError(t, err)
 	require.Len(t, invs, 1)
-	assert.Equal(t, approval.OperationName("issues.addComment"), invs[0].op.Name)
+	assert.Equal(t, OperationName("issues.addComment"), invs[0].op.Name)
 	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, invs[0].shown)
 
 	invs, err = post(`{ viewer { login } repo { id } }`)
 	require.NoError(t, err)
 	require.Len(t, invs, 2, "one per root field")
-	assert.Equal(t, approval.OperationName("read"), invs[1].op.Name)
+	assert.Equal(t, OperationName("read"), invs[1].op.Name)
 
 	_, err = post(`mutation { deleteRepository(id: 1) }`)
 	var none noOperationError

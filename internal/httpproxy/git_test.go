@@ -76,7 +76,7 @@ func TestGitPushRunsAnOperation(t *testing.T) {
 	invs, err := run(t, ops, "POST", "https://github.com/alice/x.git/git-receive-pack", "", body)
 	require.NoError(t, err)
 	require.Len(t, invs, 1)
-	assert.Equal(t, approval.OperationName("git.push"), invs[0].op.Name)
+	assert.Equal(t, OperationName("git.push"), invs[0].op.Name)
 	assert.Equal(t, approval.Params{
 		{Name: "owner", Values: []string{"alice"}}, {Name: "repo", Values: []string{"x.git"}},
 		{Name: approval.ParamRef, Values: []string{"refs/heads/main"}},

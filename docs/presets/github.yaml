@@ -9,6 +9,12 @@ serve:
         - {host: github.com, path: "/*/*/git-*", auth: basic}
         - {host: github.com, path: "/*/*/info/refs", auth: basic}
         - {host: github.com, auth: none}
+      lookups:
+        # Names a repo from its node id, as GraphQL mutations give it.
+        repository:
+          params: [id]
+          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on Repository { nameWithOwner } } }"}
+          format: "{{.data.node.nameWithOwner}}"
       operations:
         # Reads
         - {name: meta.root, request: {method: GET, host: api.github.com, path: /}}
@@ -48,6 +54,10 @@ serve:
         - {name: git.getRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/ref/{ref*}"}}
         - {name: git.getTree, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/trees/{tree_sha}"}}
         - {name: git.getBlob, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/blobs/{file_sha}"}}
+        - {name: git.listRefs, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref*}"}}
+        - {name: repos.listDeployments, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/deployments"}}
+        - {name: repos.getDeployment, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/deployments/{deployment_id}"}}
+        - {name: repos.listDeploymentStatuses, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses"}}
         - {name: checks.listSuitesForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/check-suites"}}
         - {name: checks.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}"}}
         - {name: checks.listAnnotations, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}/annotations"}}
@@ -145,8 +155,9 @@ serve:
         - {name: graphql.closeIssue, request: {host: api.github.com, graphql: {mutation: closeIssue}}}
         - name: graphql.createPullRequest
           request: {host: api.github.com, graphql: {mutation: createPullRequest}}
-          show: [input.title, input.baseRefName, input.headRefName]
+          show: [input.title, input.baseRefName, input.headRefName, input.repositoryId]
           action: "Open PR"
+          target: '{{lookup "repository" .input.repositoryId}}'
           description: "{{.input.title}}\n{{.input.headRefName}} → {{.input.baseRefName}}"
         - name: graphql.mergePullRequest
           request: {host: api.github.com, graphql: {mutation: mergePullRequest}}

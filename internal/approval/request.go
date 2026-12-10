@@ -138,8 +138,6 @@ type HistoryEntry struct {
 	Request    *Request
 	Decision   Decision
 	ResolvedAt time.Time
-	// Set only by ApproveGPGSign and RecordSettledGPGSign.
-	gpgResult GPGResult
 }
 
 // Returns the History entry that records the request as ending now as d

@@ -14,9 +14,9 @@ import (
 
 // The part of a handler that exists before its buses are connected.
 type handlerBase struct {
-	logger       *logging.Logger
-	approval     *approval.Manager
-	slowUpstream SlowUpstream
+	logger    *logging.Logger
+	approval  *approval.Manager
+	slowCalls SlowCallNotifier
 }
 
 type handler struct {
@@ -49,7 +49,7 @@ func (h *handler) callContext(msg dbus.Message) UpstreamCallContext {
 // reported with the caller and request that the call context names.
 func (h *handler) callUpstream(ctx UpstreamCallContext, path dbus.ObjectPath, method string, args ...any) *dbus.Call {
 	obj := h.backendConn.Object(dbustypes.BusName, path)
-	return WithSlowNotify(h.slowUpstream, ctx, func() *dbus.Call { return obj.Call(method, 0, args...) })
+	return h.slowCalls.Run(ctx, func() *dbus.Call { return obj.Call(method, 0, args...) })
 }
 
 // Returns the given property, qualified by its interface, of the upstream
@@ -60,7 +60,7 @@ func (h *handler) getProperty(ctx UpstreamCallContext, path dbus.ObjectPath, pro
 		v   dbus.Variant
 		err error
 	}
-	r := WithSlowNotify(h.slowUpstream, ctx, func() propResult {
+	r := h.slowCalls.Run(ctx, func() propResult {
 		v, err := obj.GetProperty(property)
 		return propResult{v, err}
 	})

@@ -138,9 +138,6 @@ func TestRequestResolvedBy(t *testing.T) {
 			require.ErrorIs(t, err, ErrIgnored)
 			return id
 		}, map[string]any{"resolution": "ignored", "by": "chrome_dummy"}, true},
-		{"trusted signer", ManagerConfig{}, func(t *testing.T, mgr *Manager) RequestID {
-			return mgr.RecordSettledGPGSign(sampleGPGSignRequest(), GPGRan{}, DecisionTrustedSigner)
-		}, map[string]any{"resolution": "approved", "by": "trusted_signer"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

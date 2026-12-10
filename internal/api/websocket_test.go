@@ -15,7 +15,6 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 	"github.com/nikicat/secrets-dispatcher/internal/wsmsg"
@@ -198,7 +197,7 @@ func TestWSHandler_RequestResolved(t *testing.T) {
 	msg := readMsg[requestResolvedMsg](f, conn)
 
 	assert.Equal(t, created.Request.ID, msg.ID)
-	assert.Equal(t, approval.ResolutionApproved, msg.Result())
+	assert.Equal(t, approval.ResolutionApproved, msg.Result)
 
 	<-done
 }
@@ -363,36 +362,4 @@ func TestWSHandler_MultipleConnections(t *testing.T) {
 	for _, conn := range conns {
 		f.read(conn, wsmsg.ClientConnected)
 	}
-}
-
-// Checks that the gpgsign thin client reads a denied or cancelled gpg_sign request.
-func TestWSHandler_GPGSignClientReadsResolution(t *testing.T) {
-	for _, d := range []approval.Decision{approval.Denial(approval.SurfaceCLI), approval.DecisionCancelled} {
-		t.Run(string(d.Resolution()), func(t *testing.T) {
-			f := newWSFixture(t)
-			conn := f.dialAfterSnapshot()
-			id := f.mgr.Create(remoteCommitSign())
-			require.NoError(t, f.mgr.Decide(id, d), "resolve request")
-
-			outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)
-			require.NoError(t, err, "wait for resolution")
-			assert.Equal(t, d.Resolution(), outcome.Result())
-			assert.Nil(t, outcome.GPG())
-		})
-	}
-}
-
-// Checks that the gpgsign thin client reads the signature of an approved
-// gpg_sign request.
-func TestWSHandler_GPGSignClientReadsSignature(t *testing.T) {
-	signed := approval.GPGRan{Signature: []byte("SIG")}
-	f := newWSFixture(t)
-	conn := f.dialAfterSnapshot()
-	id := f.mgr.Create(remoteCommitSign())
-	require.NoError(t, f.mgr.ApproveGPGSign(id, signed, approval.Approval(approval.SurfaceCLI)), "approve request")
-
-	outcome, err := gpgsign.WaitForResolution(f.ctx, conn, id)
-	require.NoError(t, err, "wait for resolution")
-	assert.Equal(t, approval.ResolutionApproved, outcome.Result())
-	assert.Equal(t, signed, outcome.GPG())
 }

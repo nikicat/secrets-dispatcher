@@ -48,13 +48,14 @@ type signOutcomeJSON struct {
 	approval.GPGResultJSON
 }
 
-// Returns the outcome of an ended request, as History records it.
-func OutcomeOf(entry approval.HistoryEntry) SignOutcome {
-	if gpg := entry.GPGOutput(); gpg != nil {
-		return SignOutcome{signed{entry.Decision.Resolution(), gpg}}
-	}
-	return SignOutcome{unsigned{entry.Decision.Resolution()}}
+// Returns the outcome of a request that ended as res approves it, which the
+// daemon signed with the given result from gpg.
+func Signed(res approval.Resolution, gpg approval.GPGResult) SignOutcome {
+	return SignOutcome{signed{res, gpg}}
 }
+
+// Returns the outcome of a request that ended as res says, unsigned.
+func Unsigned(res approval.Resolution) SignOutcome { return SignOutcome{unsigned{res}} }
 
 // Returns how the request ended.
 func (o SignOutcome) Result() approval.Resolution { return o.v.resolution() }
@@ -112,6 +113,9 @@ func (u unsigned) report() ExitStatus {
 		return exitRefused
 	case approval.ResolutionExpired:
 		errorf("signing request timed out")
+		return exitRefused
+	case approval.ResolutionIgnored:
+		errorf("signing request ignored by a rule")
 		return exitRefused
 	}
 	return systemError(fmt.Errorf("unexpected result %q from the daemon", u.result))

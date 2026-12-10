@@ -2,7 +2,6 @@
 package approval
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 
@@ -63,42 +62,6 @@ func (s SenderInfo) hasLocalProcess() bool {
 // The name of a repository's top-level directory, as the gpg thin client
 // reports it (ADR 0008).
 type RepoName string
-
-// An app whose git signing requests are approved without a prompt (ADR 0005).
-// An optional field that is left empty does not narrow the match.
-type TrustedSigner struct {
-	// The app that starts the commit, such as an editor or a deploy script. It may
-	// be anywhere in the requester's process chain, above git (ADR 0005).
-	ExePath procutil.Path `yaml:"exe_path" json:"exe_path"`
-	// The key stays repo_path, so existing config files still load
-	// (TRUST-RULES.md, "Trusted signers").
-	RepoName RepoName `yaml:"repo_path,omitempty" json:"repo_path,omitempty"`
-	// A prefix that every staged file must have, relative to the repository's
-	// top level. A signer with one matches only commits, so a tag or a push
-	// certificate gets a prompt (ADR 0008).
-	FilePrefix RepoPath `yaml:"file_prefix,omitempty" json:"file_prefix,omitempty"`
-}
-
-// Errors when ExePath is empty.
-func (s TrustedSigner) Validate() error {
-	if s.ExePath == "" {
-		return errors.New("exe_path is required")
-	}
-	return nil
-}
-
-func (s TrustedSigner) matches(chain []procutil.Process, repoName RepoName, signed SignedPayload) bool {
-	if !chainHasExe(chain, func(exe procutil.Path) bool { return exe == s.ExePath }) {
-		return false
-	}
-	if s.RepoName != "" && repoName != s.RepoName {
-		return false
-	}
-	if s.FilePrefix == "" {
-		return true
-	}
-	return signed.stagedUnder(s.FilePrefix)
-}
 
 // Reports whether some process in the chain has an executable that satisfies
 // the given predicate.
@@ -175,8 +138,6 @@ type SenderInfo struct {
 	sender.Info
 	// The client the request came through.
 	Client ClientName
-	// True if the request came through the gpg-sign thin client (ADR 0008).
-	PeerTrusted bool
 	// The claim of the bus the sender is on, which ClientClaim.Sender sets.
 	claim claimGen
 }

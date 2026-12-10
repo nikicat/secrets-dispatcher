@@ -22,6 +22,7 @@ import type {
   HistoryEntry,
   SecretObject,
   MadeRule,
+  PendingListResponse,
   PendingRequest,
   Rule,
   RuleID,
@@ -65,7 +66,9 @@ export interface TestBackend {
   openWithHistory: (page: Page, history: HistoryEntry[]) => Promise<SendToPage>;
   /**
    * Posts a GPG sign request from the given client for the commit that
-   * testCommit builds from the given fields, and returns its request ID.
+   * testCommit builds from the given fields, and returns its request ID once it
+   * is pending. The post answers only when the request ends, so it is not
+   * awaited.
    */
   createGPGSignRequest: (
     fields?: Partial<CommitFields>,
@@ -728,8 +731,13 @@ export async function startTestBackend(
       }
     },
     createGPGSignRequest: async (fields = {}, client = "test-repo") => {
+      const pendingIDs = async () =>
+        (
+          (await (await api("/api/v1/pending")).json()) as PendingListResponse
+        ).requests.map((r) => r.id);
+      const before = new Set(await pendingIDs());
       const commit = testCommit(fields);
-      const res = await api("/api/v1/gpg-sign/request", {
+      const posted = api("/api/v1/gpg-sign/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -742,10 +750,25 @@ export async function startTestBackend(
           },
         }),
       });
-      if (!res.ok) {
-        throw new Error(`POST gpg-sign/request failed: ${res.status}`);
-      }
-      return ((await res.json()) as { request_id: string }).request_id;
+      let failed: Response | undefined;
+      void posted.then(
+        (res) => {
+          if (!res.ok) failed = res;
+        },
+        // The backend may stop before the request ends.
+        () => {},
+      );
+      let id: string | undefined;
+      await expect
+        .poll(async () => {
+          if (failed) {
+            throw new Error(`POST gpg-sign/request failed: ${failed.status}`);
+          }
+          id = (await pendingIDs()).find((i) => !before.has(i));
+          return id;
+        })
+        .toBeTruthy();
+      return id!;
     },
     restart: async (restartOptions = {}) => {
       await backend.stop();

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -30,9 +31,10 @@ type Server struct {
 }
 
 type ServerConfig struct {
-	Addr     config.ListenAddr
-	Resolver *Resolver
-	Auth     *Auth
+	Addr    config.ListenAddr
+	Manager *approval.Manager
+	Signer  *GPGSigner
+	Auth    *Auth
 	// Reads the process chains of GPG sign requests' callers.
 	Chains sender.ChainReader
 	// How long browser clients wait before notifying of a new request. Zero
@@ -43,7 +45,7 @@ type ServerConfig struct {
 // Creates an API server listening on cfg.Addr.
 func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 	handlers := NewHandlers(cfg, provider)
-	wsHandler := NewWSHandler(cfg.Resolver.Manager, provider, cfg.Auth, cfg.NotificationDelay)
+	wsHandler := NewWSHandler(cfg.Manager, provider, cfg.Auth, cfg.NotificationDelay)
 
 	// Create listener first to catch address-in-use errors early
 	listener, err := net.Listen("tcp", string(cfg.Addr))

@@ -2328,13 +2328,6 @@ export const snapshot: WSMessage = {
       "expires_at": "2026-11-21T12:00:00Z"
     }
   ],
-  "trusted_signers": [
-    {
-      "exe_path": "/usr/bin/deploy",
-      "repo_path": "repo",
-      "file_prefix": "deploy/"
-    }
-  ],
   "notification_delay_ms": 500
 };
 

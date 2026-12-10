@@ -309,12 +309,7 @@ export type Decider = { label: string } & (
   | {
       kind: "settled";
       name:
-        | "burst"
-        | "disabled"
-        | "trusted_signer"
-        | "no_secret"
-        | "no_operation"
-        | "chrome_dummy";
+        "burst" | "disabled" | "no_secret" | "no_operation" | "chrome_dummy";
     }
   | { kind: "ended"; name: "expiry" | "cancelled" | "shutdown" }
 );
@@ -324,12 +319,6 @@ export interface HistoryEntry {
   resolution: Resolution;
   resolved_at: Timestamp;
   by: Decider;
-}
-
-export interface TrustedSigner {
-  exe_path: Path;
-  repo_path?: RepoName;
-  file_prefix?: string;
 }
 
 export interface ProcessMatcher {
@@ -382,7 +371,6 @@ export interface WSSnapshotMessage {
   history: HistoryEntry[];
   config_rules: ConfigRule[];
   made_rules: MadeRule[];
-  trusted_signers: TrustedSigner[];
   notification_delay_ms?: number;
 }
 

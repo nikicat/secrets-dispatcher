@@ -548,7 +548,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 	})()
 
 	d := dispatcher{settings: settings, approvals: approval.NewManager(settings.Serve.ManagerConfig())}
-	resolver, stopNotifications := d.startResolver(ctx)
+	slowCalls, stopNotifications := d.startNotifications(ctx)
 	defer stopNotifications()
 
 	stateDir, err := settings.StateDir.OrDefault()
@@ -563,7 +563,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	factory := proxy.NewFactory(settings.Serve.Upstream.Bus.Connect, d.approvals, resolver.SlowUpstream, chains)
+	factory := proxy.NewFactory(settings.Serve.Upstream.Bus.Connect, d.approvals, slowCalls, chains)
 	down, err := newDownstreams(settings.Serve.Downstream, factory)
 	if err != nil {
 		return err
@@ -575,7 +575,8 @@ func (c serveCmd) Run(ctx context.Context) error {
 
 	apiServer, err := api.NewServer(api.ServerConfig{
 		Addr:              settings.Listen,
-		Resolver:          resolver,
+		Manager:           d.approvals,
+		Signer:            api.NewGPGSigner(d.approvals, slowCalls),
 		Auth:              auth,
 		Chains:            chains,
 		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),
@@ -623,18 +624,17 @@ type dispatcher struct {
 	approvals *approval.Manager
 }
 
-// Returns the resolver of the manager's requests and starts desktop
-// notifications of them when the settings turn them on. The returned func
-// stops the notifications.
-func (d dispatcher) startResolver(ctx context.Context) (*api.Resolver, func()) {
-	slowUpstream := d.settings.Serve.SlowUpstream()
+// Starts desktop notifications of the manager's requests when the settings
+// turn them on. Returns how slow upstreams are reported, and a func that stops
+// the notifications.
+func (d dispatcher) startNotifications(ctx context.Context) (proxy.SlowCallNotifier, func()) {
+	slowCalls := d.settings.Serve.SlowCallNotifier()
 	notifier := d.desktopNotifier()
 	if notifier == nil {
-		return api.NewResolver(d.approvals, slowUpstream), func() {}
+		return slowCalls, func() {}
 	}
-	slowUpstream.Notifier = notification.NewSlowUpstreamNotifier(notifier)
-	resolver := api.NewResolver(d.approvals, slowUpstream)
-	handler := notification.NewHandler(notifier, resolver, notification.HandlerConfig{
+	slowCalls.Notifier = notification.NewSlowUpstreamNotifier(notifier)
+	handler := notification.NewHandler(notifier, d.approvals, notification.HandlerConfig{
 		ListenAddr:        d.settings.Listen,
 		ShowPIDs:          d.settings.Serve.ShowPIDs,
 		NotificationDelay: time.Duration(d.settings.Serve.NotificationDelay),
@@ -642,7 +642,7 @@ func (d dispatcher) startResolver(ctx context.Context) (*api.Resolver, func()) {
 	d.approvals.Subscribe(handler)
 	go handler.ListenActions(ctx, notifier.Actions())
 	slog.Debug("desktop notifications enabled")
-	return resolver, notifier.Stop
+	return slowCalls, notifier.Stop
 }
 
 // Returns the desktop notifier, or nil when the settings turn notifications

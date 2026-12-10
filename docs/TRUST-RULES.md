@@ -90,10 +90,6 @@ serve:
       operation: secret.read
       params:
         collection: deploy
-
-  # Auto-approve GPG signing from specific editors/tools
-  trusted_signers:
-    - exe_path: /usr/bin/nvim
 ```
 
 Rules match on the client the request came through (`client`), process
@@ -131,16 +127,6 @@ Process matching checks the **full process chain**, not just the immediate D-Bus
 caller — `args` is matched against each individual cmdline argument of each
 process in the chain, which is how you identify interpreter-run scripts (whose
 `exe` is the interpreter, `/usr/bin/bash`, with the script path only in argv).
-
-### Trusted signers
-
-A `trusted_signers` entry approves git signing requests without a prompt.
-`exe_path` names the app that starts the commit, `file_prefix` is a prefix that
-every staged file must have, and `repo_path` takes the name of the repository's
-top-level directory, not a path. An entry with a `file_prefix` matches only
-commits, so annotated tags and push certificates still get a prompt. When git
-cannot list the staged files or find the top-level directory, the signing
-fails ([ADR 0008](adr/0008-gpg-signing-through-gpg-program.md)). The key keeps the name `repo_path` so existing config files keep working.
 
 ### Match on what can't be spoofed
 

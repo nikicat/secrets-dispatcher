@@ -20,7 +20,8 @@ type ClientProvider interface {
 
 // Serves the REST API.
 type Handlers struct {
-	resolver       *Resolver
+	manager        *approval.Manager
+	signer         *GPGSigner
 	clientProvider ClientProvider
 	chains         sender.ChainReader
 	auth           *Auth
@@ -28,7 +29,8 @@ type Handlers struct {
 
 func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
 	return &Handlers{
-		resolver:       cfg.Resolver,
+		manager:        cfg.Manager,
+		signer:         cfg.Signer,
 		clientProvider: provider,
 		auth:           cfg.Auth,
 		chains:         cfg.Chains,
@@ -39,12 +41,12 @@ func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, StatusResponse{
 		Running:      true,
 		Clients:      h.clientProvider.Clients(),
-		PendingCount: h.resolver.Manager.PendingCount(),
+		PendingCount: h.manager.PendingCount(),
 	})
 }
 
 func (h *Handlers) HandlePendingList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, PendingListResponse{Requests: pendingRequests(h.resolver.Manager)})
+	writeJSON(w, PendingListResponse{Requests: pendingRequests(h.manager)})
 }
 
 func (h *Handlers) HandleApprove(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +62,7 @@ func (h *Handlers) HandleApproveAndAddRule(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	writeResolved(w, h.resolver.ApproveAndAddRule(pendingID(r), h.auth.surface(r), d), ActionApproved)
+	writeResolved(w, h.manager.ApproveAndAddRule(pendingID(r), h.auth.surface(r), d), ActionApproved)
 }
 
 // A request body that names the duration of the rule it makes.
@@ -89,7 +91,7 @@ func (h *Handlers) HandleCancel(w http.ResponseWriter, r *http.Request) {
 // Ends the pending request that r's path names with the decision that decide
 // makes for r's surface, and writes status or the error.
 func (h *Handlers) resolvePending(w http.ResponseWriter, r *http.Request, decide func(approval.Surface) approval.Decision, status ActionStatus) {
-	writeResolved(w, h.resolver.Decide(pendingID(r), decide(h.auth.surface(r))), status)
+	writeResolved(w, h.manager.Decide(pendingID(r), decide(h.auth.surface(r))), status)
 }
 
 // Returns the ID of the pending request that r's path names.
@@ -121,7 +123,7 @@ func writeResolveError(w http.ResponseWriter, err error, notFound string) {
 }
 
 func (h *Handlers) HandleRuleList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, h.resolver.Manager.ListMadeRules())
+	writeJSON(w, h.manager.ListMadeRules())
 }
 
 // Adds the temporary rule made from the cancelled request that the body
@@ -138,7 +140,7 @@ func (h *Handlers) HandleRuleCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.resolver.AddRuleFromCancelled(req.RequestID, d); err != nil {
+	if err := h.manager.AddRuleFromCancelled(req.RequestID, d); err != nil {
 		writeResolveError(w, err, "cancelled request not found")
 		return
 	}
@@ -146,7 +148,7 @@ func (h *Handlers) HandleRuleCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) HandleRuleDelete(w http.ResponseWriter, r *http.Request) {
-	if err := h.resolver.Manager.RemoveRule(approval.RuleID(r.PathValue("id"))); err != nil {
+	if err := h.manager.RemoveRule(approval.RuleID(r.PathValue("id"))); err != nil {
 		writeResolveError(w, err, "rule not found")
 		return
 	}
@@ -154,7 +156,7 @@ func (h *Handlers) HandleRuleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) HandleLog(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, HistoryResponse{Entries: historyEntries(h.resolver.Manager)})
+	writeJSON(w, HistoryResponse{Entries: historyEntries(h.manager)})
 }
 
 // Writes the given value as a 200 JSON response, or a 500 when it cannot be

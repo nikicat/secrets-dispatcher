@@ -44,7 +44,7 @@ func newRemoteHarnessExpiring(t *testing.T, timeout time.Duration) *remoteHarnes
 	t.Helper()
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Timeout: timeout})
 	h := testHandlers(t, mgr)
-	h.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}}
+	h.signer.gpg = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}}
 	server := &Server{handlers: h, httpServer: &http.Server{}}
 	require.NoError(t, server.ServeAPISocket(config.RuntimeDir(t.TempDir())))
 	socket, err := server.ServeRemote("alice-laptop")
@@ -78,7 +78,7 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 	assert.Equal(t, approval.ClientName("remote:alice-laptop"), req.SenderInfo.Client)
 	assert.Empty(t, req.SenderInfo.ProcessChain, "a remote request has no local process chain")
 	assert.Equal(t, "fix: remote", requireGPGSign(t, req).Signed().Subject(), "display stays bound to the signed bytes")
-	require.NoError(t, rh.h.resolver.Decide(req.ID, approval.Approval(approval.SurfaceCLI)))
+	require.NoError(t, rh.mgr.Decide(req.ID, approval.Approval(approval.SurfaceCLI)))
 
 	out := <-result
 	require.NoError(t, out.err)
@@ -91,7 +91,7 @@ func TestRemoteSign_ClientReadsEveryResolution(t *testing.T) {
 		t.Run(string(d.Resolution()), func(t *testing.T) {
 			rh := newRemoteHarness(t)
 			result := rh.signAsync(t, context.Background())
-			require.NoError(t, rh.h.resolver.Decide(rh.waitPending(t).ID, d))
+			require.NoError(t, rh.mgr.Decide(rh.waitPending(t).ID, d))
 			out := <-result
 			require.NoError(t, out.err)
 			assert.Equal(t, d.Resolution(), out.res.Result())
@@ -134,7 +134,7 @@ func TestRemoteSign_ShutdownKeepsItsDeadline(t *testing.T) {
 	assert.ErrorIs(t, rh.server.Shutdown(ctx), context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), time.Second, "a pending remote request must not hold up shutdown")
 
-	require.NoError(t, rh.h.resolver.Decide(req.ID, approval.Denial(approval.SurfaceCLI)))
+	require.NoError(t, rh.mgr.Decide(req.ID, approval.Denial(approval.SurfaceCLI)))
 	require.NoError(t, (<-result).err)
 }
 

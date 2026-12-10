@@ -111,7 +111,6 @@ test.describe("Config Rules", () => {
         ...s,
         config_rules: [],
         made_rules: [],
-        trusted_signers: [],
       }),
     });
 
@@ -133,7 +132,6 @@ test.describe("Config Rules", () => {
         },
       ],
       made_rules: [madeRule("temp-rule-1", addedRuleOf("temp-invoker"))],
-      trusted_signers: [],
     });
     await expect(page.getByText("Config rule", { exact: true })).toBeVisible();
     await expect(page.getByText("Config Rules (1)")).toBeVisible();

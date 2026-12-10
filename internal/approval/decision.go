@@ -93,12 +93,11 @@ const (
 type settler string
 
 const (
-	byBurst         settler = "burst"
-	byDisabled      settler = "disabled"
-	byTrustedSigner settler = "trusted_signer"
-	byNoSecret      settler = "no_secret"
-	byNoOperation   settler = "no_operation"
-	byChromeDummy   settler = "chrome_dummy"
+	byBurst       settler = "burst"
+	byDisabled    settler = "disabled"
+	byNoSecret    settler = "no_secret"
+	byNoOperation settler = "no_operation"
+	byChromeDummy settler = "chrome_dummy"
 )
 
 // A rule, by its label.
@@ -171,7 +170,7 @@ var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 		return ruleDecider(w.Rule), nil
 	},
 	kindSettled: func(w deciderWire) (decider, error) {
-		return oneOf([]settler{byBurst, byDisabled, byTrustedSigner, byNoSecret, byNoOperation, byChromeDummy}, settler(w.Name), w), nil
+		return oneOf([]settler{byBurst, byDisabled, byNoSecret, byNoOperation, byChromeDummy}, settler(w.Name), w), nil
 	},
 	kindEnded: func(w deciderWire) (decider, error) {
 		return oneOf([]ender{byExpiry, byCancelled, byShutdown}, ender(w.Name), w), nil
@@ -201,12 +200,9 @@ func Cancellation(Surface) Decision { return DecisionCancelled }
 var (
 	// Ends a request that its client withdrew or went away from.
 	DecisionCancelled = Decision{ResolutionCancelled, byCancelled}
-	// Approves a gpg_sign request that a trusted_signers entry matches (ADR 0005).
-	DecisionTrustedSigner = Decision{ResolutionApproved, byTrustedSigner}
-
-	decisionExpired  = Decision{ResolutionExpired, byExpiry}
-	decisionShutdown = Decision{ResolutionCancelled, byShutdown}
-	decisionBurst    = Decision{ResolutionApproved, byBurst}
+	decisionExpired   = Decision{ResolutionExpired, byExpiry}
+	decisionShutdown  = Decision{ResolutionCancelled, byShutdown}
+	decisionBurst     = Decision{ResolutionApproved, byBurst}
 	// Approves every request of a disabled manager.
 	decisionDisabled = Decision{ResolutionApproved, byDisabled}
 	// Approves a call that reveals no secret (ADR 0018).

@@ -773,121 +773,6 @@ func TestRequireApproval_ChromeDummyWriteIgnored(t *testing.T) {
 	assert.Zero(t, mgr.PendingCount(), "ignored request should not be pending")
 }
 
-// Non-commit objects that git signs.
-var (
-	testTagObject  = SignedObject("object def\ntype commit\ntag v1\ntagger A <a@x> 1 +0000\n\nv1\n")
-	testPushObject = SignedObject("certificate version 0.1\npusher A <a@x> 1 +0000\npushee https://x/r.git\n\n0 1 refs/heads/main\n")
-)
-
-func TestCheckTrustedSigner(t *testing.T) {
-	const nvimExe = "/usr/bin/nvim"
-	mgr := NewManagerForTest(ManagerConfig{
-		TrustedSigners: []TrustedSigner{
-			{ExePath: nvimExe, RepoName: "my-repo"},
-		},
-	})
-	// A legit commit initiated from nvim, arriving via our thin client. The chain
-	// as the daemon stores it has our own binary filtered out, so it starts at git
-	// (the direct invoker); the trusted app, nvim, is an ancestor. PeerTrusted is
-	// set because the connection was opened by our thin client.
-	viaHelper := SenderInfo{
-		PeerTrusted: true,
-		ProcessChain: []procutil.Process{
-			{Name: "git", Exe: new(procutil.Path("/usr/bin/git"))},
-			{Name: "nvim", Exe: new(procutil.Path(nvimExe))},
-			{Name: "kgx", Exe: new(procutil.Path("/usr/bin/kgx"))},
-		},
-	}
-
-	t.Run("trusted ancestor via helper", func(t *testing.T) {
-		assert.True(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "my-repo")))
-	})
-
-	t.Run("wrong repo", func(t *testing.T) {
-		assert.False(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "other-repo")))
-	})
-
-	t.Run("empty chain", func(t *testing.T) {
-		assert.False(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(SenderInfo{PeerTrusted: true}, "my-repo")))
-	})
-
-	t.Run("empty repo matches any", func(t *testing.T) {
-		m := NewManagerForTest(ManagerConfig{
-			TrustedSigners: []TrustedSigner{{ExePath: nvimExe}},
-		})
-		assert.True(t, m.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "any-repo")))
-	})
-
-	t.Run("file prefix match and reject", func(t *testing.T) {
-		m := NewManagerForTest(ManagerConfig{
-			TrustedSigners: []TrustedSigner{{ExePath: nvimExe, FilePrefix: "secret-service/"}},
-		})
-		assert.True(t, m.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "any", "secret-service/default/i1.age", "secret-service/login/i2.age")))
-		assert.False(t, m.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "any", "secret-service/default/i1.age", "other/sneaky.gpg")))
-	})
-
-	t.Run("file prefix matches only commits", func(t *testing.T) {
-		m := NewManagerForTest(ManagerConfig{
-			TrustedSigners: []TrustedSigner{{ExePath: nvimExe, FilePrefix: "secret-service/"}},
-		})
-		assert.False(t, m.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("any", testTagObject, "secret-service/x"), Sender: viaHelper}.Info()))
-		assert.False(t, m.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("any", testPushObject, "secret-service/x"), Sender: viaHelper}.Info()))
-	})
-
-	t.Run("no file prefix matches a tag", func(t *testing.T) {
-		assert.True(t, mgr.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("my-repo", testTagObject), Sender: viaHelper}.Info()))
-	})
-}
-
-// A process that sets its comm to a unit name must not match a `unit` rule,
-// which compares the caller's real systemd unit (ADR 0005).
-func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{Rules: ResolveRules([]ConfigRule{{
-		Name:    "approve-firefox-unit",
-		Action:  RuleApprove,
-		Process: &ProcessMatcher{Unit: MustGlob("firefox.service")},
-	}})})
-	items := SecretObjects{ItemInCollectionForTest("default", "1")}
-
-	// Genuine caller: comm is "firefox", real systemd unit is "firefox.service".
-	genuine := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox"}, SystemdUnit: "firefox.service"}
-	_, ok := mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: genuine})
-	assert.True(t, ok, "unit rule should match the real systemd unit")
-
-	// Spoofer: sets its comm to "firefox.service" but has no such systemd unit.
-	spoofed := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox.service"}, SystemdUnit: ""}
-	_, ok = mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: spoofed})
-	assert.False(t, ok, "unit rule must not match a comm spoofed to look like a unit name")
-}
-
-// Malware that speaks the socket protocol directly, with a trusted signer among
-// its ancestors, must still get a prompt (ADR 0008).
-func TestCheckTrustedSigner_RejectsUntrustedPeer(t *testing.T) {
-	const nvimExe = "/usr/bin/nvim"
-	mgr := NewManagerForTest(ManagerConfig{
-		TrustedSigners: []TrustedSigner{{ExePath: nvimExe}},
-	})
-
-	// Same ancestry a genuine nvim commit would have, but the peer is malware
-	// speaking the protocol directly, not our thin client.
-	forged := SenderInfo{
-		PeerTrusted: false,
-		ProcessChain: []procutil.Process{
-			{Name: "malware", Exe: new(procutil.Path("/tmp/malware"))},
-			{Name: "git", Exe: new(procutil.Path("/usr/bin/git"))},
-			{Name: "nvim", Exe: new(procutil.Path(nvimExe))},
-		},
-	}
-	assert.False(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(forged, "any")),
-		"a direct protocol speaker must not silently sign even with a trusted ancestor")
-
-	// Setting only PeerTrusted lets the trusted ancestor match again. So the
-	// gate, not the ancestry, blocked the forged request.
-	trusted := forged
-	trusted.PeerTrusted = true
-	assert.True(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(trusted, "any")))
-}
-
 func TestCheckTrustRules(t *testing.T) {
 	rules := ResolveRules([]ConfigRule{
 		{
@@ -1584,4 +1469,25 @@ func TestManager_WaiterReturnsBeforeObservers(t *testing.T) {
 		require.NotEmpty(t, history)
 		assert.Equal(t, entry.Request.ID, history[0].Request.ID)
 	})
+}
+
+// A process that sets its comm to a unit name must not match a `unit` rule,
+// which compares the caller's real systemd unit (ADR 0005).
+func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {
+	mgr := NewManagerForTest(ManagerConfig{Rules: ResolveRules([]ConfigRule{{
+		Name:    "approve-firefox-unit",
+		Action:  RuleApprove,
+		Process: &ProcessMatcher{Unit: MustGlob("firefox.service")},
+	}})})
+	items := SecretObjects{ItemInCollectionForTest("default", "1")}
+
+	// Genuine caller: comm is "firefox", real systemd unit is "firefox.service".
+	genuine := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox"}, SystemdUnit: "firefox.service"}
+	_, ok := mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: genuine})
+	assert.True(t, ok, "unit rule should match the real systemd unit")
+
+	// Spoofer: sets its comm to "firefox.service" but has no such systemd unit.
+	spoofed := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox.service"}, SystemdUnit: ""}
+	_, ok = mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: spoofed})
+	assert.False(t, ok, "unit rule must not match a comm spoofed to look like a unit name")
 }

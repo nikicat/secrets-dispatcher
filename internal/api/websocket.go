@@ -13,7 +13,6 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/wsmsg"
 )
@@ -62,25 +61,30 @@ func (m WSMessage) MarshalJSON() ([]byte, error) {
 // The state a WebSocket peer starts from. The lists have no omitempty, so they
 // are always present in the JSON.
 type snapshotMsg struct {
-	Version             string                   `json:"version,omitempty"`
-	Requests            []PendingRequest         `json:"requests"`
-	Clients             []proxy.ClientInfo       `json:"clients"`
-	History             []HistoryEntry           `json:"history"`
-	ConfigRules         []approval.ConfigRule    `json:"config_rules"`
-	MadeRules           []approval.MadeRule      `json:"made_rules"`
-	TrustedSigners      []approval.TrustedSigner `json:"trusted_signers"`
-	NotificationDelayMS int                      `json:"notification_delay_ms,omitempty"`
+	Version             string                `json:"version,omitempty"`
+	Requests            []PendingRequest      `json:"requests"`
+	Clients             []proxy.ClientInfo    `json:"clients"`
+	History             []HistoryEntry        `json:"history"`
+	ConfigRules         []approval.ConfigRule `json:"config_rules"`
+	MadeRules           []approval.MadeRule   `json:"made_rules"`
+	NotificationDelayMS int                   `json:"notification_delay_ms,omitempty"`
 }
 
 type requestCreatedMsg struct {
 	Request PendingRequest `json:"request"`
 }
 
-type requestResolvedMsg struct{ gpgsign.RequestEnd }
+// The payload of the messages that report how a request ended.
+type requestEnd struct {
+	ID     approval.RequestID  `json:"id"`
+	Result approval.Resolution `json:"result,omitempty"`
+}
 
-type requestExpiredMsg struct{ gpgsign.RequestEnd }
+type requestResolvedMsg struct{ requestEnd }
 
-type requestCancelledMsg struct{ gpgsign.RequestEnd }
+type requestExpiredMsg struct{ requestEnd }
+
+type requestCancelledMsg struct{ requestEnd }
 
 type historyEntryMsg struct {
 	HistoryEntry HistoryEntry `json:"history_entry"`
@@ -206,12 +210,11 @@ func (h *WSHandler) detach(wsc *wsConnection) {
 // sending order. The last one carries the request's History entry.
 func endedMessages(entry approval.HistoryEntry) []WSMessage {
 	var msgs []WSMessage
-	end := gpgsign.RequestEndOf(entry)
-	switch entry.Decision.Resolution() {
+	end := requestEnd{ID: entry.Request.ID, Result: entry.Decision.Resolution()}
+	switch end.Result {
 	case approval.ResolutionApproved, approval.ResolutionDenied:
-		// A request settled at once was never pending, but a gpg_sign one carries
-		// the signature that the thin client waits for.
-		if entry.Decision.EndsPending() || entry.GPGOutput() != nil {
+		// A request settled at once was never pending.
+		if entry.Decision.EndsPending() {
 			msgs = append(msgs, WSMessage{requestResolvedMsg{end}})
 		}
 	case approval.ResolutionExpired:
@@ -276,7 +279,6 @@ func (wsc *wsConnection) sendSnapshot() error {
 		History:             history,
 		ConfigRules:         h.manager.ListConfigRules(),
 		MadeRules:           h.manager.ListMadeRules(),
-		TrustedSigners:      h.manager.ListTrustedSigners(),
 		NotificationDelayMS: int(h.notificationDelay.Milliseconds()),
 	}}
 

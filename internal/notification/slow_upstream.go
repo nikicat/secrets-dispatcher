@@ -5,6 +5,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
+	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
@@ -12,6 +13,8 @@ import (
 type SlowUpstreamNotifier struct {
 	notifier Notifier
 }
+
+var _ proxy.UpstreamNotifier = (*SlowUpstreamNotifier)(nil)
 
 func NewSlowUpstreamNotifier(notifier Notifier) *SlowUpstreamNotifier {
 	return &SlowUpstreamNotifier{notifier: notifier}

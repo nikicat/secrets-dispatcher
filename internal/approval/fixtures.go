@@ -106,12 +106,6 @@ func RuleDecisionForTest(label RuleLabel, action RuleAction) Decision {
 	return d
 }
 
-// Returns the entry with the given gpg result, as ApproveGPGSign leaves it.
-func (e HistoryEntry) WithGPGOutputForTest(res GPGResult) HistoryEntry {
-	e.gpgResult = res
-	return e
-}
-
 // Adds the temporary rule made from the given request
 // and returns its ID. Panics when the request cannot earn a rule.
 func (m *Manager) AddRuleForTest(req *Request) RuleID {

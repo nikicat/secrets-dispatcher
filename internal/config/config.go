@@ -147,21 +147,22 @@ func (cfg *Settings) validate() error {
 			return fmt.Errorf("rules[%d]: %w", i, err)
 		}
 	}
-	for i, signer := range s.TrustedSigners {
-		if err := signer.Validate(); err != nil {
-			return fmt.Errorf("trusted_signers[%d]: %w", i, err)
-		}
-	}
 	return nil
 }
 
 // The warning for a config that sets the old auto_approve_duration key.
 const ignoredAutoApproveDurationMsg = "config key serve.auto_approve_duration is ignored: a temporary rule's duration is chosen when the rule is made"
 
+// The warning for a config that sets the old trusted_signers key.
+const ignoredTrustedSignersMsg = "config key serve.trusted_signers is ignored: every git signing request prompts unless a rule decides it"
+
 // Warns about the old keys that the config sets and that nothing reads.
 func (s ServeConfig) WarnIgnoredKeys() {
 	if s.IgnoredAutoApproveDuration != nil {
 		slog.Warn(ignoredAutoApproveDurationMsg)
+	}
+	if s.IgnoredTrustedSigners != nil {
+		slog.Warn(ignoredTrustedSignersMsg)
 	}
 }
 
@@ -240,8 +241,10 @@ type ServeConfig struct {
 	ApprovalWindow   Duration  `yaml:"approval_window"`
 	// An old key, read only so that configs which set it still load.
 	IgnoredAutoApproveDuration *Duration `yaml:"auto_approve_duration,omitempty"`
-	NotificationDelay          Duration  `yaml:"notification_delay"`
-	IgnoreChromeDummySecret    *bool     `yaml:"ignore_chrome_dummy_secret"`
+	// An old key, read only so that configs which set it still load.
+	IgnoredTrustedSigners   []any    `yaml:"trusted_signers,omitempty"`
+	NotificationDelay       Duration `yaml:"notification_delay"`
+	IgnoreChromeDummySecret *bool    `yaml:"ignore_chrome_dummy_secret"`
 	// How long the upstream may take before a request is reported as slow.
 	// Unset means DefaultUpstreamSlowThreshold, and 0 turns the report off.
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
@@ -254,8 +257,7 @@ type ServeConfig struct {
 
 // The serve settings that have no default.
 type ServeLists struct {
-	TrustedSigners []approval.TrustedSigner `yaml:"trusted_signers,omitempty"`
-	Remotes        []RemoteConfig           `yaml:"remotes,omitempty"`
+	Remotes []RemoteConfig `yaml:"remotes,omitempty"`
 	// The APIs whose requests the HTTP proxy attaches secrets to (ADR 0014).
 	HTTPAPIs httpproxy.APIConfigs `yaml:"http_apis,omitempty"`
 }
@@ -319,7 +321,6 @@ func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 		Timeout:           time.Duration(s.Timeout),
 		HistoryMax:        s.HistoryLimit,
 		ApprovalWindow:    time.Duration(s.ApprovalWindow),
-		TrustedSigners:    s.TrustedSigners,
 		IgnoreChromeDummy: s.IgnoreChromeDummySecret,
 		Rules:             s.Rules,
 	}
@@ -334,8 +335,8 @@ func (s ServeSettings) ChainEnd() procutil.ChainEnd {
 }
 
 // Returns the slow-upstream report settings, without the notifier.
-func (s ServeSettings) SlowUpstream() proxy.SlowUpstream {
-	return proxy.SlowUpstream{
+func (s ServeSettings) SlowCallNotifier() proxy.SlowCallNotifier {
+	return proxy.SlowCallNotifier{
 		Threshold: time.Duration(s.UpstreamSlowThreshold),
 		Always:    s.UpstreamSlowAlways,
 	}

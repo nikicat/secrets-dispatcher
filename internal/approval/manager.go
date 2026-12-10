@@ -79,7 +79,6 @@ type Manager struct {
 	// The burst rules that approvals made, oldest first.
 	burstRules        []burstRule
 	approvalWindow    time.Duration
-	trustedSigners    []TrustedSigner
 	ignoreChromeDummy bool
 	configRules       []ConfigRule
 }
@@ -92,7 +91,6 @@ type ManagerConfig struct {
 	// How long the rule that an approval of items makes for the sender's
 	// connection lasts (ADR 0004). Zero turns it off.
 	ApprovalWindow time.Duration
-	TrustedSigners []TrustedSigner
 	// True if the manager drops Chrome's dummy secret writes without asking
 	// (ADR 0018). False otherwise.
 	IgnoreChromeDummy bool
@@ -107,7 +105,6 @@ func NewManager(cfg ManagerConfig) *Manager {
 		observers:         make(map[Observer]struct{}),
 		historyMax:        cfg.HistoryMax,
 		approvalWindow:    cfg.ApprovalWindow,
-		trustedSigners:    cfg.TrustedSigners,
 		ignoreChromeDummy: cfg.IgnoreChromeDummy,
 		configRules:       cfg.Rules,
 	}
@@ -189,32 +186,35 @@ func (m *Manager) GetHistoryEntry(requestID RequestID) (HistoryEntry, bool) {
 
 // Blocks until the user decides, unless a rule decides first (ADR 0004).
 // Returns the request's ID, and reports whether the user approved at a prompt.
-// Errors with ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the
-// context's error. When it returns, History holds the request, unless a burst
-// rule or a disabled manager approved it. The observers may learn of the end
-// only after it returns.
+// Errors as Verdict does.
 func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id RequestID, prompted bool, err error) {
-	if m.disabled {
-		return m.settleUnrecorded(info, decisionDisabled), false, nil
-	}
+	entry, err := m.Verdict(ctx, info)
+	return entry.Request.ID, err == nil && entry.Decision.EndsPending(), err
+}
 
-	if m.dropsChromeDummyWrite(info) {
-		return m.settle(info, decisionChromeDummy), false, ErrIgnored
-	}
-
-	if m.burstCovers(info) {
-		return m.settleUnrecorded(info, decisionBurst), false, nil
+// Blocks until the user decides, unless a rule decides first (ADR 0004). Returns the History entry of the request's end. Errors
+// with ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the context's
+// error, unless the request was approved. When it returns, History holds the
+// request, unless a burst rule or a disabled manager approved it. The observers
+// may learn of the end only after it returns.
+func (m *Manager) Verdict(ctx context.Context, info RequestInfo) (HistoryEntry, error) {
+	switch {
+	case m.disabled:
+		return m.settleUnrecorded(info, decisionDisabled), nil
+	case m.dropsChromeDummyWrite(info):
+		return m.settle(info, decisionChromeDummy), ErrIgnored
+	case m.burstCovers(info):
+		return m.settleUnrecorded(info, decisionBurst), nil
 	}
 	if rule, ok := m.CheckRules(info); ok {
-		id, err := m.settleByRule(rule, info)
-		return id, false, err
+		return m.settleByRule(rule, info)
 	}
 
 	entry := m.Await(ctx, info)
 	if entry.Decision.Resolution() == ResolutionCancelled && ctx.Err() != nil {
-		return entry.Request.ID, false, ctx.Err()
+		return entry, ctx.Err()
 	}
-	return entry.Request.ID, entry.Decision.Resolution().Approves(), entry.Decision.Resolution().err()
+	return entry, entry.Decision.Resolution().err()
 }
 
 // Creates a pending request that expires after the manager's timeout
@@ -282,19 +282,6 @@ func logResolved(entry HistoryEntry) {
 // and the observers hear of the end. Errors as Decide does, and with admit's
 // error, which keeps it pending.
 func (m *Manager) resolve(id RequestID, d Decision, admit func(*Request) error, settle func(*Request)) error {
-	return m.end(id, func(req *Request) HistoryEntry { return req.historyEntry(d) }, admit, func(req *Request) {
-		if d.Resolution().Approves() {
-			m.addBurstRulesFor(req)
-		}
-		if settle != nil {
-			settle(req)
-		}
-	})
-}
-
-// Ends the pending request as resolve does, with the History entry that entry
-// builds for it.
-func (m *Manager) end(id RequestID, entry func(*Request) HistoryEntry, admit func(*Request) error, settle func(*Request)) error {
 	m.mu.Lock()
 	p, ok := m.pending[id]
 	if !ok {
@@ -311,9 +298,12 @@ func (m *Manager) end(id RequestID, entry func(*Request) HistoryEntry, admit fun
 	if p.expiry != nil {
 		p.expiry.Stop()
 	}
-	p.outcome = entry(p.Request)
+	p.outcome = p.Request.historyEntry(d)
 	m.mu.Unlock()
 
+	if d.Resolution().Approves() {
+		m.addBurstRulesFor(p.Request)
+	}
 	if settle != nil {
 		settle(p.Request)
 	}
@@ -388,36 +378,6 @@ func (m *Manager) GetPending(id RequestID) (Pending, bool) {
 	return p.Pending, true
 }
 
-// Ends a pending gpg_sign request with the approval d and what the daemon got
-// for it. A failed or missing gpg run is approved too, and the thin client then
-// fails as GPGResult.ForGit says.
-// Errors with ErrNotFound when no request with that id is pending.
-func (m *Manager) ApproveGPGSign(id RequestID, res GPGResult, d Decision) error {
-	return m.end(id, func(req *Request) HistoryEntry {
-		entry := req.historyEntry(d)
-		entry.gpgResult = res
-		return entry
-	}, nil, nil)
-}
-
-// Returns the configured trusted signers, never nil.
-func (m *Manager) ListTrustedSigners() []TrustedSigner {
-	return append([]TrustedSigner{}, m.trustedSigners...)
-}
-
-// Checks whether a trusted_signers entry lets a git signing request skip the
-// prompt. A request that did not come through the thin client never skips it,
-// since its repo name and changed files may be forged (ADR 0008).
-func (m *Manager) CheckTrustedSigner(info RequestInfo) bool {
-	req, ok := info.GPGSign()
-	if !ok || !req.Sender.PeerTrusted {
-		return false
-	}
-	return slices.ContainsFunc(m.trustedSigners, func(ts TrustedSigner) bool {
-		return ts.matches(req.Sender.ProcessChain, req.Sign.RepoName, req.Sign.Signed())
-	})
-}
-
 // Returns the /proc/PID/exe path of the invoker, or false when it is unknown.
 func (s SenderInfo) invokerExe() (procutil.Path, bool) {
 	if s.Invoker == nil {
@@ -447,14 +407,15 @@ func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 // rule's name, when a deny or ignore rule matches.
 func (m *Manager) Passthrough(info RequestInfo) (RequestID, error) {
 	if rule, ok := m.CheckRules(info); ok {
-		return m.settleByRule(rule, info)
+		entry, err := m.settleByRule(rule, info)
+		return entry.Request.ID, err
 	}
-	return m.settle(info, decisionNoSecret), nil
+	return m.settle(info, decisionNoSecret).Request.ID, nil
 }
 
-// Records the request as the given rule decides it. Returns the request's ID,
+// Records the request as the given rule decides it. Returns its History entry,
 // and errors as RuleMatch.decide does.
-func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) (RequestID, error) {
+func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) (HistoryEntry, error) {
 	d, err := rule.decide()
 	return m.settle(info, d), err
 }
@@ -462,23 +423,23 @@ func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) (RequestID, err
 // Records the request in History as refused unasked, and tells observers that
 // it ended (ADR 0019). Returns the request's ID.
 func (m *Manager) Refuse(info RequestInfo) RequestID {
-	return m.settle(info, decisionNoOperation)
+	return m.settle(info, decisionNoOperation).Request.ID
 }
 
 // Ends the request at once as d decides it, records it in History and tells the
-// observers. Returns the request's ID.
-func (m *Manager) settle(info RequestInfo, d Decision) RequestID {
+// observers. Returns its History entry.
+func (m *Manager) settle(info RequestInfo, d Decision) HistoryEntry {
 	entry := m.settledEntry(info, d)
 	m.finish(entry, nil)
-	return entry.Request.ID
+	return entry
 }
 
 // Ends the request as settle does, but keeps it out of History and from the
 // observers, which bursts and a disabled manager would flood.
-func (m *Manager) settleUnrecorded(info RequestInfo, d Decision) RequestID {
+func (m *Manager) settleUnrecorded(info RequestInfo, d Decision) HistoryEntry {
 	entry := m.settledEntry(info, d)
 	logResolved(entry)
-	return entry.Request.ID
+	return entry
 }
 
 // Returns the History entry of a new request that d ends at once, and logs its

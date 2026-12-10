@@ -150,6 +150,7 @@ func TestSignOutcomeReport(t *testing.T) {
 		{"denied", SignOutcome{unsigned{approval.ResolutionDenied}}, exitRefused},
 		{"cancelled", SignOutcome{unsigned{approval.ResolutionCancelled}}, exitRefused},
 		{"expired", SignOutcome{unsigned{approval.ResolutionExpired}}, exitRefused},
+		{"ignored", SignOutcome{unsigned{approval.ResolutionIgnored}}, exitRefused},
 		{"unknown", SignOutcome{unsigned{"bogus"}}, exitSystemError},
 		{"approved without gpg output", SignOutcome{unsigned{approval.ResolutionApproved}}, exitSystemError},
 		{"gpg not found", SignOutcome{signed{approval.ResolutionApproved, approval.GPGNotRun{Reason: approval.GPGNotFound}}}, 2},

@@ -123,50 +123,6 @@ func TestCreate_GPGSign_Concurrent(t *testing.T) {
 	assert.Equal(t, n, mgr.PendingCount(), "pending requests")
 }
 
-// The record ends approved by the trusted signer, and nothing stays pending.
-func TestRecordSettledGPGSign_Resolution(t *testing.T) {
-	mgr, obs := newObservedManager(ManagerConfig{})
-
-	res := GPGRan{Signature: []byte("sig"), Status: []byte("status")}
-	id := mgr.RecordSettledGPGSign(sampleGPGSignRequest(), res, DecisionTrustedSigner)
-	require.NotEmpty(t, id, "request ID")
-
-	events := obs.Events()
-	ev := findEvent(events, settled(ResolutionApproved))
-	require.NotNil(t, ev, "expected an approved end by the trusted signer, got events: %v", events)
-	assert.Equal(t, id, ev.Request.ID, "event request ID")
-
-	assert.Zero(t, mgr.PendingCount(), "pending requests")
-
-	history := mgr.History()
-	require.Len(t, history, 1)
-	assert.Equal(t, DecisionTrustedSigner, history[0].Decision)
-	assert.Equal(t, res, history[0].GPGOutput())
-}
-
-// ApproveGPGSign leaves gpg's result on the History entry.
-func TestApproveGPGSign_KeepsGPGOutput(t *testing.T) {
-	res := GPGRan{Signature: []byte("sig")}
-	mgr := NewManagerForTest(ManagerConfig{})
-	require.NoError(t, mgr.ApproveGPGSign(mgr.Create(sampleGPGSignRequest()), res, Approval(SurfaceCLI)))
-	history := mgr.History()
-	require.Len(t, history, 1)
-	assert.Equal(t, res, history[0].GPGOutput())
-}
-
-// A request that ends without ApproveGPGSign carries no gpg result.
-func TestHistoryEntryGPGOutput(t *testing.T) {
-	for _, d := range []Decision{Denial(SurfaceCLI), DecisionCancelled} {
-		t.Run(string(d.Resolution()), func(t *testing.T) {
-			mgr := NewManagerForTest(ManagerConfig{})
-			require.NoError(t, mgr.Decide(mgr.Create(sampleGPGSignRequest()), d))
-			history := mgr.History()
-			require.Len(t, history, 1)
-			assert.Nil(t, history[0].GPGOutput())
-		})
-	}
-}
-
 // A result decodes back to itself, a missing gpg keeps its exit status for a
 // thin client that predates GPGNotRun, and a message without exit_code carries
 // no result.
@@ -192,8 +148,7 @@ func TestGPGResultJSON(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// Await returns the History entry of an expired gpg_sign request, and the
-// entry carries no gpg output.
+// Await returns the History entry of an expired gpg_sign request.
 func TestAwait_GPGSignExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
@@ -201,7 +156,6 @@ func TestAwait_GPGSignExpiry(t *testing.T) {
 		got := mgr.Await(t.Context(), sampleGPGSignRequest())
 
 		assert.Equal(t, ResolutionExpired, got.Decision.Resolution())
-		assert.Nil(t, got.GPGOutput())
 		assert.Zero(t, mgr.PendingCount())
 	})
 }

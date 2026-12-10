@@ -49,19 +49,46 @@ func jsonString(t *testing.T, object approval.SignedObject) string {
 	return string(raw)
 }
 
-// The response carries the ID of the new pending request.
-func TestHandleGPGSignRequest_ValidBody(t *testing.T) {
-	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
-	handlers := testHandlers(t, mgr)
+// Posts the given body as postGPGSign does, in the background. The returned
+// channel yields the response once the request ends.
+func postGPGSignAsync(t *testing.T, h *Handlers, body string) <-chan *httptest.ResponseRecorder {
+	out := make(chan *httptest.ResponseRecorder, 1)
+	go func() { out <- postGPGSign(t, h, body) }()
+	return out
+}
 
-	rr := postGPGSign(t, handlers, validGPGSignBody)
+// Posts the given body as postGPGSign does, and returns the request it leaves
+// pending. The request is cancelled when the test ends, which ends the post.
+func postGPGSignPending(t *testing.T, mgr *approval.Manager, h *Handlers, body string) approval.Pending {
+	t.Helper()
+	done := postGPGSignAsync(t, h, body)
+	p := waitPending(t, mgr)
+	t.Cleanup(func() {
+		mgr.Decide(p.ID, approval.DecisionCancelled) //nolint:errcheck // decided meanwhile is fine
+		<-done
+	})
+	return p
+}
 
-	resp := decodeResponse[gpgsign.SignResponse](t, rr, http.StatusOK)
-	assert.NotEmpty(t, resp.RequestID, "request_id")
+// The response waits for the user's decision, and carries the signature of an
+// approved request.
+func TestHandleGPGSignRequest_Outcome(t *testing.T) {
+	for _, tt := range []struct {
+		decision approval.Decision
+		want     gpgsign.SignOutcome
+	}{
+		{approval.Approval(approval.SurfaceCLI), gpgsign.Signed(approval.ResolutionApproved, testSignature)},
+		{approval.Denial(approval.SurfaceCLI), gpgsign.Unsigned(approval.ResolutionDenied)},
+	} {
+		t.Run(string(tt.decision.Resolution()), func(t *testing.T) {
+			mgr := approval.NewManagerForTest(approval.ManagerConfig{})
+			done := postGPGSignAsync(t, testHandlers(t, mgr), validGPGSignBody)
 
-	pending := mgr.Pending()
-	require.Len(t, pending, 1)
-	assert.Equal(t, resp.RequestID, pending[0].ID, "pending request ID")
+			require.NoError(t, mgr.Decide(waitPending(t, mgr).ID, tt.decision))
+
+			assert.Equal(t, tt.want, decodeResponse[gpgsign.SignOutcome](t, <-done, http.StatusOK))
+		})
+	}
 }
 
 func TestHandleGPGSignRequest_MissingGPGSignInfo(t *testing.T) {
@@ -106,11 +133,10 @@ func TestHandleGPGSignRequest_WrongMethod(t *testing.T) {
 }
 
 func TestHandleGPGSignRequest_KeyIDVisibleInPendingList(t *testing.T) {
-	handlers := testHandlers(t, approval.NewManagerForTest(approval.ManagerConfig{}))
+	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
+	handlers := testHandlers(t, mgr)
 
-	rr := postGPGSign(t, handlers, validGPGSignBody)
-
-	requireStatus(t, rr, http.StatusOK)
+	postGPGSignPending(t, mgr, handlers, validGPGSignBody)
 
 	pendingRR := serve(handlers, http.MethodGet, "/api/v1/pending", nil)
 
@@ -144,16 +170,11 @@ func TestHandleGPGSignRequest_DisplayBoundToCommitObject(t *testing.T) {
 		"\n" +
 		"backdoor: exfiltrate secrets\n")
 
-	rr := postGPGSign(t, handlers, `{"gpg_sign_info":{"repo_name":"myrepo","key_id":"ABCD1234",`+
+	pending := postGPGSignPending(t, mgr, handlers, `{"gpg_sign_info":{"repo_name":"myrepo","key_id":"ABCD1234",`+
 		`"kind":"commit","commit_msg":"docs: fix typo","author":"Benign Author <good@example.com>",`+
 		`"committer":"Benign Author <good@example.com>","parent_hash":"2222222222222222222222222222222222222222",`+
 		`"changed_files":["README.md"],"commit_object":`+jsonString(t, commitObject)+`}}`)
-
-	requireStatus(t, rr, http.StatusOK)
-
-	pending := mgr.Pending()
-	require.Len(t, pending, 1)
-	info := requireGPGSign(t, pending[0].Request)
+	info := requireGPGSign(t, pending.Request)
 
 	// The displayed fields must come from the signed bytes, not the client's lie.
 	// The staged files are not in the bytes, so the client's stay.
@@ -181,16 +202,11 @@ func TestHandleGPGSignRequest_DisplayBoundToTagObject(t *testing.T) {
 		"\n" +
 		"release: v9.9.9\n")
 
-	rr := postGPGSign(t, handlers, `{"gpg_sign_info":{"repo_name":"myrepo","key_id":"ABCD1234",`+
+	pending := postGPGSignPending(t, mgr, handlers, `{"gpg_sign_info":{"repo_name":"myrepo","key_id":"ABCD1234",`+
 		`"kind":"commit","commit_msg":"docs: fix typo","author":"Benign Author <good@example.com>",`+
 		`"committer":"Benign Author <good@example.com>","changed_files":["README.md"],`+
 		`"commit_object":`+jsonString(t, tagObject)+`}}`)
-
-	requireStatus(t, rr, http.StatusOK)
-
-	pending := mgr.Pending()
-	require.Len(t, pending, 1)
-	info := requireGPGSign(t, pending[0].Request)
+	info := requireGPGSign(t, pending.Request)
 
 	// A tag has no staged files, so the client's are dropped.
 	assert.Equal(t, approval.SignedTag{
@@ -211,24 +227,51 @@ func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) approval.
 	return f.res
 }
 
+// The result of the fakeGPGRunner that testHandlers sets up.
+var testSignature = approval.GPGRan{Signature: []byte("FAKE_SIG"), Status: []byte("[GNUPG:] SIG_CREATED D")}
+
 // A gpg_sign request whose invoker's exe cannot be resolved stays pending, even
 // under a gpg_sign rule. The podman E2E suite covers a matching exe.
 func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{})
 	handlers := testHandlers(t, mgr)
-	handlers.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{
-		Signature: []byte("FAKE_SIG"),
-		Status:    []byte("[GNUPG:] SIG_CREATED D"),
-	}}
 
 	// A rule for any invoker still needs the invoker's executable.
 	mgr.AddMadeRuleForTest(approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
 		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign")}})
 
-	rr := postGPGSign(t, handlers, validGPGSignBody)
-
-	requireStatus(t, rr, http.StatusOK)
-
 	// The request must be pending (awaiting a decision), not silently signed.
-	assert.Len(t, mgr.Pending(), 1, "unverifiable invoker must not be auto-approved")
+	postGPGSignPending(t, mgr, handlers, validGPGSignBody)
+}
+
+// An approval with a rule keeps its rule only when gpg signs: a failed
+// signature removes it (ADR 0004).
+func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
+	local := approval.LocalSenderForTest("git", "/usr/bin/git")
+	for _, tt := range []struct {
+		name     string
+		res      approval.GPGResult
+		wantRule bool
+	}{
+		{"signed", approval.GPGRan{Signature: []byte("SIG")}, true},
+		{"gpg failed", approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}, false},
+		{"gpg not found", approval.GPGNotRun{Reason: approval.GPGNotFound}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mgr := approval.NewManagerForTest(approval.ManagerConfig{})
+			signer := testHandlers(t, mgr).signer
+			signer.gpg = &fakeGPGRunner{res: tt.res}
+			done := make(chan gpgsign.SignOutcome, 1)
+			go func() {
+				info := approval.CommitSignRequestForTest(local, "repo")
+				req, _ := info.GPGSign()
+				done <- signer.sign(t.Context(), req)
+			}()
+
+			require.NoError(t, mgr.ApproveAndAddRule(waitPending(t, mgr).ID, approval.SurfaceCLI, approval.RuleDurationForTest))
+
+			assert.Equal(t, gpgsign.Signed(approval.ResolutionApproved, tt.res), <-done)
+			assert.Equal(t, tt.wantRule, len(mgr.ListMadeRules()) == 1)
+		})
+	}
 }

@@ -20,27 +20,25 @@ pinentry, which shows the key, not the commit.
   name via `git rev-parse --show-toplevel`, staged files via
   `git diff --cached --name-only`), and submits it to the daemon over the local
   API socket with the master token ([ADR 0006](0006-api-auth-cookie-and-login-token.md)).
-- The daemon shows the request, waits for a decision or a `trusted_signers`
-  match, then **runs gpg itself** (`--status-fd=2 -bsau <key>`) and returns the
+- The daemon shows the request, waits for a decision, then **runs gpg
+  itself** (`--status-fd=2 -bsau <key>`) and returns the
   signature, the status lines and the exit status, which the thin client passes
   back to git.
-- Only a request that comes through the thin client can match `trusted_signers`
-  and skip the prompt. The daemon recognizes the thin client by the executable
-  of the process on the other end of the socket, which must be the dispatcher's
-  own. The repository name and the staged files describe the working tree, not
-  the bytes being signed, so the daemon cannot check them. Only the thin client
-  computes them from the real repository. Any other process that speaks the
-  socket protocol could forge them, even with a trusted signer among its
-  ancestors, so its request always gets a prompt. The prompt shows the author,
-  committer and message that the daemon reads from the bytes it signs, not the
-  ones the client reported.
+- The repository name and the staged files describe the working tree, not the
+  bytes being signed, so the daemon cannot check them, and any process that
+  speaks the socket protocol could forge them. The prompt therefore shows the
+  author, committer and message that the daemon reads from the bytes it signs,
+  not the ones the client reported.
+- No allow-list skips the prompt. (Amended 2026-12-10: a `trusted_signers`
+  list approved signing without a prompt when a listed app was in the
+  requester's chain. It was removed, because anything that runs or replaces
+  that app, or names its own repository like a trusted one, could get the
+  user's key to sign without asking.)
 - Only a commit carries the staged files. They describe the tree of the commit
-  being made, so for a tag or a push certificate they would mislead the prompt
-  and the `trusted_signers` match. A `trusted_signers` entry with a
-  `file_prefix` therefore matches only commits: a tag or a push certificate
-  that its app signs gets a prompt.
+  being made, so for a tag or a push certificate they would mislead the
+  prompt.
 - When git cannot name the repository or list a commit's staged files, the
-  signing fails, so no trusted signer matches facts that git never reported.
+  signing fails, so the prompt never shows facts that git did not report.
 - Only those three kinds are signed. Bytes that are none of them are refused,
   because the prompt could not show what they are.
 - Calls that are not signing (verification, `--list-keys`, …) pass straight

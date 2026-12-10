@@ -121,7 +121,7 @@ func (r Requester) Variant() RequesterVariant {
 }
 
 // Returns the sender that SenderInfo.Requester was given, except for the
-// fields that a requester does not keep: PeerTrusted and the bus claim. A
+// fields that a requester does not keep: the bus claim. A
 // sender with ClientUnknown comes back with ClientLocal.
 func (r Requester) SenderInfo() SenderInfo { return r.Variant().senderInfo() }
 

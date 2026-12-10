@@ -29,9 +29,9 @@ argv are set by the process itself.
   security-relevant rules. **`unit`**, resolved with systemd's `GetUnitByPID`,
   is authoritative for managed services. **`name`** (`comm`, 15 characters) and
   **`args`** are self-reported and advisory only.
-- GPG signing has its own allow-list, `trusted_signers`, keyed on executable
-  path. `exe_path` names the app that starts the commit, such as an editor,
-  which sits above git, so it matches anywhere in the requester's chain.
+- GPG signing has no allow-list of its own. (Amended 2026-12-10: the
+  `trusted_signers` list, keyed on the path of the app that starts the commit,
+  was removed, as [ADR 0008](0008-gpg-signing-through-gpg-program.md) says.)
 
 ## Consequences
 

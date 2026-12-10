@@ -73,7 +73,9 @@ func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.Re
 func testHandlers(t *testing.T, mgr *approval.Manager) *Handlers {
 	t.Helper()
 	auth := newTestAuth(t)
-	return NewHandlers(ServerConfig{Resolver: NewResolver(mgr, proxy.SlowUpstream{}), Auth: auth}, oneClient(testClient, testSocket))
+	signer := NewGPGSigner(mgr, proxy.SlowCallNotifier{})
+	signer.gpg = &fakeGPGRunner{res: testSignature}
+	return NewHandlers(ServerConfig{Manager: mgr, Signer: signer, Auth: auth}, oneClient(testClient, testSocket))
 }
 
 // A get_secret request that a test started and that its manager holds pending.

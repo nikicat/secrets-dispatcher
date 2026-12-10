@@ -32,8 +32,12 @@ already identifies a remote by the tunnel it arrives on.
   reachable from it.
 - **Requests are labelled with the remote,** as client `remote:<name>`.
   Peer credentials there only name the local `ssh` process, so the dispatcher
-  records no process chain. The remote endpoint consults neither
-  `trusted_signers` nor temporary rules. The commit author, committer and
+  records no process chain. The remote endpoint decides as the local one does,
+  but an approval makes no temporary rule from its requests, since a rule needs
+  a local process. (Amended 2026-12-10: the endpoint consulted no rule at all.
+  Config rules now decide its requests too, as
+  [ADR 0020](0020-requests-are-operations-and-rules-decide-them.md) has rules
+  decide every operation.) The commit author, committer and
   message stay bound to the signed bytes, as for local requests. The repository
   and changed files are shown as the remote reports them.
 - **The thin client is unchanged in role.** On the remote host git's

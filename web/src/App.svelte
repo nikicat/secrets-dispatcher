@@ -8,12 +8,10 @@
     ConfigRule,
     MadeRule,
     Rule,
-    TrustedSigner,
     RuleAction,
     RequestID,
     RuleID,
     Timestamp,
-    Path,
   } from "./lib/types";
   import { exchangeToken, getStatus, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
@@ -25,12 +23,7 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
-  import {
-    ruleProcess,
-    ruleParams,
-    secretObjects,
-    typeLabel,
-  } from "./lib/payload";
+  import { ruleProcess, ruleParams, secretObjects } from "./lib/payload";
 
   let authState = $state<AuthState>("checking");
   let requests = $state<PendingRequest[]>([]);
@@ -38,7 +31,6 @@
   let history = $state<HistoryEntry[]>([]);
   let configRules = $state<ConfigRule[]>([]);
   let madeRules = $state<MadeRule[]>([]);
-  let trustedSigners = $state<TrustedSigner[]>([]);
 
   const ruleActionLabels: Record<RuleAction, string> = {
     approve: "Approve",
@@ -123,7 +115,6 @@
         version = snapshot.version;
         configRules = snapshot.config_rules;
         madeRules = snapshot.made_rules;
-        trustedSigners = snapshot.trusted_signers;
         notificationDelayMS = snapshot.notification_delay_ms;
         loading = false;
         error = null;
@@ -310,11 +301,6 @@
     }
   }
 
-  function basename(path: Path): string {
-    const slash = path.lastIndexOf("/");
-    return slash >= 0 ? path.slice(slash + 1) : path;
-  }
-
   // Takes `_tick` only so that the template re-renders the countdown every second.
   function formatRuleExpiry(expiresAt: Timestamp, _tick: number): string {
     const diff = new Date(expiresAt).getTime() - Date.now();
@@ -485,30 +471,6 @@
           </ul>
         {/if}
       </div>
-      {#if trustedSigners.length > 0}
-        <div class="sidebar-rules">
-          <h3>Trusted Signers</h3>
-          <ul class="rules-list">
-            {#each trustedSigners as signer}
-              <li class="rule-entry">
-                <div class="rule-header">
-                  <span class="history-type history-type--gpg_sign"
-                    >{typeLabel("gpg_sign")}</span
-                  >
-                  <span class="rule-permanent">permanent</span>
-                </div>
-                <PropsTable
-                  rows={{
-                    process: basename(signer.exe_path),
-                    repo: signer.repo_path || undefined,
-                    file_prefix: signer.file_prefix || undefined,
-                  }}
-                />
-              </li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
       {#if madeRules.length > 0}
         <div class="sidebar-rules">
           <h3>Temporary Rules</h3>

@@ -38,14 +38,11 @@ func resolvePeerInfo(ctx context.Context, chains sender.ChainReader) approval.Se
 		}
 	}
 
-	peerExe, peerExeKnown := peer.PID.Exe()
 	return approval.SenderInfo{
 		Client:        approval.ClientLocal,
 		ConnectionPID: new(peer.PID),
 		UID:           new(peer.UID),
 		Invoker:       &invoker,
 		ProcessChain:  chain,
-		// A peer that runs our own binary is the gpg-sign thin client (ADR 0008).
-		PeerTrusted: peerExeKnown && chains.IsSelf(peerExe),
 	}
 }

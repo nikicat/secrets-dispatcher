@@ -21,7 +21,7 @@ func connectSessionBus() (*dbus.Conn, error) { return dbus.ConnectSessionBus() }
 func newTestManager(t *testing.T, dir unixsock.Dir, connect Connector) (*Manager, *approval.Manager) {
 	t.Helper()
 	approvalMgr := approval.NewManagerForTest(approval.ManagerConfig{})
-	mgr, err := NewManager(dir, NewFactory(connect, approvalMgr, SlowUpstream{}, sender.ChainReader{}))
+	mgr, err := NewManager(dir, NewFactory(connect, approvalMgr, SlowCallNotifier{}, sender.ChainReader{}))
 	require.NoError(t, err, "NewManager")
 	t.Cleanup(func() { mgr.watcher.Close() })
 	return mgr, approvalMgr

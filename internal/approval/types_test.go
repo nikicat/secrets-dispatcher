@@ -33,45 +33,6 @@ func TestClientFromSocket(t *testing.T) {
 	}
 }
 
-func TestTrustedSignerValidate(t *testing.T) {
-	assert.NoError(t, TrustedSigner{ExePath: "/usr/bin/nvim"}.Validate())
-	assert.EqualError(t, TrustedSigner{RepoName: "dotfiles"}.Validate(), "exe_path is required")
-}
-
-func TestRuleValidate(t *testing.T) {
-	ops := func(names ...string) Globs {
-		gs := make(Globs, len(names))
-		for i, n := range names {
-			gs[i] = MustGlob(n)
-		}
-		return gs
-	}
-	tests := []struct {
-		name    string
-		rule    ConfigRule
-		wantErr string
-	}{
-		{name: "approve every operation", rule: ConfigRule{}.Resolve()},
-		{name: "deny a search", rule: ConfigRule{Action: RuleDeny, Operation: ops("secret.search")}.Resolve()},
-		{name: "ignore a write", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write")}.Resolve()},
-		{name: "ignore every operation", rule: ConfigRule{Action: RuleIgnore}.Resolve(), wantErr: `requires operation "secret.write"`},
-		{name: "ignore a delete", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write", "secret.delete")}.Resolve(), wantErr: `requires operation "secret.write"`},
-		{name: "empty operation glob", rule: ConfigRule{Operation: Globs{{}}}.Resolve(), wantErr: "operation: empty glob"},
-		{name: "empty param glob", rule: ConfigRule{Params: map[ParamName]Globs{"attributes.service": {{}}}}.Resolve(), wantErr: "params: attributes.service: empty glob"},
-		{name: "param without globs", rule: ConfigRule{Params: map[ParamName]Globs{"owner": {}}}.Resolve(), wantErr: "params: owner: empty glob"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.rule.Validate()
-			if tc.wantErr == "" {
-				assert.NoError(t, err)
-			} else {
-				assert.ErrorContains(t, err, tc.wantErr)
-			}
-		})
-	}
-}
-
 // A null or empty param value in config decodes to the zero Glob, which
 // Validate refuses.
 func TestValidateRejectsEmptyParamGlob(t *testing.T) {
@@ -200,4 +161,38 @@ func TestConfigRuleResolve(t *testing.T) {
 	assert.Equal(t, ConfigRule{Action: RuleApprove, Client: MustGlob("local")}, ConfigRule{}.Resolve())
 	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlob("*")}, ConfigRule{Action: RuleDeny}.Resolve())
 	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlob("remote:*")}, ConfigRule{Action: RuleDeny, Client: MustGlob("remote:*")}.Resolve())
+}
+
+func TestRuleValidate(t *testing.T) {
+	ops := func(names ...string) Globs {
+		gs := make(Globs, len(names))
+		for i, n := range names {
+			gs[i] = MustGlob(n)
+		}
+		return gs
+	}
+	tests := []struct {
+		name    string
+		rule    ConfigRule
+		wantErr string
+	}{
+		{name: "approve every operation", rule: ConfigRule{}.Resolve()},
+		{name: "deny a search", rule: ConfigRule{Action: RuleDeny, Operation: ops("secret.search")}.Resolve()},
+		{name: "ignore a write", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write")}.Resolve()},
+		{name: "ignore every operation", rule: ConfigRule{Action: RuleIgnore}.Resolve(), wantErr: `requires operation "secret.write"`},
+		{name: "ignore a delete", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write", "secret.delete")}.Resolve(), wantErr: `requires operation "secret.write"`},
+		{name: "empty operation glob", rule: ConfigRule{Operation: Globs{{}}}.Resolve(), wantErr: "operation: empty glob"},
+		{name: "empty param glob", rule: ConfigRule{Params: map[ParamName]Globs{"attributes.service": {{}}}}.Resolve(), wantErr: "params: attributes.service: empty glob"},
+		{name: "param without globs", rule: ConfigRule{Params: map[ParamName]Globs{"owner": {}}}.Resolve(), wantErr: "params: owner: empty glob"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.rule.Validate()
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, tc.wantErr)
+			}
+		})
+	}
 }

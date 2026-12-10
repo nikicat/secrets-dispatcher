@@ -16,6 +16,11 @@ type UpstreamCallContext interface {
 	prompted() bool
 }
 
+var (
+	_ UpstreamCallContext = requestCall{}
+	_ UpstreamCallContext = senderCall{}
+)
+
 // An upstream call made for an approval request.
 type requestCall struct {
 	info        approval.RequestInfo
@@ -69,7 +74,7 @@ type UpstreamNotifier interface {
 
 // Where to report an upstream call that outlasts Threshold.
 // The zero value reports nothing.
-type SlowUpstream struct {
+type SlowCallNotifier struct {
 	Notifier  UpstreamNotifier
 	Threshold time.Duration
 	// True if the calls of prompted requests are reported too.
@@ -78,15 +83,15 @@ type SlowUpstream struct {
 
 // Reports whether a call made for ctx gets a notification once it outlasts
 // Threshold.
-func (s SlowUpstream) reports(ctx UpstreamCallContext) bool {
+func (s SlowCallNotifier) reports(ctx UpstreamCallContext) bool {
 	return s.Notifier != nil && s.Threshold > 0 && (s.Always || !ctx.prompted())
 }
 
-// Returns fn's result. Shows a notification through slow.Notifier while fn
-// runs past slow.Threshold, unless SlowUpstream.reports rejects ctx. The sender
-// of ctx is resolved only when that notification fires.
-func WithSlowNotify[T any](slow SlowUpstream, ctx UpstreamCallContext, fn func() T) T {
-	if !slow.reports(ctx) {
+// Returns fn's result. Shows a notification while fn runs past Threshold,
+// unless SlowCallNotifier.reports rejects ctx. The sender of ctx is resolved
+// only when that notification fires.
+func (s SlowCallNotifier) Run[T any](ctx UpstreamCallContext, fn func() T) T {
+	if !s.reports(ctx) {
 		return fn()
 	}
 
@@ -95,14 +100,14 @@ func WithSlowNotify[T any](slow SlowUpstream, ctx UpstreamCallContext, fn func()
 		done <- fn()
 	}()
 
-	timer := time.NewTimer(slow.Threshold)
+	timer := time.NewTimer(s.Threshold)
 	defer timer.Stop()
 
 	select {
 	case result := <-done:
 		return result
 	case <-timer.C:
-		dismiss := slow.Notifier.NotifySlowUpstream(ctx.shown())
+		dismiss := s.Notifier.NotifySlowUpstream(ctx.shown())
 		result := <-done
 		dismiss()
 		return result

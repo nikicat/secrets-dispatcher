@@ -34,8 +34,7 @@ func (rs *remoteSigner) handleSign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req := approval.GPGSignRequest{Sign: sign, Sender: approval.SenderInfo{Client: rs.name.Client()}}
-	writeJSON(w, gpgsign.OutcomeOf(rs.handlers.resolver.Manager.Await(r.Context(), req.Info())))
+	writeJSON(w, rs.handlers.signer.sign(r.Context(), approval.GPGSignRequest{Sign: sign, Sender: approval.SenderInfo{Client: rs.name.Client()}}))
 }
 
 // Opens the named remote's HTTP proxy socket (ADR 0014), which serves h.

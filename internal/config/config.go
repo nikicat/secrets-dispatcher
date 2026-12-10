@@ -35,7 +35,8 @@ const (
 
 // Returns the settings in cfg, with every setting that cfg leaves unset filled
 // from the program defaults. Errors with ErrNoRuntimeDir when a default it must
-// fill needs the runtime directory and there is none.
+// fill needs the runtime directory and there is none. Merges each preset that
+// the config names (ADR 0023), and errors as HTTPAPIEntries.resolve does.
 func (cfg *Config) WithDefaults() (*Settings, error) {
 	serve, err := cfg.Serve.withDefaults()
 	if err != nil {
@@ -57,6 +58,10 @@ func (cfg *Config) WithDefaults() (*Settings, error) {
 }
 
 func (s ServeConfig) withDefaults() (ServeSettings, error) {
+	served, err := s.HTTPAPIs.resolve(s.Rules)
+	if err != nil {
+		return ServeSettings{}, err
+	}
 	out := ServeSettings{
 		LogLevel:                s.LogLevel.OrDefault(),
 		LogFormat:               s.LogFormat.OrDefault(),
@@ -70,16 +75,12 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		IgnoreChromeDummySecret: orDefault(s.IgnoreChromeDummySecret, DefaultIgnoreChromeDummySecret),
 		UpstreamSlowThreshold:   orDefault(s.UpstreamSlowThreshold, Duration(DefaultUpstreamSlowThreshold)),
 		UpstreamSlowAlways:      orDefault(s.UpstreamSlowAlways, DefaultUpstreamSlowAlways),
+		Rules:                   approval.ResolveRules(served.rules),
+		Remotes:                 s.Remotes,
+		HTTPAPIs:                served.apis,
 	}
-	served, err := s.HTTPAPIs.resolve(s.Rules)
-	if err != nil {
-		return ServeSettings{}, err
-	}
-	out.Rules = approval.ResolveRules(served.rules)
-	out.ServeLists = ServeLists{Remotes: s.Remotes, HTTPAPIs: served.apis}
 	var rd RuntimeDir
 	if len(s.Downstream) == 0 {
-		var err error
 		if rd, err = runtimeDirFor("serve.downstream"); err != nil {
 			return ServeSettings{}, err
 		}
@@ -263,13 +264,6 @@ type ServeConfig struct {
 	ignoredKeys `yaml:",inline"`
 }
 
-// The serve settings that have no default, with the presets merged in.
-type ServeLists struct {
-	Remotes []RemoteConfig `yaml:"remotes,omitempty"`
-	// The APIs whose requests the HTTP proxy attaches secrets to (ADR 0014).
-	HTTPAPIs httpproxy.APIConfigs `yaml:"http_apis,omitempty"`
-}
-
 // A remote host. The daemon serves it a signing socket (ADR 0011) and, when
 // HTTP APIs are configured, an HTTP proxy socket (ADR 0014).
 type RemoteConfig struct {
@@ -320,7 +314,8 @@ type ServeSettings struct {
 	UpstreamSlowThreshold   Duration              `yaml:"upstream_slow_threshold"`
 	UpstreamSlowAlways      bool                  `yaml:"upstream_slow_always"`
 	Rules                   []approval.ConfigRule `yaml:"rules,omitempty"`
-	ServeLists              `yaml:",inline"`
+	Remotes                 []RemoteConfig        `yaml:"remotes,omitempty"`
+	HTTPAPIs                httpproxy.APIConfigs  `yaml:"http_apis,omitempty"`
 }
 
 // Returns the approval manager's part of the settings.

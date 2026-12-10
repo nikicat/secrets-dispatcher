@@ -60,6 +60,8 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=SCRIPTDIR/lib.sh
 source "$SCRIPT_DIR/lib.sh"
 RECORD=$SCRIPT_DIR/record.sh
+TRIAL_DRIVER=demo-driver.sh
+INSTALL_DRIVER=demo-driver-install.sh
 EXT_UUID=secrets-demo-locator@secrets-dispatcher.nikicat
 DOCK_UUID=ubuntu-dock@ubuntu.com
 KEYRING_PW=opensesame
@@ -78,8 +80,8 @@ qmp() { python3 "$SCRIPT_DIR/qmpinput.py" "$QMP_SOCK" "$SCREEN_W" "$SCREEN_H"; }
 gui_esc() { printf 'key esc\n' | qmp; }
 gui_park() { printf 'park\n' | qmp; }
 
-# drive runs a phase of an in-guest driver script, which places its windows
-# for the screen size passed in.
+# Runs <phase> of the in-guest <driver-script>, which places its windows for
+# the guest screen size.
 drive() { # <driver-script> <phase>
     vmssh "bash ~/$1 $2 $SCREEN_W $SCREEN_H"
 }
@@ -176,8 +178,8 @@ prep_common() {
     vmssh "mkdir -p ~/.local/share/gnome-shell/extensions/$EXT_UUID ~/go/bin"
     "$RUN" scp "$SCRIPT_DIR/locator-extension/metadata.json" "$SCRIPT_DIR/locator-extension/extension.js" \
         ".local/share/gnome-shell/extensions/$EXT_UUID/"
-    "$RUN" scp "$SCRIPT_DIR/demo-stage.sh" "$SCRIPT_DIR/demo-driver.sh" \
-        "$SCRIPT_DIR/demo-driver-install.sh" .
+    "$RUN" scp "$SCRIPT_DIR/demo-stage.sh" "$SCRIPT_DIR/$TRIAL_DRIVER" \
+        "$SCRIPT_DIR/$INSTALL_DRIVER" .
     vmssh "
         gsettings set org.gnome.shell disable-extension-version-validation true
         gsettings set org.gnome.shell enabled-extensions \"['$DOCK_UUID', '$EXT_UUID']\""
@@ -264,14 +266,17 @@ EOF'
         die "locator extension failed to activate"
 }
 
-# abort_recording stops a failed demo's recording, keeps the video as
-# *-failed for the post-mortem, runs the in-guest cleanup and dies.
-abort_recording() { # <video> <cleanup> <message>
+# Stops the recording, keeps <video> as *-failed, ends the guest's tmux
+# sessions, runs <cleanup> in the guest and exits with <message>.
+abort_recording() { # <video> <message> [cleanup]
     "$RECORD" stop || true
     mv "$1" "${1%.*}-failed.${1##*.}" 2>/dev/null || true
-    vmssh "$2" || true
-    die "$3 (partial recording kept for post-mortem)"
+    vmssh "tmux kill-server 2>/dev/null || true
+        ${3:-}" || true
+    die "$2 (partial recording kept for post-mortem)"
 }
+
+SERVICE_UNINSTALL='$HOME/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true'
 
 # --- demos ---
 
@@ -288,13 +293,12 @@ demo_trial() {
     # The driver (in-guest) opens and places its terminals and types the arc; the
     # host (gui_*) drives the unlock dialog and the notification buttons between
     # its phases. See demo-driver.sh for the phase boundaries.
-    if ! { drive demo-driver.sh open \
+    if ! { drive "$TRIAL_DRIVER" open \
         && gui_unlock && gui_click Deny \
-        && drive demo-driver.sh second \
+        && drive "$TRIAL_DRIVER" second \
         && gui_click Approve && verify_secret client \
-        && drive demo-driver.sh restore; }; then
-        abort_recording "$video" 'tmux kill-server 2>/dev/null || true; pkill -x sd-local 2>/dev/null || true' \
-            "demo driver failed"
+        && drive "$TRIAL_DRIVER" restore; }; then
+        abort_recording "$video" "demo driver failed" 'pkill -x sd-local 2>/dev/null || true'
     fi
 
     "$RECORD" stop
@@ -310,10 +314,8 @@ demo_install() {
     sleep 0.5
 
     # Phase 1: the permanent takeover + status, before the relogin.
-    if ! drive demo-driver-install.sh part1; then
-        abort_recording "$video" 'tmux kill-server 2>/dev/null || true
-            ~/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true' \
-            "demo install part1 failed"
+    if ! drive "$INSTALL_DRIVER" part1; then
+        abort_recording "$video" "demo install part1 failed" "$SERVICE_UNINSTALL"
     fi
 
     # The permanence proof: a mouse-driven logout reads on camera as deliberate,
@@ -350,12 +352,10 @@ demo_install() {
     # Phase 2: still in front, a live unlock + approve. The driver types up to the
     # lookup; the host drives the unlock + APPROVE; part2b narrates the payoff.
     # Leaves the service installed — demo_uninstall records the deliberate reversal.
-    if ! { drive demo-driver-install.sh part2 \
+    if ! { drive "$INSTALL_DRIVER" part2 \
         && gui_unlock && gui_click Approve && verify_secret client \
-        && drive demo-driver-install.sh part2b; }; then
-        abort_recording "$video" 'tmux kill-server 2>/dev/null || true
-            ~/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true' \
-            "demo install part2 failed"
+        && drive "$INSTALL_DRIVER" part2b; }; then
+        abort_recording "$video" "demo install part2 failed" "$SERVICE_UNINSTALL"
     fi
 
     "$RECORD" stop
@@ -367,9 +367,7 @@ demo_uninstall() {
     # Off-camera: ensure the service is installed. It already is when this runs
     # right after demo_install; install from the stashed fixed binary when the
     # demo is run standalone.
-    vmssh 'export XDG_RUNTIME_DIR=/run/user/$(id -u)
-        export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
-        owner=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+    vmssh 'owner=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
             org.freedesktop.DBus GetConnectionUnixProcessID s org.freedesktop.secrets 2>/dev/null | sed "s/^u //")
         case "$(readlink /proc/$owner/exe 2>/dev/null)" in
             *secrets-dispatcher*) : ;;
@@ -384,9 +382,9 @@ demo_uninstall() {
     # The driver uninstalls and ends by typing a final lookup; the host soft-
     # unlocks the (possibly locked) keyring, then the secret prints on camera —
     # no approval, because the dispatcher that gated it is gone.
-    if ! { drive demo-driver-install.sh uninstall \
+    if ! { drive "$INSTALL_DRIVER" uninstall \
         && gui_unlock 5 soft; }; then
-        abort_recording "$video" 'tmux kill-server 2>/dev/null || true' "demo uninstall failed"
+        abort_recording "$video" "demo uninstall failed"
     fi
     sleep 5 # let the secret value print on camera after the (soft) unlock
     "$RECORD" stop

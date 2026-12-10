@@ -14,11 +14,10 @@ type Result interface {
 	// Writes what git reads from gpg (ADR 0008): the status lines to stderr
 	// and, on success, the signature to stdout. Returns the exit status for
 	// git.
-	ForGit(stdout, stderr io.Writer) ExitStatus
-	// Returns the result as messages carry it.
-	JSON() ResultJSON
+	forGit(stdout, stderr io.Writer) ExitStatus
+	// Returns the result in a SignOutcome's wire form.
+	json() resultJSON
 	slog.LogValuer
-	isResult()
 }
 
 var (
@@ -36,7 +35,7 @@ type Ran struct {
 
 func (r Ran) Succeeded() bool { return r.ExitCode == 0 }
 
-func (r Ran) ForGit(stdout, stderr io.Writer) ExitStatus {
+func (r Ran) forGit(stdout, stderr io.Writer) ExitStatus {
 	stderr.Write(r.Status) //nolint:errcheck
 	if r.Succeeded() {
 		stdout.Write(r.Signature) //nolint:errcheck
@@ -44,13 +43,11 @@ func (r Ran) ForGit(stdout, stderr io.Writer) ExitStatus {
 	return ExitStatus(r.ExitCode)
 }
 
-func (r Ran) JSON() ResultJSON {
-	return ResultJSON{Signature: r.Signature, Status: r.Status, ExitCode: &r.ExitCode}
+func (r Ran) json() resultJSON {
+	return resultJSON{Signature: r.Signature, Status: r.Status, ExitCode: &r.ExitCode}
 }
 
 func (r Ran) LogValue() slog.Value { return slog.IntValue(r.ExitCode) }
-
-func (Ran) isResult() {}
 
 // Why the daemon could not run gpg.
 type NotRunReason string
@@ -69,26 +66,24 @@ type NotRun struct {
 
 func (NotRun) Succeeded() bool { return false }
 
-func (r NotRun) ForGit(_, stderr io.Writer) ExitStatus {
+func (r NotRun) forGit(_, stderr io.Writer) ExitStatus {
 	fmt.Fprintf(stderr, stderrPrefix+"the daemon could not run gpg: %s\n", r.Reason)
 	return exitSystemError
 }
 
-func (r NotRun) JSON() ResultJSON {
+func (r NotRun) json() resultJSON {
 	// A thin client that predates NotRun reads this as gpg's exit code.
 	code := int(exitSystemError)
-	return ResultJSON{NotRun: r.Reason, ExitCode: &code}
+	return resultJSON{NotRun: r.Reason, ExitCode: &code}
 }
 
 func (r NotRun) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("not_run", string(r.Reason)), slog.Any("error", r.Err))
 }
 
-func (NotRun) isResult() {}
-
-// A Result as messages carry it, flat so that it sits beside a message's
-// other fields. ExitCode is set exactly when the message carries a result.
-type ResultJSON struct {
+// The wire form of a Result, which a SignOutcome's wire form embeds. ExitCode is
+// set exactly when the outcome carries a result.
+type resultJSON struct {
 	Signature []byte       `json:"signature,omitempty"`
 	Status    []byte       `json:"gpg_status,omitempty"`
 	ExitCode  *int         `json:"exit_code,omitempty"`
@@ -96,7 +91,7 @@ type ResultJSON struct {
 }
 
 // Returns the result that j carries, or false when it carries none.
-func (j ResultJSON) Result() (Result, bool) {
+func (j resultJSON) Result() (Result, bool) {
 	switch {
 	case j.ExitCode == nil:
 		return nil, false

@@ -20,15 +20,15 @@ func TestResultJSON(t *testing.T) {
 		{Ran{ExitCode: 2}, `{"exit_code":2}`},
 		{NotRun{Reason: NotFound}, `{"exit_code":2,"not_run":"not_found"}`},
 	} {
-		data, err := json.Marshal(tc.res.JSON())
+		data, err := json.Marshal(tc.res.json())
 		require.NoError(t, err)
 		assert.JSONEq(t, tc.json, string(data))
-		var j ResultJSON
+		var j resultJSON
 		require.NoError(t, json.Unmarshal(data, &j))
 		got, ok := j.Result()
 		require.True(t, ok)
 		assert.Equal(t, tc.res, got)
 	}
-	_, ok := ResultJSON{}.Result()
+	_, ok := resultJSON{}.Result()
 	assert.False(t, ok)
 }

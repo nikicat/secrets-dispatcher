@@ -47,7 +47,7 @@ var (
 // request was signed.
 type signOutcomeJSON struct {
 	Resolution approval.Resolution `json:"result,omitempty"`
-	ResultJSON
+	resultJSON
 }
 
 // Returns the outcome of an approved request that the daemon signed with the
@@ -96,10 +96,10 @@ func (o *SignOutcome) UnmarshalJSON(data []byte) error {
 // stderr otherwise. Returns the process exit status.
 func (o SignOutcome) report() ExitStatus { return o.v.report() }
 
-func (s signed) report() ExitStatus { return s.gpg.ForGit(os.Stdout, os.Stderr) }
+func (s signed) report() ExitStatus { return s.gpg.forGit(os.Stdout, os.Stderr) }
 
 func (s signed) json() signOutcomeJSON {
-	return signOutcomeJSON{approval.ResolutionApproved, s.gpg.JSON()}
+	return signOutcomeJSON{approval.ResolutionApproved, s.gpg.json()}
 }
 
 // What the thin client tells git, after "signing request", for each

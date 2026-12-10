@@ -120,9 +120,8 @@ func (r Requester) Variant() RequesterVariant {
 	return r.variant
 }
 
-// Returns the sender that SenderInfo.Requester was given, except for the
-// fields that a requester does not keep: the bus claim. A
-// sender with ClientUnknown comes back with ClientLocal.
+// Returns the sender that SenderInfo.Requester was given, without its bus
+// claim. A sender with ClientUnknown comes back with ClientLocal.
 func (r Requester) SenderInfo() SenderInfo { return r.Variant().senderInfo() }
 
 // Returns what the requester's bus reported about its process.

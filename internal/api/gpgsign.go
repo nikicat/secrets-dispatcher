@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"errors"
-	"log/slog"
 	"net/http"
 	"os/exec"
 
@@ -49,9 +48,9 @@ func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObje
 	return res
 }
 
-// Signs the request at once when its signer is trusted or a rule that an
-// approval made matches it, and otherwise leaves it pending. Responds with its ID. Errors as
-// decodeSignRequest does, and with 500 when gpg cannot run.
+// Signs the request at once when its signer is trusted or a temporary rule
+// matches it, and otherwise leaves it pending. Responds with its ID. Errors as
+// decodeSignRequest does.
 func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) {
 	sign, ok := decodeSignRequest(w, r)
 	if !ok {
@@ -60,11 +59,11 @@ func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) 
 	req := approval.GPGSignRequest{Sign: sign, Sender: resolvePeerInfo(r.Context(), h.chains)}
 
 	if h.resolver.Manager.CheckTrustedSigner(req.Info()) {
-		h.signAndRecordAutoApproved(w, req, approval.DecisionTrustedSigner)
+		h.signAndRecordSettled(w, req, approval.DecisionTrustedSigner)
 		return
 	}
 	if rule, ok := h.resolver.Manager.CheckApprovalRules(req.Info()); ok {
-		h.signAndRecordAutoApproved(w, req, rule.Decision())
+		h.signAndRecordSettled(w, req, rule.Decision())
 		return
 	}
 
@@ -85,13 +84,11 @@ func decodeSignRequest(w http.ResponseWriter, r *http.Request) (*approval.GPGSig
 	return body.GPGSignInfo, true
 }
 
-// Signs the given request without a prompt, records it as d settled it with
-// what gpg produced, failure included, and responds with its ID.
-func (h *Handlers) signAndRecordAutoApproved(w http.ResponseWriter, req approval.GPGSignRequest, d approval.Decision) {
+// Signs the given request without a prompt, and records it as settled by d
+// with gpg's result, failure included. Responds with its ID.
+func (h *Handlers) signAndRecordSettled(w http.ResponseWriter, req approval.GPGSignRequest, d approval.Decision) {
 	res := h.resolver.signGPG(req.Sign, proxy.RequestCall(req.Info()))
 	id := h.resolver.Manager.RecordSettledGPGSign(req.Info(), res, d)
-	if !res.Succeeded() {
-		slog.Error("auto-approved gpg failed", "request_id", id, "gpg", res, req.LogAttrs())
-	}
+	logGPGFailure(id, req, res)
 	writeJSON(w, gpgsign.SignResponse{RequestID: id})
 }

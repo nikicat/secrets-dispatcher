@@ -193,10 +193,10 @@ func goldenValues() []goldenValue {
 		},
 	}}
 	values = append(values, goldenValue{"historyEntryRefused", "WSMessage", WSMessage{historyEntryMsg{
-		convertHistoryEntry(approval.HistoryEntry{Request: refused, Decision: approval.DecisionForTest("refused", `{"kind":"settled","name":"no_operation"}`), ResolvedAt: at}),
+		convertHistoryEntry(approval.HistoryEntry{Request: refused, Decision: approval.DecisionNoOperationForTest, ResolvedAt: at}),
 	}}})
 	end := approval.HistoryEntry{Request: first, ResolvedAt: at}
-	for _, d := range []approval.Decision{approval.Approval(approval.SurfaceWeb), approval.DecisionForTest("expired", `{"kind":"ended","name":"expiry"}`), approval.DecisionCancelled} {
+	for _, d := range []approval.Decision{approval.Approval(approval.SurfaceWeb), approval.DecisionExpiredForTest, approval.DecisionCancelled} {
 		end.Decision = d
 		res := d.Resolution()
 		values = append(values, goldenValue{"request" + strings.ToUpper(string(res[0])) + string(res[1:]), "WSMessage", endedMessages(end)[0]})

@@ -73,11 +73,19 @@ func (m *mockNotifier) lastClosed() NotificationID {
 	return m.closed[len(m.closed)-1]
 }
 
-// An Approver that records its decisions.
+// An Approver that records its decisions and the rules it is asked to add.
 type mockApprover struct {
 	mu      sync.Mutex
 	decided map[approval.RequestID]approval.Decision
+	rules   []ruleCall
 	err     error
+}
+
+// One call that adds a rule. AddRuleFromCancelled leaves by empty.
+type ruleCall struct {
+	id approval.RequestID
+	by approval.Surface
+	d  approval.RuleDuration
 }
 
 // Returns the configured error.
@@ -100,12 +108,22 @@ func (a *mockApprover) Decide(id approval.RequestID, d approval.Decision) error 
 	return nil
 }
 
-func (a *mockApprover) AddRuleFromCancelled(approval.RequestID, time.Duration) error {
-	return a.fail()
+func (a *mockApprover) AddRuleFromCancelled(id approval.RequestID, d approval.RuleDuration) error {
+	return a.addRule(ruleCall{id: id, d: d})
 }
 
-func (a *mockApprover) ApproveAndAddRule(approval.RequestID, approval.Surface, time.Duration) error {
-	return a.fail()
+func (a *mockApprover) ApproveAndAddRule(id approval.RequestID, by approval.Surface, d approval.RuleDuration) error {
+	return a.addRule(ruleCall{id: id, by: by, d: d})
+}
+
+func (a *mockApprover) addRule(c ruleCall) error {
+	if err := a.fail(); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.rules = append(a.rules, c)
+	return nil
 }
 
 // Returns a handler whose notifications fire immediately.
@@ -129,13 +147,13 @@ func newTestHandlerWithDelay(delay time.Duration) (*Handler, *mockNotifier, *moc
 	return h, mock, approver
 }
 
-// Sends one action with the given key on the notification of the given request
+// Sends a click on the given action of the given request's notification
 // through Handler.ListenActions, and returns once it is handled.
-func runAction(h *Handler, requestID approval.RequestID, key actionKey) {
+func runAction(h *Handler, requestID approval.RequestID, a notificationAction) {
 	nID, _ := notificationOf(h, requestID)
 
 	actions := make(chan Action, 1)
-	actions <- Action{NotificationID: nID, ActionKey: key}
+	actions <- Action{NotificationID: nID, ActionKey: a.Key}
 	close(actions)
 	h.ListenActions(context.Background(), actions)
 }
@@ -175,7 +193,7 @@ func refuse(h *Handler, id approval.RequestID) {
 	req := &approval.Request{ID: id, Payload: approval.HTTPRequestPayload{
 		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"), Draft: &approval.HTTPDraft{},
 	}}
-	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionForTest("refused", `{"kind":"settled","name":"no_operation"}`)})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionNoOperationForTest})
 }
 
 func TestHandler_RequestCreated(t *testing.T) {
@@ -200,7 +218,7 @@ func TestHandler_RequestCreated(t *testing.T) {
 }
 
 // Checks that the notification offers "Approve 2m" only for a request that
-// Request.HasApprovingRule accepts.
+// Request.EarnsRule accepts.
 func TestHandler_RequestCreated_Actions(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -243,10 +261,10 @@ func TestHandler_AllResolutionTypes(t *testing.T) {
 	decisions := []approval.Decision{
 		approval.Approval(approval.SurfaceWeb),
 		approval.Denial(approval.SurfaceWeb),
-		approval.DecisionForTest("expired", `{"kind":"ended","name":"expiry"}`),
+		approval.DecisionExpiredForTest,
 		approval.DecisionCancelled,
 		approval.DecisionTrustedSigner,
-		approval.DecisionForTest("ignored", `{"kind":"settled","name":"chrome_dummy"}`),
+		approval.DecisionChromeDummyForTest,
 	}
 
 	for _, decision := range decisions {
@@ -525,7 +543,7 @@ func TestHandler_ListenActions_Approve(t *testing.T) {
 	h, _, approver := newTestHandler()
 
 	h.RequestCreated(approval.Pending{Request: secretRequest("action-approve-1")})
-	runAction(h, "action-approve-1", actionApprove)
+	runAction(h, "action-approve-1", approveAction)
 
 	assert.Equal(t, map[approval.RequestID]approval.Decision{"action-approve-1": approval.Approval(approval.SurfaceNotification)}, approver.decided)
 }
@@ -534,9 +552,32 @@ func TestHandler_ListenActions_Deny(t *testing.T) {
 	h, _, approver := newTestHandler()
 
 	h.RequestCreated(approval.Pending{Request: secretRequest("action-deny-1")})
-	runAction(h, "action-deny-1", actionDeny)
+	runAction(h, "action-deny-1", denyAction)
 
 	assert.Equal(t, map[approval.RequestID]approval.Decision{"action-deny-1": approval.Denial(approval.SurfaceNotification)}, approver.decided)
+}
+
+func TestHandler_ListenActions_ApproveAndAddRule(t *testing.T) {
+	h, _, approver := newTestHandler()
+
+	req := secretRequest("action-approve-rule-1")
+	req.SenderInfo = approval.LocalSenderForTest("gh", "/usr/bin/gh")
+	h.RequestCreated(approval.Pending{Request: req})
+	runAction(h, req.ID, approveAndAddRuleAction)
+
+	assert.Equal(t, []ruleCall{{id: req.ID, by: approval.SurfaceNotification, d: approval.MustParseRuleDuration(2 * time.Minute)}}, approver.rules)
+}
+
+func TestHandler_ListenActions_AddRule(t *testing.T) {
+	h, _, approver := newTestHandler()
+
+	req := secretRequest("action-add-rule-1")
+	req.SenderInfo = approval.LocalSenderForTest("gh", "/usr/bin/gh")
+	h.RequestCreated(approval.Pending{Request: req})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionCancelled})
+	runAction(h, req.ID, addRuleAction)
+
+	assert.Equal(t, []ruleCall{{id: req.ID, d: approval.MustParseRuleDuration(2 * time.Minute)}}, approver.rules)
 }
 
 func TestHandler_ListenActions_DefaultOpensURL(t *testing.T) {
@@ -546,7 +587,7 @@ func TestHandler_ListenActions_DefaultOpensURL(t *testing.T) {
 	h.openURL = func(u string) error { opened = u; return nil }
 
 	h.RequestCreated(approval.Pending{Request: secretRequest("action-default-1")})
-	runAction(h, "action-default-1", actionDefault)
+	runAction(h, "action-default-1", openAction)
 
 	assert.Equal(t, "http://127.0.0.1:8484/?request=action-default-1", opened)
 	assert.Empty(t, approver.decided, "default action should not decide")
@@ -562,8 +603,8 @@ func TestHandler_RefusedRequestNotifies(t *testing.T) {
 	msg := mock.onlyNotify(t)
 	assert.Equal(t, "Request refused", msg.Summary)
 	assert.Contains(t, msg.Body, "GET https://api.github.com/user")
-	assert.Equal(t, []Button{openButton}, msg.Buttons)
-	runAction(h, "refused-1", actionDefault)
+	assert.Equal(t, []Button{openAction.Button}, msg.Buttons)
+	runAction(h, "refused-1", openAction)
 	assert.Equal(t, "http://127.0.0.1:8484/?request=refused-1", opened)
 }
 
@@ -620,7 +661,7 @@ func TestHandler_ConcurrentRefusalsLeaveOne(t *testing.T) {
 func TestHandler_ListenActions_UnknownNotification(t *testing.T) {
 	h, _, approver := newTestHandler()
 
-	runAction(h, "unknown", actionApprove)
+	runAction(h, "unknown", approveAction)
 
 	assert.Empty(t, approver.decided, "should not decide an unknown notification")
 }
@@ -633,9 +674,22 @@ func TestHandler_ListenActions_ApproverError(t *testing.T) {
 	approver.err = fmt.Errorf("not found")
 
 	h.RequestCreated(approval.Pending{Request: secretRequest("err-1")})
-	runAction(h, "err-1", actionApprove)
+	runAction(h, "err-1", approveAction)
 
-	assert.Contains(t, logs.String(), "request_id=err-1")
+	logs.Record(t, "notification action failed", map[string]any{"request_id": "err-1"})
+}
+
+// Checks that an add-rule click finding no cancelled request logs that, not a resolved request.
+func TestHandler_ListenActions_AddRuleNotFound(t *testing.T) {
+	logs := testutil.CaptureLogs(t, slog.LevelDebug)
+
+	h, _, approver := newTestHandler()
+	approver.err = approval.ErrNotFound
+	h.shown.track("gone-1", 1)
+	runAction(h, "gone-1", addRuleAction)
+
+	logs.Record(t, addRuleAction.notFound, map[string]any{"request_id": "gone-1"})
+	assert.Empty(t, logs.Records(alreadyResolved, nil))
 }
 
 func TestHandler_ReverseMapCleanup(t *testing.T) {
@@ -770,7 +824,7 @@ func TestDBusNotifier_CloseReconnectsOnClosedConn(t *testing.T) {
 	assert.NotErrorIs(t, err, dbus.ErrClosed, "Close should have reconnected")
 }
 
-// Checks that a cancelled request that Request.HasApprovingRule rejects closes
+// Checks that a cancelled request that Request.EarnsRule rejects closes
 // its notification and gets no add-rule follow-up.
 func TestHandler_CancelledRemoteRequest_NoFollowUp(t *testing.T) {
 	h, mock, _ := newTestHandler()

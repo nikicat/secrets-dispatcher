@@ -344,8 +344,8 @@ func (j GPGResultJSON) Result() (GPGResult, bool) {
 	return GPGRan{Signature: j.Signature, Status: j.Status, ExitCode: *j.ExitCode}, true
 }
 
-// Returns what gpg produced for an approved or auto-approved gpg_sign request,
-// and nil for any other request or resolution.
+// Returns what gpg produced for an approved gpg_sign request, and nil for any
+// other request or resolution.
 func (e HistoryEntry) GPGOutput() GPGResult { return e.gpgResult }
 
 func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
@@ -395,8 +395,8 @@ func (r GPGSignRequest) LogAttrs() slog.Attr {
 // Records the gpg_sign request as d settled it without a prompt, and stores the
 // given gpg result on it. Returns the request's ID.
 func (m *Manager) RecordSettledGPGSign(info RequestInfo, res GPGResult, d Decision) RequestID {
-	entry := m.newRequest(info).historyEntry(d)
+	entry := m.settledEntry(info, d)
 	entry.gpgResult = res
-	m.publishEnd(entry)
+	m.recordEnd(entry)
 	return entry.Request.ID
 }

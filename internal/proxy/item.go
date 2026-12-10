@@ -25,10 +25,8 @@ func (itemObjects) parse(path dbus.ObjectPath) (secretPath, bool) {
 // Deletes the item when the request is approved. Errors with AccessDenied when
 // it is denied or expires.
 func (i *ItemHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, dbusErr *dbus.Error) {
-	rec := i.logger.Call("Item.Delete", slog.Any("item", dbustypes.PathOf(msg)))
-	defer func() { rec.End(dbusErr) }()
-	caller, release := i.startApprovalCaller(rec, msg)
-	defer release()
+	caller := i.startApprovalCall(msg, "Item.Delete", slog.Any("item", dbustypes.PathOf(msg)))
+	defer func() { caller.end(dbusErr) }()
 
 	obj, dbusErr := caller.called(itemObjects{}, msg)
 	if dbusErr != nil {
@@ -50,10 +48,8 @@ func (i *ItemHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, dbusErr 
 // approved. Errors with AccessDenied when it is denied or expires, and with
 // NoSession when the given session is unknown.
 func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (_ dbustypes.Secret, dbusErr *dbus.Error) {
-	rec := i.logger.Call("Item.GetSecret", slog.Any("item", dbustypes.PathOf(msg)))
-	defer func() { rec.End(dbusErr) }()
-	caller, release := i.startApprovalCaller(rec, msg)
-	defer release()
+	caller := i.startApprovalCall(msg, "Item.GetSecret", slog.Any("item", dbustypes.PathOf(msg)))
+	defer func() { caller.end(dbusErr) }()
 
 	obj, dbusErr := caller.called(itemObjects{}, msg)
 	if dbusErr != nil {
@@ -80,10 +76,8 @@ func (i *ItemHandler) GetSecret(msg dbus.Message, session dbus.ObjectPath) (_ db
 // (ADR 0005) succeeds and writes nothing. Errors with AccessDenied when the
 // request is denied or expires.
 func (i *ItemHandler) SetSecret(msg dbus.Message, secret dbustypes.Secret) (dbusErr *dbus.Error) {
-	rec := i.logger.Call("Item.SetSecret", slog.Any("item", dbustypes.PathOf(msg)))
-	defer func() { rec.End(dbusErr) }()
-	caller, release := i.startApprovalCaller(rec, msg)
-	defer release()
+	caller := i.startApprovalCall(msg, "Item.SetSecret", slog.Any("item", dbustypes.PathOf(msg)))
+	defer func() { caller.end(dbusErr) }()
 
 	obj, dbusErr := caller.called(itemObjects{}, msg)
 	if dbusErr != nil {

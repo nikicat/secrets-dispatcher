@@ -234,24 +234,24 @@ func (c showCmd) Run(ctx context.Context) error {
 	return c.formatter().FormatEntry(result)
 }
 
-// A command that approves or denies a pending request, as its decision type
+// A command that approves or denies a pending request, as its verdict type
 // says.
-type decideCmd[D cli.Decision] struct {
+type decideCmd[V cli.Verdict] struct {
 	clientFlags
 	requestArg
 }
 
-func (c decideCmd[D]) Run(ctx context.Context) error {
+func (c decideCmd[V]) Run(ctx context.Context) error {
 	client, err := c.client()
 	if err != nil {
 		return err
 	}
-	var d D
-	id, err := client.Resolve(ctx, c.ID, d)
+	var v V
+	id, err := client.Resolve(ctx, c.ID, v)
 	if err != nil {
 		return err
 	}
-	return c.formatter().FormatDecision(d, id)
+	return c.formatter().FormatVerdict(v, id)
 }
 
 type historyCmd struct{ clientFlags }
@@ -539,6 +539,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 	}
 
 	setDefaultLogger(settings.Serve.LogLevel, settings.Serve.LogFormat)
+	cfg.Serve.WarnIgnoredKeys()
 
 	// The function run cancels ctx only after Run returns. Stopping this
 	// AfterFunc first means a return without a signal logs nothing.

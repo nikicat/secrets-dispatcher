@@ -186,7 +186,7 @@ downstream named after one fails to load.
 | `params.<name>` | glob or list of globs on the parameter's values; see the table of operations above |
 | `client` | glob; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus — omitted, `deny` matches every client and other actions only `local` |
 | `process.exe` | glob; kernel-resolved `/proc/PID/exe` of any process in the chain — **preferred** |
-| `process.invoker` | glob; kernel-resolved exe of the process that the dispatcher names as the requester. The temporary rules that "Approve + rule" makes use it |
+| `process.invoker` | glob; kernel-resolved exe of the process that the dispatcher names as the requester. A temporary rule matches on it |
 | `process.name` | glob; `comm`, 15-char, spoofable — advisory |
 | `process.args` | glob; matched per cmdline arg — for interpreter-run scripts |
 | `process.cwd` | glob; working directory of any process in the chain |

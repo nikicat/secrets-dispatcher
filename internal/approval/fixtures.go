@@ -6,7 +6,6 @@ package approval
 
 import (
 	"cmp"
-	"encoding/json"
 	"time"
 
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -35,7 +34,7 @@ func PayloadForTest(t RequestType) Payload {
 }
 
 // Returns a sender on the session bus whose invoker has the given command name
-// and executable. Request.HasApprovingRule accepts it.
+// and executable. Request.EarnsRule accepts it.
 func LocalSenderForTest(comm procutil.ProcessName, exe procutil.Path) SenderInfo {
 	const pid = 4242
 	return SenderInfo{
@@ -48,7 +47,7 @@ func LocalSenderForTest(comm procutil.ProcessName, exe procutil.Path) SenderInfo
 
 // Returns a sender on a remote client's bus, whose invoker has the given
 // command name and which has no process chain (ADR 0003).
-// Request.HasApprovingRule rejects it.
+// Request.EarnsRule rejects it.
 func RemoteSenderForTest(comm procutil.ProcessName) SenderInfo {
 	return SenderInfo{Client: "laptop", Invoker: &procutil.Invoker{Name: comm}}
 }
@@ -77,7 +76,7 @@ func CommitSignRequestForTest(sender SenderInfo, repo RepoName, staged ...RepoPa
 }
 
 // How long the rules that tests add last.
-const RuleDurationForTest = 2 * time.Minute
+var RuleDurationForTest = MustParseRuleDuration(2 * time.Minute)
 
 // Returns a manager made from the given config. Unless the config sets its
 // own, requests wait 5 minutes, so none expires mid-test, and History keeps
@@ -93,14 +92,18 @@ func DeniedByRuleForTest(rule RuleLabel) string {
 	return ruleError(ErrDeniedByRule, rule).Error()
 }
 
-// Returns the decision of res by the decider that the given JSON names. Panics
-// when it names none.
-func DecisionForTest(res Resolution, by string) Decision {
-	var d Decider
-	if err := json.Unmarshal([]byte(by), &d); err != nil {
-		panic(err)
-	}
-	return Decision{res, d.decider}
+// The decisions that the daemon makes without the user or a rule.
+var (
+	DecisionExpiredForTest     = decisionExpired
+	DecisionNoOperationForTest = decisionNoOperation
+	DecisionChromeDummyForTest = decisionChromeDummy
+	DecisionNoSecretForTest    = decisionNoSecret
+)
+
+// Returns the decision that a rule with the given label and action makes.
+func RuleDecisionForTest(label RuleLabel, action RuleAction) Decision {
+	d, _ := RuleMatch{Rule{Action: action}, label}.decide()
+	return d
 }
 
 // Returns the entry with the given gpg result, as ApproveGPGSign leaves it.

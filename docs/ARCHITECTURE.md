@@ -48,8 +48,8 @@ flowchart LR
     class LOG log
 ```
 
-The intent is that after the first-week setup — auto-approve rules for the tools
-you trust — the dispatcher goes quiet, prompting only for the unknown.
+The intent is that after the first-week setup — trust rules for the tools you
+trust — the dispatcher goes quiet, prompting only for the unknown.
 
 Rules match the name of the collection that an item is in. A client may
 name a collection by an alias, such as `/org/freedesktop/secrets/aliases/default`.
@@ -82,9 +82,9 @@ and which identifiers can and can't be spoofed.
 
 ## Audit logging
 
-Every access attempt — approved, denied, or auto-ruled — is written to stderr as
-one line of key=value fields, which systemd-journald keeps when the dispatcher
-runs as the user service. The journal adds its own timestamp:
+Every request is written to stderr as lines of key=value fields, which
+systemd-journald keeps when the dispatcher runs as the user service. The
+journal adds its own timestamp:
 
 ```
 INF request created request_id=73da74fa-… type=get_secret operation=secret.read params="item=/org/freedesktop/secrets/collection/login/12 collection=login label=gh token" summary="gh token" requester="gh[4242] ← fish[4100]"
@@ -93,13 +93,16 @@ INF dbus_call client=local method=GetSecrets result=ok items=[/org/freedesktop/s
 ```
 
 The Manager writes `request created` and `request resolved` for every request
-of every kind, a rule's or an instant one included. `request created` names the
-operation, its parameters, the summary, the requester and each shown field cut
-to 100 characters, never the description. `by` in `request resolved` is
-`notification`, `web`, `cli`, `rule` (with `rule`), `expiry`, `burst`,
-`cancelled`, `shutdown`, `trusted_signer`, `no_secret`, `no_operation` or
-`chrome_dummy`. The transport's `dbus_call` and `http_request` lines list the
-requests that the call made in `request_ids`.
+of every kind, including a request that a rule or the dispatcher settles at
+once. `request created` names the operation, its parameters, the summary, the
+requester and each shown field cut to 100 characters, never the description.
+`by` in `request resolved` names who decided: the surface the user answered on
+(`notification`, `web`, `cli`), `rule` with the rule's label in `rule`, what
+ended a pending request (`expiry`, `cancelled`, `shutdown`), or what settled a
+request at once (`burst`, `disabled`, `trusted_signer`, ...). The deciders of
+[decision.go](../internal/approval/decision.go) list every name. The
+transport's `dbus_call` and `http_request` lines list the approval requests that
+the call made in `request_ids`.
 
 `serve --log-format json` (or `serve.log_format: json`) writes one JSON object
 per line instead.
@@ -176,8 +179,9 @@ Each term builds on the ones above it, which it names in italics
 - **Approval.** The user's _decision_ to approve one _request_. It also makes
   a _rule_ that approves the same _operation_ with the same _parameter_ values
   for the same running _requester_ for a few seconds, since programs repeat a
-  _request_ in bursts. With it, the user may also make a _rule_ that approves
-  them for any run of the same program for a few minutes. Other _rules_ stay in
+  _request_ in bursts. With it, the user may also make a temporary _rule_ that
+  approves them for any run of the same program, for as long as the user
+  chooses ([ADR 0004](adr/0004-per-request-approval.md)). Other _rules_ stay in
   `config.yaml` until the user removes them.
 
 ## Scope

@@ -92,12 +92,12 @@ func TestClient_History(t *testing.T) {
 	assert.Equal(t, approval.ResolutionApproved, result[0].Resolution)
 }
 
-// Fakes the API with these requests pending; it accepts only the decision POSTed
+// Fakes the API with these requests pending; it accepts only the verdict POSTed
 // for the resolved request and fails on any other path.
 type pendingAPI struct {
 	ids      []approval.RequestID
 	resolved approval.RequestID
-	decision Decision
+	verdict  Verdict
 }
 
 func (p pendingAPI) client(t *testing.T) *Client {
@@ -110,7 +110,7 @@ func (p pendingAPI) client(t *testing.T) *Client {
 				requests = append(requests, pendingEntry(RequestRecord{ID: id, Type: approval.RequestTypeGetSecret}, time.Time{}))
 			}
 			json.NewEncoder(w).Encode(pendingListOf(requests...))
-		case p.decision != nil && r.URL.Path == "/api/v1/pending/"+string(p.resolved)+"/"+string(p.decision.action()):
+		case p.verdict != nil && r.URL.Path == "/api/v1/pending/"+string(p.resolved)+"/"+string(p.verdict.action()):
 			assert.Equal(t, http.MethodPost, r.Method)
 		default:
 			assert.Fail(t, "unexpected path", r.URL.Path)
@@ -119,21 +119,21 @@ func (p pendingAPI) client(t *testing.T) *Client {
 }
 
 func TestClient_Approve(t *testing.T) {
-	client := pendingAPI{ids: []approval.RequestID{"abc-123-def"}, resolved: "abc-123-def", decision: Approve{}}.client(t)
+	client := pendingAPI{ids: []approval.RequestID{"abc-123-def"}, resolved: "abc-123-def", verdict: Approve{}}.client(t)
 	id, err := client.Resolve(t.Context(), "abc-123-def", Approve{})
 	require.NoError(t, err)
 	assert.Equal(t, approval.RequestID("abc-123-def"), id)
 }
 
 func TestClient_Deny(t *testing.T) {
-	client := pendingAPI{ids: []approval.RequestID{"xyz-789"}, resolved: "xyz-789", decision: Deny{}}.client(t)
+	client := pendingAPI{ids: []approval.RequestID{"xyz-789"}, resolved: "xyz-789", verdict: Deny{}}.client(t)
 	id, err := client.Resolve(t.Context(), "xyz-789", Deny{})
 	require.NoError(t, err)
 	assert.Equal(t, approval.RequestID("xyz-789"), id)
 }
 
 func TestClient_PartialID_ExactMatch(t *testing.T) {
-	client := pendingAPI{ids: []approval.RequestID{"abc", "abcdef"}, resolved: "abc", decision: Approve{}}.client(t)
+	client := pendingAPI{ids: []approval.RequestID{"abc", "abcdef"}, resolved: "abc", verdict: Approve{}}.client(t)
 	// "abc" should match exactly, not be ambiguous with "abcdef"
 	id, err := client.Resolve(t.Context(), "abc", Approve{})
 	require.NoError(t, err)
@@ -141,7 +141,7 @@ func TestClient_PartialID_ExactMatch(t *testing.T) {
 }
 
 func TestClient_PartialID_PrefixMatch(t *testing.T) {
-	client := pendingAPI{ids: []approval.RequestID{"abc-123-456", "def-789"}, resolved: "abc-123-456", decision: Approve{}}.client(t)
+	client := pendingAPI{ids: []approval.RequestID{"abc-123-456", "def-789"}, resolved: "abc-123-456", verdict: Approve{}}.client(t)
 	id, err := client.Resolve(t.Context(), "abc", Approve{})
 	require.NoError(t, err)
 	assert.Equal(t, approval.RequestID("abc-123-456"), id)

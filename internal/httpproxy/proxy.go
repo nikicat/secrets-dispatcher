@@ -282,25 +282,26 @@ func (p *Proxy) api(hostport string) *API {
 // one upstream through roundTrip. Records the refusal.
 func (h remoteHandler) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
 	upstream, ids, r := h.forward(req)
+	rec := h.logger.HTTP(req, ids)
 	if r != nil {
-		h.logger.HTTPRefused(req, ids, r.status, r.reason)
+		rec.Refused(r.status, r.reason)
 		return req, r.response(req)
 	}
 	ctx.RoundTripper = goproxy.RoundTripperFunc(func(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
-		return h.roundTrip(req, ctx, ids)
+		return roundTrip(req, ctx, rec)
 	})
 	return upstream, nil
 }
 
-// Sends the request, which made the given requests, upstream as goproxy does,
-// and records the response's status or the error.
-func (h remoteHandler) roundTrip(req *http.Request, ctx *goproxy.ProxyCtx, ids []approval.RequestID) (*http.Response, error) {
+// Sends the request upstream as goproxy does, and records the response's status
+// or the error in rec.
+func roundTrip(req *http.Request, ctx *goproxy.ProxyCtx, rec *logging.HTTPRecord) (*http.Response, error) {
 	resp, err := ctx.Proxy.Tr.RoundTrip(req)
 	if err != nil {
-		h.logger.HTTPFailed(req, ids, err)
+		rec.Failed(err)
 		return nil, err
 	}
-	h.logger.HTTPForwarded(req, ids, resp.StatusCode)
+	rec.Forwarded(resp.StatusCode)
 	return resp, nil
 }
 
@@ -308,8 +309,8 @@ func (h remoteHandler) roundTrip(req *http.Request, ctx *goproxy.ProxyCtx, ids [
 // runs (ADR 0019). Returns the HTTP request to send upstream. On a route with
 // auth, that is a copy that carries the upstream secret. A request to a host
 // that no API lists goes on as it came (ADR 0014). Returns the refusal instead
-// when the request may not go upstream. Returns the IDs of the requests that it
-// made either way.
+// when the request may not go upstream. Returns the IDs of the approval requests
+// that it made either way.
 func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.RequestID, *refusal) {
 	host := approval.HTTPURL{URL: *req.URL}.HTTPHost()
 	api := h.byHost[host]
@@ -362,8 +363,8 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	return upstream, ids, nil
 }
 
-// Asks for approval of each payload in turn. Returns the IDs of the requests
-// made, and the refusal of the first one that is not approved, or nil.
+// Asks for approval of each payload in turn. Returns the IDs of the approval
+// requests made, and the refusal of the first one that is not approved, or nil.
 func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) ([]approval.RequestID, *refusal) {
 	var ids []approval.RequestID
 	for _, payload := range payloads {
@@ -382,7 +383,8 @@ func (h remoteHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo 
 }
 
 // Records in History that the HTTP request is refused unasked, with a draft
-// that declares it (ADR 0019). Returns the request's ID.
+// that declares it (ADR 0019). Returns the ID of the approval request that it
+// records.
 func (h remoteHandler) refuse(r httpRequest, api *API, op Operation) approval.RequestID {
 	payload := r.payload()
 	payload.Draft = api.draft(h.client, op)

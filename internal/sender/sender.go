@@ -59,6 +59,15 @@ func (i Info) DisplayName() string {
 	return string(i.SystemdUnit)
 }
 
+// Returns the process chain as name[pid] words, nearest first, or the display
+// name when there is no chain.
+func (i Info) ChainText() string {
+	if len(i.ProcessChain) == 0 {
+		return i.DisplayName()
+	}
+	return procutil.JoinChain(i.ProcessChain, procutil.Process.String)
+}
+
 // Returns the PID to show for the caller: the invoker's, or else the
 // connection's. Reports false when neither is known.
 func (i Info) DisplayPID() (procutil.PID, bool) {

@@ -16,18 +16,14 @@ func escapeMarkup(s string) string {
 	return markupEscaper.Replace(s)
 }
 
-// Returns the process names of chain joined by " ← ", escaped for a
-// notification body (ADR 0007). Each name is followed by its PID in brackets
-// when showPIDs is true.
+// Returns the process chain escaped for a notification body (ADR 0007). Each
+// name is followed by its PID in brackets when showPIDs is true.
 func formatProcessChain(chain []procutil.Process, showPIDs bool) string {
-	names := make([]string, len(chain))
-	for i, p := range chain {
-		names[i] = escapeMarkup(string(p.Name))
-		if showPIDs {
-			names[i] += fmt.Sprintf("[%d]", p.PID)
-		}
+	word := func(p procutil.Process) string { return string(p.Name) }
+	if showPIDs {
+		word = procutil.Process.String
 	}
-	return strings.Join(names, " ← ")
+	return procutil.JoinChain(chain, func(p procutil.Process) string { return escapeMarkup(word(p)) })
 }
 
 // Returns the markup header "<b>name</b>@client[pid]: " for s, with each value

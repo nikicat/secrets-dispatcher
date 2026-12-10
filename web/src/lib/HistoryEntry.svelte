@@ -3,7 +3,6 @@
   import type {
     HistoryEntry as HistoryEntryType,
     MadeRule,
-    RequestID,
     Resolution,
     Timestamp,
   } from "./types";
@@ -13,7 +12,7 @@
   import RuleDurationSelect, {
     ruleDuration,
   } from "./RuleDurationSelect.svelte";
-  import type { RuleDuration } from "./settings";
+  import { createRule, failureMessage } from "./api";
   import { ruleToAdd, isMadeFrom, secretObjects, typeLabel } from "./payload";
   import { requesterText } from "./requester";
 
@@ -26,7 +25,6 @@
     madeRules: MadeRule[];
     formatTime: (dateString: Timestamp) => string;
     toggleTimeFormat: () => void;
-    onAddRule: (requestId: RequestID, duration: RuleDuration) => void;
   }
 
   let {
@@ -37,7 +35,6 @@
     madeRules,
     formatTime,
     toggleTimeFormat,
-    onAddRule,
   }: Props = $props();
 
   // The user toggles it; a change of props does not reset it.
@@ -54,17 +51,6 @@
 
   type Attributes = Record<string, string>;
 
-  // Mirrors approval.Decider.Label.
-  const deciderLabel = $derived.by(() => {
-    switch (entry.by.kind) {
-      case "user":
-        return `via ${entry.by.surface}`;
-      case "rule":
-        return `rule ${entry.by.rule}`;
-      default:
-        return entry.by.name;
-    }
-  });
   const request = $derived(entry.request);
   const firstItem = $derived(secretObjects(request).at(0));
 
@@ -79,6 +65,17 @@
       ? nonEmpty(request.data.attributes)
       : undefined) ?? nonEmpty(firstItem?.attributes)),
   });
+
+  let addRuleError = $state<string | null>(null);
+
+  async function addRule() {
+    addRuleError = null;
+    try {
+      await createRule(request.id, ruleDuration.value);
+    } catch (e) {
+      addRuleError = failureMessage(e, "Failed to add rule");
+    }
+  }
 
   const hasMatchingRule = $derived.by(() => {
     const rule = ruleToAdd(request);
@@ -95,7 +92,7 @@
       <span class="history-resolution {resolutionClasses[entry.resolution]}"
         >{entry.resolution}</span
       >
-      <span class="history-decider">{deciderLabel}</span>
+      <span class="history-decider">{entry.by.label}</span>
       {#if count > 1}
         <span class="history-count">&times;{count}</span>
       {/if}
@@ -119,10 +116,7 @@
     <summary>Details</summary>
     <RequestPayload {request} />
     <PropsTable
-      rows={{
-        rule: entry.by.kind === "rule" ? entry.by.rule : undefined,
-        resolved: new Date(entry.resolved_at).toLocaleString(),
-      }}
+      rows={{ resolved: new Date(entry.resolved_at).toLocaleString() }}
     />
     {#if request.type === "http_request" && request.data.draft}
       <h4>Declare the operation</h4>
@@ -138,10 +132,13 @@
     {/if}
   </details>
   {#if entry.resolution === "cancelled" && ruleToAdd(request)}
+    {#if addRuleError}
+      <div class="action-error">{addRuleError}</div>
+    {/if}
     <div class="add-rule">
       <button
         class="btn-add-rule"
-        onclick={() => onAddRule(request.id, ruleDuration.value)}
+        onclick={addRule}
         title="Approve similar requests for {ruleDuration.value}"
         >{hasMatchingRule ? "Extend rule" : "Add rule"}</button
       >

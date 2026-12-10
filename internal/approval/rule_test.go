@@ -12,19 +12,20 @@ import (
 
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestApprovingRule_RefusesRequestWithoutExe(t *testing.T) {
+func TestEarnedRule_RefusesRequestWithoutExe(t *testing.T) {
 	req := &Request{
 		ID:         "remote-1",
 		Payload:    GetSecretPayload{},
 		SenderInfo: RemoteSenderForTest("gh"),
 	}
 
-	_, err := req.ApprovingRule()
-	assert.ErrorIs(t, err, ErrNoApprovingRule)
+	_, err := req.EarnedRule()
+	assert.ErrorIs(t, err, ErrEarnsNoRule)
 }
 
 func TestApproveAndAddRule_LeavesRequestWithoutExePending(t *testing.T) {
@@ -38,7 +39,7 @@ func TestApproveAndAddRule_LeavesRequestWithoutExePending(t *testing.T) {
 
 		id := waitPendingID(t, mgr)
 
-		require.ErrorIs(t, mgr.ApproveAndAddRule(id, SurfaceCLI, RuleDurationForTest), ErrNoApprovingRule)
+		require.ErrorIs(t, mgr.ApproveAndAddRule(id, SurfaceCLI, RuleDurationForTest), ErrEarnsNoRule)
 		_, ok := mgr.GetPending(id)
 		require.True(t, ok, "request was resolved, want it still pending")
 		assert.Empty(t, mgr.ListMadeRules())
@@ -76,20 +77,19 @@ func TestAddRuleFromCancelled_OnlyCancelledRequestsEarnARule(t *testing.T) {
 	})
 }
 
-// A rule's duration must be above 0 and at most MaxRuleDuration.
-func TestAddRuleFor_DurationBounds(t *testing.T) {
+func TestParseRuleDuration_Bounds(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Minute, MaxRuleDuration + time.Second} {
+		_, err := ParseRuleDuration(d)
+		assert.ErrorIs(t, err, ErrRuleDuration, d)
+	}
 	mgr := NewManagerForTest(ManagerConfig{})
 	req := &Request{Payload: GetSecretPayload{}, SenderInfo: ghSender}
-	for _, ttl := range []time.Duration{0, -time.Minute, MaxRuleDuration + time.Second} {
-		_, err := mgr.AddRuleFor(req, ttl)
-		assert.ErrorIs(t, err, ErrRuleDuration, ttl)
-	}
-	rule, err := mgr.AddRuleFor(req, MaxRuleDuration)
+	rule, err := mgr.AddRuleFor(req, MustParseRuleDuration(MaxRuleDuration))
 	require.NoError(t, err)
 	assert.WithinDuration(t, time.Now().Add(MaxRuleDuration), rule.ExpiresAt, time.Second)
 }
 
-func TestRule_MatchesRetry(t *testing.T) {
+func TestEarnedRule_MatchesRetry(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item := ItemInCollectionForTest("default", "i1")
@@ -113,8 +113,8 @@ func TestRule_MatchesRetry(t *testing.T) {
 }
 
 // A process that sets its comm to a trusted app's name but runs another binary
-// is not auto-approved.
-func TestRule_CommSpoofDoesNotMatch(t *testing.T) {
+// is not approved by a rule.
+func TestEarnedRule_CommSpoofDoesNotMatch(t *testing.T) {
 	tests := []struct {
 		name    string
 		payload Payload
@@ -148,7 +148,7 @@ func TestRule_CommSpoofDoesNotMatch(t *testing.T) {
 	}
 }
 
-func TestRule_DifferentInvokerNoMatch(t *testing.T) {
+func TestEarnedRule_DifferentInvokerNoMatch(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	req := &Request{
@@ -165,7 +165,7 @@ func TestRule_DifferentInvokerNoMatch(t *testing.T) {
 	assert.False(t, ok, "expected no match for different invoker")
 }
 
-func TestRule_Expiry(t *testing.T) {
+func TestEarnedRule_Expiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
@@ -174,7 +174,7 @@ func TestRule_Expiry(t *testing.T) {
 			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
 			SenderInfo: ghSender,
 		}
-		_, err := mgr.AddRuleFor(req, 50*time.Millisecond)
+		_, err := mgr.AddRuleFor(req, MustParseRuleDuration(50*time.Millisecond))
 		require.NoError(t, err)
 
 		time.Sleep(60 * time.Millisecond)
@@ -189,7 +189,7 @@ func TestRule_Expiry(t *testing.T) {
 	})
 }
 
-func TestRule_IntegrationWithRequireApproval(t *testing.T) {
+func TestEarnedRule_IntegrationWithRequireApproval(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item := ItemInCollectionForTest("default", "i1")
@@ -207,10 +207,10 @@ func TestRule_IntegrationWithRequireApproval(t *testing.T) {
 		Payload:    GetSecretPayload{Objects: SecretObjects{retry}},
 		SenderInfo: ghSender,
 	})
-	assert.NoError(t, err, "expected auto-approved")
+	assert.NoError(t, err, "expected approval by the temporary rule")
 }
 
-func TestRule_ListAndRemove(t *testing.T) {
+func TestEarnedRule_ListAndRemove(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	req := &Request{
@@ -227,7 +227,7 @@ func TestRule_ListAndRemove(t *testing.T) {
 	assert.Empty(t, mgr.ListMadeRules(), "rules after removal")
 }
 
-func TestRule_AttributeSubsetMatch(t *testing.T) {
+func TestEarnedRule_AttributeSubsetMatch(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item := ItemInCollectionForTest("default", "i1")
@@ -258,7 +258,7 @@ func TestRule_AttributeSubsetMatch(t *testing.T) {
 	assert.False(t, ok, "expected no match for different attribute value")
 }
 
-func TestRule_AttributeValuesAreLiteral(t *testing.T) {
+func TestEarnedRule_AttributeValuesAreLiteral(t *testing.T) {
 	serviceItem := func(service string) SecretObject {
 		item := ItemInCollectionForTest("default", "i1")
 		item.Attributes = map[string]string{"service": service}
@@ -286,7 +286,7 @@ func TestRule_AttributeValuesAreLiteral(t *testing.T) {
 	assert.True(t, covers("[a", "[a"), "a rule made from a malformed class does not cover itself")
 }
 
-func TestRule_DedupRefreshesExpiry(t *testing.T) {
+func TestEarnedRule_DedupRefreshesExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{})
 
@@ -313,7 +313,29 @@ func TestRule_DedupRefreshesExpiry(t *testing.T) {
 	})
 }
 
-func TestRule_DifferentAttributesNotDeduped(t *testing.T) {
+func TestEarnedRule_DedupNeverShortensExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{})
+		req := &Request{
+			ID:         "req-1",
+			Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i1")}},
+			SenderInfo: ghSender,
+		}
+
+		long, err := mgr.AddRuleFor(req, MustParseRuleDuration(8*time.Hour))
+		require.NoError(t, err)
+		logs := testutil.CaptureLogs(t, slog.LevelInfo)
+		short, err := mgr.AddRuleFor(req, MustParseRuleDuration(time.Minute))
+		require.NoError(t, err)
+		assert.Empty(t, logs.Records("rule refreshed", nil), "a shorter grant reported a refresh")
+
+		assert.Equal(t, long.ID, short.ID, "expected same rule ID")
+		assert.Equal(t, long.ExpiresAt, short.ExpiresAt, "a shorter grant shortened the rule")
+		assert.Equal(t, long.ExpiresAt, mgr.ListMadeRules()[0].ExpiresAt, "a shorter grant shortened the rule")
+	})
+}
+
+func TestEarnedRule_DifferentAttributesNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item1 := ItemInCollectionForTest("default", "i1")
@@ -340,7 +362,7 @@ func TestRule_DifferentAttributesNotDeduped(t *testing.T) {
 
 // Attribute maps of the same size but different keys make different rules,
 // even when the missing key of one would read as the other's empty value.
-func TestRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
+func TestEarnedRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	writeRequest := func(id RequestID, attrs map[string]string) *Request {
@@ -359,7 +381,7 @@ func TestRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 
 // AddRuleFor refreshing a rule and CheckApprovalRules share the rule
 // list without a race. Run with -race.
-func TestRule_RefreshRacesCheck(t *testing.T) {
+func TestEarnedRule_RefreshRacesCheck(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	req := &Request{
 		ID:         "req-1",
@@ -385,7 +407,7 @@ func TestRule_RefreshRacesCheck(t *testing.T) {
 // A rule that an approval made goes on the wire with its ID, its expiry, and
 // the client, invoker, operation and parameters that it matches, and its log
 // record names it by its ID.
-func TestApprovalRule_JSONAndLog(t *testing.T) {
+func TestEarnedRule_JSONAndLog(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	item := ItemInCollectionForTest("login", "i1")
 	item.Attributes = map[string]string{"service": "gh"}
@@ -408,7 +430,7 @@ func TestApprovalRule_JSONAndLog(t *testing.T) {
 }
 
 // A rule made from a search covers later searches for at least its attributes.
-func TestRule_SearchCoversSameAttributes(t *testing.T) {
+func TestEarnedRule_SearchCoversSameAttributes(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	search := func(attrs dbustypes.Attributes) RequestInfo {
 		return RequestInfo{Payload: SearchPayload{Attributes: attrs}, SenderInfo: ghSender}
@@ -425,7 +447,7 @@ func TestRule_SearchCoversSameAttributes(t *testing.T) {
 
 // A rule made from an ssh_sign request covers only the same key for the same
 // host.
-func TestRule_SSHSignCoversKeyAndHost(t *testing.T) {
+func TestEarnedRule_SSHSignCoversKeyAndHost(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	sign := func(fingerprint, host string) RequestInfo {
 		return RequestInfo{Payload: SSHSignPayload{Fingerprint: fingerprint, Destination: host}, SenderInfo: ghSender}
@@ -444,7 +466,7 @@ func TestRule_SSHSignCoversKeyAndHost(t *testing.T) {
 
 // A rule made from an http_request request covers the same operation with
 // the same path parameters.
-func TestRule_HTTPCoversOperationAndParams(t *testing.T) {
+func TestEarnedRule_HTTPCoversOperationAndParams(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	call := func(op OperationName, owner string) RequestInfo {
 		return RequestInfo{Payload: HTTPRequestPayload{Op: op, Parameters: Params{{Name: "owner", Values: []string{owner}}}}, SenderInfo: ghSender}

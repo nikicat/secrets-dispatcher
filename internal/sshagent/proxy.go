@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"log/slog"
 	"sync/atomic"
 
 	"golang.org/x/crypto/ssh"
@@ -26,21 +25,19 @@ type proxyAgent struct {
 	senderInfo approval.SenderInfo
 	// The host the client connects to. Empty when unknown.
 	destination string
-	logger      *slog.Logger
 
 	// The keys of the latest List. A sign request takes its key's comment from
 	// them.
 	keys atomic.Pointer[[]*agent.Key]
 }
 
-func newProxyAgent(ctx context.Context, upstream agent.Agent, approvalMgr *approval.Manager, senderInfo approval.SenderInfo, destination string, logger *slog.Logger) *proxyAgent {
+func newProxyAgent(ctx context.Context, upstream agent.Agent, approvalMgr *approval.Manager, senderInfo approval.SenderInfo, destination string) *proxyAgent {
 	p := &proxyAgent{
 		ctx:         ctx,
 		upstream:    upstream,
 		approval:    approvalMgr,
 		senderInfo:  senderInfo,
 		destination: destination,
-		logger:      logger,
 	}
 	p.keys.Store(&[]*agent.Key{})
 	return p
@@ -64,18 +61,13 @@ func (p *proxyAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.S
 }
 
 func (p *proxyAgent) signWithApproval(key ssh.PublicKey, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
-	fingerprint := ssh.FingerprintSHA256(key)
-	sign := approval.SSHSignPayload{Fingerprint: fingerprint, Comment: p.findKeyComment(key), Destination: p.destination}
-
-	p.logger.Info("sign request received", "key", sign.Summary(), "fingerprint", fingerprint, "invoker", p.senderInfo.InvokerName())
+	sign := approval.SSHSignPayload{Fingerprint: ssh.FingerprintSHA256(key), Comment: p.findKeyComment(key), Destination: p.destination}
 
 	info := approval.RequestInfo{Payload: sign, SenderInfo: p.senderInfo}
 	if _, _, err := p.approval.RequireApproval(p.ctx, info); err != nil {
-		p.logger.Info("sign request denied", "fingerprint", fingerprint, "error", err)
 		return nil, fmt.Errorf("sign request denied: %w", err)
 	}
 
-	p.logger.Info("sign request approved", "fingerprint", fingerprint)
 	if flags != 0 {
 		if ext, ok := p.upstream.(agent.ExtendedAgent); ok {
 			return ext.SignWithFlags(key, data, flags)

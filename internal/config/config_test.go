@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"log/slog"
 	"os"
 	"path"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
 // Writes text to config.yaml in a new temporary directory.
@@ -95,13 +95,12 @@ serve:
 
 // The old auto_approve_duration key loads and is ignored, with a warning.
 func TestLoadIgnoresAutoApproveDuration(t *testing.T) {
-	var logs bytes.Buffer
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	logs := testutil.CaptureLogs(t, slog.LevelWarn)
 
-	_, err := yamlFile(t, "serve:\n  auto_approve_duration: 5m\n").Load()
+	cfg, err := yamlFile(t, "serve:\n  auto_approve_duration: 5m\n").Load()
 	require.NoError(t, err)
-	assert.Contains(t, logs.String(), "serve.auto_approve_duration is ignored")
+	cfg.Serve.WarnIgnoredKeys()
+	logs.Record(t, ignoredAutoApproveDurationMsg, nil)
 }
 
 func TestDurationYAMLRoundTrip(t *testing.T) {

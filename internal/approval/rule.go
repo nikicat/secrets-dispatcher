@@ -161,23 +161,19 @@ func (s SenderInfo) connection() (connection, bool) {
 	return connection{s.Client, s.claim, *s.Sender}, true
 }
 
-// Checks whether a rule made from this request could match a later one. Such
-// a rule names the invoker's executable (ADR 0005), which a tunnelled request
-// and one with an unresolved invoker lack.
-func (r *Request) HasApprovingRule() bool {
-	_, ok := r.SenderInfo.invokerExe()
-	return ok
+// Checks whether the request earns a temporary rule, as EarnedRule decides.
+func (r *Request) EarnsRule() bool {
+	_, err := r.EarnedRule()
+	return err == nil
 }
 
-// Returns the rule that approves the requests whose invoker has the same
-// executable and that perform the same operation with the same parameter
-// values, but any item and label, since a client that retries a write creates
-// the item anew (ADR 0004, ADR 0020). It has no expiry yet. Errors with
-// ErrNoApprovingRule when the request is not HasApprovingRule.
-func (r *Request) ApprovingRule() (Rule, error) {
+// Returns the temporary rule the request earns, for any item and label, since a
+// retried write creates the item anew (ADR 0004, ADR 0020). Errors with
+// ErrEarnsNoRule when the invoker's executable is unknown, as for a tunnelled request (ADR 0005).
+func (r *Request) EarnedRule() (Rule, error) {
 	exe, ok := r.SenderInfo.invokerExe()
 	if !ok {
-		return Rule{}, ErrNoApprovingRule
+		return Rule{}, ErrEarnsNoRule
 	}
 	return Rule{
 		Action:    RuleApprove,
@@ -262,26 +258,56 @@ func (a RuleAction) outcome() (Resolution, error) {
 // The longest a temporary rule may last (ADR 0004).
 const MaxRuleDuration = 24 * time.Hour
 
-// The error of a temporary rule's duration out of bounds.
 var ErrRuleDuration = fmt.Errorf("rule duration must be above 0 and at most %s", MaxRuleDuration)
 
-// Errors with ErrRuleDuration unless ttl is above 0 and at most
-// MaxRuleDuration.
-func CheckRuleDuration(ttl time.Duration) error {
-	if ttl <= 0 || ttl > MaxRuleDuration {
-		return fmt.Errorf("%w: %s", ErrRuleDuration, ttl)
+// How long a temporary rule lasts. ParseRuleDuration and UnmarshalText return
+// only durations within bounds. The zero value is not one.
+type RuleDuration struct{ d time.Duration }
+
+// Errors with ErrRuleDuration when d is out of bounds.
+func ParseRuleDuration(d time.Duration) (RuleDuration, error) {
+	if d <= 0 || d > MaxRuleDuration {
+		return RuleDuration{}, fmt.Errorf("%w: %s", ErrRuleDuration, d)
 	}
-	return nil
+	return RuleDuration{d}, nil
 }
 
-// Adds the rule, which an approval made, to expire after ttl, and returns
-// it. When an equal rule exists, sets that rule's expiry instead.
-func (m *Manager) addMadeRule(rule Rule, ttl time.Duration) MadeRule {
-	expires := time.Now().Add(ttl)
+// Returns the rule duration that d is. Panics when it is out of bounds.
+func MustParseRuleDuration(d time.Duration) RuleDuration {
+	parsed, err := ParseRuleDuration(d)
+	if err != nil {
+		panic(err)
+	}
+	return parsed
+}
+
+func (d RuleDuration) Duration() time.Duration { return d.d }
+
+// Errors with ErrRuleDuration when the Go duration text, such as "10m", is out
+// of bounds.
+func (d *RuleDuration) UnmarshalText(text []byte) error {
+	parsed, err := time.ParseDuration(string(text))
+	if err != nil {
+		return err
+	}
+	*d, err = ParseRuleDuration(parsed)
+	return err
+}
+
+// Adds the temporary rule to expire after d, and returns it. When an equal
+// rule exists, keeps the later of the two expiries, so a second grant never
+// shortens a rule.
+func (m *Manager) addMadeRule(rule Rule, d RuleDuration) MadeRule {
+	expires := time.Now().Add(d.d)
 	msg := "rule added"
 	m.rulesMu.Lock()
 	var made MadeRule
 	if i := slices.IndexFunc(m.madeRules, func(r MadeRule) bool { return reflect.DeepEqual(r.Rule, rule) }); i >= 0 {
+		if !expires.After(m.madeRules[i].ExpiresAt) {
+			made = m.madeRules[i]
+			m.rulesMu.Unlock()
+			return made
+		}
 		m.madeRules[i].ExpiresAt = expires
 		made = m.madeRules[i]
 		msg = "rule refreshed"
@@ -343,17 +369,14 @@ func (m *Manager) burstCovers(info RequestInfo) bool {
 	})
 }
 
-// Adds the temporary rule that the request earns, for ttl, and returns it.
-// Errors as CheckRuleDuration and Request.ApprovingRule do.
-func (m *Manager) AddRuleFor(req *Request, ttl time.Duration) (MadeRule, error) {
-	if err := CheckRuleDuration(ttl); err != nil {
-		return MadeRule{}, err
-	}
-	rule, err := req.ApprovingRule()
+// Adds the temporary rule that the request earns, for d, and returns it.
+// Errors as Request.EarnedRule does.
+func (m *Manager) AddRuleFor(req *Request, d RuleDuration) (MadeRule, error) {
+	rule, err := req.EarnedRule()
 	if err != nil {
 		return MadeRule{}, err
 	}
-	return m.addMadeRule(rule, ttl), nil
+	return m.addMadeRule(rule, d), nil
 }
 
 // Returns the first rule that decides the request: a rule that an approval
@@ -366,10 +389,13 @@ func (m *Manager) CheckRules(info RequestInfo) (RuleMatch, bool) {
 	if i < 0 {
 		return RuleMatch{}, false
 	}
-	return RuleMatch{m.configRules[i].Rule, m.configRules[i].Name}, true
+	return m.configRules[i].match(), true
 }
 
-// Returns the rule as the request that it decides names it.
+// Returns the rule labelled by its name.
+func (r ConfigRule) match() RuleMatch { return RuleMatch{r.Rule, r.Name} }
+
+// Returns the rule labelled by its ID.
 func (r MadeRule) match() RuleMatch { return RuleMatch{r.Rule, RuleLabel(r.ID)} }
 
 // Returns the first active rule that an approval made and that decides the
@@ -407,15 +433,15 @@ func (m *Manager) ListConfigRules() []ConfigRule {
 }
 
 // Adds the temporary rule made from the cancelled request with the given ID,
-// for ttl. A denied or expired request earns none (ADR 0004). Errors with
+// for d. A denied or expired request earns none (ADR 0004). Errors with
 // ErrNotFound when no cancelled request has that ID, and as AddRuleFor does
 // otherwise.
-func (m *Manager) AddRuleFromCancelled(id RequestID, ttl time.Duration) error {
+func (m *Manager) AddRuleFromCancelled(id RequestID, d RuleDuration) error {
 	entry, ok := m.GetHistoryEntry(id)
 	if !ok || entry.Decision.Resolution() != ResolutionCancelled {
 		return ErrNotFound
 	}
-	_, err := m.AddRuleFor(entry.Request, ttl)
+	_, err := m.AddRuleFor(entry.Request, d)
 	return err
 }
 

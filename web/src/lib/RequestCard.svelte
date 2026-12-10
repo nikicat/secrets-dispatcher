@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Choice, PendingRequest, RequestID } from "./types";
   import { ruleToAdd, typeLabel } from "./payload";
-  import { approve, approveAndAddRule, deny, ApiError } from "./api";
+  import { approve, approveAndAddRule, deny, failureMessage } from "./api";
   import ProcessChain from "./ProcessChain.svelte";
   import RequestPayload from "./RequestPayload.svelte";
   import RuleDurationSelect, {
@@ -55,7 +55,7 @@
     try {
       await call(request.id);
     } catch (e) {
-      error = e instanceof ApiError ? e.message : fallback;
+      error = failureMessage(e, fallback);
     } finally {
       loading = null;
     }
@@ -97,7 +97,7 @@
   <div class="card-payload"><RequestPayload {request} /></div>
 
   {#if error}
-    <div class="error">{error}</div>
+    <div class="action-error">{error}</div>
   {/if}
 
   <div class="actions">
@@ -249,16 +249,6 @@
     font-size: 12px;
     color: var(--color-warning);
     white-space: nowrap;
-  }
-
-  .error {
-    background-color: rgba(239, 68, 68, 0.1);
-    border: 1px solid var(--color-danger);
-    border-radius: var(--radius-sm);
-    padding: 8px 12px;
-    margin-bottom: 12px;
-    font-size: 13px;
-    color: var(--color-danger);
   }
 
   .actions {

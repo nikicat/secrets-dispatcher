@@ -40,10 +40,8 @@ func (t collectionTree) object(msg dbus.Message, _ dbustypes.Interface) (dbus.Ob
 // Deletes the collection when the request is approved. Errors with AccessDenied
 // when it is denied or expires.
 func (c *CollectionHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, dbusErr *dbus.Error) {
-	rec := c.logger.Call("Collection.Delete", slog.Any("collection", dbustypes.PathOf(msg)))
-	defer func() { rec.End(dbusErr) }()
-	caller, release := c.startApprovalCaller(rec, msg)
-	defer release()
+	caller := c.startApprovalCall(msg, "Collection.Delete", slog.Any("collection", dbustypes.PathOf(msg)))
+	defer func() { caller.end(dbusErr) }()
 
 	obj, dbusErr := caller.called(collectionObjects{}, msg)
 	if dbusErr != nil {
@@ -63,14 +61,14 @@ func (c *CollectionHandler) Delete(msg dbus.Message) (prompt dbus.ObjectPath, db
 
 // Returns the items in the collection whose attributes match the given ones.
 func (c *CollectionHandler) SearchItems(msg dbus.Message, attributes dbustypes.Attributes) (_ []dbus.ObjectPath, dbusErr *dbus.Error) {
-	rec := c.logger.Call("Collection.SearchItems", slog.Any("collection", dbustypes.PathOf(msg)), slog.Any("attributes", attributes))
-	defer func() { rec.End(dbusErr) }()
+	caller := c.startCall(msg, "Collection.SearchItems", slog.Any("collection", dbustypes.PathOf(msg)), slog.Any("attributes", attributes))
+	defer func() { caller.end(dbusErr) }()
 
 	obj, dbusErr := calledIn(collectionObjects{}, msg)
 	if dbusErr != nil {
 		return nil, dbusErr
 	}
-	upstreamCall, dbusErr := c.caller(rec, msg).passthrough(searchRequest(attributes))
+	upstreamCall, dbusErr := caller.passthrough(searchRequest(attributes))
 	if dbusErr != nil {
 		return nil, dbusErr
 	}
@@ -80,7 +78,7 @@ func (c *CollectionHandler) SearchItems(msg dbus.Message, attributes dbustypes.A
 	if err := call.Store(&results); err != nil {
 		return nil, dbustypes.ErrFailed(err)
 	}
-	rec.Add(slog.Int("count", len(results)))
+	caller.rec.Add(slog.Int("count", len(results)))
 	return results, nil
 }
 
@@ -88,10 +86,8 @@ func (c *CollectionHandler) SearchItems(msg dbus.Message, attributes dbustypes.A
 // write (ADR 0005) succeeds with no item and writes nothing. Errors with
 // InvalidArgs on a mistyped property, AccessDenied on a denied or expired request.
 func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]dbus.Variant, secret dbustypes.Secret, replace bool) (item, prompt dbus.ObjectPath, dbusErr *dbus.Error) {
-	rec := c.logger.Call("Collection.CreateItem", slog.Any("collection", dbustypes.PathOf(msg)))
-	defer func() { rec.End(dbusErr) }()
-	caller, release := c.startApprovalCaller(rec, msg)
-	defer release()
+	caller := c.startApprovalCall(msg, "Collection.CreateItem", slog.Any("collection", dbustypes.PathOf(msg)))
+	defer func() { caller.end(dbusErr) }()
 
 	obj, dbusErr := caller.called(collectionObjects{}, msg)
 	if dbusErr != nil {
@@ -117,6 +113,6 @@ func (c *CollectionHandler) CreateItem(msg dbus.Message, properties map[string]d
 
 	// A client that reads back the item it just created is not asked again.
 	c.approval.CacheItemForSender(caller.sender, item)
-	rec.Add(slog.Any("item", item))
+	caller.rec.Add(slog.Any("item", item))
 	return item, prompt, nil
 }

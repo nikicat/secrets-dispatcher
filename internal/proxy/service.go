@@ -40,10 +40,10 @@ func (s *Service) OpenSession(msg dbus.Message, algorithm string, input dbus.Var
 
 // Returns the items whose attributes match the given ones.
 func (s *Service) SearchItems(msg dbus.Message, attributes dbustypes.Attributes) (_, _ []dbus.ObjectPath, dbusErr *dbus.Error) {
-	rec := s.logger.Call("SearchItems", slog.Any("attributes", attributes))
-	defer func() { rec.End(dbusErr) }()
+	caller := s.startCall(msg, "SearchItems", slog.Any("attributes", attributes))
+	defer func() { caller.end(dbusErr) }()
 
-	upstreamCall, dbusErr := s.caller(rec, msg).passthrough(searchRequest(attributes))
+	upstreamCall, dbusErr := caller.passthrough(searchRequest(attributes))
 	if dbusErr != nil {
 		return nil, nil, dbusErr
 	}
@@ -52,7 +52,7 @@ func (s *Service) SearchItems(msg dbus.Message, attributes dbustypes.Attributes)
 	if err := call.Store(&unlocked, &locked); err != nil {
 		return nil, nil, dbustypes.ErrFailed(err)
 	}
-	rec.Add(slog.Int("unlocked_count", len(unlocked)), slog.Int("locked_count", len(locked)))
+	caller.rec.Add(slog.Int("unlocked_count", len(unlocked)), slog.Int("locked_count", len(locked)))
 	return unlocked, locked, nil
 }
 
@@ -60,10 +60,8 @@ func (s *Service) SearchItems(msg dbus.Message, attributes dbustypes.Attributes)
 // request for all of them is approved (ADR 0004). Errors with AccessDenied when
 // it is denied or expires, and with NoSession when the session is unknown.
 func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session dbus.ObjectPath) (_ map[dbus.ObjectPath]dbustypes.Secret, dbusErr *dbus.Error) {
-	rec := s.logger.Call("GetSecrets", slog.Any("items", items))
-	defer func() { rec.End(dbusErr) }()
-	caller, release := s.startApprovalCaller(rec, msg)
-	defer release()
+	caller := s.startApprovalCall(msg, "GetSecrets", slog.Any("items", items))
+	defer func() { caller.end(dbusErr) }()
 
 	infos, dbusErr := caller.objectInfos(items)
 	if dbusErr != nil {
@@ -95,10 +93,9 @@ func (s *Service) GetSecrets(msg dbus.Message, items []dbus.ObjectPath, session 
 
 // Unlocks the given items and collections.
 func (s *Service) Unlock(msg dbus.Message, objects []dbus.ObjectPath) (_ []dbus.ObjectPath, _ dbus.ObjectPath, dbusErr *dbus.Error) {
-	rec := s.logger.Call("Unlock", slog.Any("objects", objects))
-	defer func() { rec.End(dbusErr) }()
+	caller := s.startCall(msg, "Unlock", slog.Any("objects", objects))
+	defer func() { caller.end(dbusErr) }()
 
-	caller := s.caller(rec, msg)
 	infos, dbusErr := caller.objectInfos(objects)
 	if dbusErr != nil {
 		return nil, dbustypes.NoObject, dbusErr
@@ -114,7 +111,7 @@ func (s *Service) Unlock(msg dbus.Message, objects []dbus.ObjectPath) (_ []dbus.
 	if err := call.Store(&unlocked, &prompt); err != nil {
 		return nil, dbustypes.NoObject, dbustypes.ErrFailed(err)
 	}
-	rec.Add(slog.Int("unlocked_count", len(unlocked)))
+	caller.rec.Add(slog.Int("unlocked_count", len(unlocked)))
 	return unlocked, prompt, nil
 }
 

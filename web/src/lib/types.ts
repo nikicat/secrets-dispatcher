@@ -10,11 +10,10 @@ export type Glob = string;
 // The ID of a request (approval.RequestID).
 export type RequestID = string;
 
-// The ID of a rule that an approval made (approval.RuleID).
+// A rule's ID (approval.RuleID).
 export type RuleID = string;
 
-// The name of the rule that decided a request: a config rule's name, or a
-// RuleID (approval.RuleLabel).
+// A rule's label (approval.RuleLabel).
 export type RuleLabel = string;
 
 // The name of the client that a request came through (approval.ClientName).
@@ -45,6 +44,10 @@ export type SystemdUnit = string;
 
 // A time in RFC 3339 form.
 export type Timestamp = string;
+
+// The durations the web UI offers for a temporary rule, as Go duration strings.
+export const ruleDurations = ["2m", "15m", "1h", "8h"] as const;
+export type RuleDuration = (typeof ruleDurations)[number];
 
 // The name of a git repository (approval.RepoName).
 export type RepoName = string;
@@ -293,20 +296,22 @@ export type Resolution =
 // The resolutions that a request_resolved message reports.
 export type ResolvedResult = Extract<Resolution, "approved" | "denied">;
 
-// Who or what decided a request (approval.Decider).
-export type Decider =
+// Who or what decided a request (approval.Decider), and the label that shows it.
+export type Decider = { label: string } & (
   | { kind: "user"; surface: "notification" | "web" | "cli" }
   | { kind: "rule"; rule: RuleLabel }
   | {
       kind: "settled";
       name:
         | "burst"
+        | "disabled"
         | "trusted_signer"
         | "no_secret"
         | "no_operation"
         | "chrome_dummy";
     }
-  | { kind: "ended"; name: "expiry" | "cancelled" | "shutdown" };
+  | { kind: "ended"; name: "expiry" | "cancelled" | "shutdown" }
+);
 
 export interface HistoryEntry {
   request: RequestRecord;
@@ -348,8 +353,7 @@ export interface Rule {
 // A rule from the config file (approval.ConfigRule).
 export type ConfigRule = Rule & { name?: RuleLabel };
 
-// A temporary rule, which an approval made and which expires
-// (approval.MadeRule).
+// A temporary rule (approval.MadeRule).
 export type MadeRule = Rule & { id: RuleID; expires_at: Timestamp };
 
 export type WSMessage =

@@ -37,7 +37,7 @@ wants to handle a kind itself.**
 | `summary`     | One line of plain text, at most 80 characters, that names the request's object, and its action when the type's label does not say it. A frontend shows it beside the type's label. Lists and notifications show it.                                                                       |
 | `description` | At most 5 lines of plain text, at most 100 characters each, with the facts that the summary lacks and that decide whether to approve, deny, or open the details. It may be empty.                                                                                                         |
 | `data`        | The structured data of the request, which holds it in full. Its format depends on `type`.                                                                                                                                                                                                 |
-| `choices`     | The answers the user can give: approve, deny, and approve + rule when the request allows it ([ADR 0004](0004-per-request-approval.md)). The add_rule choice carries the scope that its rule gets.                                                                                         |
+| `choices`     | The answers the user can give: approve, deny, and `add_rule`, an approval that also adds a temporary rule, when the request allows one ([ADR 0004](0004-per-request-approval.md)). The `add_rule` choice carries the rule that it adds.                                                   |
 
 - **Facts that do not change the decision stay in `data`.** (Amended
   2026-12-09: the description described the request in full, so a notification
@@ -59,6 +59,14 @@ wants to handle a kind itself.**
 - **A frontend shows what it does not know.** A requester type or a choice that
   a newer daemon sends keeps its name or its id, so a frontend shows it instead
   of failing.
+- **A history entry names who or what decided it in `by`, apart from its
+  `resolution`.** (Amended 2026-12-09: approval by a rule was the resolution
+  `auto_approved`.) `by` is an object tagged by `kind`: `user` with the
+  `surface` the user answered through, `rule` with the rule's label, `settled`
+  with the `name` of what settled the request at once, and `ended` with the
+  `name` of what ended a pending request without the user. Every `by` also
+  carries a `label`, the text a frontend shows for it, so a frontend shows a
+  decider it does not know.
 - **Custom handling is optional.** A frontend may read `data` for the kinds it
   knows, for example to lay out a commit or to prefill a trust rule.
 

@@ -51,25 +51,10 @@ type Notifier interface {
 // back in ActionInvoked when the user picks the action (ADR 0007).
 type actionKey string
 
-const (
-	// Invoked when the user clicks the notification body, per the freedesktop
-	// notification spec.
-	actionDefault           actionKey = "default"
-	actionApprove           actionKey = "approve"
-	actionApproveAndAddRule actionKey = "approve_and_add_rule"
-	actionDeny              actionKey = "deny"
-	actionAddRule           actionKey = "add_rule"
-	actionDismiss           actionKey = "dismiss"
-)
-
 type Button struct {
 	Key   actionKey
 	Label string
 }
-
-// The button behind a click on the notification body, which opens the request
-// in the web UI. The default action has no label.
-var openButton = Button{actionDefault, ""}
 
 // An ActionInvoked signal for a notification we sent.
 type Action struct {

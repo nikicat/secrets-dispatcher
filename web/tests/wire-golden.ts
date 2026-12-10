@@ -1513,7 +1513,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -1594,7 +1595,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -1632,7 +1634,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -1711,7 +1714,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -1782,7 +1786,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -1815,7 +1820,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -1894,7 +1900,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -1971,7 +1978,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -2009,7 +2017,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -2089,7 +2098,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     },
     {
@@ -2198,7 +2208,8 @@ export const snapshot: WSMessage = {
       "resolved_at": "2026-11-21T12:00:00Z",
       "by": {
         "kind": "user",
-        "surface": "web"
+        "surface": "web",
+        "label": "via web"
       }
     }
   ],
@@ -2452,7 +2463,8 @@ export const historyEntry: WSMessage = {
     "resolved_at": "2026-11-21T12:00:00Z",
     "by": {
       "kind": "user",
-      "surface": "web"
+      "surface": "web",
+      "label": "via web"
     }
   }
 };
@@ -2541,7 +2553,8 @@ export const historyEntryRefused: WSMessage = {
     "resolved_at": "2026-11-21T12:00:00Z",
     "by": {
       "kind": "settled",
-      "name": "no_operation"
+      "name": "no_operation",
+      "label": "no_operation"
     }
   }
 };

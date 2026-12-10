@@ -15,9 +15,9 @@
     Timestamp,
     Path,
   } from "./lib/types";
-  import { exchangeToken, getStatus, createRule, deleteRule } from "./lib/api";
+  import { exchangeToken, getStatus, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
-  import { settings, type RuleDuration } from "./lib/settings";
+  import { settings } from "./lib/settings";
   import RequestCard from "./lib/RequestCard.svelte";
   import HistoryEntryCard from "./lib/HistoryEntry.svelte";
   import PropsTable from "./lib/PropsTable.svelte";
@@ -67,7 +67,8 @@
     ReturnType<typeof setTimeout>
   >();
 
-  // Tick counter for temporary rule timer display (increments every second)
+  // Re-renders the text that depends on the clock, such as rule countdowns and
+  // relative times, every second.
   let tick = $state(0);
 
   // Where a client connects: its socket, or the session bus.
@@ -300,15 +301,6 @@
       : formatRelativeTime(dateString);
   }
 
-  async function handleAddRule(requestId: RequestID, duration: RuleDuration) {
-    try {
-      await createRule(requestId, duration);
-      // Rule update will arrive via WebSocket
-    } catch {
-      // Ignore errors silently for now
-    }
-  }
-
   async function handleDeleteRule(ruleId: RuleID) {
     try {
       await deleteRule(ruleId);
@@ -356,7 +348,7 @@
     const paths = secretObjects(e.request).map((o) => o.path);
     const items = paths.length ? paths : [e.request.summary];
     return [
-      "auto",
+      "settled",
       e.resolution,
       JSON.stringify(e.by),
       e.request.type,
@@ -440,7 +432,6 @@
     {madeRules}
     {formatTime}
     {toggleTimeFormat}
-    onAddRule={handleAddRule}
   />
 {/snippet}
 
@@ -494,9 +485,9 @@
           </ul>
         {/if}
       </div>
-      {#if madeRules.length > 0 || trustedSigners.length > 0}
+      {#if trustedSigners.length > 0}
         <div class="sidebar-rules">
-          <h3>Temporary Rules</h3>
+          <h3>Trusted Signers</h3>
           <ul class="rules-list">
             {#each trustedSigners as signer}
               <li class="rule-entry">
@@ -515,6 +506,13 @@
                 />
               </li>
             {/each}
+          </ul>
+        </div>
+      {/if}
+      {#if madeRules.length > 0}
+        <div class="sidebar-rules">
+          <h3>Temporary Rules</h3>
+          <ul class="rules-list">
             {#each madeRules as rule (rule.id)}
               <li class="rule-entry">
                 <div class="rule-header">
@@ -1189,7 +1187,7 @@
     margin-top: 16px;
   }
 
-  /* Sidebar temporary rules */
+  /* Sidebar rule lists */
   .sidebar-rules {
     padding: 16px;
     border-top: 1px solid var(--color-border);

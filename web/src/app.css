@@ -127,6 +127,17 @@ button:disabled {
   background-color: var(--color-danger);
 }
 
+/* The message of an action that failed. */
+.action-error {
+  background-color: rgba(239, 68, 68, 0.1);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--color-danger);
+}
+
 .disclosure > summary {
   font-size: 12px;
   color: var(--color-primary);

@@ -155,10 +155,13 @@ func (cfg *Settings) validate() error {
 	return nil
 }
 
+// The warning for a config that sets the old auto_approve_duration key.
+const ignoredAutoApproveDurationMsg = "config key serve.auto_approve_duration is ignored: a temporary rule's duration is chosen when the rule is made"
+
 // Warns about the old keys that the config sets and that nothing reads.
-func (s ServeConfig) warnIgnoredKeys() {
+func (s ServeConfig) WarnIgnoredKeys() {
 	if s.IgnoredAutoApproveDuration != nil {
-		slog.Warn("config key serve.auto_approve_duration is ignored: a temporary rule's duration is chosen when the rule is made")
+		slog.Warn(ignoredAutoApproveDurationMsg)
 	}
 }
 

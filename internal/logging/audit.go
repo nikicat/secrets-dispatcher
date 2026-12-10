@@ -44,12 +44,10 @@ const (
 // starts it when the call comes in, adds what the call returns, and ends it
 // once with the error it replies with.
 type Call struct {
-	l       *Logger
+	auditRecord
 	method  string
 	attrs   []slog.Attr
 	ignored bool
-	// The requests that the call made, oldest first.
-	requests []approval.RequestID
 }
 
 // Starts the record of a call of the given method with the given arguments.
@@ -57,18 +55,8 @@ func (l *Logger) Call(method string, args ...slog.Attr) *Call {
 	return &Call{l: l, method: method, attrs: args}
 }
 
-// Adds the request that the call made.
+// Adds an approval request that the call made.
 func (c *Call) Request(id approval.RequestID) { c.requests = append(c.requests, id) }
-
-// Returns the attribute that lists the given requests, or none. An empty ID,
-// which a disabled manager gives, names no request.
-func requestIDs(ids []approval.RequestID) []slog.Attr {
-	ids = slices.DeleteFunc(slices.Clone(ids), func(id approval.RequestID) bool { return id == "" })
-	if len(ids) == 0 {
-		return nil
-	}
-	return []slog.Attr{slog.Any("request_ids", ids)}
-}
 
 // Adds what the call returned.
 func (c *Call) Add(attrs ...slog.Attr) { c.attrs = append(c.attrs, attrs...) }
@@ -89,47 +77,68 @@ func (c *Call) End(reply *dbus.Error) {
 	case c.ignored:
 		res = resultIgnored
 	}
-	attrs := append([]slog.Attr{
-		slog.String("client", string(c.l.client)),
-		slog.String("method", c.method),
-		slog.String("result", string(res)),
-	}, c.attrs...)
+	attrs := slices.Clip(c.attrs)
 	if reply != nil {
 		attrs = append(attrs, slog.String("error", reply.Error()))
 	}
-	c.l.LogAttrs(context.Background(), slog.LevelInfo, "dbus_call", append(attrs, requestIDs(c.requests)...)...)
+	c.write(context.Background(), "dbus_call", []slog.Attr{slog.String("method", c.method)}, res, attrs...)
 }
 
-// Records an HTTP request that made the given requests and got its upstream
-// response.
-func (l *Logger) HTTPForwarded(req *http.Request, ids []approval.RequestID, status int) {
-	l.httpRequest(req, ids, resultOK, slog.Int("status", status))
+// The audit record of one HTTP request, which the proxy ends once with its
+// outcome.
+type HTTPRecord struct {
+	auditRecord
+	req *http.Request
 }
 
-// Records a refused HTTP request that made the given requests. Its result is
-// denied when the status is 401 or 403, and error otherwise.
-func (l *Logger) HTTPRefused(req *http.Request, ids []approval.RequestID, status int, reason string) {
+// Starts the record of the given HTTP request, which made the given approval
+// requests.
+func (l *Logger) HTTP(req *http.Request, requests []approval.RequestID) *HTTPRecord {
+	return &HTTPRecord{l: l, requests: requests, req: req}
+}
+
+// Writes the record of a request that got its upstream response.
+func (r *HTTPRecord) Forwarded(status int) {
+	r.end(resultOK, slog.Int("status", status))
+}
+
+// Writes the record of a refused request. Its result is denied when the status
+// is 401 or 403, and error otherwise.
+func (r *HTTPRecord) Refused(status int, reason string) {
 	res := resultError
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		res = resultDenied
 	}
-	l.httpRequest(req, ids, res, slog.Int("status", status), slog.String("reason", reason))
+	r.end(res, slog.Int("status", status), slog.String("reason", reason))
 }
 
-// Records an HTTP request that made the given requests and whose upstream
-// round trip failed.
-func (l *Logger) HTTPFailed(req *http.Request, ids []approval.RequestID, err error) {
-	l.httpRequest(req, ids, resultError, slog.Any("error", err))
+// Writes the record of a request whose upstream round trip failed.
+func (r *HTTPRecord) Failed(err error) {
+	r.end(resultError, slog.Any("error", err))
 }
 
-// Writes the audit record of one HTTP request, since every attempt is logged
-// (ADR 0004).
-func (l *Logger) httpRequest(req *http.Request, ids []approval.RequestID, res result, attrs ...slog.Attr) {
-	attrs = append([]slog.Attr{
-		slog.String("client", string(l.client)),
-		slog.String("method", req.Method),
-		slog.String("url", approval.HTTPURL{URL: *req.URL}.Endpoint()),
-		slog.String("result", string(res)),
-	}, attrs...)
-	l.LogAttrs(req.Context(), slog.LevelInfo, "http_request", append(attrs, requestIDs(ids)...)...)
+func (r *HTTPRecord) end(res result, attrs ...slog.Attr) {
+	subject := []slog.Attr{
+		slog.String("method", r.req.Method),
+		slog.String("url", approval.HTTPURL{URL: *r.req.URL}.Endpoint()),
+	}
+	r.write(r.req.Context(), "http_request", subject, res, attrs...)
+}
+
+// What a D-Bus call and an HTTP request record alike.
+type auditRecord struct {
+	l *Logger
+	// The approval requests that the call or HTTP request made, oldest first.
+	requests []approval.RequestID
+}
+
+// Writes one audit record of what the subject attributes name.
+func (a auditRecord) write(ctx context.Context, msg string, subject []slog.Attr, res result, attrs ...slog.Attr) {
+	all := append([]slog.Attr{slog.String("client", string(a.l.client))}, subject...)
+	all = append(all, slog.String("result", string(res)))
+	all = append(all, attrs...)
+	if len(a.requests) > 0 {
+		all = append(all, slog.Any("request_ids", a.requests))
+	}
+	a.l.LogAttrs(ctx, slog.LevelInfo, msg, all...)
 }

@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"log/slog"
-	"regexp"
-	"strings"
 	"testing"
 	"time"
 
@@ -428,17 +426,17 @@ func TestProxyAliasPathOperations(t *testing.T) {
 	})
 }
 
-// Approving a GetSecret does not approve a later Delete of the same item from
-// the approval cache.
-func TestProxyItemDeleteNoAutoApprove(t *testing.T) {
+// The burst rule that approving a GetSecret adds does not cover a later Delete
+// of the same item.
+func TestProxyItemDeleteNotCoveredByBurstRule(t *testing.T) {
 	env := newTestEnv(t)
 
-	// Use approval window so GetSecret gets cached
+	// An approval window makes approving GetSecret add a burst rule
 	ap := env.startApprovalProxy(approval.ManagerConfig{ApprovalWindow: time.Minute})
 
 	itemPath := ap.mock.AddItem("Cached Secret", map[string]string{"app": "test"}, []byte("secret"))
 
-	// First: open session and GetSecret (approve it to populate cache)
+	// First: open session and GetSecret
 	serviceObj := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath)
 	sessionPath := openPlainSession(t, serviceObj)
 
@@ -450,7 +448,7 @@ func TestProxyItemDeleteNoAutoApprove(t *testing.T) {
 	require.NoError(t, ap.mgr.Decide(ap.events.pending(t).ID, approval.Approval(approval.SurfaceCLI)), "approve GetSecret")
 	require.NoError(t, awaitCall(t, gotSecret).Err, "GetSecret")
 
-	// Now try Delete — it should still require approval (not use cache)
+	// Now try Delete — the burst rule does not cover it, so it still requires approval
 	deleted := startCall(func() *dbus.Call {
 		return ap.client.Object(dbustypes.BusName, itemPath).Call(dbustypes.ItemInterface.Member("Delete"), 0)
 	})
@@ -801,7 +799,8 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 }
 
 // SearchItems and Unlock never prompt. A deny rule fails them with
-// AccessDenied. Otherwise they go upstream and are recorded as auto-approved.
+// AccessDenied. Otherwise they go upstream and are recorded as approved
+// without a prompt.
 func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 	const deniedSchema = "org.epiphany.FormPassword"
 
@@ -840,15 +839,15 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 	denied := map[string]string{"xdg:schema": deniedSchema}
 	t.Run("ServiceSearchDenied", func(t *testing.T) {
 		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
-		requireLatest(t, approval.RequestTypeSearch, "denied")
+		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
 	})
 	t.Run("CollectionSearchDenied", func(t *testing.T) {
 		requireDenied(t, coll.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
-		requireLatest(t, approval.RequestTypeSearch, "denied")
+		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
 	})
 	t.Run("UnlockDenied", func(t *testing.T) {
 		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath}), approval.DeniedByRuleForTest("deny-unlock"))
-		requireLatest(t, approval.RequestTypeUnlock, "denied")
+		requireLatest(t, approval.RequestTypeUnlock, approval.ResolutionDenied)
 	})
 	t.Run("SearchAllowed", func(t *testing.T) {
 		call := service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"xdg:schema": "org.gnome.keyring.Note"})
@@ -928,8 +927,8 @@ func TestAliasMovedDuringPrompt(t *testing.T) {
 	assert.Equal(t, dbustypes.CollectionRef{Name: "default"}, ref)
 }
 
-// A call's dbus_call record names the requests that the call made, prompted or
-// not.
+// A call's dbus_call record names the approval requests that the call made,
+// prompted or not.
 func TestDBusCallRecordNamesItsRequests(t *testing.T) {
 	logs := testutil.CaptureLogs(t, slog.LevelInfo)
 	env := newTestEnv(t)
@@ -946,13 +945,10 @@ func TestDBusCallRecordNamesItsRequests(t *testing.T) {
 	search := ap.client.Object(dbustypes.BusName, dbustypes.ServicePath).Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"app": "test"})
 	require.NoError(t, search.Err, "SearchItems")
 
-	records := map[string]string{}
-	for line := range strings.Lines(logs.String()) {
-		if strings.Contains(line, "msg=dbus_call") {
-			records[regexp.MustCompile(`method=(\S+)`).FindStringSubmatch(line)[1]] = line
-		}
+	call := func(method string) map[string]any {
+		return logs.Record(t, "dbus_call", map[string]any{"method": method})
 	}
-	assert.Contains(t, records["Item.GetSecret"], "request_ids=["+string(read.ID)+"]")
-	assert.Contains(t, records["SearchItems"], "request_ids=["+string(ap.mgr.History()[0].Request.ID)+"]")
-	assert.NotContains(t, records["OpenSession"], "request_ids")
+	assert.Equal(t, []any{string(read.ID)}, call("Item.GetSecret")["request_ids"])
+	assert.Equal(t, []any{string(ap.mgr.History()[0].Request.ID)}, call("SearchItems")["request_ids"])
+	assert.NotContains(t, call("OpenSession"), "request_ids")
 }

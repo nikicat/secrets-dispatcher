@@ -15,8 +15,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -137,8 +135,8 @@ func waitPending(t *testing.T, mgr *approval.Manager) (approval.Pending, bool) {
 	return mgr.Pending()[0], true
 }
 
-// Decides the next request that waits for the user as d. Returns at once, so
-// call it before the request is sent.
+// Decides the next request that waits for the user with the given decision.
+// Returns at once, so call it before the request is sent.
 func answerNext(t *testing.T, mgr *approval.Manager, d approval.Decision) {
 	go func() {
 		if p, ok := waitPending(t, mgr); ok {
@@ -278,9 +276,10 @@ func TestGraphQLAsksPerRootField(t *testing.T) {
 // Each request leaves one audit record with its status and result, and the
 // record leaves out the URL's query.
 func TestRequestsAreRecorded(t *testing.T) {
-	log := testutil.CaptureLogs(t, slog.LevelInfo)
+	logs := testutil.CaptureLogs(t, slog.LevelInfo)
 	srv, _ := upstream(t)
-	c := proxied(t, srv, "127.0.0.1", approvingReads())
+	mgr := approvingReads()
+	c := proxied(t, srv, "127.0.0.1", mgr)
 
 	req := newRequest(t, "GET", srv.URL+"/api/search?q=secret")
 	req.Header.Set("Authorization", bearer(string(clientSecret)))
@@ -289,17 +288,16 @@ func TestRequestsAreRecorded(t *testing.T) {
 	status, _ = send(t, c, newRequest(t, "GET", srv.URL+"/other"))
 	require.Equal(t, http.StatusForbidden, status)
 
-	records := slices.DeleteFunc(strings.Split(log.String(), "\n"), func(l string) bool {
-		return !strings.Contains(l, "msg=http_request")
-	})
+	records := logs.Records("http_request", nil)
 	require.Len(t, records, 2)
-	assert.Contains(t, records[0], "method=GET url=https://"+srv.Listener.Addr().String()+"/api/search result=ok status=200")
-	assert.NotContains(t, records[0], "secret")
-	assert.Contains(t, records[1], "result=denied status=403 reason=")
-	// The approved request names the request that it made.
-	id := regexp.MustCompile(`request_ids=\[([0-9a-f-]{36})\]$`).FindStringSubmatch(records[0])
-	require.NotNil(t, id, "record %q names no request", records[0])
-	assert.Contains(t, log.String(), "msg=\"request created\" request_id="+id[1])
+	assert.Equal(t, "https://"+srv.Listener.Addr().String()+"/api/search", records[0]["url"])
+	assert.Equal(t, "ok", records[0]["result"])
+	assert.Equal(t, float64(http.StatusOK), records[0]["status"])
+	// The record names the approval request that the HTTP request made.
+	assert.Equal(t, []any{string(mgr.History()[0].Request.ID)}, records[0]["request_ids"])
+	assert.Equal(t, "denied", records[1]["result"])
+	assert.Equal(t, float64(http.StatusForbidden), records[1]["status"])
+	assert.Contains(t, records[1], "reason")
 }
 
 // A request to an API's host that no route matches is refused.
@@ -683,5 +681,6 @@ func TestFailedUpstreamIsRecorded(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	assert.Contains(t, logs.String(), "method=GET url="+srv.URL+"/api/search result=error error=")
+	rec := logs.Record(t, "http_request", map[string]any{"method": "GET", "url": srv.URL + "/api/search", "result": "error"})
+	assert.Contains(t, rec, "error")
 }

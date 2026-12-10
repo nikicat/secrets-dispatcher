@@ -25,6 +25,7 @@ import type {
   PendingRequest,
   Rule,
   RuleID,
+  RuleLabel,
   Timestamp,
   Requester,
   Resolution,
@@ -129,6 +130,14 @@ export function historyRow(page: Page, id: string): Locator {
   return page
     .locator(".history-entry")
     .filter({ has: page.locator(`.history-request-id[title="${id}"]`) });
+}
+
+/** Returns the value the page stored for the given setting, or null. */
+export function storedSetting(
+  page: Page,
+  setting: { key: string },
+): Promise<string | null> {
+  return page.evaluate((k) => localStorage.getItem(k), setting.key);
 }
 
 /** Resolves once the page shows its connected client. */
@@ -237,20 +246,42 @@ export function expiresIn(ms: number): string {
   return new Date(Date.now() + ms).toISOString();
 }
 
-// The decider of a history entry that historyEntry makes, by its resolution.
+/** Returns the decider that is the given rule. */
+export function ruleDecider(rule: RuleLabel): Decider {
+  return { kind: "rule", rule, label: `rule ${rule}` };
+}
+
+/** Returns the decider that is a user on the given surface. */
+export function userDecider(
+  surface: Extract<Decider, { kind: "user" }>["surface"],
+): Decider {
+  return { kind: "user", surface, label: `via ${surface}` };
+}
+
+// An ended or settled decider without its label, which is its name.
+type NamedDecider =
+  | Omit<Extract<Decider, { kind: "ended" }>, "label">
+  | Omit<Extract<Decider, { kind: "settled" }>, "label">;
+
+/** Returns the given ended or settled decider, labelled by its name. */
+function namedDecider(decider: NamedDecider): Decider {
+  return { ...decider, label: decider.name };
+}
+
+// The usual decider of each resolution.
 const deciderOf: Record<Resolution, Decider> = {
-  approved: { kind: "user", surface: "web" },
-  denied: { kind: "user", surface: "web" },
-  expired: { kind: "ended", name: "expiry" },
-  cancelled: { kind: "ended", name: "cancelled" },
-  ignored: { kind: "settled", name: "chrome_dummy" },
-  refused: { kind: "settled", name: "no_operation" },
+  approved: userDecider("web"),
+  denied: userDecider("web"),
+  expired: namedDecider({ kind: "ended", name: "expiry" }),
+  cancelled: namedDecider({ kind: "ended", name: "cancelled" }),
+  ignored: namedDecider({ kind: "settled", name: "chrome_dummy" }),
+  refused: namedDecider({ kind: "settled", name: "no_operation" }),
 };
 
 /**
- * Returns a history entry that ended now as the resolution says, by the given
- * decider, of a request that has the given fields over
- * pendingRequest's defaults.
+ * Returns a history entry that ended now with the given resolution. Its request
+ * has the given fields over pendingRequest's defaults. The decider defaults to
+ * the usual one for the resolution.
  */
 export function historyEntry(
   resolution: Resolution,

@@ -25,6 +25,14 @@ func getSecretRequest() RequestInfo {
 	return RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{{Path: "/test/item"}}}}
 }
 
+// Returns a read of one item by local gh on bus :1.5.
+func ghRead() RequestInfo {
+	info := getSecretRequest()
+	info.SenderInfo = ghSender
+	info.SenderInfo.Sender = busSender(":1.5").Sender
+	return info
+}
+
 // Returns a sender known only by its unique bus name.
 func busSender(name sender.UniqueName) SenderInfo {
 	return SenderInfo{Sender: &name}
@@ -46,13 +54,13 @@ type approvalCall struct {
 	err      error
 }
 
-// Calls RequireApproval in a new goroutine.
-// Requires approval of info as the proxy does.
+// Requires approval of info as the proxy does, without the request's ID.
 func requireAsProxy(ctx context.Context, mgr *Manager, info RequestInfo) (bool, error) {
 	_, prompted, err := mgr.RequireApproval(ctx, info)
 	return prompted, err
 }
 
+// Calls RequireApproval in a new goroutine.
 func startApproval(ctx context.Context, mgr *Manager, info RequestInfo) *approvalCall {
 	c := &approvalCall{done: make(chan struct{})}
 	go func() {

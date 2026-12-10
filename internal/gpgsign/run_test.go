@@ -171,8 +171,8 @@ func TestReportFailure(t *testing.T) {
 	assert.Equal(t, exitRefused, reportFailure(ctx, err))
 }
 
-// A commit signed outside a work tree fails, rather than reaching a trusted
-// signer with a repository name and staged files that git never reported.
+// A commit signed outside a work tree fails, so the prompt never shows facts
+// that git did not report (ADR 0008).
 func TestCollectSignInfoOutsideWorkTreeFails(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

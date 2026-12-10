@@ -15,8 +15,8 @@ const remoteSocketEnv = "SECRETS_DISPATCHER_REMOTE_SOCKET"
 // The route of a remote sign request.
 const RemoteSignPath = "/remote/v1/gpg-sign"
 
-// The body of a gpg-sign request, posted to RemoteSignPath and to the local
-// API's /api/v1/gpg-sign/request. Both routes take the same body and answer
+// The body of a gpg-sign request, posted to RemoteSignPath and to
+// apiclient.PathGPGSign. Both routes take the same body and answer
 // with a SignOutcome, because the thin client changes only the socket it uses
 // (ADR 0011).
 type SignRequest struct {

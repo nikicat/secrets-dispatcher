@@ -35,9 +35,8 @@ type remoteSocketIdentity struct{}
 func (remoteSocketIdentity) Authorize(http.Header) {}
 
 // Submits the given sign info at the given path of api, and blocks until the
-// request ends. Cancelling ctx drops the connection, which cancels the request
-// on the daemon. Errors when the answer does not decode, as
-// SignOutcome.UnmarshalJSON says.
+// request ends. Cancelling ctx cancels the request on the daemon. Errors when
+// the answer does not decode, as SignOutcome.UnmarshalJSON says.
 func signThrough(ctx context.Context, api apiclient.Client, path string, info *approval.GPGSignInfo) (SignOutcome, error) {
 	return apiclient.PostJSON[SignRequest, SignOutcome](ctx, api, path, SignRequest{GPGSignInfo: info})
 }

@@ -132,7 +132,7 @@ func openPlainSession(t *testing.T, serviceObj dbus.BusObject) dbus.ObjectPath {
 	return sessionPath
 }
 
-// A text/plain secret for a plain session.
+// Returns value as an unencrypted secret, which only a plain session carries.
 func plainSecret(session dbus.ObjectPath, value string) dbustypes.Secret {
 	return dbustypes.Secret{Session: session, Value: []byte(value), ContentType: "text/plain"}
 }

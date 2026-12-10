@@ -56,7 +56,8 @@ OUT=$(realpath "${1:?usage: demo.sh <output-dir> <binary> [demo...]}")
 BIN=$(readlink -f "${2:?usage: demo.sh <output-dir> <binary> [demo...]}")
 shift 2
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-RUN=$SCRIPT_DIR/run.sh
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
 RECORD=$SCRIPT_DIR/record.sh
 EXT_UUID=secrets-demo-locator@secrets-dispatcher.nikicat
 DOCK_UUID=ubuntu-dock@ubuntu.com
@@ -64,8 +65,6 @@ KEYRING_PW=opensesame
 SECRET_VALUE='ghp_super_secret_key_123##@!'
 QMP_SOCK=$("$RUN" qmp-sock)
 read -r SCREEN_W SCREEN_H < <("$RUN" screen-size)
-
-log() { printf '\n=== %s\n' "$*"; }
 
 # qmp runs a host-side input script (read on stdin: glide/move/click/type/key/
 # sleep) against the guest via QMP — the demo's only pointer + keyboard path.
@@ -156,26 +155,6 @@ gui_press() { # <label>
 # approval reaches the backend.
 verify_secret() { # <tmux-session>
     vmssh "for i in \$(seq 12); do tmux capture-pane -t $1 -p 2>/dev/null | grep -q 'ghp_super_secret_key' && exit 0; sleep 0.5; done; exit 1"
-}
-
-vmssh() {
-    "$RUN" ssh "
-        set -euo pipefail
-        export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-        export DBUS_SESSION_BUS_ADDRESS=unix:path=\$XDG_RUNTIME_DIR/bus
-        $*"
-}
-
-reboot_and_wait() {
-    "$RUN" ssh 'sudo reboot' 2>/dev/null || true
-    sleep 15
-    local i
-    for ((i = 0; i < 60; i++)); do
-        "$RUN" ssh true 2>/dev/null && break
-        sleep 3
-    done
-    "$RUN" wait-desktop
-    sleep 5
 }
 
 # --- off-camera staging ---

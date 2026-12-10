@@ -39,7 +39,8 @@
 set -euo pipefail
 
 BIN=$(readlink -f "${1:?usage: scenario.sh <secrets-dispatcher-binary> [leg...]}")
-RUN=$(dirname "$0")/run.sh
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
 KEYRING_PW=tier2-keyring-password
 ITEM_ATTRS="service tier2 user demo"
 # NOTIFPROBE (env, optional): path to the notifprobe binary for
@@ -47,16 +48,6 @@ ITEM_ATTRS="service tier2 user demo"
 NOTIFPROBE=${NOTIFPROBE:+$(readlink -f "$NOTIFPROBE")}
 
 # --- helpers ---
-
-log() { printf '\n=== %s\n' "$*"; }
-
-vmssh() {
-    "$RUN" ssh "
-        set -euo pipefail
-        export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-        export DBUS_SESSION_BUS_ADDRESS=unix:path=\$XDG_RUNTIME_DIR/bus
-        $*"
-}
 
 owner_exe() {
     vmssh '
@@ -102,18 +93,6 @@ expect_item_visible() {
         org.freedesktop.Secret.Service SearchItems 'a{ss}' 2 $ITEM_ATTRS \
         | grep -q '/org/freedesktop/secrets/collection/login/'"
     echo "   pre-takeover item visible via SearchItems"
-}
-
-reboot_and_wait() {
-    vmssh 'sudo reboot' 2>/dev/null || true
-    sleep 15
-    local i
-    for ((i = 0; i < 60; i++)); do
-        "$RUN" ssh true 2>/dev/null && break
-        sleep 3
-    done
-    "$RUN" wait-desktop
-    sleep 5
 }
 
 dump_try_log() { vmssh 'cat /tmp/try.log' >&2; }

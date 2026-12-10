@@ -55,9 +55,9 @@ type SignedPayload interface {
 	describe(d *Description)
 	// Returns the action of signing the object, such as "Sign commit".
 	action() string
-	// Returns the object with the files staged in the working tree, which only
-	// a commit keeps. Errors when a commit's staged files cannot be listed.
-	withStagedFiles(staged StagedFiles) (SignedPayload, error)
+	// Returns the object with the change staged in the working tree, which only
+	// a commit keeps. Errors when a commit's staged change cannot be listed.
+	withStaged(staged Staged) (SignedPayload, error)
 }
 
 type SignedCommit struct {
@@ -66,9 +66,9 @@ type SignedCommit struct {
 	Committer string
 	// The first parent. A merge commit has more.
 	ParentHash ObjectHash
-	// The files staged in the working tree, relative to its top level. The
-	// signed bytes do not hold them (ADR 0008).
-	ChangedFiles []RepoPath
+	// The change staged in the working tree. The signed bytes do not hold it
+	// (ADR 0008).
+	Staged StagedChange
 }
 
 type SignedTag struct {
@@ -116,7 +116,8 @@ func firstLine(text string) string {
 // The wire form keeps its commit names for every kind: commit_msg holds a tag's
 // message or a push's ref updates, and author its tagger or pusher.
 func (c SignedCommit) toWire(w *gpgSignInfoWire) {
-	w.CommitMsg, w.Author, w.Committer, w.ParentHash, w.ChangedFiles = c.Message, c.Author, c.Committer, c.ParentHash, c.ChangedFiles
+	w.CommitMsg, w.Author, w.Committer, w.ParentHash = c.Message, c.Author, c.Committer, c.ParentHash
+	w.ChangedFiles, w.Insertions, w.Deletions = c.Staged.Files, c.Staged.Stat.Insertions, c.Staged.Stat.Deletions
 }
 
 func (t SignedTag) toWire(w *gpgSignInfoWire) {
@@ -127,17 +128,17 @@ func (p SignedPush) toWire(w *gpgSignInfoWire) {
 	w.CommitMsg, w.Author, w.Pushee = p.RefUpdates, p.Pusher, p.Pushee
 }
 
-func (c SignedCommit) withStagedFiles(staged StagedFiles) (SignedPayload, error) {
-	files, err := staged.List()
+func (c SignedCommit) withStaged(staged Staged) (SignedPayload, error) {
+	change, err := staged.Staged()
 	if err != nil {
-		return nil, fmt.Errorf("list the staged files: %w", err)
+		return nil, fmt.Errorf("list the staged change: %w", err)
 	}
-	c.ChangedFiles = files
+	c.Staged = change
 	return c, nil
 }
 
-func (t SignedTag) withStagedFiles(StagedFiles) (SignedPayload, error)  { return t, nil }
-func (p SignedPush) withStagedFiles(StagedFiles) (SignedPayload, error) { return p, nil }
+func (t SignedTag) withStaged(Staged) (SignedPayload, error)  { return t, nil }
+func (p SignedPush) withStaged(Staged) (SignedPayload, error) { return p, nil }
 
 // The name of a repository's top-level directory, as the gpg thin client
 // reports it (ADR 0008).
@@ -146,16 +147,23 @@ type RepoName string
 // A path relative to a repository's top level, as git lists staged files.
 type RepoPath string
 
-// Lists the files staged in the working tree, as SignedCommit.ChangedFiles
-// holds them.
-type StagedFiles interface {
-	List() ([]RepoPath, error)
+// Reads the change staged in the working tree.
+type Staged interface {
+	Staged() (StagedChange, error)
 }
 
-// Staged files that are already listed.
-type ListedFiles []RepoPath
+// The change staged in a working tree, as git diff --cached --numstat lists it.
+type StagedChange struct {
+	// Relative to the working tree's top level.
+	Files []RepoPath
+	Stat  DiffStat
+}
 
-func (f ListedFiles) List() ([]RepoPath, error) { return f, nil }
+// A change that is already read.
+func (c StagedChange) Staged() (StagedChange, error) { return c, nil }
+
+// The lines that a change adds and removes. A binary file counts none.
+type DiffStat struct{ Insertions, Deletions int }
 
 var _ Payload = (*GPGSignInfo)(nil)
 
@@ -174,14 +182,14 @@ func (i *GPGSignInfo) SignedObject() SignedObject { return i.object }
 func (i *GPGSignInfo) Signed() SignedPayload { return i.signed }
 
 // Returns the sign info of the given object, with the display fields read from
-// its bytes. Only a commit gets the given staged files. Errors as
-// SignedObject.Parse does, and when a commit's staged files cannot be listed.
-func NewGPGSignInfo(object SignedObject, repo RepoName, key GPGKeyID, staged StagedFiles) (*GPGSignInfo, error) {
+// its bytes. Only a commit gets the staged change. Errors as SignedObject.Parse
+// does, and when a commit's staged change cannot be listed.
+func NewGPGSignInfo(object SignedObject, repo RepoName, key GPGKeyID, staged Staged) (*GPGSignInfo, error) {
 	signed, err := object.Parse()
 	if err != nil {
 		return nil, err
 	}
-	if signed, err = signed.withStagedFiles(staged); err != nil {
+	if signed, err = signed.withStaged(staged); err != nil {
 		return nil, err
 	}
 	return &GPGSignInfo{RepoName: repo, KeyID: key, object: object, signed: signed}, nil
@@ -197,6 +205,8 @@ type gpgSignInfoWire struct {
 	Committer    string      `json:"committer"`
 	KeyID        GPGKeyID    `json:"key_id"`
 	ChangedFiles []RepoPath  `json:"changed_files,omitempty"`
+	Insertions   int         `json:"insertions,omitempty"`
+	Deletions    int         `json:"deletions,omitempty"`
 	ParentHash   ObjectHash  `json:"parent_hash,omitempty"`
 	TagName      TagName     `json:"tag_name,omitempty"`
 	Target       ObjectHash  `json:"target,omitempty"`
@@ -231,7 +241,7 @@ func (i *GPGSignInfo) UnmarshalJSON(data []byte) error {
 	if w.CommitObject == "" {
 		return errors.New("gpg sign info: commit_object is required")
 	}
-	info, err := NewGPGSignInfo(SignedObject(w.CommitObject), w.RepoName, w.KeyID, ListedFiles(w.ChangedFiles))
+	info, err := NewGPGSignInfo(SignedObject(w.CommitObject), w.RepoName, w.KeyID, StagedChange{w.ChangedFiles, DiffStat{w.Insertions, w.Deletions}})
 	if err != nil {
 		return fmt.Errorf("gpg sign info: %w", err)
 	}

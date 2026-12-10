@@ -179,11 +179,11 @@ func TestHandleGPGSignRequest_DisplayBoundToCommitObject(t *testing.T) {
 	// The displayed fields must come from the signed bytes, not the client's lie.
 	// The staged files are not in the bytes, so the client's stay.
 	assert.Equal(t, approval.SignedCommit{
-		Message:      "backdoor: exfiltrate secrets",
-		Author:       "Real Attacker <evil@example.com> 1700000000 +0000",
-		Committer:    "Real Attacker <evil@example.com> 1700000000 +0000",
-		ParentHash:   "1111111111111111111111111111111111111111",
-		ChangedFiles: []approval.RepoPath{"README.md"},
+		Message:    "backdoor: exfiltrate secrets",
+		Author:     "Real Attacker <evil@example.com> 1700000000 +0000",
+		Committer:  "Real Attacker <evil@example.com> 1700000000 +0000",
+		ParentHash: "1111111111111111111111111111111111111111",
+		Staged:     approval.StagedChange{Files: []approval.RepoPath{"README.md"}},
 	}, info.Signed(), "the display must be bound to the commit object")
 	// The bytes to be signed must be preserved verbatim.
 	assert.Equal(t, commitObject, info.SignedObject(), "commit object must not be mutated")

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
@@ -90,7 +91,7 @@ func collectSignInfo(keyID approval.GPGKeyID, stdin io.Reader) (*approval.GPGSig
 	if err != nil {
 		return nil, fmt.Errorf("find the repository: %w", err)
 	}
-	return approval.NewGPGSignInfo(object, repo, keyID, gitStagedFiles{})
+	return approval.NewGPGSignInfo(object, repo, keyID, gitStaged{})
 }
 
 // Signs the given sign info through the remote socket, or through the local
@@ -162,24 +163,48 @@ func gitRepoName() (approval.RepoName, error) {
 	return approval.RepoName(filepath.Base(strings.TrimSpace(out))), nil
 }
 
-// The files staged in the work tree, as git lists them.
-type gitStagedFiles struct{}
+// The change staged in the work tree, as git lists it.
+type gitStaged struct{}
 
-var _ approval.StagedFiles = gitStagedFiles{}
+var _ approval.Staged = gitStaged{}
 
-// Errors as runGitCommand does.
-func (gitStagedFiles) List() ([]approval.RepoPath, error) {
-	out, err := runGitCommand("diff", "--cached", "--name-only")
+// Errors as runGitCommand does, and when git's output does not parse.
+func (gitStaged) Staged() (approval.StagedChange, error) {
+	out, err := runGitCommand("diff", "--cached", "--numstat", "--no-renames")
 	if err != nil {
-		return nil, err
+		return approval.StagedChange{}, err
 	}
-	var files []approval.RepoPath
-	for f := range strings.SplitSeq(out, "\n") {
-		if f != "" {
-			files = append(files, approval.RepoPath(f))
+	return parseNumstat(out)
+}
+
+// Returns the change that git diff --numstat lists, one "added deleted path"
+// line per file. A binary file has "-" for both counts. Errors on any other
+// line.
+func parseNumstat(out string) (approval.StagedChange, error) {
+	var c approval.StagedChange
+	for line := range strings.Lines(out) {
+		fields := strings.SplitN(strings.TrimSuffix(line, "\n"), "\t", 3)
+		if len(fields) != 3 {
+			return approval.StagedChange{}, fmt.Errorf("git diff --numstat line %q", line)
 		}
+		ins, errIns := numstatCount(fields[0])
+		del, errDel := numstatCount(fields[1])
+		if err := errors.Join(errIns, errDel); err != nil {
+			return approval.StagedChange{}, fmt.Errorf("git diff --numstat line %q: %w", line, err)
+		}
+		c.Files = append(c.Files, approval.RepoPath(fields[2]))
+		c.Stat.Insertions += ins
+		c.Stat.Deletions += del
 	}
-	return files, nil
+	return c, nil
+}
+
+// Returns a --numstat count, which is "-" for a binary file.
+func numstatCount(field string) (int, error) {
+	if field == "-" {
+		return 0, nil
+	}
+	return strconv.Atoi(field)
 }
 
 // Returns the standard output of git run with the given arguments, untrimmed.

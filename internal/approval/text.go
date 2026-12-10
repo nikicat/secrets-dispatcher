@@ -186,8 +186,8 @@ func (c SignedCommit) describe(d *Description) {
 	if c.Committer != c.Author {
 		d.field("Committer", c.Committer)
 	}
-	if len(c.ChangedFiles) > 0 {
-		d.field(fmt.Sprintf("Files (%d)", len(c.ChangedFiles)), strings.Join(strs.Of(c.ChangedFiles), ", "))
+	if len(c.Staged.Files) > 0 {
+		d.field(fmt.Sprintf("Files (%d)", len(c.Staged.Files)), strings.Join(strs.Of(c.Staged.Files), ", "))
 	}
 }
 

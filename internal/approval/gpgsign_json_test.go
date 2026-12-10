@@ -12,7 +12,7 @@ import (
 type gpgSignInfoRow struct {
 	name   string
 	object SignedObject
-	staged ListedFiles
+	staged StagedChange
 	wire   string
 }
 
@@ -29,8 +29,8 @@ var gpgSignInfoGolden = []gpgSignInfoRow{
 	{
 		name:   "commit",
 		object: SignedObject("tree 0\nparent abc\nauthor Alice <a@x>\ncommitter Bob <b@x>\n\nfix: thing\n"),
-		staged: ListedFiles{"a.go"},
-		wire:   `{"repo_name":"repo","kind":"commit","commit_msg":"fix: thing","author":"Alice <a@x>","committer":"Bob <b@x>","key_id":"KEY","changed_files":["a.go"],"parent_hash":"abc","commit_object":"tree 0\nparent abc\nauthor Alice <a@x>\ncommitter Bob <b@x>\n\nfix: thing\n"}`,
+		staged: StagedChange{[]RepoPath{"a.go"}, DiffStat{Insertions: 3, Deletions: 1}},
+		wire:   `{"repo_name":"repo","kind":"commit","commit_msg":"fix: thing","author":"Alice <a@x>","committer":"Bob <b@x>","key_id":"KEY","changed_files":["a.go"],"insertions":3,"deletions":1,"parent_hash":"abc","commit_object":"tree 0\nparent abc\nauthor Alice <a@x>\ncommitter Bob <b@x>\n\nfix: thing\n"}`,
 	},
 	{
 		name:   "tag",
@@ -73,7 +73,7 @@ func TestGPGSignInfo_UnmarshalJSON_IgnoresClientDisplayFields(t *testing.T) {
 // Bytes that are not UTF-8, such as a Latin-1 commit message, are refused
 // instead of reaching the daemon with U+FFFD in their place.
 func TestGPGSignInfo_MarshalJSON_RefusesInvalidUTF8(t *testing.T) {
-	info, err := NewGPGSignInfo(SignedObject("tree 0\n\ncaf\xe9\n"), "repo", "KEY", ListedFiles(nil))
+	info, err := NewGPGSignInfo(SignedObject("tree 0\n\ncaf\xe9\n"), "repo", "KEY", StagedChange{Files: nil})
 	require.NoError(t, err)
 	_, err = json.Marshal(info)
 	assert.ErrorContains(t, err, "not valid UTF-8")

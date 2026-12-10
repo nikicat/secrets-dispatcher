@@ -14,7 +14,7 @@ import (
 
 func signInfo(t *testing.T, object string, staged ...RepoPath) *GPGSignInfo {
 	t.Helper()
-	info, err := NewGPGSignInfo(SignedObject(object), "myrepo", "ABCD1234", ListedFiles(staged))
+	info, err := NewGPGSignInfo(SignedObject(object), "myrepo", "ABCD1234", StagedChange{Files: staged})
 	require.NoError(t, err)
 	return info
 }

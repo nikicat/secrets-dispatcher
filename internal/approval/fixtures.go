@@ -55,7 +55,7 @@ func RemoteSenderForTest(comm procutil.ProcessName) SenderInfo {
 // Returns the sign info of the given object with the given staged files in the
 // given repo, under key ABCD1234.
 func SignInfoForTest(repo RepoName, object SignedObject, staged ...RepoPath) *GPGSignInfo {
-	info, err := NewGPGSignInfo(object, repo, "ABCD1234", ListedFiles(staged))
+	info, err := NewGPGSignInfo(object, repo, "ABCD1234", StagedChange{Files: staged})
 	if err != nil {
 		panic(err)
 	}

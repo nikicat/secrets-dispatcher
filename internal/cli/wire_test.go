@@ -35,7 +35,7 @@ var (
 // Checks that the daemon's encoding of a request decodes with its data kept as
 // JSON, as cli reads it, for each variant of requester.
 func TestAPIWire(t *testing.T) {
-	sign, err := approval.NewGPGSignInfo(approval.SignedObject("tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\nfix: thing\n"), "repo", "KEY", approval.ListedFiles{"a.go"})
+	sign, err := approval.NewGPGSignInfo(approval.SignedObject("tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\nfix: thing\n"), "repo", "KEY", approval.StagedChange{Files: []approval.RepoPath{"a.go"}})
 	require.NoError(t, err)
 	data, err := json.Marshal(sign)
 	require.NoError(t, err)

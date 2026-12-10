@@ -109,6 +109,8 @@ export type GPGSignInfo = {
   key_id: GPGKeyID;
   // Absent for a tag, a push, or a commit that changes no file.
   changed_files?: string[];
+  insertions?: number;
+  deletions?: number;
   parent_hash?: ObjectHash;
   // The object the daemon signs, which the fields above describe.
   commit_object: string;

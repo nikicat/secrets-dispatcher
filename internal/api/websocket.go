@@ -14,7 +14,6 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
-	"github.com/nikicat/secrets-dispatcher/internal/wsmsg"
 )
 
 const (
@@ -28,6 +27,27 @@ const (
 	maxMessageSize = 512
 )
 
+// The kind of a daemon WebSocket message.
+type wsType string
+
+// The part of every daemon WebSocket message that names its kind.
+type wsHeader struct {
+	Type wsType `json:"type"`
+}
+
+const (
+	wsSnapshot           wsType = "snapshot"
+	wsRequestCreated     wsType = "request_created"
+	wsRequestResolved    wsType = "request_resolved"
+	wsRequestExpired     wsType = "request_expired"
+	wsRequestCancelled   wsType = "request_cancelled"
+	wsHistoryEntry       wsType = "history_entry"
+	wsRuleAdded          wsType = "rule_added"
+	wsRuleRemoved        wsType = "rule_removed"
+	wsClientConnected    wsType = "client_connected"
+	wsClientDisconnected wsType = "client_disconnected"
+)
+
 // A message the daemon's WebSocket sends. It encodes as one flat JSON object,
 // "type" and then the fields of its payload. The type is the payload's, so a
 // message holds only the fields of its own type.
@@ -37,13 +57,13 @@ type WSMessage struct {
 
 // The fields of one type of WebSocket message.
 type wsPayload interface {
-	wsType() wsmsg.Type
+	wsType() wsType
 }
 
-func (m WSMessage) Type() wsmsg.Type { return m.payload.wsType() }
+func (m WSMessage) Type() wsType { return m.payload.wsType() }
 
 func (m WSMessage) MarshalJSON() ([]byte, error) {
-	header, err := json.Marshal(wsmsg.Header{Type: m.Type()})
+	header, err := json.Marshal(wsHeader{Type: m.Type()})
 	if err != nil {
 		return nil, err
 	}
@@ -105,16 +125,16 @@ type clientDisconnectedMsg struct {
 	Client proxy.ClientInfo `json:"client"`
 }
 
-func (snapshotMsg) wsType() wsmsg.Type           { return wsmsg.Snapshot }
-func (requestCreatedMsg) wsType() wsmsg.Type     { return wsmsg.RequestCreated }
-func (requestResolvedMsg) wsType() wsmsg.Type    { return wsmsg.RequestResolved }
-func (requestExpiredMsg) wsType() wsmsg.Type     { return wsmsg.RequestExpired }
-func (requestCancelledMsg) wsType() wsmsg.Type   { return wsmsg.RequestCancelled }
-func (historyEntryMsg) wsType() wsmsg.Type       { return wsmsg.HistoryEntry }
-func (ruleAddedMsg) wsType() wsmsg.Type          { return wsmsg.RuleAdded }
-func (ruleRemovedMsg) wsType() wsmsg.Type        { return wsmsg.RuleRemoved }
-func (clientConnectedMsg) wsType() wsmsg.Type    { return wsmsg.ClientConnected }
-func (clientDisconnectedMsg) wsType() wsmsg.Type { return wsmsg.ClientDisconnected }
+func (snapshotMsg) wsType() wsType           { return wsSnapshot }
+func (requestCreatedMsg) wsType() wsType     { return wsRequestCreated }
+func (requestResolvedMsg) wsType() wsType    { return wsRequestResolved }
+func (requestExpiredMsg) wsType() wsType     { return wsRequestExpired }
+func (requestCancelledMsg) wsType() wsType   { return wsRequestCancelled }
+func (historyEntryMsg) wsType() wsType       { return wsHistoryEntry }
+func (ruleAddedMsg) wsType() wsType          { return wsRuleAdded }
+func (ruleRemovedMsg) wsType() wsType        { return wsRuleRemoved }
+func (clientConnectedMsg) wsType() wsType    { return wsClientConnected }
+func (clientDisconnectedMsg) wsType() wsType { return wsClientDisconnected }
 
 // Serves the WebSocket connections of the web UI and broadcasts events to them.
 type WSHandler struct {
@@ -254,7 +274,7 @@ func (wsc *wsConnection) sendAll(msgs ...WSMessage) {
 
 // Queues an encoded message of the given type, or drops it with a warning when
 // the peer is too slow to take it.
-func (wsc *wsConnection) queue(data []byte, typ wsmsg.Type) {
+func (wsc *wsConnection) queue(data []byte, typ wsType) {
 	select {
 	case wsc.send <- data:
 		slog.Debug("ws send", "type", typ)

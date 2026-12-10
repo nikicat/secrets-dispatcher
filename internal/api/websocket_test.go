@@ -17,7 +17,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
-	"github.com/nikicat/secrets-dispatcher/internal/wsmsg"
 )
 
 // A ClientProvider that reports fixed clients.
@@ -87,17 +86,17 @@ func (f *wsFixture) dial() *websocket.Conn {
 func (f *wsFixture) dialAfterSnapshot() *websocket.Conn {
 	f.t.Helper()
 	conn := f.dial()
-	f.read(conn, wsmsg.Snapshot)
+	f.read(conn, wsSnapshot)
 	return conn
 }
 
 // Reads the next message on conn and fails the test unless its type is want.
 // Returns the message's JSON.
-func (f *wsFixture) read(conn *websocket.Conn, want wsmsg.Type) []byte {
+func (f *wsFixture) read(conn *websocket.Conn, want wsType) []byte {
 	f.t.Helper()
 	_, data, err := conn.Read(f.ctx)
 	require.NoError(f.t, err, "read message")
-	var msg wsmsg.Header
+	var msg wsHeader
 	require.NoError(f.t, json.Unmarshal(data, &msg), "decode message type")
 	require.Equal(f.t, want, msg.Type)
 	return data
@@ -148,7 +147,7 @@ func TestWSHandler_Origin(t *testing.T) {
 			}
 			require.NoError(t, err)
 			defer conn.Close(websocket.StatusNormalClosure, "")
-			f.read(conn, wsmsg.Snapshot)
+			f.read(conn, wsSnapshot)
 		})
 	}
 }
@@ -210,7 +209,7 @@ func TestWSHandler_HistoryEntryIsTheStoredEntry(t *testing.T) {
 
 	created := readMsg[requestCreatedMsg](f, conn)
 	f.mgr.Decide(created.Request.ID, approval.Approval(approval.SurfaceCLI))
-	f.read(conn, wsmsg.RequestResolved)
+	f.read(conn, wsRequestResolved)
 	msg := readMsg[historyEntryMsg](f, conn)
 	<-done
 
@@ -230,8 +229,8 @@ func TestWSHandler_RequestExpired(t *testing.T) {
 
 	done := startRequest(t.Context(), mgr, approval.SecretObject{Path: "/test/item"})
 
-	f.read(conn, wsmsg.RequestCreated)
-	f.read(conn, wsmsg.RequestExpired)
+	f.read(conn, wsRequestCreated)
+	f.read(conn, wsRequestExpired)
 
 	<-done
 }
@@ -243,9 +242,9 @@ func TestWSHandler_RequestCancelled(t *testing.T) {
 	reqCtx, reqCancel := context.WithCancel(t.Context())
 	done := startRequest(reqCtx, f.mgr, approval.SecretObject{Path: "/test/item"})
 
-	f.read(conn, wsmsg.RequestCreated)
+	f.read(conn, wsRequestCreated)
 	reqCancel()
-	f.read(conn, wsmsg.RequestCancelled)
+	f.read(conn, wsRequestCancelled)
 
 	<-done
 }
@@ -339,7 +338,7 @@ func TestWSHandler_RuleRemoved(t *testing.T) {
 	conn := f.dialAfterSnapshot()
 
 	ruleID := f.mgr.AddRuleForTest(ghSecretRequest())
-	f.read(conn, wsmsg.RuleAdded)
+	f.read(conn, wsRuleAdded)
 
 	require.NoError(t, f.mgr.RemoveRule(ruleID), "remove rule")
 
@@ -360,6 +359,6 @@ func TestWSHandler_MultipleConnections(t *testing.T) {
 
 	// All connections should receive the message
 	for _, conn := range conns {
-		f.read(conn, wsmsg.ClientConnected)
+		f.read(conn, wsClientConnected)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
 
 type RequestType string
@@ -155,7 +157,7 @@ func (r *Request) logAttrs() []slog.Attr {
 		slog.String("params", r.Payload.Params().String()),
 		slog.String("action", r.Payload.Action().String()),
 		slog.String("target", r.Payload.Target().String()),
-		slog.String("requester", r.SenderInfo.Requester().Variant().logText()),
+		slog.String("requester", r.SenderInfo.Requester().Subject(procutil.Process.String)),
 		slog.Any("shown", r.Payload.shown()),
 	}
 }

@@ -59,13 +59,13 @@ func (i Info) DisplayName() string {
 	return string(i.SystemdUnit)
 }
 
-// Returns the process chain as name[pid] words, nearest first, or the display
-// name when there is no chain.
-func (i Info) ChainText() string {
+// Returns the process chain with each process written by word, nearest first,
+// or the display name when there is no chain.
+func (i Info) ChainText(word func(procutil.Process) string) string {
 	if len(i.ProcessChain) == 0 {
 		return i.DisplayName()
 	}
-	return procutil.JoinChain(i.ProcessChain, procutil.Process.String)
+	return procutil.JoinChain(i.ProcessChain, word)
 }
 
 // Returns the PID to show for the caller: the invoker's, or else the

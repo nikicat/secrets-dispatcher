@@ -4,6 +4,7 @@ package strs
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -19,6 +20,11 @@ func Truncate(s string, n int) string {
 
 // Returns the words of s on one line, one space between each two.
 func OneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// Returns the parts that are not empty, joined by sep. Leaves parts unchanged.
+func JoinNonEmpty(sep string, parts ...string) string {
+	return strings.Join(slices.DeleteFunc(slices.Clone(parts), func(s string) bool { return s == "" }), sep)
+}
 
 // Returns values as plain strings.
 func Of[T ~string](values []T) []string {

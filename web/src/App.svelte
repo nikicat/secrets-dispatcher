@@ -1121,12 +1121,6 @@
     border: 1px solid var(--color-border);
   }
 
-  .history-type--gpg_sign {
-    color: var(--color-gpg-sign);
-    border-color: var(--color-gpg-sign);
-    background-color: var(--color-gpg-sign-bg);
-  }
-
   .history-type--delete,
   .history-type--write {
     color: var(--color-danger);

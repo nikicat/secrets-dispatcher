@@ -173,7 +173,6 @@ func (f ListedFiles) List() ([]RepoPath, error) { return f, nil }
 
 var _ Payload = (*GPGSignInfo)(nil)
 
-// A gpg_sign request's object, with the working tree and the key that sign it.
 // RepoName describes the working tree, not the signed object (ADR 0008).
 type GPGSignInfo struct {
 	RepoName RepoName

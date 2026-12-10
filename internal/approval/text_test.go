@@ -109,12 +109,22 @@ func TestActionAndObjectBounds(t *testing.T) {
 	assert.Equal(t, "o "+strings.Repeat("b", maxTargetRunes-3)+"…", NewTargetName("o\n"+strings.Repeat("b", 90)).String())
 }
 
-// A labelled line is cut to one line with its label, and a description travels
-// as text of at most maxDescriptionLines lines, bounded again when read back.
+// A line is made one line and cut to maxLineRunes at a character, label
+// included. A description travels as text of at most maxDescriptionLines lines,
+// bounded again when read back.
 func TestDescription(t *testing.T) {
 	var d Description
-	d.add("Author", strings.Repeat("x", maxLineRunes))
+	d.field("Author", strings.Repeat("x", maxLineRunes))
 	assert.Equal(t, maxLineRunes, utf8.RuneCountInString(d.String()))
+
+	d = Description{}
+	d.line("a" + strings.Repeat("ж", maxLineRunes))
+	require.True(t, utf8.ValidString(d.String()), "line %q is not valid UTF-8", d.String())
+	assert.Equal(t, maxLineRunes, utf8.RuneCountInString(d.String()))
+
+	d = Description{}
+	d.line("label\nwith\r\nbreaks")
+	assert.Equal(t, "label with breaks", d.String())
 
 	d = DescriptionOf("a\n\n b \nc\nd\ne\nf")
 	data, err := json.Marshal(d)

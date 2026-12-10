@@ -55,22 +55,24 @@ func DescriptionOf(text string) Description {
 	return d
 }
 
-// Adds the value as a line, after its label when it has one, cut to
-// maxLineRunes, or nothing when the value is empty.
-func (d *Description) add(label, value string) {
-	if value == "" {
-		return
+// Adds the value as one line cut to maxLineRunes, or nothing when it is blank.
+func (d *Description) line(value string) {
+	if value = strs.OneLine(value); value != "" {
+		d.lines = append(d.lines, strs.Truncate(value, maxLineRunes))
 	}
-	if label != "" {
-		value = label + ": " + value
-	}
-	d.lines = append(d.lines, strs.Truncate(value, maxLineRunes))
 }
 
-// Adds a line per line of the text, trimmed. Blank lines are left out.
+// Adds the value after its label as one line, or nothing when the value is empty.
+func (d *Description) field(label, value string) {
+	if value != "" {
+		d.line(label + ": " + value)
+	}
+}
+
+// Adds a line per line of the text. Blank lines are left out.
 func (d *Description) addLines(text string) {
 	for line := range strings.SplitSeq(text, "\n") {
-		d.add("", strings.TrimSpace(line))
+		d.line(line)
 	}
 }
 
@@ -93,7 +95,7 @@ func (d *Description) UnmarshalText(text []byte) error { *d = DescriptionOf(stri
 func (sf ShownFields) Description() Description {
 	var d Description
 	for _, f := range sf {
-		d.add(string(f.Path), strs.OneLine(f.Text()))
+		d.field(string(f.Path), f.Text())
 	}
 	return d
 }
@@ -114,17 +116,17 @@ func (s SecretObjects) targetName() TargetName {
 func (s SecretObjects) description() Description {
 	var d Description
 	if len(s) > 0 && s[0].Collection != nil {
-		d.add("Collection", string(*s[0].Collection))
+		d.field("Collection", string(*s[0].Collection))
 	}
 	if len(s) == 1 {
-		d.add("Attributes", s[0].Attributes.String())
+		d.field("Attributes", s[0].Attributes.String())
 		return d
 	}
 	for _, o := range s {
 		if len(o.Attributes) == 0 {
-			d.add("", o.DisplayLabel())
+			d.line(o.DisplayLabel())
 		} else {
-			d.add("", o.DisplayLabel()+" ("+o.Attributes.String()+")")
+			d.line(o.DisplayLabel() + " (" + o.Attributes.String() + ")")
 		}
 	}
 	return d
@@ -149,7 +151,7 @@ func (p SearchPayload) Target() TargetName          { return NewTargetName(p.Att
 func (p SearchPayload) Description() Description {
 	var d Description
 	if len(p.Attributes) == 0 {
-		d.add("", "Searches every item.")
+		d.line("Searches every item.")
 	}
 	return d
 }
@@ -168,9 +170,9 @@ func (p SSHSignPayload) Target() TargetName {
 func (p SSHSignPayload) Description() Description {
 	var d Description
 	if p.Comment != "" {
-		d.add("Key", p.Fingerprint)
+		d.field("Key", p.Fingerprint)
 	}
-	d.add("Host", p.Destination)
+	d.field("Host", p.Destination)
 	return d
 }
 
@@ -185,24 +187,24 @@ func (i *GPGSignInfo) Description() Description {
 }
 
 func (c SignedCommit) describe(d *Description) {
-	d.add("", c.Subject())
-	d.add("Author", c.Author)
+	d.line(c.Subject())
+	d.field("Author", c.Author)
 	if c.Committer != c.Author {
-		d.add("Committer", c.Committer)
+		d.field("Committer", c.Committer)
 	}
 	if len(c.ChangedFiles) > 0 {
-		d.add(fmt.Sprintf("Files (%d)", len(c.ChangedFiles)), strings.Join(strs.Of(c.ChangedFiles), ", "))
+		d.field(fmt.Sprintf("Files (%d)", len(c.ChangedFiles)), strings.Join(strs.Of(c.ChangedFiles), ", "))
 	}
 }
 
 func (t SignedTag) describe(d *Description) {
-	d.add("", t.Subject())
-	d.add("Tag", string(t.Name))
-	d.add("Tagger", t.Tagger)
+	d.line(t.Subject())
+	d.field("Tag", string(t.Name))
+	d.field("Tagger", t.Tagger)
 }
 
 func (p SignedPush) describe(d *Description) {
-	d.add("Pushee", string(p.Pushee))
-	d.add("Pusher", p.Pusher)
+	d.field("Pushee", string(p.Pushee))
+	d.field("Pusher", p.Pusher)
 	d.addLines(p.RefUpdates)
 }

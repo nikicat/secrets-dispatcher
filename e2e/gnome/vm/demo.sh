@@ -262,6 +262,15 @@ die() {
     exit 1
 }
 
+# abort_recording stops a failed demo's recording, keeps the video as
+# *-failed for the post-mortem, runs the in-guest cleanup and dies.
+abort_recording() { # <video> <cleanup> <message>
+    "$RECORD" stop || true
+    mv "$1" "${1%.*}-failed.${1##*.}" 2>/dev/null || true
+    vmssh "$2" || true
+    die "$3 (partial recording kept for post-mortem)"
+}
+
 # --- demos ---
 
 demo_trial() {
@@ -282,10 +291,8 @@ demo_trial() {
         && vmssh "bash ~/demo-driver.sh second" \
         && gui_click Approve && verify_secret client \
         && vmssh "bash ~/demo-driver.sh restore"; }; then
-        "$RECORD" stop || true
-        mv "$video" "${video%.*}-failed.${video##*.}" 2>/dev/null || true
-        vmssh 'tmux kill-server 2>/dev/null || true; pkill -x sd-local 2>/dev/null || true' || true
-        die "demo driver failed (partial recording kept for post-mortem)"
+        abort_recording "$video" 'tmux kill-server 2>/dev/null || true; pkill -x sd-local 2>/dev/null || true' \
+            "demo driver failed"
     fi
 
     "$RECORD" stop
@@ -302,11 +309,9 @@ demo_install() {
 
     # Phase 1: the permanent takeover + status, before the relogin.
     if ! vmssh "bash ~/demo-driver-install.sh part1"; then
-        "$RECORD" stop || true
-        mv "$video" "${video%.*}-failed.${video##*.}" 2>/dev/null || true
-        vmssh 'tmux kill-server 2>/dev/null || true
-            ~/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true' || true
-        die "demo install part1 failed (partial recording kept for post-mortem)"
+        abort_recording "$video" 'tmux kill-server 2>/dev/null || true
+            ~/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true' \
+            "demo install part1 failed"
     fi
 
     # The permanence proof: a real, mouse-driven logout on camera (so it reads as
@@ -352,13 +357,9 @@ demo_install() {
     if ! { vmssh "bash ~/demo-driver-install.sh part2" \
         && gui_unlock && gui_click Approve && verify_secret client \
         && vmssh "bash ~/demo-driver-install.sh part2b"; }; then
-        "$RECORD" stop || true
-        mv "$video" "${video%.*}-failed.${video##*.}" 2>/dev/null || true
-        vmssh 'tmux kill-server 2>/dev/null || true
-            export XDG_RUNTIME_DIR=/run/user/$(id -u)
-            export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
-            ~/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true' || true
-        die "demo install part2 failed (partial recording kept for post-mortem)"
+        abort_recording "$video" 'tmux kill-server 2>/dev/null || true
+            ~/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true' \
+            "demo install part2 failed"
     fi
 
     "$RECORD" stop
@@ -389,10 +390,7 @@ demo_uninstall() {
     # no approval, because the dispatcher that gated it is gone.
     if ! { vmssh "bash ~/demo-driver-install.sh uninstall" \
         && gui_unlock 5 soft; }; then
-        "$RECORD" stop || true
-        mv "$video" "${video%.*}-failed.${video##*.}" 2>/dev/null || true
-        vmssh 'tmux kill-server 2>/dev/null || true' || true
-        die "demo uninstall failed (partial recording kept for post-mortem)"
+        abort_recording "$video" 'tmux kill-server 2>/dev/null || true' "demo uninstall failed"
     fi
     sleep 5 # let the secret value print on camera after the (soft) unlock
     "$RECORD" stop

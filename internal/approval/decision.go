@@ -80,6 +80,8 @@ const (
 	SurfaceCLI Surface = "cli"
 )
 
+var surfaces = []Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}
+
 // A decider, neither the user nor a rule, that ends a pending request.
 type ender string
 
@@ -88,6 +90,8 @@ const (
 	byCancelled ender = "cancelled"
 	byShutdown  ender = "shutdown"
 )
+
+var enders = []ender{byExpiry, byCancelled, byShutdown}
 
 // A decider, other than a rule, that settles a request at once.
 type settler string
@@ -99,6 +103,8 @@ const (
 	byNoOperation settler = "no_operation"
 	byChromeDummy settler = "chrome_dummy"
 )
+
+var settlers = []settler{byBurst, byDisabled, byNoSecret, byNoOperation, byChromeDummy}
 
 // A rule, by its label.
 type ruleDecider RuleLabel
@@ -161,7 +167,7 @@ func (d *Decider) UnmarshalJSON(b []byte) error {
 // Parses a decider of each kind from its wire.
 var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 	kindUser: func(w deciderWire) (decider, error) {
-		return oneOf([]Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}, w.Surface, w), nil
+		return oneOf(surfaces, w.Surface, w), nil
 	},
 	kindRule: func(w deciderWire) (decider, error) {
 		if w.Rule == "" {
@@ -170,10 +176,10 @@ var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 		return ruleDecider(w.Rule), nil
 	},
 	kindSettled: func(w deciderWire) (decider, error) {
-		return oneOf([]settler{byBurst, byDisabled, byNoSecret, byNoOperation, byChromeDummy}, settler(w.Name), w), nil
+		return oneOf(settlers, settler(w.Name), w), nil
 	},
 	kindEnded: func(w deciderWire) (decider, error) {
-		return oneOf([]ender{byExpiry, byCancelled, byShutdown}, ender(w.Name), w), nil
+		return oneOf(enders, ender(w.Name), w), nil
 	},
 }
 

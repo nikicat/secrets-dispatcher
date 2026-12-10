@@ -9,7 +9,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
-// Shows proxy.UpstreamNotifier's notifications on the desktop.
 type SlowUpstreamNotifier struct {
 	notifier Notifier
 }

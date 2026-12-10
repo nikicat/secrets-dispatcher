@@ -109,9 +109,9 @@ func TestActionAndTargetBounds(t *testing.T) {
 	assert.Equal(t, "o "+strings.Repeat("b", maxTargetRunes-3)+"…", NewTargetName("o\n"+strings.Repeat("b", 90)).String())
 }
 
-// A line is made one line and cut to maxLineRunes at a character, label
-// included. A description travels as text of at most maxDescriptionLines lines,
-// bounded again when read back.
+// A value added to a description becomes one line, cut to maxLineRunes at a
+// character with its label. A description travels as text of at most
+// maxDescriptionLines lines, bounded again when read back.
 func TestDescription(t *testing.T) {
 	var d Description
 	d.field("Author", strings.Repeat("x", maxLineRunes))
@@ -125,6 +125,10 @@ func TestDescription(t *testing.T) {
 	d = Description{}
 	d.line("label\nwith\r\nbreaks")
 	assert.Equal(t, "label with breaks", d.String())
+
+	d = Description{}
+	d.field("body", " \n")
+	assert.True(t, d.IsZero(), "blank field added %q", d.String())
 
 	d = DescriptionOf("a\n\n b \nc\nd\ne\nf")
 	data, err := json.Marshal(d)

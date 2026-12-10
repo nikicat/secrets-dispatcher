@@ -52,7 +52,7 @@ func (t *TargetName) UnmarshalText(text []byte) error { *t = NewTargetName(strin
 // says how many it leaves out.
 type Description struct{ lines []string }
 
-// Returns the description of the text, read as addLines reads it.
+// Returns a line per line of the text. Blank lines are left out.
 func DescriptionOf(text string) Description {
 	var d Description
 	d.addLines(text)
@@ -66,14 +66,14 @@ func (d *Description) line(value string) {
 	}
 }
 
-// Adds the value after its label as one line, or nothing when the value is empty.
+// Adds the value after its label as one line, or nothing when the value is blank.
 func (d *Description) field(label, value string) {
-	if value != "" {
+	if value = strs.OneLine(value); value != "" {
 		d.line(label + ": " + value)
 	}
 }
 
-// Adds a line per line of the text. Blank lines are left out.
+// Adds the lines of the text as DescriptionOf reads them.
 func (d *Description) addLines(text string) {
 	for line := range strings.SplitSeq(text, "\n") {
 		d.line(line)

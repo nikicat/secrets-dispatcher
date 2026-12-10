@@ -104,7 +104,7 @@ func TestText(t *testing.T) {
 type shown struct{ action, target, description string }
 
 // An action and a target are one line each, cut to their bounds.
-func TestActionAndObjectBounds(t *testing.T) {
+func TestActionAndTargetBounds(t *testing.T) {
 	assert.Equal(t, strings.Repeat("a", maxActionRunes-1)+"…", NewAction(strings.Repeat("a", 50)).String())
 	assert.Equal(t, "o "+strings.Repeat("b", maxTargetRunes-3)+"…", NewTargetName("o\n"+strings.Repeat("b", 90)).String())
 }

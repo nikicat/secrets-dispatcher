@@ -42,4 +42,4 @@ The steps are filed as their own tasks:
 - T5bh87: payloads and operation templates.
 - Tpqx7w: the notification.
 - Tkmcna: the web card and the CLI.
-- T7crx0: GraphQL objects from node ids.
+- T7crx0: GraphQL targets from node ids.

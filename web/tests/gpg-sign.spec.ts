@@ -71,7 +71,7 @@ test.describe("GPG Sign Card Rendering", () => {
     // Badge should say "GPG Sign".
     await expect(card.locator(".type-badge--gpg_sign")).toHaveText("GPG Sign");
 
-    // Commit subject shown in the context.
+    // Commit subject shown in the description.
     await expect(card.locator(".item-description")).toContainText(
       "fix: resolve null pointer in parser",
     );

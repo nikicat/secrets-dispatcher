@@ -3,6 +3,7 @@ package approval
 import (
 	"encoding/json"
 
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
@@ -24,8 +25,10 @@ type RequesterVariant interface {
 	// Returns the sender that the requester was made from, as
 	// SenderInfo.Requester takes it.
 	senderInfo() SenderInfo
-	// Returns the requester as the audit log names it.
-	logText() string
+	// Returns who asks, as the subject of a request (ADR 0021), in plain text
+	// that a frontend escapes for its medium (ADR 0016). The given word writes
+	// each process of a process chain.
+	Subject(word func(procutil.Process) string) string
 }
 
 // Names a variant of Requester in its JSON.
@@ -69,10 +72,16 @@ func (SSHAgentRequester) kind() RequesterKind { return RequesterSSHAgent }
 func (RemoteRequester) kind() RequesterKind   { return RequesterRemote }
 func (r OtherRequester) kind() RequesterKind  { return r.Kind }
 
-func (r ProcessRequester) logText() string  { return r.ChainText() }
-func (r SSHAgentRequester) logText() string { return r.ChainText() }
-func (r RemoteRequester) logText() string   { return r.Name() }
-func (r OtherRequester) logText() string    { return r.Name() }
+func (r ProcessRequester) Subject(word func(procutil.Process) string) string {
+	return r.ChainText(word)
+}
+
+func (r SSHAgentRequester) Subject(word func(procutil.Process) string) string {
+	return r.ChainText(word)
+}
+
+func (r RemoteRequester) Subject(func(procutil.Process) string) string { return r.Name() }
+func (r OtherRequester) Subject(func(procutil.Process) string) string  { return r.Name() }
 
 // A client that the daemon could not identify comes back as ClientLocal.
 func (r ProcessRequester) senderInfo() SenderInfo {
@@ -121,6 +130,12 @@ func (r Requester) Info() sender.Info { return r.Variant().senderInfo().Info }
 
 // Returns the requester's name, which is empty for the zero value.
 func (r Requester) Name() string { return r.Variant().Name() }
+
+// Returns the requester's subject, as RequesterVariant.Subject writes it. It
+// is empty for the zero value.
+func (r Requester) Subject(word func(procutil.Process) string) string {
+	return r.Variant().Subject(word)
+}
 
 // Returns which variant the requester is.
 func (r Requester) Kind() RequesterKind { return r.Variant().kind() }

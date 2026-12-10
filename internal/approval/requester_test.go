@@ -63,3 +63,28 @@ func TestRequesterUnmarshal_UnknownType(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, sent, string(again))
 }
+
+func TestRequesterSubject(t *testing.T) {
+	chain := sender.Info{Invoker: &procutil.Invoker{Name: "gh", PID: 2}, ProcessChain: []procutil.Process{{Name: "gh", PID: 2}, {Name: "bash", PID: 1}}}
+	name := func(p procutil.Process) string { return string(p.Name) }
+	tests := []struct {
+		name      string
+		requester Requester
+		word      func(procutil.Process) string
+		want      string
+	}{
+		{"process chain by name", Requester{ProcessRequester{chain}}, name, "gh ← bash"},
+		{"process chain with PIDs", Requester{ProcessRequester{chain}}, procutil.Process.String, "gh[2] ← bash[1]"},
+		{"ssh agent chain", Requester{SSHAgentRequester{chain}}, name, "gh ← bash"},
+		{"process without a chain", Requester{ProcessRequester{sender.Info{SystemdUnit: "app.service"}}}, name, "app.service"},
+		{"process with only a PID", Requester{ProcessRequester{sender.Info{ConnectionPID: new(procutil.PID(7))}}}, name, ""},
+		{"remote", Requester{RemoteRequester{Client: "remote:laptop", Info: chain}}, name, "remote:laptop"},
+		{"other", Requester{OtherRequester{Kind: "robot", name: "r2"}}, name, "r2"},
+		{"zero", Requester{}, name, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.requester.Subject(tt.word))
+		})
+	}
+}

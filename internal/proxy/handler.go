@@ -14,9 +14,9 @@ import (
 
 // The part of a handler that exists before its buses are connected.
 type handlerBase struct {
-	logger       *logging.Logger
-	approval     *approval.Manager
-	slowUpstream SlowUpstream
+	logger    *logging.Logger
+	approval  *approval.Manager
+	slowCalls SlowCallNotifier
 }
 
 type handler struct {
@@ -37,19 +37,17 @@ func (h *handler) close(ctx context.Context) {
 }
 
 // Returns the context of an upstream call made for the given message outside
-// any approval request. The message's sender is resolved only if the call is
-// slow.
+// any approval request.
 func (h *handler) callContext(msg dbus.Message) UpstreamCallContext {
 	sender := senderOf(msg)
 	return SenderCall(func() approval.SenderInfo { return h.resolver.Resolve(sender) })
 }
 
 // Calls the given method, qualified by its interface, on the upstream object
-// at the given path. A call that outlasts the slow-upstream threshold is
-// reported with the caller and request that the call context names.
+// at the given path, and reports a slow call as SlowCallNotifier.Run does.
 func (h *handler) callUpstream(ctx UpstreamCallContext, path dbus.ObjectPath, method string, args ...any) *dbus.Call {
 	obj := h.backendConn.Object(dbustypes.BusName, path)
-	return WithSlowNotify(h.slowUpstream, ctx, func() *dbus.Call { return obj.Call(method, 0, args...) })
+	return h.slowCalls.Run(ctx, func() *dbus.Call { return obj.Call(method, 0, args...) })
 }
 
 // Returns the given property, qualified by its interface, of the upstream
@@ -60,7 +58,7 @@ func (h *handler) getProperty(ctx UpstreamCallContext, path dbus.ObjectPath, pro
 		v   dbus.Variant
 		err error
 	}
-	r := WithSlowNotify(h.slowUpstream, ctx, func() propResult {
+	r := h.slowCalls.Run(ctx, func() propResult {
 		v, err := obj.GetProperty(property)
 		return propResult{v, err}
 	})
@@ -193,7 +191,7 @@ func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, *db
 	if err != nil {
 		return nil, dbustypes.ErrAccessDenied(err.Error())
 	}
-	return RequestCall(info), nil
+	return requestCall{info: info}, nil
 }
 
 // The caller of a call that opens an approval request. Its context ends when the
@@ -223,9 +221,7 @@ func (c approvalCaller) end(reply *dbus.Error) {
 // upstream call that the request is for. Errors with AccessDenied when the
 // request is refused.
 func (c approvalCaller) requireApproval(payload approval.Payload) (UpstreamCallContext, *dbus.Error) {
-	info := approval.RequestInfo{SenderInfo: c.sender, Payload: payload}
-	prompted, err := c.approve(info)
-	return upstreamCallFor(info, prompted, err)
+	return upstreamCallFor(c.approve(approval.RequestInfo{SenderInfo: c.sender, Payload: payload}))
 }
 
 // Requires approval of a write of the given item, as requireApproval does.
@@ -234,33 +230,30 @@ func (c approvalCaller) requireApproval(payload approval.Payload) (UpstreamCallC
 // call's record records it as ignored.
 func (c approvalCaller) requireWrite(item approval.SecretObject) (call UpstreamCallContext, send bool, dbusErr *dbus.Error) {
 	info := approval.RequestInfo{SenderInfo: c.sender, Payload: approval.WritePayload{Object: item}}
-	prompted, err := c.approve(info)
+	entry, err := c.approve(info)
 	if errors.Is(err, approval.ErrIgnored) {
 		c.rec.Ignore()
 		return nil, false, nil
 	}
-	call, dbusErr = upstreamCallFor(info, prompted, err)
+	call, dbusErr = upstreamCallFor(entry, err)
 	return call, dbusErr == nil, dbusErr
 }
 
 // Runs approval.Manager.RequireApproval on info, and adds the request to the
 // call's record.
-func (c approvalCaller) approve(info approval.RequestInfo) (prompted bool, err error) {
-	id, prompted, err := c.h.approval.RequireApproval(c.ctx, info)
-	c.rec.Request(id)
-	return prompted, err
+func (c approvalCaller) approve(info approval.RequestInfo) (approval.HistoryEntry, error) {
+	entry, err := c.h.approval.RequireApproval(c.ctx, info)
+	c.rec.Request(entry.Request.ID)
+	return entry, err
 }
 
-// Returns the context of the upstream call that an approved request is for.
-// Errors with AccessDenied when err refused the request.
-func upstreamCallFor(info approval.RequestInfo, prompted bool, err error) (UpstreamCallContext, *dbus.Error) {
+// Returns the call context that CallFor gives the entry. Errors with
+// AccessDenied when err refused the request.
+func upstreamCallFor(entry approval.HistoryEntry, err error) (UpstreamCallContext, *dbus.Error) {
 	if err != nil {
 		return nil, dbustypes.ErrAccessDenied(err.Error())
 	}
-	if prompted {
-		return PromptedCall(info), nil
-	}
-	return RequestCall(info), nil
+	return CallFor(entry), nil
 }
 
 // An upstream collection or item as the client's path names it.

@@ -164,7 +164,6 @@ func goldenValues() []goldenValue {
 		ID: "rule-0", ExpiresAt: at, Action: approval.RuleApprove, Client: approval.MustGlob("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/ssh")},
 		Operation: globs("ssh.sign"), Params: map[approval.ParamName]approval.Globs{approval.ParamKey: globs("SHA256:abc"), approval.ParamHost: globs("github.com")},
 	}
-	signers := []approval.TrustedSigner{{ExePath: "/usr/bin/deploy", RepoName: "repo", FilePrefix: "deploy/"}}
 	clients := []proxy.ClientInfo{proxy.SessionBusClient(approval.ClientLocal), proxy.SocketClient("laptop", "/run/laptop.sock")}
 
 	values := []goldenValue{
@@ -174,7 +173,7 @@ func goldenValues() []goldenValue {
 		{"errorResponse", "ErrorResponse", apiclient.ErrorResponse{Error: "request not found or expired"}},
 		{"snapshot", "WSMessage", WSMessage{snapshotMsg{
 			Version: "v1", Requests: requests, Clients: clients, History: history,
-			ConfigRules: configRules, MadeRules: []approval.MadeRule{madeRule}, TrustedSigners: signers,
+			ConfigRules: configRules, MadeRules: []approval.MadeRule{madeRule},
 			NotificationDelayMS: 500,
 		}}},
 		{"requestCreated", "WSMessage", WSMessage{requestCreatedMsg{requests[0]}}},

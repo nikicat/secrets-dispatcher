@@ -80,7 +80,7 @@ Show the proposed rule as YAML and ask the user to confirm or adjust before writ
 ## Step 5: Write the Rule
 
 1. Read `~/.config/secrets-dispatcher/config.yaml`
-2. Add the rule under `serve.rules`, before `trusted_signers:`
+2. Add the rule to `serve.rules` above any rule that would match the same requests, since the first matching rule decides
 3. Maintain existing YAML formatting (8-space indentation for rules)
 
 ## Step 6: Validate

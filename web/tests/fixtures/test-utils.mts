@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import process from "node:process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -22,6 +23,7 @@ import type {
   HistoryEntry,
   SecretObject,
   MadeRule,
+  PendingListResponse,
   PendingRequest,
   Rule,
   RuleID,
@@ -65,7 +67,9 @@ export interface TestBackend {
   openWithHistory: (page: Page, history: HistoryEntry[]) => Promise<SendToPage>;
   /**
    * Posts a GPG sign request from the given client for the commit that
-   * testCommit builds from the given fields, and returns its request ID.
+   * testCommit builds from the given fields, and returns its request ID once it
+   * is pending. The request stays pending until the test resolves it. Errors
+   * when the post fails before the request is pending.
    */
   createGPGSignRequest: (
     fields?: Partial<CommitFields>,
@@ -73,6 +77,8 @@ export interface TestBackend {
   ) => Promise<string>;
   /** Fetches the given API path as fetch does, with the backend's token. */
   api: (path: string, init?: RequestInit) => Promise<Response>;
+  /** Returns the pending requests. Errors when the API refuses. */
+  pending: () => Promise<PendingRequest[]>;
   /**
    * Resolves the pending request with the given ID as the action says. Errors
    * when the API refuses.
@@ -688,6 +694,12 @@ export async function startTestBackend(
     return fetch(`${url}${path}`, { ...init, headers });
   };
 
+  const pending = async (): Promise<PendingRequest[]> => {
+    const res = await api("/api/v1/pending");
+    if (!res.ok) throw new Error(`GET pending failed: ${res.status}`);
+    return ((await res.json()) as PendingListResponse).requests;
+  };
+
   const generateLoginURL = async (): Promise<string> =>
     `${url}/?token=${generateJWT(await getAuthToken())}`;
 
@@ -727,9 +739,11 @@ export async function startTestBackend(
         throw new Error(`POST ${action} of ${id} failed: ${res.status}`);
       }
     },
+    pending,
     createGPGSignRequest: async (fields = {}, client = "test-repo") => {
+      const before = new Set((await pending()).map((r) => r.id));
       const commit = testCommit(fields);
-      const res = await api("/api/v1/gpg-sign/request", {
+      const posted = api("/api/v1/gpg-sign/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -742,10 +756,21 @@ export async function startTestBackend(
           },
         }),
       });
-      if (!res.ok) {
-        throw new Error(`POST gpg-sign/request failed: ${res.status}`);
-      }
-      return ((await res.json()) as { request_id: string }).request_id;
+      const newPendingID = async (): Promise<string> => {
+        for (;;) {
+          const fresh = (await pending()).find((r) => !before.has(r.id));
+          if (fresh) return fresh.id;
+          await sleep(100);
+        }
+      };
+      const failed = posted.then((res): never => {
+        throw new Error(
+          res.ok
+            ? "gpg-sign request ended before it was pending"
+            : `POST gpg-sign/request failed: ${res.status}`,
+        );
+      });
+      return Promise.race([newPendingID(), failed]);
     },
     restart: async (restartOptions = {}) => {
       await backend.stop();

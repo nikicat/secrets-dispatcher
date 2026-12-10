@@ -68,7 +68,7 @@ func TestRequestLogLines_ShownFieldsAndRemoteRequester(t *testing.T) {
 		URL:        HTTPURLForTest("https://api.github.com/repos/o/r/issues/1/comments"),
 		Desc:       DescriptionOf("the full description"),
 	}
-	id := mgr.Create(RequestInfo{Payload: payload, SenderInfo: SenderInfo{Client: RemoteName("laptop").Client()}})
+	id := mgr.CreateForTest(RequestInfo{Payload: payload, SenderInfo: SenderInfo{Client: RemoteName("laptop").Client()}})
 
 	created := logs.Record(t, "request created", map[string]any{"request_id": string(id)})
 	assert.Equal(t, "remote:laptop", created["requester"])
@@ -115,15 +115,15 @@ func TestRequestResolvedBy(t *testing.T) {
 			return prompted(t, mgr, func(context.CancelFunc, RequestID) { mgr.Close() })
 		}, map[string]any{"resolution": "cancelled", "by": "shutdown"}, true},
 		{"rule", ManagerConfig{Rules: ResolveRules([]ConfigRule{{Name: "gh-reads", Process: &ProcessMatcher{Exe: MustGlob("/usr/bin/gh")}}})}, func(t *testing.T, mgr *Manager) RequestID {
-			id, _, err := mgr.RequireApproval(t.Context(), ghRead())
+			entry, err := mgr.RequireApproval(t.Context(), ghRead())
 			require.NoError(t, err)
-			return id
+			return entry.Request.ID
 		}, map[string]any{"resolution": "approved", "by": "rule", "rule": "gh-reads"}, true},
 		{"burst", ManagerConfig{ApprovalWindow: time.Minute}, func(t *testing.T, mgr *Manager) RequestID {
 			prompted(t, mgr, func(_ context.CancelFunc, id RequestID) { require.NoError(t, mgr.Decide(id, Approval(SurfaceCLI))) })
-			id, _, err := mgr.RequireApproval(t.Context(), ghRead())
+			entry, err := mgr.RequireApproval(t.Context(), ghRead())
 			require.NoError(t, err)
-			return id
+			return entry.Request.ID
 		}, map[string]any{"resolution": "approved", "by": "burst"}, false},
 		{"no secret", ManagerConfig{}, func(t *testing.T, mgr *Manager) RequestID {
 			id, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{}})
@@ -134,13 +134,10 @@ func TestRequestResolvedBy(t *testing.T) {
 			return mgr.Refuse(RequestInfo{Payload: HTTPRequestPayload{Draft: &HTTPDraft{}}})
 		}, map[string]any{"resolution": "refused", "by": "no_operation"}, true},
 		{"chrome dummy", ManagerConfig{IgnoreChromeDummy: true}, func(t *testing.T, mgr *Manager) RequestID {
-			id, _, err := mgr.RequireApproval(t.Context(), RequestInfo{Payload: WritePayload{Object: chromeDummyItem()}})
+			entry, err := mgr.RequireApproval(t.Context(), RequestInfo{Payload: WritePayload{Object: chromeDummyItem()}})
 			require.ErrorIs(t, err, ErrIgnored)
-			return id
+			return entry.Request.ID
 		}, map[string]any{"resolution": "ignored", "by": "chrome_dummy"}, true},
-		{"trusted signer", ManagerConfig{}, func(t *testing.T, mgr *Manager) RequestID {
-			return mgr.RecordSettledGPGSign(sampleGPGSignRequest(), GPGRan{}, DecisionTrustedSigner)
-		}, map[string]any{"resolution": "approved", "by": "trusted_signer"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

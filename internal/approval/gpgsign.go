@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -60,9 +59,6 @@ type SignedPayload interface {
 	// Returns the object with the files staged in the working tree, which only
 	// a commit keeps. Errors when a commit's staged files cannot be listed.
 	withStagedFiles(staged StagedFiles) (SignedPayload, error)
-	// Checks whether every staged file lies under the given prefix. Only a
-	// commit has staged files, so a tag or a push never does (ADR 0008).
-	stagedUnder(prefix RepoPath) bool
 }
 
 type SignedCommit struct {
@@ -144,21 +140,12 @@ func (c SignedCommit) withStagedFiles(staged StagedFiles) (SignedPayload, error)
 func (t SignedTag) withStagedFiles(StagedFiles) (SignedPayload, error)  { return t, nil }
 func (p SignedPush) withStagedFiles(StagedFiles) (SignedPayload, error) { return p, nil }
 
-func (c SignedCommit) stagedUnder(prefix RepoPath) bool {
-	return !slices.ContainsFunc(c.ChangedFiles, func(f RepoPath) bool { return !f.HasPrefix(prefix) })
-}
-
-func (SignedTag) stagedUnder(RepoPath) bool  { return false }
-func (SignedPush) stagedUnder(RepoPath) bool { return false }
+// The name of a repository's top-level directory, as the gpg thin client
+// reports it (ADR 0008).
+type RepoName string
 
 // A path relative to a repository's top level, as git lists staged files.
 type RepoPath string
-
-// Checks whether the path starts with the given prefix. The test is on the
-// string, so the prefix "src" covers "src2/main.go" too.
-func (p RepoPath) HasPrefix(prefix RepoPath) bool {
-	return strings.HasPrefix(string(p), string(prefix))
-}
 
 // Lists the files staged in the working tree, as SignedCommit.ChangedFiles
 // holds them.
@@ -351,10 +338,6 @@ func (j GPGResultJSON) Result() (GPGResult, bool) {
 	return GPGRan{Signature: j.Signature, Status: j.Status, ExitCode: *j.ExitCode}, true
 }
 
-// Returns what gpg produced for an approved gpg_sign request, and nil for any
-// other request or resolution.
-func (e HistoryEntry) GPGOutput() GPGResult { return e.gpgResult }
-
 func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
 
 func (*GPGSignInfo) shown() ShownFields { return nil }
@@ -387,13 +370,4 @@ func (r GPGSignRequest) LogAttrs() slog.Attr {
 		slog.Uint64("pid", uint64(pid)),
 		slog.String("commit", r.Sign.Signed().Subject()),
 	)
-}
-
-// Records the gpg_sign request as d settled it without a prompt, and stores the
-// given gpg result on it. Returns the request's ID.
-func (m *Manager) RecordSettledGPGSign(info RequestInfo, res GPGResult, d Decision) RequestID {
-	entry := m.settledEntry(info, d)
-	entry.gpgResult = res
-	m.finish(entry, nil)
-	return entry.Request.ID
 }

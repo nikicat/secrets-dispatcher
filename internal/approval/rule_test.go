@@ -203,7 +203,7 @@ func TestEarnedRule_IntegrationWithRequireApproval(t *testing.T) {
 
 	retry := ItemInCollectionForTest("default", "i99")
 	retry.Attributes = item.Attributes
-	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{retry}},
 		SenderInfo: ghSender,
 	})
@@ -479,4 +479,38 @@ func TestEarnedRule_HTTPCoversOperationAndParams(t *testing.T) {
 	assert.False(t, ok, "another owner")
 	_, ok = mgr.CheckApprovalRules(call("github.repos.delete", "alice"))
 	assert.False(t, ok, "another operation")
+}
+
+func TestRuleValidate(t *testing.T) {
+	ops := func(names ...string) Globs {
+		gs := make(Globs, len(names))
+		for i, n := range names {
+			gs[i] = MustGlob(n)
+		}
+		return gs
+	}
+	tests := []struct {
+		name    string
+		rule    ConfigRule
+		wantErr string
+	}{
+		{name: "approve every operation", rule: ConfigRule{}.Resolve()},
+		{name: "deny a search", rule: ConfigRule{Action: RuleDeny, Operation: ops("secret.search")}.Resolve()},
+		{name: "ignore a write", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write")}.Resolve()},
+		{name: "ignore every operation", rule: ConfigRule{Action: RuleIgnore}.Resolve(), wantErr: `requires operation "secret.write"`},
+		{name: "ignore a delete", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write", "secret.delete")}.Resolve(), wantErr: `requires operation "secret.write"`},
+		{name: "empty operation glob", rule: ConfigRule{Operation: Globs{{}}}.Resolve(), wantErr: "operation: empty glob"},
+		{name: "empty param glob", rule: ConfigRule{Params: map[ParamName]Globs{"attributes.service": {{}}}}.Resolve(), wantErr: "params: attributes.service: empty glob"},
+		{name: "param without globs", rule: ConfigRule{Params: map[ParamName]Globs{"owner": {}}}.Resolve(), wantErr: "params: owner: empty glob"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.rule.Validate()
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, tc.wantErr)
+			}
+		})
+	}
 }

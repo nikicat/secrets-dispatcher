@@ -32,12 +32,6 @@ type RequestInfo struct {
 // Returns the request's type, which its payload decides.
 func (info RequestInfo) Type() RequestType { return info.Payload.Type() }
 
-// Returns the request as a gpg_sign request, or false for any other request.
-func (info RequestInfo) GPGSign() (GPGSignRequest, bool) {
-	sign, ok := info.Payload.(*GPGSignInfo)
-	return GPGSignRequest{Sign: sign, Sender: info.SenderInfo}, ok && sign != nil
-}
-
 // Returns what a search request searches for, or false for any other request.
 func (info RequestInfo) Search() (SearchPayload, bool) {
 	search, ok := info.Payload.(SearchPayload)
@@ -84,9 +78,10 @@ func (p Pending) expired(now time.Time) bool {
 // Manager.end.
 type pendingRequest struct {
 	Pending
-	// Closed when the request ends, after the outcome field is set.
+	// Closed when the request ends, after the outcome and held fields are set.
 	done    chan struct{}
 	outcome HistoryEntry
+	held    HeldRule
 	// Ends the request at ExpiresAt.
 	expiry *time.Timer
 }
@@ -113,13 +108,15 @@ var resolutions = []Resolution{
 func (r Resolution) Approves() bool { return r == ResolutionApproved }
 
 // Returns nil when the resolution approves the request, ErrTimeout when the
-// request expired, and ErrDenied otherwise.
+// request expired, ErrIgnored when it was ignored, and ErrDenied otherwise.
 func (r Resolution) err() error {
 	switch {
 	case r.Approves():
 		return nil
 	case r == ResolutionExpired:
 		return ErrTimeout
+	case r == ResolutionIgnored:
+		return ErrIgnored
 	}
 	return ErrDenied
 }
@@ -138,8 +135,6 @@ type HistoryEntry struct {
 	Request    *Request
 	Decision   Decision
 	ResolvedAt time.Time
-	// Set only by ApproveGPGSign and RecordSettledGPGSign.
-	gpgResult GPGResult
 }
 
 // Returns the History entry that records the request as ending now as d

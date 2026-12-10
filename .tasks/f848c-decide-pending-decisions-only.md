@@ -6,8 +6,8 @@ tags: [approval, refactor]
 
 ## Goal
 `Manager.Decide` in `internal/approval/manager.go:344` takes any `Decision`.
-So `DecisionTrustedSigner`, or a `MadeRule.Decision()`, whose deciders settle a
-request at once (`EndsPending` is false), can end a pending request. History
+So a `MadeRule.Decision()`, whose decider settles a request at once
+(`EndsPending` is false), can end a pending request. History
 then records it as settled at once, which it was not.
 
 ## Next

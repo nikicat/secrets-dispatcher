@@ -164,7 +164,6 @@ serve:
   notifications: true              # desktop notifications
   ignore_chrome_dummy_secret: true # suppress Chrome's probe
   rules: []                        # trust rules — see docs/TRUST-RULES.md
-  trusted_signers: []              # auto-approve GPG signing from these tools
 ```
 
 **Trust rules** auto-approve known-safe patterns so the dispatcher stays quiet. The easiest way to add or adjust one is the bundled **`secrets-rule` agent skill**: with [Claude Code](https://claude.com/claude-code), hand it a request ID from `secrets-dispatcher list` — `/secrets-rule b260def` — and it reads that request's full context (process chain, `exe`, attributes) to compose an accurate rule; or just say *"always allow Firefox"*. Either way it picks a spoof-proof `exe` match, writes the rule, and offers to restart. See **[docs/TRUST-RULES.md](docs/TRUST-RULES.md)** for the format and how to install the skill.

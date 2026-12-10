@@ -35,8 +35,8 @@ type connection struct {
 type Config struct {
 	// Reads the callers' process chains. Nil for a forwarded bus, as
 	// forwardedScope explains.
-	Local        *sender.ChainReader
-	SlowUpstream SlowUpstream
+	Local     *sender.ChainReader
+	SlowCalls SlowCallNotifier
 }
 
 // Returns a proxy that serves nothing until Dial or ConnectWith.
@@ -45,9 +45,9 @@ func New(claim approval.ClientClaim, approvalMgr *approval.Manager, cfg Config) 
 		claim: claim,
 		local: cfg.Local,
 		base: handlerBase{
-			logger:       logging.New(claim.Name),
-			approval:     approvalMgr,
-			slowUpstream: cfg.SlowUpstream,
+			logger:    logging.New(claim.Name),
+			approval:  approvalMgr,
+			slowCalls: cfg.SlowCalls,
 		},
 	}
 }
@@ -58,17 +58,17 @@ type Connector func() (*dbus.Conn, error)
 // Makes the proxies that serve one upstream to the downstream buses, one proxy
 // per client name.
 type Factory struct {
-	upstream     Connector
-	approval     *approval.Manager
-	slowUpstream SlowUpstream
-	chains       sender.ChainReader
+	upstream  Connector
+	approval  *approval.Manager
+	slowCalls SlowCallNotifier
+	chains    sender.ChainReader
 }
 
 // Returns a factory whose proxies serve the given backend bus and gate
 // requests through the given manager. The session bus's proxy reads its
 // callers' process chains with the given reader.
-func NewFactory(upstream Connector, approvalMgr *approval.Manager, slowUpstream SlowUpstream, chains sender.ChainReader) Factory {
-	return Factory{upstream: upstream, approval: approvalMgr, slowUpstream: slowUpstream, chains: chains}
+func NewFactory(upstream Connector, approvalMgr *approval.Manager, slowCalls SlowCallNotifier, chains sender.ChainReader) Factory {
+	return Factory{upstream: upstream, approval: approvalMgr, slowCalls: slowCalls, chains: chains}
 }
 
 // Claims the given client name for a forwarded bus. Errors when another bus
@@ -102,7 +102,7 @@ type Claim struct {
 // given front bus. Errors as Proxy.Dial does.
 func (c Claim) Dial(front Connector) (*Proxy, error) {
 	f := c.factory
-	p := New(c.claim, f.approval, Config{Local: c.local, SlowUpstream: f.slowUpstream})
+	p := New(c.claim, f.approval, Config{Local: c.local, SlowCalls: f.slowCalls})
 	if err := p.Dial(front, f.upstream); err != nil {
 		return nil, err
 	}

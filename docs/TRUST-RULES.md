@@ -90,10 +90,6 @@ serve:
       operation: secret.read
       params:
         collection: deploy
-
-  # Auto-approve GPG signing from specific editors/tools
-  trusted_signers:
-    - exe_path: /usr/bin/nvim
 ```
 
 Rules match on the client the request came through (`client`), process
@@ -126,21 +122,13 @@ refs: `approve` needs every value to match, `deny` and `ignore` any
 
 Config files written before ADR 0020 use the keys `request_types`, `secret`
 and `search_attributes`. They still load, with a warning, as the `operation`
-and `params` that they mean.
+and `params` that they mean. A `trusted_signers` list is ignored, with a
+warning. A `gpg.sign` rule replaces it.
+
 Process matching checks the **full process chain**, not just the immediate D-Bus
 caller — `args` is matched against each individual cmdline argument of each
 process in the chain, which is how you identify interpreter-run scripts (whose
 `exe` is the interpreter, `/usr/bin/bash`, with the script path only in argv).
-
-### Trusted signers
-
-A `trusted_signers` entry approves git signing requests without a prompt.
-`exe_path` names the app that starts the commit, `file_prefix` is a prefix that
-every staged file must have, and `repo_path` takes the name of the repository's
-top-level directory, not a path. An entry with a `file_prefix` matches only
-commits, so annotated tags and push certificates still get a prompt. When git
-cannot list the staged files or find the top-level directory, the signing
-fails ([ADR 0008](adr/0008-gpg-signing-through-gpg-program.md)). The key keeps the name `repo_path` so existing config files keep working.
 
 ### Match on what can't be spoofed
 
@@ -151,7 +139,9 @@ Linux truncates to 15 chars — treat it as advisory only and never rely on it t
 block an application. **`args`** is likewise self-reported (a process can rewrite
 its argv after exec) — advisory only. **`unit`** matches the caller's real
 systemd unit (resolved via `GetUnitByPID`), which is authoritative for
-systemd-managed services.
+systemd-managed services. `repo` in a `gpg.sign` rule is the name the signing
+client reports, and any process can report any name. Pair it with `exe`
+([ADR 0008](adr/0008-gpg-signing-through-gpg-program.md)).
 
 ### Forwarded buses
 
@@ -165,7 +155,10 @@ trusts everything that can reach that bus
 names no `client` covers only the session bus, and a `deny` rule that names
 none covers every bus. The names `local`, `ssh-agent` and `unknown` are
 reserved. The sockets directory skips a socket named after one, and a `socket`
-downstream named after one fails to load.
+downstream named after one fails to load. A remote's signing socket files its
+requests under client `remote:<name>`, so an `approve` rule for that remote's
+signing must name that client
+([ADR 0011](adr/0011-remote-signing-through-per-remote-sockets.md)).
 
 ```yaml
     - name: symbiosis-gh
@@ -184,7 +177,7 @@ downstream named after one fails to load.
 | `action` | `approve` · `deny` · `ignore` (`ignore` is valid only for `operation: secret.write`) |
 | `operation` | glob or list of globs on the operation's name; omit to match every operation |
 | `params.<name>` | glob or list of globs on the parameter's values; see the table of operations above |
-| `client` | glob; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus — omitted, `deny` matches every client and other actions only `local` |
+| `client` | glob; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus, `remote:<name>` for a remote's signing socket ([ADR 0011](adr/0011-remote-signing-through-per-remote-sockets.md)) — omitted, `deny` matches every client and other actions only `local` |
 | `process.exe` | glob; kernel-resolved `/proc/PID/exe` of any process in the chain — **preferred** |
 | `process.invoker` | glob; kernel-resolved exe of the process that the dispatcher names as the requester. A temporary rule matches on it |
 | `process.name` | glob; `comm`, 15-char, spoofable — advisory |

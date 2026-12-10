@@ -79,7 +79,6 @@ type Manager struct {
 	// The burst rules that approvals made, oldest first.
 	burstRules        []burstRule
 	approvalWindow    time.Duration
-	trustedSigners    []TrustedSigner
 	ignoreChromeDummy bool
 	configRules       []ConfigRule
 }
@@ -92,7 +91,6 @@ type ManagerConfig struct {
 	// How long the rule that an approval of items makes for the sender's
 	// connection lasts (ADR 0004). Zero turns it off.
 	ApprovalWindow time.Duration
-	TrustedSigners []TrustedSigner
 	// True if the manager drops Chrome's dummy secret writes without asking
 	// (ADR 0018). False otherwise.
 	IgnoreChromeDummy bool
@@ -107,7 +105,6 @@ func NewManager(cfg ManagerConfig) *Manager {
 		observers:         make(map[Observer]struct{}),
 		historyMax:        cfg.HistoryMax,
 		approvalWindow:    cfg.ApprovalWindow,
-		trustedSigners:    cfg.TrustedSigners,
 		ignoreChromeDummy: cfg.IgnoreChromeDummy,
 		configRules:       cfg.Rules,
 	}
@@ -187,46 +184,41 @@ func (m *Manager) GetHistoryEntry(requestID RequestID) (HistoryEntry, bool) {
 	return m.history[i], true
 }
 
-// Blocks until the user decides, unless a rule decides first (ADR 0004).
-// Returns the request's ID, and reports whether the user approved at a prompt.
-// Errors with ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the
-// context's error. When it returns, History holds the request, unless a burst
-// rule or a disabled manager approved it. The observers may learn of the end
-// only after it returns.
-func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id RequestID, prompted bool, err error) {
-	if m.disabled {
-		return m.settleUnrecorded(info, decisionDisabled), false, nil
-	}
-
-	if m.dropsChromeDummyWrite(info) {
-		return m.settle(info, decisionChromeDummy), false, ErrIgnored
-	}
-
-	if m.burstCovers(info) {
-		return m.settleUnrecorded(info, decisionBurst), false, nil
-	}
-	if rule, ok := m.CheckRules(info); ok {
-		id, err := m.settleByRule(rule, info)
-		return id, false, err
-	}
-
-	entry := m.Await(ctx, info)
+// Decides the request as Verdict does, and keeps the rule that its approval
+// earned. Returns how the request ended. Errors with ErrDenied, ErrTimeout,
+// ErrDeniedByRule, ErrIgnored or the context's error.
+func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (HistoryEntry, error) {
+	entry, rule := m.Verdict(ctx, info)
+	rule.Keep()
 	if entry.Decision.Resolution() == ResolutionCancelled && ctx.Err() != nil {
-		return entry.Request.ID, false, ctx.Err()
+		return entry, ctx.Err()
 	}
-	return entry.Request.ID, entry.Decision.Resolution().Approves(), entry.Decision.Resolution().err()
+	return entry, entry.Decision.err()
 }
 
-// Creates a pending request that expires after the manager's timeout
-// (ADR 0004), and returns its ID without waiting, unlike Await.
-func (m *Manager) Create(info RequestInfo) RequestID {
-	return m.addPending(info).ID
+// Blocks until the user decides, unless a rule decides first (ADR 0004), and
+// returns how the request ended. The rule that an approval earned is held until
+// the caller keeps it. The observers may learn of the end only after it returns.
+func (m *Manager) Verdict(ctx context.Context, info RequestInfo) (HistoryEntry, HeldRule) {
+	switch {
+	case m.disabled:
+		return m.settleUnrecorded(info, decisionDisabled), HeldRule{}
+	case m.dropsChromeDummyWrite(info):
+		return m.settle(info, decisionChromeDummy), HeldRule{}
+	case m.burstCovers(info):
+		return m.settleUnrecorded(info, decisionBurst), HeldRule{}
+	}
+	if rule, ok := m.CheckRules(info); ok {
+		return m.settle(info, rule.decide()), HeldRule{}
+	}
+	return m.Await(ctx, info)
 }
 
 // Adds the request as pending, waits until it ends, and returns the History
-// entry of its end. Ending the context cancels the request. The entry is then
-// ResolutionCancelled, unless the request ended another way first.
-func (m *Manager) Await(ctx context.Context, info RequestInfo) HistoryEntry {
+// entry of its end with the rule that its approval earned. Ending the context
+// cancels the request. The entry is then ResolutionCancelled, unless the
+// request ended another way first.
+func (m *Manager) Await(ctx context.Context, info RequestInfo) (HistoryEntry, HeldRule) {
 	p := m.addPending(info)
 	select {
 	case <-p.done:
@@ -234,7 +226,7 @@ func (m *Manager) Await(ctx context.Context, info RequestInfo) HistoryEntry {
 		m.Decide(p.ID, DecisionCancelled) //nolint:errcheck // resolved meanwhile is fine
 		<-p.done
 	}
-	return p.outcome
+	return p.outcome, p.held
 }
 
 // Adds the request as pending, tells observers it was created, and returns it
@@ -259,7 +251,7 @@ func (m *Manager) addPending(info RequestInfo) *pendingRequest {
 	m.mu.Lock()
 	if _, ok := m.pending[req.ID]; ok {
 		p.expiry = time.AfterFunc(time.Until(p.ExpiresAt), func() {
-			m.resolve(req.ID, decisionExpired, nil, nil) //nolint:errcheck // resolved meanwhile is fine
+			m.resolve(req.ID, decisionExpired, nil) //nolint:errcheck // resolved meanwhile is fine
 		})
 	}
 	m.mu.Unlock()
@@ -278,44 +270,33 @@ func logResolved(entry HistoryEntry) {
 	slog.LogAttrs(context.Background(), slog.LevelInfo, "request resolved", entry.logAttrs()...)
 }
 
-// Ends the pending request as Decide does, and runs settle before its waiter
-// and the observers hear of the end. Errors as Decide does, and with admit's
-// error, which keeps it pending.
-func (m *Manager) resolve(id RequestID, d Decision, admit func(*Request) error, settle func(*Request)) error {
-	return m.end(id, func(req *Request) HistoryEntry { return req.historyEntry(d) }, admit, func(req *Request) {
-		if d.Resolution().Approves() {
-			m.addBurstRulesFor(req)
-		}
-		if settle != nil {
-			settle(req)
-		}
-	})
-}
-
-// Ends the pending request as resolve does, with the History entry that entry
-// builds for it.
-func (m *Manager) end(id RequestID, entry func(*Request) HistoryEntry, admit func(*Request) error, settle func(*Request)) error {
+// Ends the pending request as Decide does, and hands its waiter the rule that
+// hold returns. Errors as Decide does, and with hold's error, which keeps it
+// pending.
+func (m *Manager) resolve(id RequestID, d Decision, hold func(*Request) (HeldRule, error)) error {
 	m.mu.Lock()
 	p, ok := m.pending[id]
 	if !ok {
 		m.mu.Unlock()
 		return ErrNotFound
 	}
-	if admit != nil {
-		if err := admit(p.Request); err != nil {
+	if hold != nil {
+		held, err := hold(p.Request)
+		if err != nil {
 			m.mu.Unlock()
 			return err
 		}
+		p.held = held
 	}
 	delete(m.pending, id)
 	if p.expiry != nil {
 		p.expiry.Stop()
 	}
-	p.outcome = entry(p.Request)
+	p.outcome = p.Request.historyEntry(d)
 	m.mu.Unlock()
 
-	if settle != nil {
-		settle(p.Request)
+	if d.Resolution().Approves() {
+		m.addBurstRulesFor(p.Request)
 	}
 	m.finish(p.outcome, func() { close(p.done) })
 	return nil
@@ -340,19 +321,18 @@ func (m *Manager) Pending() []Pending {
 // adds burst rules for the sender's connection (ADR 0004). Errors with
 // ErrNotFound when no such request is pending.
 func (m *Manager) Decide(id RequestID, d Decision) error {
-	return m.resolve(id, d, nil, nil)
+	return m.resolve(id, d, nil)
 }
 
 // Approves the pending request through the surface by, as Decide does, and
-// adds the temporary rule it earns for d (ADR 0004). Errors as Decide does.
-// Errors with ErrEarnsNoRule, approving nothing, when the request earns no
-// rule.
+// hands its waiter the temporary rule it earns for d (ADR 0004). Errors as
+// Decide does. Errors with ErrEarnsNoRule, approving nothing, when the request
+// earns no rule.
 func (m *Manager) ApproveAndAddRule(id RequestID, by Surface, d RuleDuration) error {
-	var rule Rule
-	return m.resolve(id, Approval(by), func(req *Request) (err error) {
-		rule, err = req.EarnedRule()
-		return err
-	}, func(*Request) { m.addMadeRule(rule, d) })
+	return m.resolve(id, Approval(by), func(req *Request) (HeldRule, error) {
+		rule, err := req.EarnedRule()
+		return HeldRule{m, rule, d}, err
+	})
 }
 
 // Ends every pending request as cancelled by the daemon's shutdown.
@@ -361,7 +341,7 @@ func (m *Manager) Close() {
 	ids := slices.Collect(maps.Keys(m.pending))
 	m.mu.RUnlock()
 	for _, id := range ids {
-		m.resolve(id, decisionShutdown, nil, nil) //nolint:errcheck // resolved meanwhile is fine
+		m.resolve(id, decisionShutdown, nil) //nolint:errcheck // resolved meanwhile is fine
 	}
 }
 
@@ -386,36 +366,6 @@ func (m *Manager) GetPending(id RequestID) (Pending, bool) {
 		return Pending{}, false
 	}
 	return p.Pending, true
-}
-
-// Ends a pending gpg_sign request with the approval d and what the daemon got
-// for it. A failed or missing gpg run is approved too, and the thin client then
-// fails as GPGResult.ForGit says.
-// Errors with ErrNotFound when no request with that id is pending.
-func (m *Manager) ApproveGPGSign(id RequestID, res GPGResult, d Decision) error {
-	return m.end(id, func(req *Request) HistoryEntry {
-		entry := req.historyEntry(d)
-		entry.gpgResult = res
-		return entry
-	}, nil, nil)
-}
-
-// Returns the configured trusted signers, never nil.
-func (m *Manager) ListTrustedSigners() []TrustedSigner {
-	return append([]TrustedSigner{}, m.trustedSigners...)
-}
-
-// Checks whether a trusted_signers entry lets a git signing request skip the
-// prompt. A request that did not come through the thin client never skips it,
-// since its repo name and changed files may be forged (ADR 0008).
-func (m *Manager) CheckTrustedSigner(info RequestInfo) bool {
-	req, ok := info.GPGSign()
-	if !ok || !req.Sender.PeerTrusted {
-		return false
-	}
-	return slices.ContainsFunc(m.trustedSigners, func(ts TrustedSigner) bool {
-		return ts.matches(req.Sender.ProcessChain, req.Sign.RepoName, req.Sign.Signed())
-	})
 }
 
 // Returns the /proc/PID/exe path of the invoker, or false when it is unknown.
@@ -446,39 +396,34 @@ func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 // request's ID. Errors with ErrDeniedByRule or ErrIgnored, wrapped with the
 // rule's name, when a deny or ignore rule matches.
 func (m *Manager) Passthrough(info RequestInfo) (RequestID, error) {
+	d := decisionNoSecret
 	if rule, ok := m.CheckRules(info); ok {
-		return m.settleByRule(rule, info)
+		d = rule.decide()
 	}
-	return m.settle(info, decisionNoSecret), nil
-}
-
-// Records the request as the given rule decides it. Returns the request's ID,
-// and errors as RuleMatch.decide does.
-func (m *Manager) settleByRule(rule RuleMatch, info RequestInfo) (RequestID, error) {
-	d, err := rule.decide()
-	return m.settle(info, d), err
+	entry := m.settle(info, d)
+	return entry.Request.ID, entry.Decision.err()
 }
 
 // Records the request in History as refused unasked, and tells observers that
 // it ended (ADR 0019). Returns the request's ID.
 func (m *Manager) Refuse(info RequestInfo) RequestID {
-	return m.settle(info, decisionNoOperation)
+	return m.settle(info, decisionNoOperation).Request.ID
 }
 
 // Ends the request at once as d decides it, records it in History and tells the
-// observers. Returns the request's ID.
-func (m *Manager) settle(info RequestInfo, d Decision) RequestID {
+// observers. Returns its History entry.
+func (m *Manager) settle(info RequestInfo, d Decision) HistoryEntry {
 	entry := m.settledEntry(info, d)
 	m.finish(entry, nil)
-	return entry.Request.ID
+	return entry
 }
 
 // Ends the request as settle does, but keeps it out of History and from the
 // observers, which bursts and a disabled manager would flood.
-func (m *Manager) settleUnrecorded(info RequestInfo, d Decision) RequestID {
+func (m *Manager) settleUnrecorded(info RequestInfo, d Decision) HistoryEntry {
 	entry := m.settledEntry(info, d)
 	logResolved(entry)
-	return entry.Request.ID
+	return entry
 }
 
 // Returns the History entry of a new request that d ends at once, and logs its

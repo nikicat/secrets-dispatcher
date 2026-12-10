@@ -23,7 +23,6 @@ const remoteTimeout = 5 * time.Second
 // A server with remote "alice-laptop" open on a real socket, signing with a fake gpg.
 type remoteHarness struct {
 	mgr    *approval.Manager
-	h      *Handlers
 	server *Server
 	socket unixsock.Path
 }
@@ -44,25 +43,22 @@ func newRemoteHarnessExpiring(t *testing.T, timeout time.Duration) *remoteHarnes
 	t.Helper()
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Timeout: timeout})
 	h := testHandlers(t, mgr)
-	h.resolver.GPGRunner = &fakeGPGRunner{res: approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}}
 	server := &Server{handlers: h, httpServer: &http.Server{}}
 	require.NoError(t, server.ServeAPISocket(config.RuntimeDir(t.TempDir())))
 	socket, err := server.ServeRemote("alice-laptop")
 	require.NoError(t, err)
 	t.Cleanup(func() { server.Shutdown(context.Background()) }) //nolint:errcheck
-	return &remoteHarness{mgr: mgr, h: h, server: server, socket: socket}
+	return &remoteHarness{mgr: mgr, server: server, socket: socket}
 }
 
 // Runs the thin client's remote call in the background.
 func (rh *remoteHarness) signAsync(t *testing.T, ctx context.Context) <-chan remoteSignOutcome {
 	t.Helper()
 	info := approval.CommitSignInfoForTest("repo", "fix: remote")
-	out := make(chan remoteSignOutcome, 1)
-	go func() {
+	return testutil.Go(func() remoteSignOutcome {
 		res, err := gpgsign.SignRemote(ctx, rh.socket, info)
-		out <- remoteSignOutcome{res: res, err: err}
-	}()
-	return out
+		return remoteSignOutcome{res: res, err: err}
+	})
 }
 
 func (rh *remoteHarness) waitPending(t *testing.T) *approval.Request {
@@ -78,12 +74,12 @@ func TestRemoteSign_ApprovedReturnsSignature(t *testing.T) {
 	assert.Equal(t, approval.ClientName("remote:alice-laptop"), req.SenderInfo.Client)
 	assert.Empty(t, req.SenderInfo.ProcessChain, "a remote request has no local process chain")
 	assert.Equal(t, "fix: remote", requireGPGSign(t, req).Signed().Subject(), "display stays bound to the signed bytes")
-	require.NoError(t, rh.h.resolver.Decide(req.ID, approval.Approval(approval.SurfaceCLI)))
+	require.NoError(t, rh.mgr.Decide(req.ID, approval.Approval(approval.SurfaceCLI)))
 
 	out := <-result
 	require.NoError(t, out.err)
 	assert.Equal(t, approval.ResolutionApproved, out.res.Result())
-	assert.Equal(t, approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED\n")}, out.res.GPG())
+	assert.Equal(t, testSignature, out.res.GPG())
 }
 
 func TestRemoteSign_ClientReadsEveryResolution(t *testing.T) {
@@ -91,7 +87,7 @@ func TestRemoteSign_ClientReadsEveryResolution(t *testing.T) {
 		t.Run(string(d.Resolution()), func(t *testing.T) {
 			rh := newRemoteHarness(t)
 			result := rh.signAsync(t, context.Background())
-			require.NoError(t, rh.h.resolver.Decide(rh.waitPending(t).ID, d))
+			require.NoError(t, rh.mgr.Decide(rh.waitPending(t).ID, d))
 			out := <-result
 			require.NoError(t, out.err)
 			assert.Equal(t, d.Resolution(), out.res.Result())
@@ -134,7 +130,7 @@ func TestRemoteSign_ShutdownKeepsItsDeadline(t *testing.T) {
 	assert.ErrorIs(t, rh.server.Shutdown(ctx), context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), time.Second, "a pending remote request must not hold up shutdown")
 
-	require.NoError(t, rh.h.resolver.Decide(req.ID, approval.Denial(approval.SurfaceCLI)))
+	require.NoError(t, rh.mgr.Decide(req.ID, approval.Denial(approval.SurfaceCLI)))
 	require.NoError(t, (<-result).err)
 }
 

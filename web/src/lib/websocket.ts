@@ -151,7 +151,6 @@ export class ApprovalWebSocket {
           version: msg.version ?? "",
           config_rules: msg.config_rules ?? [],
           made_rules: msg.made_rules ?? [],
-          trusted_signers: msg.trusted_signers ?? [],
           notification_delay_ms: msg.notification_delay_ms ?? 0,
         });
         break;

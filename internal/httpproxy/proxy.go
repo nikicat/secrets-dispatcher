@@ -432,8 +432,8 @@ func (h remoteHandler) authorize(req *http.Request, api *API, auth authorization
 func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) ([]approval.RequestID, *refusal) {
 	var ids []approval.RequestID
 	for _, payload := range payloads {
-		id, _, err := h.manager.RequireApproval(ctx, h.info(payload))
-		ids = append(ids, id)
+		entry, err := h.manager.RequireApproval(ctx, h.info(payload))
+		ids = append(ids, entry.Request.ID)
 		if err != nil {
 			return ids, &refusal{status: http.StatusForbidden, reason: err.Error()}
 		}

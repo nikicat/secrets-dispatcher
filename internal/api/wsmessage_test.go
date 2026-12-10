@@ -32,18 +32,13 @@ func goldenEnd(d approval.Decision) []WSMessage {
 	return endedMessages(approval.HistoryEntry{Request: goldenRequest(), Decision: d, ResolvedAt: goldenTime})
 }
 
-// Pins the JSON of every WebSocket message type, which the web UI and the
-// gpgsign thin client decode.
+// Pins the JSON of every WebSocket message type.
 func TestWSMessage_JSON(t *testing.T) {
 	pending := approval.Pending{Request: goldenRequest(), ExpiresAt: goldenTime.Add(time.Minute)}
 	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Decision: approval.Approval(approval.SurfaceWeb), ResolvedAt: goldenTime})
 	rule := approval.MadeRule{ID: "rule-1", ExpiresAt: goldenTime, Action: approval.RuleApprove, Client: approval.MustGlob("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/gh")},
 		Operation: approval.Globs{approval.MustGlob("secret.read")}, Params: map[approval.ParamName]approval.Globs{approval.ParamCollection: {approval.MustGlob("default")}}}
 	client := proxy.SocketClient("laptop", "/run/laptop.sock")
-	signed := goldenRequest()
-	signed.Payload = approval.CommitSignInfoForTest("repo", "fix")
-	signedEnd := endedMessages(approval.HistoryEntry{Request: signed, Decision: approval.DecisionTrustedSigner, ResolvedAt: goldenTime}.
-		WithGPGOutputForTest(approval.GPGRan{Signature: []byte("SIG"), Status: []byte("[GNUPG:] SIG_CREATED")}))
 
 	const (
 		// The golden request's object without its closing brace.
@@ -67,10 +62,9 @@ func TestWSMessage_JSON(t *testing.T) {
 					approval.ConfigRule{Action: approval.RuleDeny}.Resolve(),
 				},
 				MadeRules:           []approval.MadeRule{rule},
-				TrustedSigners:      []approval.TrustedSigner{},
 				NotificationDelayMS: 500,
 			}},
-			want: `{"type":"snapshot","version":"v1","requests":[` + pendingJSON + `],"clients":[` + clientJSON + `],"history":[` + entryJSON + `],"config_rules":[{"name":"approve-local","action":"approve","client":"local"},{"action":"deny","client":"*"}],"made_rules":[` + ruleJSON + `],"trusted_signers":[],"notification_delay_ms":500}`,
+			want: `{"type":"snapshot","version":"v1","requests":[` + pendingJSON + `],"clients":[` + clientJSON + `],"history":[` + entryJSON + `],"config_rules":[{"name":"approve-local","action":"approve","client":"local"},{"action":"deny","client":"*"}],"made_rules":[` + ruleJSON + `],"notification_delay_ms":500}`,
 		},
 		{
 			name: "request_created",
@@ -81,11 +75,6 @@ func TestWSMessage_JSON(t *testing.T) {
 			name: "request_resolved",
 			msg:  goldenEnd(approval.Denial(approval.SurfaceWeb))[0],
 			want: `{"type":"request_resolved","id":"req-1","result":"denied"}`,
-		},
-		{
-			name: "request_resolved with a signature",
-			msg:  signedEnd[0],
-			want: `{"type":"request_resolved","id":"req-1","result":"approved","signature":"U0lH","gpg_status":"W0dOVVBHOl0gU0lHX0NSRUFURUQ=","exit_code":0}`,
 		},
 		{
 			name: "request_expired",
@@ -132,7 +121,7 @@ func TestWSMessage_JSON(t *testing.T) {
 	}
 }
 
-// A request settled at once without gpg output sends only its History entry.
+// Checks that a request settled at once sends only its History entry.
 func TestEndedMessages_HistoryEntryOnly(t *testing.T) {
 	for _, d := range []approval.Decision{
 		approval.DecisionChromeDummyForTest,

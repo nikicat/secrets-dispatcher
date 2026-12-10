@@ -93,14 +93,22 @@ serve:
 	assert.Error(t, err)
 }
 
-// The old auto_approve_duration key loads and is ignored, with a warning.
-func TestLoadIgnoresAutoApproveDuration(t *testing.T) {
-	logs := testutil.CaptureLogs(t, slog.LevelWarn)
+// The old keys load and are ignored, each with a warning.
+func TestLoadIgnoresOldKeys(t *testing.T) {
+	for _, tt := range []struct{ name, yaml, warning string }{
+		{"auto_approve_duration", "serve:\n  auto_approve_duration: 5m\n", ignoredAutoApproveDurationMsg},
+		{"trusted_signers list", "serve:\n  trusted_signers:\n    - exe_path: /usr/bin/nvim\n", ignoredTrustedSignersMsg},
+		{"trusted_signers scalar", "serve:\n  trusted_signers: nvim\n", ignoredTrustedSignersMsg},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := testutil.CaptureLogs(t, slog.LevelWarn)
 
-	cfg, err := yamlFile(t, "serve:\n  auto_approve_duration: 5m\n").Load()
-	require.NoError(t, err)
-	cfg.Serve.WarnIgnoredKeys()
-	logs.Record(t, ignoredAutoApproveDurationMsg, nil)
+			cfg, err := yamlFile(t, tt.yaml).Load()
+			require.NoError(t, err)
+			cfg.Serve.WarnIgnoredKeys()
+			logs.Record(t, tt.warning, nil)
+		})
+	}
 }
 
 func TestDurationYAMLRoundTrip(t *testing.T) {
@@ -177,28 +185,6 @@ serve:
 `).Load()
 		assert.ErrorContains(t, err, tc.want)
 	}
-}
-
-// A relative exe_path could never match, since /proc reports every executable
-// by its absolute path.
-func TestLoadRelativeTrustedSignerExePath(t *testing.T) {
-	_, err := yamlFile(t, `
-serve:
-  trusted_signers:
-    - exe_path: bin/nvim
-`).Load()
-	assert.ErrorContains(t, err, `path must be absolute: "bin/nvim"`)
-}
-
-func TestResolveTrustedSignerWithoutExePath(t *testing.T) {
-	cfg, err := yamlFile(t, `
-serve:
-  trusted_signers:
-    - repo_path: dotfiles
-`).Load()
-	require.NoError(t, err)
-	_, err = cfg.Resolve()
-	assert.ErrorContains(t, err, "trusted_signers[0]: exe_path is required")
 }
 
 // A malformed glob fails the load, wherever in a rule it is.

@@ -102,14 +102,7 @@ var (
 
 // Returns the decision that a rule with the given label and action makes.
 func RuleDecisionForTest(label RuleLabel, action RuleAction) Decision {
-	d, _ := RuleMatch{Rule{Action: action}, label}.decide()
-	return d
-}
-
-// Returns the entry with the given gpg result, as ApproveGPGSign leaves it.
-func (e HistoryEntry) WithGPGOutputForTest(res GPGResult) HistoryEntry {
-	e.gpgResult = res
-	return e
+	return RuleMatch{Rule{Action: action}, label}.decide()
 }
 
 // Adds the temporary rule made from the given request
@@ -120,6 +113,12 @@ func (m *Manager) AddRuleForTest(req *Request) RuleID {
 		panic(err)
 	}
 	return rule.ID
+}
+
+// Adds a pending request that expires after the manager's timeout, and returns
+// its ID without waiting, unlike Await.
+func (m *Manager) CreateForTest(info RequestInfo) RequestID {
+	return m.addPending(info).ID
 }
 
 // Adds the rule as if an approval had made it, and returns its ID.

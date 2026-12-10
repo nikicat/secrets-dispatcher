@@ -27,33 +27,36 @@ func (m *mockNotifier) NotifySlowUpstream(req approval.RequestInfo) func() {
 	return func() { m.dismissCalls++ }
 }
 
+const threshold = 50 * time.Millisecond
+
 func instantCall() *dbus.Call { return &dbus.Call{} }
 
-// An upstream call that takes the given time to return.
-func callTaking(d time.Duration) func() *dbus.Call {
-	return func() *dbus.Call {
-		time.Sleep(d)
-		return &dbus.Call{}
-	}
+func slowCall() *dbus.Call {
+	time.Sleep(3 * threshold)
+	return &dbus.Call{}
 }
 
-func TestWithSlowNotify_FastCall(t *testing.T) {
-	notifier := &mockNotifier{}
-	ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}})
+func notifierFor(n *mockNotifier) SlowCallNotifier {
+	return SlowCallNotifier{Notifier: n, Threshold: threshold}
+}
 
-	call := WithSlowNotify(SlowUpstream{Notifier: notifier, Threshold: 100 * time.Millisecond}, ctx, instantCall)
+func TestSlowCallNotifierRun_FastCall(t *testing.T) {
+	notifier := &mockNotifier{}
+	ctx := requestCall{info: approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}}}
+
+	call := notifierFor(notifier).Run(ctx, instantCall)
 
 	require.NotNil(t, call)
 	assert.Equal(t, 0, notifier.notifyCalls, "notify calls for fast call")
 	assert.Equal(t, 0, notifier.dismissCalls, "dismiss calls for fast call")
 }
 
-func TestWithSlowNotify_SlowCall(t *testing.T) {
+func TestSlowCallNotifierRun_SlowCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		notifier := &mockNotifier{}
-		ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}})
+		ctx := requestCall{info: approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}}}
 
-		call := WithSlowNotify(SlowUpstream{Notifier: notifier, Threshold: 50 * time.Millisecond}, ctx, callTaking(150*time.Millisecond))
+		call := notifierFor(notifier).Run(ctx, slowCall)
 
 		require.NotNil(t, call)
 		assert.Equal(t, 1, notifier.notifyCalls, "notify calls for slow call")
@@ -64,19 +67,19 @@ func TestWithSlowNotify_SlowCall(t *testing.T) {
 	})
 }
 
-func TestWithSlowNotify_NilNotifier(t *testing.T) {
-	call := WithSlowNotify(SlowUpstream{Threshold: 50 * time.Millisecond}, RequestCall(approval.RequestInfo{}), instantCall)
+func TestSlowCallNotifierRun_NilNotifier(t *testing.T) {
+	call := SlowCallNotifier{Threshold: threshold}.Run(requestCall{}, instantCall)
 	require.NotNil(t, call, "call with nil notifier")
 }
 
-func TestWithSlowNotify_ZeroThreshold(t *testing.T) {
+func TestSlowCallNotifierRun_ZeroThreshold(t *testing.T) {
 	notifier := &mockNotifier{}
-	call := WithSlowNotify(SlowUpstream{Notifier: notifier}, RequestCall(approval.RequestInfo{}), instantCall)
+	call := SlowCallNotifier{Notifier: notifier}.Run(requestCall{}, instantCall)
 	require.NotNil(t, call, "call with zero threshold")
 	assert.Equal(t, 0, notifier.notifyCalls, "notify calls with zero threshold")
 }
 
-func TestWithSlowNotify_LazyResolution(t *testing.T) {
+func TestSlowCallNotifierRun_LazyResolution(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		resolved := false
 		notifier := &mockNotifier{}
@@ -91,12 +94,10 @@ func TestWithSlowNotify_LazyResolution(t *testing.T) {
 			}
 		})
 
-		// Fast call: the sender must NOT be called
-		WithSlowNotify(SlowUpstream{Notifier: notifier, Threshold: 100 * time.Millisecond}, ctx, instantCall)
+		notifierFor(notifier).Run(ctx, instantCall)
 		require.False(t, resolved, "sender should not be resolved on fast path")
 
-		// Slow call: the sender must be called
-		WithSlowNotify(SlowUpstream{Notifier: notifier, Threshold: 50 * time.Millisecond}, ctx, callTaking(150*time.Millisecond))
+		notifierFor(notifier).Run(ctx, slowCall)
 		require.True(t, resolved, "sender should be resolved on slow path")
 
 		assert.Equal(t, new(procutil.PID(5678)), notifier.lastRequest.SenderInfo.ConnectionPID)
@@ -104,24 +105,25 @@ func TestWithSlowNotify_LazyResolution(t *testing.T) {
 	})
 }
 
-func TestWithSlowNotify_Always(t *testing.T) {
+func TestSlowCallNotifierRun_Always(t *testing.T) {
 	tests := []struct {
 		name      string
 		always    bool
-		call      func(approval.RequestInfo) UpstreamCallContext
+		prompted  bool
 		wantCalls int
 	}{
-		{"default, unprompted", false, RequestCall, 1},
-		{"default, prompted", false, PromptedCall, 0},
-		{"always, unprompted", true, RequestCall, 1},
-		{"always, prompted", true, PromptedCall, 1},
+		{"default, unprompted", false, false, 1},
+		{"default, prompted", false, true, 0},
+		{"always, unprompted", true, false, 1},
+		{"always, prompted", true, true, 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				notifier := &mockNotifier{}
-				slow := SlowUpstream{Notifier: notifier, Threshold: 20 * time.Millisecond, Always: tc.always}
-				WithSlowNotify(slow, tc.call(approval.RequestInfo{}), callTaking(80*time.Millisecond))
+				slow := notifierFor(notifier)
+				slow.Always = tc.always
+				slow.Run(requestCall{wasPrompted: tc.prompted}, slowCall)
 				assert.Equal(t, tc.wantCalls, notifier.notifyCalls, "notify calls")
 			})
 		})

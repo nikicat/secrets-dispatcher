@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
@@ -102,56 +103,39 @@ func (c thinClient) sign(ctx context.Context, info *approval.GPGSignInfo) (SignO
 	return c.signLocal(ctx, info)
 }
 
-// Signs the given sign info through the local daemon's API socket and blocks
-// until the request is resolved. Cancelling the given context cancels the
-// request on the daemon.
+// Signs the given sign info through the local daemon's API socket, as
+// signThrough does, errors included.
 func (c thinClient) signLocal(ctx context.Context, info *approval.GPGSignInfo) (SignOutcome, error) {
-	client, err := c.locateLocalDaemon()
+	api, err := c.locateLocalDaemon()
 	if err != nil {
 		return SignOutcome{}, err
 	}
-
-	req, err := client.startSignRequest(ctx, info)
-	if err != nil {
-		return SignOutcome{}, err
-	}
-	defer req.Close()
-	c.debugf("request_id=%s", req.id)
-
-	outcome, err := req.Wait(ctx)
-	if err != nil && ctx.Err() != nil {
-		c.debugf("interrupted, cancelling request %s", req.id)
-		// Best effort: ctx is done, so the cancel goes without it.
-		if err := req.Cancel(context.WithoutCancel(ctx)); err != nil {
-			c.debugf("cancel request failed: %v", err)
-		}
-	}
-	return outcome, err
+	return signThrough(ctx, api, apiclient.PathGPGSign, info)
 }
 
 // Returns a client of the local daemon's API socket. Errors when the auth
 // token or the socket cannot be found.
-func (c thinClient) locateLocalDaemon() (*DaemonClient, error) {
+func (c thinClient) locateLocalDaemon() (apiclient.Client, error) {
 	stateDir, err := daemonStateDir()
 	if err != nil {
-		return nil, fmt.Errorf("cannot find the daemon's auth token: %w", err)
+		return apiclient.Client{}, fmt.Errorf("cannot find the daemon's auth token: %w", err)
 	}
 	c.debugf("state dir=%s", stateDir)
 	token, err := stateDir.ReadToken()
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("daemon not running (cannot read auth token): %w", err)
+		return apiclient.Client{}, fmt.Errorf("daemon not running (cannot read auth token): %w", err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the daemon's auth token: %w", err)
+		return apiclient.Client{}, fmt.Errorf("cannot read the daemon's auth token: %w", err)
 	}
 
 	runtimeDir, err := config.LookupRuntimeDir()
 	if err != nil {
-		return nil, fmt.Errorf("cannot find the daemon's socket: %w", err)
+		return apiclient.Client{}, fmt.Errorf("cannot find the daemon's socket: %w", err)
 	}
 	socketPath := runtimeDir.APISocket()
 	c.debugf("socket=%s", socketPath)
-	return NewDaemonClient(socketPath, token), nil
+	return socketAPI(socketPath, token), nil
 }
 
 // Returns the state directory that holds the daemon's API auth token, as the
@@ -180,6 +164,8 @@ func gitRepoName() (approval.RepoName, error) {
 
 // The files staged in the work tree, as git lists them.
 type gitStagedFiles struct{}
+
+var _ approval.StagedFiles = gitStagedFiles{}
 
 // Errors as runGitCommand does.
 func (gitStagedFiles) List() ([]approval.RepoPath, error) {

@@ -33,45 +33,6 @@ func TestClientFromSocket(t *testing.T) {
 	}
 }
 
-func TestTrustedSignerValidate(t *testing.T) {
-	assert.NoError(t, TrustedSigner{ExePath: "/usr/bin/nvim"}.Validate())
-	assert.EqualError(t, TrustedSigner{RepoName: "dotfiles"}.Validate(), "exe_path is required")
-}
-
-func TestRuleValidate(t *testing.T) {
-	ops := func(names ...string) Globs {
-		gs := make(Globs, len(names))
-		for i, n := range names {
-			gs[i] = MustGlob(n)
-		}
-		return gs
-	}
-	tests := []struct {
-		name    string
-		rule    ConfigRule
-		wantErr string
-	}{
-		{name: "approve every operation", rule: ConfigRule{}.Resolve()},
-		{name: "deny a search", rule: ConfigRule{Action: RuleDeny, Operation: ops("secret.search")}.Resolve()},
-		{name: "ignore a write", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write")}.Resolve()},
-		{name: "ignore every operation", rule: ConfigRule{Action: RuleIgnore}.Resolve(), wantErr: `requires operation "secret.write"`},
-		{name: "ignore a delete", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write", "secret.delete")}.Resolve(), wantErr: `requires operation "secret.write"`},
-		{name: "empty operation glob", rule: ConfigRule{Operation: Globs{{}}}.Resolve(), wantErr: "operation: empty glob"},
-		{name: "empty param glob", rule: ConfigRule{Params: map[ParamName]Globs{"attributes.service": {{}}}}.Resolve(), wantErr: "params: attributes.service: empty glob"},
-		{name: "param without globs", rule: ConfigRule{Params: map[ParamName]Globs{"owner": {}}}.Resolve(), wantErr: "params: owner: empty glob"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.rule.Validate()
-			if tc.wantErr == "" {
-				assert.NoError(t, err)
-			} else {
-				assert.ErrorContains(t, err, tc.wantErr)
-			}
-		})
-	}
-}
-
 // A null or empty param value in config decodes to the zero Glob, which
 // Validate refuses.
 func TestValidateRejectsEmptyParamGlob(t *testing.T) {
@@ -88,12 +49,8 @@ func TestRequestInfo_TypeFromPayload(t *testing.T) {
 
 	signReq := RequestInfo{Payload: sign}
 	assert.Equal(t, RequestTypeGPGSign, signReq.Type())
-	got, ok := signReq.GPGSign()
-	assert.True(t, ok)
-	assert.Same(t, sign, got.Sign)
-	_, ok = signReq.Search()
-	assert.False(t, ok)
-	_, ok = RequestInfo{Payload: (*GPGSignInfo)(nil)}.GPGSign()
+	assert.Same(t, sign, signReq.Payload)
+	_, ok := signReq.Search()
 	assert.False(t, ok)
 
 	searchReq := RequestInfo{Payload: SearchPayload{attrs}}
@@ -101,8 +58,6 @@ func TestRequestInfo_TypeFromPayload(t *testing.T) {
 	search, ok := searchReq.Search()
 	assert.True(t, ok)
 	assert.Equal(t, attrs, search.Attributes)
-	_, ok = searchReq.GPGSign()
-	assert.False(t, ok)
 }
 
 // A rule matches the operations it names, and a request that lacks one of its

@@ -32,10 +32,13 @@ already identifies a remote by the tunnel it arrives on.
   reachable from it.
 - **Requests are labelled with the remote,** as client `remote:<name>`.
   Peer credentials there only name the local `ssh` process, so the dispatcher
-  records no process chain. The remote endpoint consults neither
-  `trusted_signers` nor temporary rules. The commit author, committer and
-  message stay bound to the signed bytes, as for local requests. The repository
-  and changed files are shown as the remote reports them.
+  records no process chain. Config rules decide its requests, as they decide
+  local ones ([ADR 0020](0020-requests-are-operations-and-rules-decide-them.md)).
+  Approving one makes no temporary rule, since a temporary rule matches the
+  requester's local executable. (Amended 2026-12-10: the endpoint consulted no
+  rule at all.) The commit author, committer and message stay bound to the
+  signed bytes, as for local requests. The repository and changed files are
+  shown as the remote reports them.
 - **The thin client is unchanged in role.** On the remote host git's
   `gpg.program` is a wrapper script that runs `secrets-dispatcher gpg-sign`.
   `SECRETS_DISPATCHER_REMOTE_SOCKET=<forwarded path>` makes it use the remote
@@ -46,10 +49,12 @@ already identifies a remote by the tunnel it arrives on.
 ## Consequences
 
 - A remote host gets exactly one capability, asking for a signature, and every
-  request needs an approval on the laptop.
+  request needs an approval on the laptop, or a config rule that names the
+  remote's client.
 - Trust in a remote is the trust in whoever set up its tunnel, as in ADR 0003;
   a compromised remote can submit requests but cannot approve them, see other
-  requests, or sign without the user seeing the commit.
+  requests, or sign without the user seeing the commit, unless a config rule
+  approves that remote's requests.
 - Remotes must stop forwarding gpg-agent for the gate to mean anything; that
   is configuration on the remote side (for Dev Containers: keep the agent
   unforwarded), not something the dispatcher can enforce.

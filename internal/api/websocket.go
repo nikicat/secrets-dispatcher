@@ -13,9 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
-	"github.com/nikicat/secrets-dispatcher/internal/wsmsg"
 )
 
 const (
@@ -29,6 +27,27 @@ const (
 	maxMessageSize = 512
 )
 
+// The kind of a daemon WebSocket message.
+type wsType string
+
+// The part of every daemon WebSocket message that names its kind.
+type wsHeader struct {
+	Type wsType `json:"type"`
+}
+
+const (
+	wsSnapshot           wsType = "snapshot"
+	wsRequestCreated     wsType = "request_created"
+	wsRequestResolved    wsType = "request_resolved"
+	wsRequestExpired     wsType = "request_expired"
+	wsRequestCancelled   wsType = "request_cancelled"
+	wsHistoryEntry       wsType = "history_entry"
+	wsRuleAdded          wsType = "rule_added"
+	wsRuleRemoved        wsType = "rule_removed"
+	wsClientConnected    wsType = "client_connected"
+	wsClientDisconnected wsType = "client_disconnected"
+)
+
 // A message the daemon's WebSocket sends. It encodes as one flat JSON object,
 // "type" and then the fields of its payload. The type is the payload's, so a
 // message holds only the fields of its own type.
@@ -38,13 +57,13 @@ type WSMessage struct {
 
 // The fields of one type of WebSocket message.
 type wsPayload interface {
-	wsType() wsmsg.Type
+	wsType() wsType
 }
 
-func (m WSMessage) Type() wsmsg.Type { return m.payload.wsType() }
+func (m WSMessage) Type() wsType { return m.payload.wsType() }
 
 func (m WSMessage) MarshalJSON() ([]byte, error) {
-	header, err := json.Marshal(wsmsg.Header{Type: m.Type()})
+	header, err := json.Marshal(wsHeader{Type: m.Type()})
 	if err != nil {
 		return nil, err
 	}
@@ -62,25 +81,29 @@ func (m WSMessage) MarshalJSON() ([]byte, error) {
 // The state a WebSocket peer starts from. The lists have no omitempty, so they
 // are always present in the JSON.
 type snapshotMsg struct {
-	Version             string                   `json:"version,omitempty"`
-	Requests            []PendingRequest         `json:"requests"`
-	Clients             []proxy.ClientInfo       `json:"clients"`
-	History             []HistoryEntry           `json:"history"`
-	ConfigRules         []approval.ConfigRule    `json:"config_rules"`
-	MadeRules           []approval.MadeRule      `json:"made_rules"`
-	TrustedSigners      []approval.TrustedSigner `json:"trusted_signers"`
-	NotificationDelayMS int                      `json:"notification_delay_ms,omitempty"`
+	Version             string                `json:"version,omitempty"`
+	Requests            []PendingRequest      `json:"requests"`
+	Clients             []proxy.ClientInfo    `json:"clients"`
+	History             []HistoryEntry        `json:"history"`
+	ConfigRules         []approval.ConfigRule `json:"config_rules"`
+	MadeRules           []approval.MadeRule   `json:"made_rules"`
+	NotificationDelayMS int                   `json:"notification_delay_ms,omitempty"`
 }
 
 type requestCreatedMsg struct {
 	Request PendingRequest `json:"request"`
 }
 
-type requestResolvedMsg struct{ gpgsign.RequestEnd }
+type requestEnd struct {
+	ID     approval.RequestID  `json:"id"`
+	Result approval.Resolution `json:"result"`
+}
 
-type requestExpiredMsg struct{ gpgsign.RequestEnd }
+type requestResolvedMsg struct{ requestEnd }
 
-type requestCancelledMsg struct{ gpgsign.RequestEnd }
+type requestExpiredMsg struct{ requestEnd }
+
+type requestCancelledMsg struct{ requestEnd }
 
 type historyEntryMsg struct {
 	HistoryEntry HistoryEntry `json:"history_entry"`
@@ -102,16 +125,16 @@ type clientDisconnectedMsg struct {
 	Client proxy.ClientInfo `json:"client"`
 }
 
-func (snapshotMsg) wsType() wsmsg.Type           { return wsmsg.Snapshot }
-func (requestCreatedMsg) wsType() wsmsg.Type     { return wsmsg.RequestCreated }
-func (requestResolvedMsg) wsType() wsmsg.Type    { return wsmsg.RequestResolved }
-func (requestExpiredMsg) wsType() wsmsg.Type     { return wsmsg.RequestExpired }
-func (requestCancelledMsg) wsType() wsmsg.Type   { return wsmsg.RequestCancelled }
-func (historyEntryMsg) wsType() wsmsg.Type       { return wsmsg.HistoryEntry }
-func (ruleAddedMsg) wsType() wsmsg.Type          { return wsmsg.RuleAdded }
-func (ruleRemovedMsg) wsType() wsmsg.Type        { return wsmsg.RuleRemoved }
-func (clientConnectedMsg) wsType() wsmsg.Type    { return wsmsg.ClientConnected }
-func (clientDisconnectedMsg) wsType() wsmsg.Type { return wsmsg.ClientDisconnected }
+func (snapshotMsg) wsType() wsType           { return wsSnapshot }
+func (requestCreatedMsg) wsType() wsType     { return wsRequestCreated }
+func (requestResolvedMsg) wsType() wsType    { return wsRequestResolved }
+func (requestExpiredMsg) wsType() wsType     { return wsRequestExpired }
+func (requestCancelledMsg) wsType() wsType   { return wsRequestCancelled }
+func (historyEntryMsg) wsType() wsType       { return wsHistoryEntry }
+func (ruleAddedMsg) wsType() wsType          { return wsRuleAdded }
+func (ruleRemovedMsg) wsType() wsType        { return wsRuleRemoved }
+func (clientConnectedMsg) wsType() wsType    { return wsClientConnected }
+func (clientDisconnectedMsg) wsType() wsType { return wsClientDisconnected }
 
 // Serves the WebSocket connections of the web UI and broadcasts events to them.
 type WSHandler struct {
@@ -206,12 +229,11 @@ func (h *WSHandler) detach(wsc *wsConnection) {
 // sending order. The last one carries the request's History entry.
 func endedMessages(entry approval.HistoryEntry) []WSMessage {
 	var msgs []WSMessage
-	end := gpgsign.RequestEndOf(entry)
-	switch entry.Decision.Resolution() {
+	end := requestEnd{ID: entry.Request.ID, Result: entry.Decision.Resolution()}
+	switch end.Result {
 	case approval.ResolutionApproved, approval.ResolutionDenied:
-		// A request settled at once was never pending, but a gpg_sign one carries
-		// the signature that the thin client waits for.
-		if entry.Decision.EndsPending() || entry.GPGOutput() != nil {
+		// A request settled at once was never pending.
+		if entry.Decision.EndsPending() {
 			msgs = append(msgs, WSMessage{requestResolvedMsg{end}})
 		}
 	case approval.ResolutionExpired:
@@ -252,7 +274,7 @@ func (wsc *wsConnection) sendAll(msgs ...WSMessage) {
 
 // Queues an encoded message of the given type, or drops it with a warning when
 // the peer is too slow to take it.
-func (wsc *wsConnection) queue(data []byte, typ wsmsg.Type) {
+func (wsc *wsConnection) queue(data []byte, typ wsType) {
 	select {
 	case wsc.send <- data:
 		slog.Debug("ws send", "type", typ)
@@ -276,7 +298,6 @@ func (wsc *wsConnection) sendSnapshot() error {
 		History:             history,
 		ConfigRules:         h.manager.ListConfigRules(),
 		MadeRules:           h.manager.ListMadeRules(),
-		TrustedSigners:      h.manager.ListTrustedSigners(),
 		NotificationDelayMS: int(h.notificationDelay.Milliseconds()),
 	}}
 

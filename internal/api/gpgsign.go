@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os/exec"
 
@@ -19,6 +21,8 @@ type GPGRunner interface {
 
 // Runs the first gpg in PATH that is not this binary.
 type defaultGPGRunner struct{}
+
+var _ GPGRunner = (*defaultGPGRunner)(nil)
 
 // Runs gpg with the flags that ADR 0008 records.
 func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObject) approval.GPGResult {
@@ -48,26 +52,51 @@ func (d *defaultGPGRunner) Sign(keyID approval.GPGKeyID, obj approval.SignedObje
 	return res
 }
 
-// Signs the request at once when its signer is trusted or a temporary rule
-// matches it, and otherwise leaves it pending. Responds with its ID. Errors as
-// decodeSignRequest does.
-func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) {
+// Signs git's objects that the Manager approves (ADR 0008).
+type GPGSigner struct {
+	manager   *approval.Manager
+	gpg       GPGRunner
+	slowCalls proxy.SlowCallNotifier
+}
+
+// Returns a signer that runs the system's gpg.
+func NewGPGSigner(manager *approval.Manager, slowCalls proxy.SlowCallNotifier) *GPGSigner {
+	return &GPGSigner{manager: manager, gpg: &defaultGPGRunner{}, slowCalls: slowCalls}
+}
+
+// Returns how the request ended, with gpg's result when it was approved,
+// failure included. Only a signature keeps the rule its approval earned
+// (ADR 0004). Ending ctx cancels the request while it waits for the user.
+func (s *GPGSigner) sign(ctx context.Context, req approval.GPGSignRequest) gpgsign.SignOutcome {
+	entry, rule := s.manager.Verdict(ctx, req.Info())
+	res := entry.Decision.Resolution()
+	if !res.Approves() {
+		return gpgsign.Unsigned(res)
+	}
+	gpg := s.slowCalls.Run(proxy.CallFor(entry), func() approval.GPGResult {
+		return s.gpg.Sign(req.Sign.KeyID, req.Sign.SignedObject())
+	})
+	if gpg.Succeeded() {
+		rule.Keep()
+	} else {
+		slog.Error("gpg signing failed", entry.Request.ID.LogAttr(), "gpg", gpg, req.LogAttrs())
+	}
+	return gpgsign.Signed(gpg)
+}
+
+// Answers a gpg-sign request from sender with how it ended, as sign says. A
+// dropped connection cancels it. Errors as decodeSignRequest does.
+func (s *GPGSigner) serve(w http.ResponseWriter, r *http.Request, sender approval.SenderInfo) {
 	sign, ok := decodeSignRequest(w, r)
 	if !ok {
 		return
 	}
-	req := approval.GPGSignRequest{Sign: sign, Sender: resolvePeerInfo(r.Context(), h.chains)}
+	writeJSON(w, s.sign(r.Context(), approval.GPGSignRequest{Sign: sign, Sender: sender}))
+}
 
-	if h.resolver.Manager.CheckTrustedSigner(req.Info()) {
-		h.signAndRecordSettled(w, req, approval.DecisionTrustedSigner)
-		return
-	}
-	if rule, ok := h.resolver.Manager.CheckApprovalRules(req.Info()); ok {
-		h.signAndRecordSettled(w, req, rule.Decision())
-		return
-	}
-
-	writeJSON(w, gpgsign.SignResponse{RequestID: h.resolver.Manager.Create(req.Info())})
+// Answers a local gpg-sign request as GPGSigner.serve does.
+func (h *Handlers) HandleGPGSignRequest(w http.ResponseWriter, r *http.Request) {
+	h.signer.serve(w, r, resolvePeerInfo(r.Context(), h.chains))
 }
 
 // Decodes a gpg-sign request body. Errors as decodeBody does, and with 400
@@ -82,13 +111,4 @@ func decodeSignRequest(w http.ResponseWriter, r *http.Request) (*approval.GPGSig
 		return nil, false
 	}
 	return body.GPGSignInfo, true
-}
-
-// Signs the given request without a prompt, and records it as settled by d
-// with gpg's result, failure included. Responds with its ID.
-func (h *Handlers) signAndRecordSettled(w http.ResponseWriter, req approval.GPGSignRequest, d approval.Decision) {
-	res := h.resolver.signGPG(req.Sign, proxy.RequestCall(req.Info()))
-	id := h.resolver.Manager.RecordSettledGPGSign(req.Info(), res, d)
-	logGPGFailure(id, req, res)
-	writeJSON(w, gpgsign.SignResponse{RequestID: id})
 }

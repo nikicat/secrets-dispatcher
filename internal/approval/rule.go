@@ -243,16 +243,15 @@ func matchesItems[T any](action RuleAction, items []T, match func(T) bool) bool 
 	return len(items) > 0 && !slices.ContainsFunc(items, func(it T) bool { return !match(it) })
 }
 
-// Returns how a request ends when a rule with this action decides it (ADR 0005),
-// and the error the request then fails with, or nil when the action approves.
-func (a RuleAction) outcome() (Resolution, error) {
+// Returns how a request ends when a rule with this action decides it (ADR 0005).
+func (a RuleAction) outcome() Resolution {
 	switch a {
 	case RuleIgnore:
-		return ResolutionIgnored, ErrIgnored
+		return ResolutionIgnored
 	case RuleDeny:
-		return ResolutionDenied, ErrDeniedByRule
+		return ResolutionDenied
 	}
-	return ResolutionApproved, nil
+	return ResolutionApproved
 }
 
 // The longest a temporary rule may last (ADR 0004).
@@ -292,6 +291,22 @@ func (d *RuleDuration) UnmarshalText(text []byte) error {
 	}
 	*d, err = ParseRuleDuration(parsed)
 	return err
+}
+
+// A temporary rule that an approval earned, held until its waiter keeps it. A
+// rule never kept is dropped, since a failed signature earns none (ADR 0004).
+// The zero HeldRule holds no rule.
+type HeldRule struct {
+	m    *Manager
+	rule Rule
+	d    RuleDuration
+}
+
+// Adds the held rule, and tells the observers of it.
+func (h HeldRule) Keep() {
+	if h.m != nil {
+		h.m.addMadeRule(h.rule, h.d)
+	}
 }
 
 // Adds the temporary rule to expire after d, and returns it. When an equal

@@ -13,7 +13,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
-	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
@@ -22,7 +21,7 @@ func TestServer_Integration(t *testing.T) {
 	auth := newTestAuth(t)
 
 	// Use port 0 to get a random available port
-	server, err := NewServer(ServerConfig{Addr: "127.0.0.1:0", Resolver: NewResolver(mgr, proxy.SlowUpstream{}), Auth: auth}, oneClient(testClient, "/remote/socket"))
+	server, err := NewServer(ServerConfig{Addr: "127.0.0.1:0", Manager: mgr, Auth: auth}, oneClient(testClient, "/remote/socket"))
 	require.NoError(t, err, "NewServer")
 	require.NoError(t, server.Start(), "Start")
 	defer server.Shutdown(context.Background())
@@ -68,7 +67,7 @@ func TestServer_Integration(t *testing.T) {
 func TestServer_ShutdownLogsNoError(t *testing.T) {
 	logs := testutil.CaptureLogs(t, slog.LevelError)
 
-	server, err := NewServer(ServerConfig{Addr: "127.0.0.1:0", Resolver: NewResolver(approval.NewManagerForTest(approval.ManagerConfig{}), proxy.SlowUpstream{}), Auth: newTestAuth(t)}, oneClient(testClient, "/remote/socket"))
+	server, err := NewServer(ServerConfig{Addr: "127.0.0.1:0", Manager: approval.NewManagerForTest(approval.ManagerConfig{}), Auth: newTestAuth(t)}, oneClient(testClient, "/remote/socket"))
 	require.NoError(t, err)
 	require.NoError(t, server.Start())
 	require.NoError(t, server.ServeAPISocket(config.RuntimeDir(t.TempDir())))

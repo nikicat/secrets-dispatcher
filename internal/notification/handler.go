@@ -21,6 +21,8 @@ type Approver interface {
 	ApproveAndAddRule(id approval.RequestID, by approval.Surface, d approval.RuleDuration) error
 }
 
+var _ Approver = (*approval.Manager)(nil)
+
 // How long a rule made from a notification lasts, since its buttons take no input.
 var ruleDuration = approval.MustParseRuleDuration(2 * time.Minute)
 

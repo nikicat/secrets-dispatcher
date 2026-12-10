@@ -145,14 +145,15 @@ func TestSignOutcomeReport(t *testing.T) {
 		outcome SignOutcome
 		want    ExitStatus
 	}{
-		{"approved", SignOutcome{signed{approval.ResolutionApproved, approval.GPGRan{Signature: []byte("SIG")}}}, exitOK},
-		{"approved, gpg failed", SignOutcome{signed{approval.ResolutionApproved, approval.GPGRan{ExitCode: 3}}}, 3},
+		{"approved", SignOutcome{signed{approval.GPGRan{Signature: []byte("SIG")}}}, exitOK},
+		{"approved, gpg failed", SignOutcome{signed{approval.GPGRan{ExitCode: 3}}}, 3},
 		{"denied", SignOutcome{unsigned{approval.ResolutionDenied}}, exitRefused},
 		{"cancelled", SignOutcome{unsigned{approval.ResolutionCancelled}}, exitRefused},
 		{"expired", SignOutcome{unsigned{approval.ResolutionExpired}}, exitRefused},
+		{"ignored", SignOutcome{unsigned{approval.ResolutionIgnored}}, exitRefused},
+		{"refused", SignOutcome{unsigned{approval.ResolutionRefused}}, exitRefused},
 		{"unknown", SignOutcome{unsigned{"bogus"}}, exitSystemError},
-		{"approved without gpg output", SignOutcome{unsigned{approval.ResolutionApproved}}, exitSystemError},
-		{"gpg not found", SignOutcome{signed{approval.ResolutionApproved, approval.GPGNotRun{Reason: approval.GPGNotFound}}}, 2},
+		{"gpg not found", SignOutcome{signed{approval.GPGNotRun{Reason: approval.GPGNotFound}}}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -170,8 +171,8 @@ func TestReportFailure(t *testing.T) {
 	assert.Equal(t, exitRefused, reportFailure(ctx, err))
 }
 
-// A commit signed outside a work tree fails, rather than reaching a trusted
-// signer with a repository name and staged files that git never reported.
+// A commit signed outside a work tree fails, so the prompt never shows facts
+// that git did not report (ADR 0008).
 func TestCollectSignInfoOutsideWorkTreeFails(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

@@ -70,7 +70,6 @@ Three security gaps exist in the standard Linux desktop secret management:
 - Daemon runs as systemd user service
 - Approves most commits via desktop notification (quick tap)
 - Opens web UI for release tags and merge commits
-- Trusted signer rules for his own editor but not for AI agents
 
 ---
 

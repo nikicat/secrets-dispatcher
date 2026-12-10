@@ -263,7 +263,6 @@ func TestHandler_AllResolutionTypes(t *testing.T) {
 		approval.Denial(approval.SurfaceWeb),
 		approval.DecisionExpiredForTest,
 		approval.DecisionCancelled,
-		approval.DecisionTrustedSigner,
 		approval.DecisionChromeDummyForTest,
 	}
 

@@ -132,10 +132,10 @@ func TestManager_Disabled(t *testing.T) {
 	mgr := NewDisabledManager()
 	logs := testutil.CaptureLogs(t, slog.LevelInfo)
 
-	id, _, err := mgr.RequireApproval(context.Background(), getSecretRequest())
+	entry, err := mgr.RequireApproval(context.Background(), getSecretRequest())
 	assert.NoError(t, err, "a disabled manager approves without asking")
-	assert.NotEmpty(t, id)
-	logs.Record(t, "request resolved", map[string]any{"request_id": string(id), "resolution": "approved", "by": "disabled"})
+	assert.NotEmpty(t, entry.Request.ID)
+	logs.Record(t, "request resolved", map[string]any{"request_id": string(entry.Request.ID), "resolution": "approved", "by": "disabled"})
 	assert.Empty(t, mgr.History(), "a disabled manager keeps its requests out of History")
 
 	assert.Zero(t, mgr.PendingCount(), "disabled manager should have no pending requests")
@@ -283,7 +283,7 @@ func TestManager_Observer_Expired(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr, obs := newObservedManager(ManagerConfig{Timeout: 100 * time.Millisecond})
 
-		_, _, _ = mgr.RequireApproval(context.Background(), getSecretRequest())
+		_, _ = mgr.RequireApproval(context.Background(), getSecretRequest())
 
 		synctest.Wait()
 		assert.Equal(t, []eventKind{evCreated, evExpired}, obs.Kinds())
@@ -417,7 +417,7 @@ func TestHistory_LimitEnforced(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 100 * time.Millisecond, HistoryMax: historyMax})
 
 		for i := 0; i < historyMax+3; i++ {
-			_, _, _ = mgr.RequireApproval(context.Background(), getSecretRequest())
+			_, _ = mgr.RequireApproval(context.Background(), getSecretRequest())
 		}
 		synctest.Wait()
 
@@ -460,7 +460,7 @@ func TestApprovalCache_SameSenderItemApproved(t *testing.T) {
 
 		// A second request from the same sender for the same item, within the window,
 		// is approved without going pending.
-		_, err := requireAsProxy(context.Background(), mgr, info)
+		_, err := mgr.RequireApproval(context.Background(), info)
 		require.NoError(t, err, "expected approval from the burst rule")
 		assert.Zero(t, mgr.PendingCount(), "cached approval should not create a pending request")
 	})
@@ -512,9 +512,9 @@ func TestApprovalCache_WriteApprovesReads(t *testing.T) {
 		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
-		_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: sender})
+		entry, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: sender})
 		require.NoError(t, err)
-		assert.False(t, prompted, "the read should be answered from the cache")
+		assert.False(t, entry.Decision.EndsPending(), "the read should be answered from the cache")
 
 		requirePrompts(t, mgr, write)
 	})
@@ -532,7 +532,7 @@ func TestApprovalCache_DeleteBypassesCache(t *testing.T) {
 		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 		call.wait()
 
-		_, err := requireAsProxy(context.Background(), mgr, info)
+		_, err := mgr.RequireApproval(context.Background(), info)
 		require.NoError(t, err, "GetSecret should be approved from the burst rule")
 
 		// A delete request does not use the cache, so it goes pending.
@@ -584,7 +584,7 @@ func TestCacheItemForSender_ApprovesRead(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
-		_, _, err := mgr.RequireApproval(ctx, RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: caller})
+		_, err := mgr.RequireApproval(ctx, RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: caller})
 		assert.NoError(t, err, "GetSecret should be approved from the burst rule CacheItemForSender added")
 	})
 }
@@ -658,7 +658,7 @@ func TestReleaseClient_ApprovalsStayWithTheirClaim(t *testing.T) {
 	}{
 		{"cached before the release", func(t *testing.T, mgr *Manager, first ClientClaim) ClientClaim {
 			mgr.CacheItemForSender(first.Sender(":1.5"), item.Path)
-			_, err := requireAsProxy(t.Context(), mgr, read(first.Sender(":1.5")))
+			_, err := mgr.RequireApproval(t.Context(), read(first.Sender(":1.5")))
 			require.NoError(t, err, "the approval does not cover its own bus's sender")
 			mgr.ReleaseClient(first)
 			return claim(t, mgr, "vm")
@@ -675,7 +675,7 @@ func TestReleaseClient_ApprovalsStayWithTheirClaim(t *testing.T) {
 			return next
 		}},
 		{"pending request approved after the next claim", func(t *testing.T, mgr *Manager, first ClientClaim) ClientClaim {
-			id := mgr.Create(read(first.Sender(":1.5")))
+			id := mgr.CreateForTest(read(first.Sender(":1.5")))
 			mgr.ReleaseClient(first)
 			next := claim(t, mgr, "vm")
 			require.NoError(t, mgr.Decide(id, Approval(SurfaceCLI)))
@@ -717,7 +717,7 @@ func TestManager_EventOrder_CancelledContext(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel() // pre-cancel so select fires ctx.Done() immediately
 
-		_, _, _ = mgr.RequireApproval(ctx, getSecretRequest())
+		_, _ = mgr.RequireApproval(ctx, getSecretRequest())
 
 		require.Equal(t, []eventKind{evCreated, evCancelled}, obs.Kinds(), "iteration %d", i)
 	}
@@ -759,9 +759,9 @@ func TestDropsChromeDummyWrite(t *testing.T) {
 func TestRequireApproval_ChromeDummyWriteIgnored(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{IgnoreChromeDummy: true})
 
-	_, prompted, err := mgr.RequireApproval(t.Context(), RequestInfo{Payload: WritePayload{Object: chromeDummyItem()}, SenderInfo: SenderInfo{Client: "test-client"}})
+	entry, err := mgr.RequireApproval(t.Context(), RequestInfo{Payload: WritePayload{Object: chromeDummyItem()}, SenderInfo: SenderInfo{Client: "test-client"}})
 	require.ErrorIs(t, err, ErrIgnored)
-	assert.False(t, prompted)
+	assert.False(t, entry.Decision.EndsPending())
 
 	assert.Equal(t, []eventKind{settled(ResolutionIgnored)}, obs.Kinds())
 
@@ -771,121 +771,6 @@ func TestRequireApproval_ChromeDummyWriteIgnored(t *testing.T) {
 	assert.Equal(t, ClientName("test-client"), history[0].Request.SenderInfo.Client)
 
 	assert.Zero(t, mgr.PendingCount(), "ignored request should not be pending")
-}
-
-// Non-commit objects that git signs.
-var (
-	testTagObject  = SignedObject("object def\ntype commit\ntag v1\ntagger A <a@x> 1 +0000\n\nv1\n")
-	testPushObject = SignedObject("certificate version 0.1\npusher A <a@x> 1 +0000\npushee https://x/r.git\n\n0 1 refs/heads/main\n")
-)
-
-func TestCheckTrustedSigner(t *testing.T) {
-	const nvimExe = "/usr/bin/nvim"
-	mgr := NewManagerForTest(ManagerConfig{
-		TrustedSigners: []TrustedSigner{
-			{ExePath: nvimExe, RepoName: "my-repo"},
-		},
-	})
-	// A legit commit initiated from nvim, arriving via our thin client. The chain
-	// as the daemon stores it has our own binary filtered out, so it starts at git
-	// (the direct invoker); the trusted app, nvim, is an ancestor. PeerTrusted is
-	// set because the connection was opened by our thin client.
-	viaHelper := SenderInfo{
-		PeerTrusted: true,
-		ProcessChain: []procutil.Process{
-			{Name: "git", Exe: new(procutil.Path("/usr/bin/git"))},
-			{Name: "nvim", Exe: new(procutil.Path(nvimExe))},
-			{Name: "kgx", Exe: new(procutil.Path("/usr/bin/kgx"))},
-		},
-	}
-
-	t.Run("trusted ancestor via helper", func(t *testing.T) {
-		assert.True(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "my-repo")))
-	})
-
-	t.Run("wrong repo", func(t *testing.T) {
-		assert.False(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "other-repo")))
-	})
-
-	t.Run("empty chain", func(t *testing.T) {
-		assert.False(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(SenderInfo{PeerTrusted: true}, "my-repo")))
-	})
-
-	t.Run("empty repo matches any", func(t *testing.T) {
-		m := NewManagerForTest(ManagerConfig{
-			TrustedSigners: []TrustedSigner{{ExePath: nvimExe}},
-		})
-		assert.True(t, m.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "any-repo")))
-	})
-
-	t.Run("file prefix match and reject", func(t *testing.T) {
-		m := NewManagerForTest(ManagerConfig{
-			TrustedSigners: []TrustedSigner{{ExePath: nvimExe, FilePrefix: "secret-service/"}},
-		})
-		assert.True(t, m.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "any", "secret-service/default/i1.age", "secret-service/login/i2.age")))
-		assert.False(t, m.CheckTrustedSigner(CommitSignRequestForTest(viaHelper, "any", "secret-service/default/i1.age", "other/sneaky.gpg")))
-	})
-
-	t.Run("file prefix matches only commits", func(t *testing.T) {
-		m := NewManagerForTest(ManagerConfig{
-			TrustedSigners: []TrustedSigner{{ExePath: nvimExe, FilePrefix: "secret-service/"}},
-		})
-		assert.False(t, m.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("any", testTagObject, "secret-service/x"), Sender: viaHelper}.Info()))
-		assert.False(t, m.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("any", testPushObject, "secret-service/x"), Sender: viaHelper}.Info()))
-	})
-
-	t.Run("no file prefix matches a tag", func(t *testing.T) {
-		assert.True(t, mgr.CheckTrustedSigner(GPGSignRequest{Sign: SignInfoForTest("my-repo", testTagObject), Sender: viaHelper}.Info()))
-	})
-}
-
-// A process that sets its comm to a unit name must not match a `unit` rule,
-// which compares the caller's real systemd unit (ADR 0005).
-func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {
-	mgr := NewManagerForTest(ManagerConfig{Rules: ResolveRules([]ConfigRule{{
-		Name:    "approve-firefox-unit",
-		Action:  RuleApprove,
-		Process: &ProcessMatcher{Unit: MustGlob("firefox.service")},
-	}})})
-	items := SecretObjects{ItemInCollectionForTest("default", "1")}
-
-	// Genuine caller: comm is "firefox", real systemd unit is "firefox.service".
-	genuine := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox"}, SystemdUnit: "firefox.service"}
-	_, ok := mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: genuine})
-	assert.True(t, ok, "unit rule should match the real systemd unit")
-
-	// Spoofer: sets its comm to "firefox.service" but has no such systemd unit.
-	spoofed := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox.service"}, SystemdUnit: ""}
-	_, ok = mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: spoofed})
-	assert.False(t, ok, "unit rule must not match a comm spoofed to look like a unit name")
-}
-
-// Malware that speaks the socket protocol directly, with a trusted signer among
-// its ancestors, must still get a prompt (ADR 0008).
-func TestCheckTrustedSigner_RejectsUntrustedPeer(t *testing.T) {
-	const nvimExe = "/usr/bin/nvim"
-	mgr := NewManagerForTest(ManagerConfig{
-		TrustedSigners: []TrustedSigner{{ExePath: nvimExe}},
-	})
-
-	// Same ancestry a genuine nvim commit would have, but the peer is malware
-	// speaking the protocol directly, not our thin client.
-	forged := SenderInfo{
-		PeerTrusted: false,
-		ProcessChain: []procutil.Process{
-			{Name: "malware", Exe: new(procutil.Path("/tmp/malware"))},
-			{Name: "git", Exe: new(procutil.Path("/usr/bin/git"))},
-			{Name: "nvim", Exe: new(procutil.Path(nvimExe))},
-		},
-	}
-	assert.False(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(forged, "any")),
-		"a direct protocol speaker must not silently sign even with a trusted ancestor")
-
-	// Setting only PeerTrusted lets the trusted ancestor match again. So the
-	// gate, not the ancestry, blocked the forged request.
-	trusted := forged
-	trusted.PeerTrusted = true
-	assert.True(t, mgr.CheckTrustedSigner(CommitSignRequestForTest(trusted, "any")))
 }
 
 func TestCheckTrustRules(t *testing.T) {
@@ -1127,7 +1012,7 @@ func TestTrustRules_RequireApproval_Approve(t *testing.T) {
 		}),
 	})
 
-	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    SearchPayload{},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}},
 	})
@@ -1150,7 +1035,7 @@ func TestTrustRules_RequireApproval_Ignore(t *testing.T) {
 		}),
 	})
 
-	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    WritePayload{Object: chromeDummyItem()},
 		SenderInfo: SenderInfo{Client: ClientLocal},
 	})
@@ -1172,7 +1057,7 @@ func TestTrustRules_RequireApproval_Deny(t *testing.T) {
 		}),
 	})
 
-	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "1")}},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "epiphany-search", PID: 1}}},
 	})
@@ -1198,7 +1083,7 @@ func TestTrustRules_RequireApproval_NoMatch(t *testing.T) {
 		})
 
 		// A request that no rule matches goes pending and times out.
-		_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
+		_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 			Payload:    GetSecretPayload{Objects: SecretObjects{{Path: "/test/item"}}},
 			SenderInfo: SenderInfo{ProcessChain: []procutil.Process{{Name: "curl", PID: 1}}},
 		})
@@ -1217,7 +1102,7 @@ func TestTrustRules_DefaultActionIsApprove(t *testing.T) {
 		}),
 	})
 
-	_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "test", PID: 1}}},
 	})
@@ -1240,7 +1125,7 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 		})
 
 		// A matching working directory in the process chain approves the request.
-		_, _, err := mgr.RequireApproval(context.Background(), RequestInfo{
+		_, err := mgr.RequireApproval(context.Background(), RequestInfo{
 			Payload: GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "x")}},
 			SenderInfo: SenderInfo{
 				Client: ClientLocal,
@@ -1253,7 +1138,7 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 		require.NoError(t, err, "expected CWD match")
 
 		// A working directory that does not match leaves the request to time out.
-		_, _, err = mgr.RequireApproval(context.Background(), RequestInfo{
+		_, err = mgr.RequireApproval(context.Background(), RequestInfo{
 			Payload: GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "x")}},
 			SenderInfo: SenderInfo{
 				Client: ClientLocal,
@@ -1268,9 +1153,9 @@ func TestTrustRules_CWDMatch(t *testing.T) {
 
 func TestRequireApproval_Unprompted_Disabled(t *testing.T) {
 	mgr := NewDisabledManager()
-	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{}})
+	entry, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{}})
 	require.NoError(t, err)
-	assert.False(t, prompted, "disabled manager should return prompted=false")
+	assert.False(t, entry.Decision.EndsPending(), "a disabled manager should not prompt")
 }
 
 func TestRequireApproval_Unprompted_Cache(t *testing.T) {
@@ -1281,9 +1166,9 @@ func TestRequireApproval_Unprompted_Cache(t *testing.T) {
 	// Manually cache
 	mgr.CacheItemForSender(caller, items[0].Path)
 
-	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: caller})
+	entry, err := mgr.RequireApproval(context.Background(), RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: caller})
 	require.NoError(t, err)
-	assert.False(t, prompted, "cache hit should return prompted=false")
+	assert.False(t, entry.Decision.EndsPending(), "a cache hit should not prompt")
 }
 
 func TestRequireApproval_Unprompted_TrustRule(t *testing.T) {
@@ -1295,12 +1180,12 @@ func TestRequireApproval_Unprompted_TrustRule(t *testing.T) {
 		}}),
 	})
 
-	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	entry, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{{Path: "/test/item"}}},
 		SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}},
 	})
 	require.NoError(t, err)
-	assert.False(t, prompted, "trust rule match should return prompted=false")
+	assert.False(t, entry.Decision.EndsPending(), "a trust rule match should not prompt")
 }
 
 func TestRequireApproval_Unprompted_Rule(t *testing.T) {
@@ -1311,12 +1196,12 @@ func TestRequireApproval_Unprompted_Rule(t *testing.T) {
 		SenderInfo: ghSender,
 	})
 
-	_, prompted, err := mgr.RequireApproval(context.Background(), RequestInfo{
+	entry, err := mgr.RequireApproval(context.Background(), RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{ItemInCollectionForTest("default", "i2")}},
 		SenderInfo: ghSender,
 	})
 	require.NoError(t, err)
-	assert.False(t, prompted, "rule match should return prompted=false")
+	assert.False(t, entry.Decision.EndsPending(), "a rule match should not prompt")
 }
 
 func TestRequireApproval_Prompted_ManualApproval(t *testing.T) {
@@ -1326,9 +1211,9 @@ func TestRequireApproval_Prompted_ManualApproval(t *testing.T) {
 		call := startApproval(context.Background(), mgr, getSecretRequest())
 		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
 
-		prompted, err := call.wait()
+		entry, err := call.wait()
 		require.NoError(t, err)
-		assert.True(t, prompted, "manual approval should return prompted=true")
+		assert.True(t, entry.Decision.EndsPending(), "a manual approval ends a prompt")
 	})
 }
 
@@ -1394,9 +1279,8 @@ func TestRequireApproval_Prompted_Denied(t *testing.T) {
 		call := startApproval(context.Background(), mgr, getSecretRequest())
 		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Denial(SurfaceCLI)))
 
-		prompted, err := call.wait()
+		_, err := call.wait()
 		require.Equal(t, ErrDenied, err)
-		assert.False(t, prompted, "denied request should return prompted=false")
 	})
 }
 
@@ -1482,7 +1366,7 @@ func TestManager_RequireApproval_ExpiryEndsRequestOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
 
-		_, _, err := mgr.RequireApproval(t.Context(), getSecretRequest())
+		_, err := mgr.RequireApproval(t.Context(), getSecretRequest())
 
 		require.ErrorIs(t, err, ErrTimeout)
 		assert.Zero(t, mgr.PendingCount())
@@ -1495,7 +1379,7 @@ func TestManager_RequireApproval_ExpiryEndsRequestOnce(t *testing.T) {
 func TestManager_ResolvedRequestDoesNotExpire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
-		id := mgr.Create(sampleGPGSignRequest())
+		id := mgr.CreateForTest(sampleGPGSignRequest())
 
 		require.NoError(t, mgr.Decide(id, Denial(SurfaceCLI)))
 		time.Sleep(60 * time.Millisecond)
@@ -1525,36 +1409,35 @@ type onEnded struct {
 
 func (o *onEnded) RequestEnded(e HistoryEntry) { o.f(e) }
 
-// An approval's burst rule and temporary rule exist before anyone hears that
-// the request ended, so the client's next request does not prompt again.
+// An approval's burst rule exists before anyone hears that the request ended,
+// so the client's next request does not prompt again.
 func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		approve func(*Manager, RequestID) error
-		settled func(*Manager, RequestInfo) bool
-	}{
-		{"burst rule", func(m *Manager, id RequestID) error { return m.Decide(id, Approval(SurfaceCLI)) }, (*Manager).burstCovers},
-		{"temporary rule", func(m *Manager, id RequestID) error {
-			return m.ApproveAndAddRule(id, SurfaceCLI, RuleDurationForTest)
-		}, func(m *Manager, info RequestInfo) bool {
-			_, ok := m.CheckApprovalRules(info)
-			return ok
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Minute})
-				info := ghRead()
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Minute})
+		info := ghRead()
 
-				var settled bool
-				mgr.Subscribe(&onEnded{f: func(HistoryEntry) { settled = tc.settled(mgr, info) }})
-				call := startApproval(t.Context(), mgr, info)
-				require.NoError(t, tc.approve(mgr, waitPendingID(t, mgr)))
-				call.wait()
-				assert.True(t, settled, "observers heard of the end before the approval settled")
-			})
-		})
-	}
+		var settled bool
+		mgr.Subscribe(&onEnded{f: func(HistoryEntry) { settled = mgr.burstCovers(info) }})
+		call := startApproval(t.Context(), mgr, info)
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
+		call.wait()
+		assert.True(t, settled, "observers heard of the end before the approval settled")
+	})
+}
+
+// An approval's temporary rule exists when RequireApproval returns, so the
+// client's next request does not prompt again.
+func TestApproveAndAddRule_RuleBeforeReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{})
+		info := ghRead()
+
+		call := startApproval(t.Context(), mgr, info)
+		require.NoError(t, mgr.ApproveAndAddRule(waitPendingID(t, mgr), SurfaceCLI, RuleDurationForTest))
+		call.wait()
+		_, ok := mgr.CheckApprovalRules(info)
+		assert.True(t, ok, "no rule when the approved call returned")
+	})
 }
 
 // An observer that holds every RequestEnded until release is closed.
@@ -1575,7 +1458,10 @@ func TestManager_WaiterReturnsBeforeObservers(t *testing.T) {
 		defer close(obs.release)
 
 		ended := make(chan HistoryEntry)
-		go func() { ended <- mgr.Await(context.Background(), getSecretRequest()) }()
+		go func() {
+			entry, _ := mgr.Await(context.Background(), getSecretRequest())
+			ended <- entry
+		}()
 		id := waitPendingID(t, mgr)
 		go func() { assert.NoError(t, mgr.Decide(id, Approval(SurfaceCLI))) }()
 
@@ -1584,4 +1470,37 @@ func TestManager_WaiterReturnsBeforeObservers(t *testing.T) {
 		require.NotEmpty(t, history)
 		assert.Equal(t, entry.Request.ID, history[0].Request.ID)
 	})
+}
+
+// Await returns the History entry of a request that expires.
+func TestAwait_Expiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
+
+		got, _ := mgr.Await(t.Context(), getSecretRequest())
+
+		assert.Equal(t, ResolutionExpired, got.Decision.Resolution())
+		assert.Zero(t, mgr.PendingCount())
+	})
+}
+
+// A process that sets its comm to a unit name must not match a `unit` rule,
+// which compares the caller's real systemd unit (ADR 0005).
+func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {
+	mgr := NewManagerForTest(ManagerConfig{Rules: ResolveRules([]ConfigRule{{
+		Name:    "approve-firefox-unit",
+		Action:  RuleApprove,
+		Process: &ProcessMatcher{Unit: MustGlob("firefox.service")},
+	}})})
+	items := SecretObjects{ItemInCollectionForTest("default", "1")}
+
+	// Genuine caller: comm is "firefox", real systemd unit is "firefox.service".
+	genuine := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox"}, SystemdUnit: "firefox.service"}
+	_, ok := mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: genuine})
+	assert.True(t, ok, "unit rule should match the real systemd unit")
+
+	// Spoofer: sets its comm to "firefox.service" but has no such systemd unit.
+	spoofed := SenderInfo{Client: ClientLocal, Invoker: &procutil.Invoker{Name: "firefox.service"}, SystemdUnit: ""}
+	_, ok = mgr.CheckRules(RequestInfo{Payload: GetSecretPayload{Objects: items}, SenderInfo: spoofed})
+	assert.False(t, ok, "unit rule must not match a comm spoofed to look like a unit name")
 }

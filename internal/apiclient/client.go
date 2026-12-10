@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/coder/websocket"
-
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
@@ -160,16 +158,4 @@ func (c Client) PostAction(ctx context.Context, id approval.RequestID, action Ac
 		return err
 	}
 	return resp.Body.Close()
-}
-
-// Opens the WebSocket at the given path with the client's credential. The
-// caller closes it.
-func (c Client) DialWebSocket(ctx context.Context, path string) (*websocket.Conn, error) {
-	header := http.Header{}
-	c.credential.Authorize(header)
-	conn, _, err := websocket.Dial(ctx, c.baseURL.WebSocketURL(path), &websocket.DialOptions{
-		HTTPClient: c.http,
-		HTTPHeader: header,
-	})
-	return conn, err
 }

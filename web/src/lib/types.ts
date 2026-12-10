@@ -303,20 +303,13 @@ export type Resolution =
 export type ResolvedResult = Extract<Resolution, "approved" | "denied">;
 
 // Who or what decided a request (approval.Decider), and the label that shows it.
+// Settled and ended names are open: a newer daemon may send one this build
+// does not know (ADR 0016).
 export type Decider = { label: string } & (
   | { kind: "user"; surface: "notification" | "web" | "cli" }
   | { kind: "rule"; rule: RuleLabel }
-  | {
-      kind: "settled";
-      name:
-        | "burst"
-        | "disabled"
-        | "trusted_signer"
-        | "no_secret"
-        | "no_operation"
-        | "chrome_dummy";
-    }
-  | { kind: "ended"; name: "expiry" | "cancelled" | "shutdown" }
+  | { kind: "settled"; name: string }
+  | { kind: "ended"; name: string }
 );
 
 export interface HistoryEntry {
@@ -324,12 +317,6 @@ export interface HistoryEntry {
   resolution: Resolution;
   resolved_at: Timestamp;
   by: Decider;
-}
-
-export interface TrustedSigner {
-  exe_path: Path;
-  repo_path?: RepoName;
-  file_prefix?: string;
 }
 
 export interface ProcessMatcher {
@@ -382,7 +369,6 @@ export interface WSSnapshotMessage {
   history: HistoryEntry[];
   config_rules: ConfigRule[];
   made_rules: MadeRule[];
-  trusted_signers: TrustedSigner[];
   notification_delay_ms?: number;
 }
 

@@ -14,7 +14,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
-	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 	"github.com/stretchr/testify/assert"
@@ -69,11 +68,13 @@ func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.Re
 	return rr
 }
 
-// Returns handlers over the given manager, with a test auth and one client.
+// Returns handlers over the given manager, with a test auth, one client and a
+// gpg that returns testSignature.
 func testHandlers(t *testing.T, mgr *approval.Manager) *Handlers {
 	t.Helper()
-	auth := newTestAuth(t)
-	return NewHandlers(ServerConfig{Resolver: NewResolver(mgr, proxy.SlowUpstream{}), Auth: auth}, oneClient(testClient, testSocket))
+	h := NewHandlers(ServerConfig{Manager: mgr, Auth: newTestAuth(t)}, oneClient(testClient, testSocket))
+	h.signer.gpg = &fakeGPGRunner{res: testSignature}
+	return h
 }
 
 // A get_secret request that a test started and that its manager holds pending.
@@ -92,12 +93,10 @@ func (p pendingRequest) wait(t *testing.T) error {
 // Starts a get_secret request from testClient for the given items in the
 // background, and returns the channel that receives RequireApproval's error.
 func startRequest(ctx context.Context, mgr *approval.Manager, items ...approval.SecretObject) <-chan error {
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := mgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}, SenderInfo: approval.SenderInfo{Client: testClient}})
-		done <- err
-	}()
-	return done
+	return testutil.Go(func() error {
+		_, err := mgr.RequireApproval(ctx, approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: items}, SenderInfo: approval.SenderInfo{Client: testClient}})
+		return err
+	})
 }
 
 // Starts a request as startRequest does, and returns once the manager lists it

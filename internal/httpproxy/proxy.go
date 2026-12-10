@@ -88,14 +88,14 @@ type APIConfig struct {
 	// gh keeps.
 	Secret     dbustypes.Attributes `yaml:"secret,omitempty"`
 	Operations []Operation          `yaml:"operations,omitempty"`
-	// The requests that the operations' templates may call to name a target
-	// (ADR 0021).
+	// The requests that the operations' templates may call (ADR 0021).
 	Lookups map[LookupName]LookupConfig `yaml:"lookups,omitempty"`
 }
 
 // Errors when a field is missing, when a route or an operation names a host
-// the API does not list, or when two operations share a name. Each field's
-// type checks its own value when the config is read.
+// the API does not list, when two operations share a name, or as resolve and
+// Operation.checkLookups do. Each field's type checks its own value when the
+// config is read.
 func (c APIConfig) Validate() error {
 	switch {
 	case c.Name == "":
@@ -113,23 +113,61 @@ func (c APIConfig) Validate() error {
 			return fmt.Errorf("%s: routes[%d]: host %s is not one of the API's hosts", c.Name, i, r.Host)
 		}
 	}
-	for i, o := range c.Operations {
-		if err := o.validate(c.Hosts); err != nil {
-			return fmt.Errorf("%s: operations[%d]: %w", c.Name, i, err)
-		}
-	}
 	if i := strs.FirstRepeat(c.Operations, func(o Operation) OperationName { return o.Name }); i >= 0 {
 		return fmt.Errorf("%s: operations[%d]: duplicate name %q", c.Name, i, c.Operations[i].Name)
 	}
-	if _, err := c.resolveLookups(); err != nil {
+	resolved, err := c.resolve()
+	if err != nil {
 		return fmt.Errorf("%s: %w", c.Name, err)
 	}
 	for i, o := range c.Operations {
-		if err := o.checkLookups(c.Lookups); err != nil {
-			return fmt.Errorf("%s: operations[%d]: %s: %w", c.Name, i, o.Name, err)
+		if err := errors.Join(o.validate(c.Hosts), o.checkLookups(resolved.lookups)); err != nil {
+			return fmt.Errorf("%s: operations[%d]: %w", c.Name, i, err)
 		}
 	}
 	return nil
+}
+
+type resolvedAPI struct {
+	operations []Operation
+	protocols  protocolSet
+	lookups    map[LookupName]lookup
+}
+
+// Returns the API resolved. Errors when an operation's default does not parse,
+// or as protocolsOf and resolveLookups do.
+func (c APIConfig) resolve() (resolvedAPI, error) {
+	ops := make([]Operation, len(c.Operations))
+	for i, o := range c.Operations {
+		var err error
+		if ops[i], err = o.withDefaults(o.Name.in(c.Name)); err != nil {
+			return resolvedAPI{}, fmt.Errorf("%s: %w", o.Name, err)
+		}
+	}
+	protocols, err := protocolsOf(ops)
+	if err != nil {
+		return resolvedAPI{}, err
+	}
+	lookups, err := c.resolveLookups(protocols)
+	if err != nil {
+		return resolvedAPI{}, err
+	}
+	return resolvedAPI{ops, protocols, lookups}, nil
+}
+
+// Returns the API's host that the pattern names, or its only host for the
+// zero pattern. Errors when the pattern is zero and the API has several hosts,
+// or when it names a host the API does not list.
+func (c APIConfig) host(p HostPattern) (approval.HTTPHost, error) {
+	switch {
+	case p.IsZero() && len(c.Hosts) != 1:
+		return p.HTTPHost, errors.New("no host, and the API has several")
+	case p.IsZero():
+		return c.Hosts[0], nil
+	case !p.in(c.Hosts):
+		return p.HTTPHost, fmt.Errorf("host %s is not one of the API's hosts", p.HTTPHost)
+	}
+	return p.HTTPHost, nil
 }
 
 // Returns the route that decides a request to the host and path, or false.
@@ -179,9 +217,8 @@ func (apis APIConfigs) Validate() (at int, err error) {
 type API struct {
 	APIConfig
 	// The API's own CA. It signs only for Hosts (ADR 0014).
-	CA        tls.Certificate
-	protocols protocolSet
-	lookups   map[LookupName]lookup
+	CA tls.Certificate
+	resolvedAPI
 }
 
 type Config struct {
@@ -429,18 +466,6 @@ func (a *API) draft(client approval.ClientName, op Operation) *approval.HTTPDraf
 		Operation: configYAML([]Operation{op}),
 		Rule:      configYAML([]approval.Rule{rule}),
 	}
-}
-
-// Returns the operations, each with the defaults of its approval's text.
-func (c APIConfig) operationsWithDefaults() ([]Operation, error) {
-	ops := make([]Operation, len(c.Operations))
-	for i, o := range c.Operations {
-		var err error
-		if ops[i], err = o.withDefaults(o.Name.in(c.Name)); err != nil {
-			return nil, fmt.Errorf("%s: %w", o.Name, err)
-		}
-	}
-	return ops, nil
 }
 
 // Returns the value as YAML with two-space indents, as config.yaml.example

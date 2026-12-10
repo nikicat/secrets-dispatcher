@@ -197,8 +197,9 @@ func TestOperationRender(t *testing.T) {
   request: {method: DELETE, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
   show: [title, body, input.state]
 `)
-	ops, err := APIConfig{Operations: ops}.operationsWithDefaults()
+	resolved, err := APIConfig{Operations: ops}.resolve()
 	require.NoError(t, err)
+	ops = resolved.operations
 	type rendered struct{ action, target, description string }
 	for _, tc := range []struct {
 		method, body string

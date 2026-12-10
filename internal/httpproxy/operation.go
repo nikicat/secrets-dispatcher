@@ -180,21 +180,15 @@ func (o Operation) shown(body json.RawMessage) approval.ShownFields {
 	return shown
 }
 
-// Errors when a template calls a lookup that the API does not declare, or
-// passes it another number of arguments than its params.
-func (o Operation) checkLookups(lookups map[LookupName]LookupConfig) error {
+// Errors when a template calls lookup without a quoted name, or as
+// lookupCall.check does.
+func (o Operation) checkLookups(lookups map[LookupName]lookup) error {
 	var errs []error
 	for _, t := range []textTemplate{o.Action, o.Target, o.Description} {
 		calls, err := t.lookupCalls()
 		errs = append(errs, err)
 		for _, c := range calls {
-			l, ok := lookups[c.name]
-			switch {
-			case !ok:
-				errs = append(errs, fmt.Errorf("no lookup %q", c.name))
-			case c.args != len(l.Params):
-				errs = append(errs, fmt.Errorf("lookup %q takes %d arguments, and gets %d", c.name, len(l.Params), c.args))
-			}
+			errs = append(errs, c.check(lookups))
 		}
 	}
 	return errors.Join(errs...)

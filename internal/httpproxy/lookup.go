@@ -54,25 +54,18 @@ const maxAnswerSize = 1 << 20
 // How long a lookup's answer is reused.
 const lookupTTL = 10 * time.Minute
 
-// A lookup checked against its API: the host it goes to, and how it
-// authenticates.
+// A LookupConfig checked against its API when the API loads.
 type lookup struct {
 	LookupConfig
 	host approval.HTTPHost
 	auth AuthScheme
 }
 
-// Returns the API's lookups, resolved. Errors when a lookup's request is
-// malformed, uses a parameter that it does not declare or leaves one unused,
-// goes to a basic route, or runs anything but exactly one of the API's
-// operations.
-func (c APIConfig) resolveLookups() (map[LookupName]lookup, error) {
+// Returns the API's lookups, resolved. Errors when a lookup does not fit the
+// API's routes and operations (ADR 0021).
+func (c APIConfig) resolveLookups(protocols protocolSet) (map[LookupName]lookup, error) {
 	if len(c.Lookups) == 0 {
 		return nil, nil
-	}
-	protocols, err := protocolsOf(c.Operations)
-	if err != nil {
-		return nil, err
 	}
 	lookups := map[LookupName]lookup{}
 	for name, cfg := range c.Lookups {
@@ -85,28 +78,25 @@ func (c APIConfig) resolveLookups() (map[LookupName]lookup, error) {
 	return lookups, nil
 }
 
-// Returns the lookup checked against the API, whose operations are in protocols.
+// Returns the lookup checked against the API.
 func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, error) {
-	l := lookup{LookupConfig: c, host: c.Request.Host.HTTPHost}
+	l := lookup{LookupConfig: c}
+	calls, err := c.Format.lookupCalls()
 	switch {
 	case c.Format.IsZero():
 		return l, errors.New("no format")
-	case l.host.IsZero() && len(api.Hosts) != 1:
-		return l, errors.New("no host, and the API has several")
-	case !c.Request.Host.in(api.Hosts):
-		return l, fmt.Errorf("host %s is not one of the API's hosts", l.host)
+	case err != nil || len(calls) > 0:
+		return l, errors.New("its format calls lookup")
 	}
-	if l.host.IsZero() {
-		l.host = api.Hosts[0]
+	host, err := api.host(c.Request.Host)
+	if err != nil {
+		return l, err
 	}
+	l.host = host
 	if err := c.Request.check(c.Params); err != nil {
 		return l, err
 	}
-	sample := make([]string, len(c.Params))
-	for i := range sample {
-		sample[i] = "x"
-	}
-	req, path, err := l.request(sample)
+	req, path, err := l.sampleRequest()
 	if err != nil {
 		return l, err
 	}
@@ -130,6 +120,15 @@ func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, err
 		return l, fmt.Errorf("its request runs %d operations, not one", len(invs))
 	}
 	return l, nil
+}
+
+// Returns the lookup's request with every argument x, for the checks at load.
+func (l lookup) sampleRequest() (*http.Request, requestPath, error) {
+	sample := make([]string, len(l.Params))
+	for i := range sample {
+		sample[i] = "x"
+	}
+	return l.request(sample)
 }
 
 // Errors when the request is neither a GraphQL document nor a method and a

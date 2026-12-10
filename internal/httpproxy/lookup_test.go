@@ -3,10 +3,12 @@ package httpproxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -163,10 +165,18 @@ func TestLookupNamesTheTarget(t *testing.T) {
 
 func TestLookupConfigIsChecked(t *testing.T) {
 	assert.NoError(t, lookupAPI(t).Validate())
+	at := func(name OperationName) int {
+		return slices.IndexFunc(lookupAPI(t).Operations, func(o Operation) bool { return o.Name == name })
+	}
 	for want, edit := range map[string]func(*APIConfig){
-		`operations[9]: pr: no lookup "repository"`: func(c *APIConfig) { delete(c.Lookups, "repository") },
-		`lookup "release" takes 1 arguments, and gets 2`: func(c *APIConfig) {
-			c.Operations[10].Target = mustText(t, `{{lookup "release" .file .file}}`)
+		fmt.Sprintf(`operations[%d]: no lookup "repository"`, at("pr")): func(c *APIConfig) { delete(c.Lookups, "repository") },
+		fmt.Sprintf(`operations[%d]: lookup "release" takes 1 arguments, and gets 2`, at("tag")): func(c *APIConfig) {
+			c.Operations[at("tag")].Target = mustText(t, `{{lookup "release" .file .file}}`)
+		},
+		"lookups.release: its format calls lookup": func(c *APIConfig) {
+			l := c.Lookups["release"]
+			l.Format = mustText(t, `{{lookup "repository" .title}}`)
+			c.Lookups["release"] = l
 		},
 		"lookups.release: no format": func(c *APIConfig) {
 			l := c.Lookups["release"]

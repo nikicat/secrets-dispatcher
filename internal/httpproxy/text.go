@@ -79,6 +79,19 @@ type lookupCall struct {
 	args int
 }
 
+// Errors when lookups has no lookup of the call's name, or when the call
+// passes another number of arguments than its params.
+func (c lookupCall) check(lookups map[LookupName]lookup) error {
+	l, ok := lookups[c.name]
+	switch {
+	case !ok:
+		return fmt.Errorf("no lookup %q", c.name)
+	case c.args != len(l.Params):
+		return fmt.Errorf("lookup %q takes %d arguments, and gets %d", c.name, len(l.Params), c.args)
+	}
+	return nil
+}
+
 // Returns the template's lookup calls. A call piped into lookup passes one
 // argument more. Errors when a call's first argument is not a quoted name.
 func (t textTemplate) lookupCalls() ([]lookupCall, error) {

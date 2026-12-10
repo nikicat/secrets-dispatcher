@@ -1,6 +1,6 @@
 ---
 status: todo
-deps: [T4t9bx, Tf7z8v]
+deps: [T4t9bx]
 tags: [e2e, refactor]
 ---
 # The demo's locator and pointer helpers still have open smells
@@ -14,4 +14,3 @@ Close the findings that the third and last re-check of unsmell run
 Split into one task per finding, listed below and in deps.
 
 - T4t9bx Panel accessible names are checked on noble only
-- Tf7z8v The demo's window layout is fixed at 1280x800

@@ -24,6 +24,8 @@
 # the terminal for the VM's interactive shell to expand, not by this script.
 set -euo pipefail
 export PATH="$HOME/go/bin:$PATH"
+USAGE="usage: demo-driver.sh open|second|restore <screen-width> <screen-height>"
+SCREEN_W=${2:?$USAGE} SCREEN_H=${3:?$USAGE}
 
 type_cmd() { # type_cmd <tmux-session> <command line> — type at human pace, Enter
     local s=$1 i
@@ -54,11 +56,14 @@ owner_is() { # owner_is <exe-substr> — is that binary the org.freedesktop.secr
     [[ $(readlink "/proc/$pid/exe") == *"$1"* ]]
 }
 
-# place moves/resizes the just-opened (focused) window to an absolute rectangle
-# via the locator extension — the compositor-side way to position a Wayland win.
+# place moves/resizes the just-opened (focused) window via the locator extension
+# — the compositor-side way to position a Wayland win. The rectangle is laid out
+# on a 1280x800 screen and scaled to the real one.
 place() { # place <x> <y> <w> <h>
     busctl --user call org.gnome.Shell /org/gnome/Shell/SecretsDemoLocator \
-        org.gnome.Shell.SecretsDemoLocator PlaceActive iiii "$1" "$2" "$3" "$4" >/dev/null
+        org.gnome.Shell.SecretsDemoLocator PlaceActive iiii \
+        $(($1 * SCREEN_W / 1280)) $(($2 * SCREEN_H / 800)) \
+        $(($3 * SCREEN_W / 1280)) $(($4 * SCREEN_H / 800)) >/dev/null
 }
 
 open_window() { # open_window <tmux-session> — open a gnome-terminal on that session
@@ -153,7 +158,7 @@ restore() {
     sleep 6
 }
 
-case "${1:?usage: demo-driver.sh open|second|restore}" in
+case "$1" in
 open) open ;;
 second) second ;;
 restore) restore ;;

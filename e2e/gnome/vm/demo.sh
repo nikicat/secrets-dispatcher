@@ -78,6 +78,12 @@ qmp() { python3 "$SCRIPT_DIR/qmpinput.py" "$QMP_SOCK" "$SCREEN_W" "$SCREEN_H"; }
 gui_esc() { printf 'key esc\n' | qmp; }
 gui_park() { printf 'park\n' | qmp; }
 
+# drive runs a phase of an in-guest driver script, which places its windows
+# for the screen size passed in.
+drive() { # <driver-script> <phase>
+    vmssh "bash ~/$1 $2 $SCREEN_W $SCREEN_H"
+}
+
 # wait_locate_snippet emits an in-guest bash snippet that polls the locator for a
 # labelled element and prints its centre "X Y" (guest px) once found, or exits 1
 # after <timeout> seconds. Run via vmssh; the coordinates come back on stdout.
@@ -287,11 +293,11 @@ demo_trial() {
     # The driver (in-guest) opens and places its terminals and types the arc; the
     # host (gui_*) drives the unlock dialog and the notification buttons between
     # its phases. See demo-driver.sh for the phase boundaries.
-    if ! { vmssh "bash ~/demo-driver.sh open" \
+    if ! { drive demo-driver.sh open \
         && gui_unlock && gui_click Deny \
-        && vmssh "bash ~/demo-driver.sh second" \
+        && drive demo-driver.sh second \
         && gui_click Approve && verify_secret client \
-        && vmssh "bash ~/demo-driver.sh restore"; }; then
+        && drive demo-driver.sh restore; }; then
         abort_recording "$video" 'tmux kill-server 2>/dev/null || true; pkill -x sd-local 2>/dev/null || true' \
             "demo driver failed"
     fi
@@ -309,7 +315,7 @@ demo_install() {
     sleep 0.5
 
     # Phase 1: the permanent takeover + status, before the relogin.
-    if ! vmssh "bash ~/demo-driver-install.sh part1"; then
+    if ! drive demo-driver-install.sh part1; then
         abort_recording "$video" 'tmux kill-server 2>/dev/null || true
             ~/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true' \
             "demo install part1 failed"
@@ -349,9 +355,9 @@ demo_install() {
     # Phase 2: still in front, a live unlock + approve. The driver types up to the
     # lookup; the host drives the unlock + APPROVE; part2b narrates the payoff.
     # Leaves the service installed — demo_uninstall records the deliberate reversal.
-    if ! { vmssh "bash ~/demo-driver-install.sh part2" \
+    if ! { drive demo-driver-install.sh part2 \
         && gui_unlock && gui_click Approve && verify_secret client \
-        && vmssh "bash ~/demo-driver-install.sh part2b"; }; then
+        && drive demo-driver-install.sh part2b; }; then
         abort_recording "$video" 'tmux kill-server 2>/dev/null || true
             ~/go/bin/secrets-dispatcher service uninstall 2>/dev/null || true' \
             "demo install part2 failed"
@@ -383,7 +389,7 @@ demo_uninstall() {
     # The driver uninstalls and ends by typing a final lookup; the host soft-
     # unlocks the (possibly locked) keyring, then the secret prints on camera —
     # no approval, because the dispatcher that gated it is gone.
-    if ! { vmssh "bash ~/demo-driver-install.sh uninstall" \
+    if ! { drive demo-driver-install.sh uninstall \
         && gui_unlock 5 soft; }; then
         abort_recording "$video" 'tmux kill-server 2>/dev/null || true' "demo uninstall failed"
     fi

@@ -167,7 +167,7 @@ serve:
         - {host: github.com, auth: none}
 `).Load()
 	require.NoError(t, err)
-	assert.Equal(t, httpproxy.APIConfigs{githubAPI}, cfg.Serve.HTTPAPIs)
+	assert.Equal(t, HTTPAPIEntries{{APIConfig: githubAPI}}, cfg.Serve.HTTPAPIs)
 }
 
 // An API's name and a route's auth each fail the load when they are malformed.
@@ -402,14 +402,14 @@ func TestResolveValidates(t *testing.T) {
 			name: "valid remotes",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				ServeLists:     ServeLists{Remotes: []RemoteConfig{{Name: "alice-laptop"}, {Name: "ci-2"}}},
+				Remotes:        []RemoteConfig{{Name: "alice-laptop"}, {Name: "ci-2"}},
 			}},
 		},
 		{
 			name: "duplicate remote",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				ServeLists:     ServeLists{Remotes: []RemoteConfig{{Name: "alice-laptop"}, {Name: "alice-laptop"}}},
+				Remotes:        []RemoteConfig{{Name: "alice-laptop"}, {Name: "alice-laptop"}},
 			}},
 			wantErr: `remotes[1]: duplicate name "alice-laptop"`,
 		},
@@ -417,7 +417,7 @@ func TestResolveValidates(t *testing.T) {
 			name: "HTTP API without routes",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				ServeLists:     ServeLists{HTTPAPIs: httpproxy.APIConfigs{{Name: "github", Hosts: githubAPI.Hosts}}},
+				HTTPAPIs:       HTTPAPIEntries{{Name: "github", Hosts: githubAPI.Hosts}},
 			}},
 			wantErr: "http_apis[0]: github: no routes",
 		},
@@ -425,7 +425,7 @@ func TestResolveValidates(t *testing.T) {
 			name: "two HTTP APIs with one name",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
-				ServeLists:     ServeLists{HTTPAPIs: httpproxy.APIConfigs{githubAPI, githubAPI}},
+				HTTPAPIs:       HTTPAPIEntries{{APIConfig: githubAPI}, {APIConfig: githubAPI}},
 			}},
 			wantErr: `http_apis[1]: duplicate name "github"`,
 		},

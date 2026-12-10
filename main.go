@@ -276,7 +276,7 @@ type configCmd struct {
 
 type configShowCmd struct {
 	configFlag
-	Defaults bool `help:"Show all fields with program defaults filled in."`
+	Defaults bool `help:"Show all fields with program defaults filled in and presets merged."`
 }
 
 func (c configShowCmd) Run() error {

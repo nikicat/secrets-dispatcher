@@ -70,9 +70,13 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		IgnoreChromeDummySecret: orDefault(s.IgnoreChromeDummySecret, DefaultIgnoreChromeDummySecret),
 		UpstreamSlowThreshold:   orDefault(s.UpstreamSlowThreshold, Duration(DefaultUpstreamSlowThreshold)),
 		UpstreamSlowAlways:      orDefault(s.UpstreamSlowAlways, DefaultUpstreamSlowAlways),
-		Rules:                   approval.ResolveRules(s.Rules),
-		ServeLists:              s.ServeLists,
 	}
+	served, err := s.HTTPAPIs.resolve(s.Rules)
+	if err != nil {
+		return ServeSettings{}, err
+	}
+	out.Rules = approval.ResolveRules(served.rules)
+	out.ServeLists = ServeLists{Remotes: s.Remotes, HTTPAPIs: served.apis}
 	var rd RuntimeDir
 	if len(s.Downstream) == 0 {
 		var err error
@@ -253,11 +257,13 @@ type ServeConfig struct {
 	// approved at a prompt gets no report.
 	UpstreamSlowAlways *bool                 `yaml:"upstream_slow_always,omitempty"`
 	Rules              []approval.ConfigRule `yaml:"rules,omitempty"`
-	ServeLists         `yaml:",inline"`
-	ignoredKeys        `yaml:",inline"`
+	Remotes            []RemoteConfig        `yaml:"remotes,omitempty"`
+	// The APIs whose requests the HTTP proxy attaches secrets to (ADR 0014).
+	HTTPAPIs    HTTPAPIEntries `yaml:"http_apis,omitempty"`
+	ignoredKeys `yaml:",inline"`
 }
 
-// The serve settings that have no default.
+// The serve settings that have no default, with the presets merged in.
 type ServeLists struct {
 	Remotes []RemoteConfig `yaml:"remotes,omitempty"`
 	// The APIs whose requests the HTTP proxy attaches secrets to (ADR 0014).

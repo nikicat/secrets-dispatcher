@@ -229,9 +229,25 @@ daemon, it makes a new CA for that API, so run step 3 on the server again.
 [presets/grafana.yaml](presets/grafana.yaml) declare a GitHub API for gh and
 git, a Slack API for its Web API and a Grafana API for gcx, with rules. Reads
 pass, writes wait for your approval, and the endpoints that make a new token
-are denied. Paste each list under `serve:` into your config, and narrow the
-rules' `client` to your remotes. gcx takes the client secret as
-`GRAFANA_TOKEN` and your Grafana's URL as `GRAFANA_SERVER`.
+are denied. The presets ship in the binary, so a config names one rather than
+copying it ([ADR 0023](adr/0023-presets-ship-in-the-binary.md)):
+
+```yaml
+serve:
+  http_apis:
+    - preset: github
+    - preset: grafana
+      hosts: [grafana.example.org]   # your Grafana's host
+      secret: {service: gcx}         # where the token is, when not in the dispatcher's own item
+```
+
+An entry's `hosts`, `routes` and `secret` replace the preset's, and its
+`operations` and `lookups` are added to the preset's. An operation or lookup
+that the preset already has fails the load, so to drop one, deny it with a
+rule. A preset's deny rules come before your rules, and its other rules after
+them. `secrets-dispatcher config show --defaults` prints the merged config.
+gcx takes the client secret as `GRAFANA_TOKEN` and your Grafana's URL as
+`GRAFANA_SERVER`.
 
 Each preset is a hand-picked set of operations. A GitHub REST operation is
 named by its operation id in GitHub's REST spec, so `repos/get-latest-release`

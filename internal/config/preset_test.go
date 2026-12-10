@@ -1,0 +1,69 @@
+package config
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
+)
+
+// A config that names a preset gets its API, with the config's hosts, secret
+// and operations, and its rules around the config's own (ADR 0023).
+func TestPresetIsMerged(t *testing.T) {
+	cfg, err := yamlFile(t, `
+serve:
+  http_apis:
+    - preset: grafana
+      hosts: [grafana.example.org]
+      secret: {service: gcx}
+      operations:
+        - {name: extra.read, request: {method: GET, path: /api/extra}}
+  rules:
+    - {name: mine, action: approve, operation: grafana.extra.read}
+`).Load()
+	require.NoError(t, err)
+	settings, err := cfg.Resolve()
+	require.NoError(t, err)
+
+	api := settings.Serve.HTTPAPIs[0]
+	assert.Equal(t, approval.HTTPAPIName("grafana"), api.Name)
+	assert.Equal(t, []approval.HTTPHost{approval.NewHTTPHost("grafana.example.org")}, api.Hosts)
+	assert.Equal(t, "gcx", api.Secret["service"])
+	assert.Equal(t, httpproxy.OperationName("extra.read"), api.Operations[len(api.Operations)-1].Name)
+	var names []approval.RuleLabel
+	for _, r := range settings.Serve.Rules {
+		names = append(names, r.Name)
+	}
+	assert.Equal(t, []approval.RuleLabel{"grafana-new-tokens", "mine", "grafana-reads"}, names)
+
+	// The merged settings, written out, read back as the same settings.
+	out, err := yaml.Marshal(settings)
+	require.NoError(t, err)
+	var reread Config
+	require.NoError(t, yaml.Unmarshal(out, &reread))
+	again, err := reread.WithDefaults()
+	require.NoError(t, err)
+	outAgain, err := yaml.Marshal(again)
+	require.NoError(t, err)
+	assert.Equal(t, string(out), string(outAgain))
+}
+
+func TestPresetErrors(t *testing.T) {
+	for _, tc := range []struct{ name, entry, want string }{
+		{"unknown", `{preset: nope}`, `http_apis[0]: no preset "nope"`},
+		{"named", `{preset: github, name: gh}`, "http_apis[0]: preset github: a preset names its API"},
+		{"lookup clash", `{preset: github, lookups: {repository: {params: [id], request: {graphql: "query { viewer { login } }"}, format: x}}}`, "http_apis[0]: preset github: lookup repository: the preset has one"},
+		{"operation clash", `{preset: github, operations: [{name: git.push, request: {method: GET, host: github.com, path: /x}}]}`, `duplicate name "git.push"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := yamlFile(t, "serve:\n  http_apis:\n    - "+tc.entry+"\n").Load()
+			require.NoError(t, err)
+			_, err = cfg.Resolve()
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}

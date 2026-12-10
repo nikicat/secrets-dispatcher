@@ -25,9 +25,11 @@ http_apis:
     secret: {service: "gh:github.com"}
 ```
 
-- **A preset gives the API's hosts, routes, operations, lookups and rules.** The
-  config gives what is the user's: the secret item, and the clients that a
-  rule names.
+- **A preset gives the API's name, hosts, routes, operations, lookups and
+  rules.** The config gives what is the user's: the secret item, the host when
+  the preset's is a placeholder, and its own rules. An entry's hosts, routes and
+  secret replace the preset's. It may not rename the API, since the preset's
+  rules match its name.
 - **A config may add to a preset's API.** Operations and lookups it declares
   are added to the preset's. A name that the preset already uses is an error at
   load, so a preset's operation is never silently replaced. A config removes an
@@ -36,7 +38,7 @@ http_apis:
   after them.** The first rule that matches decides (ADR 0020). So a preset's
   floor, such as denying the endpoints that mint tokens, holds whatever the
   config approves, and a config's own rule beats a preset's approval.
-- **`config show` prints the merged config**, so the whole API can still be read
+- **`config show --defaults` prints the merged config**, so the whole API can still be read
   in one place.
 - **An API with no `preset` is written out in full, as before.**
 

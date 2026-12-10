@@ -51,40 +51,13 @@ func TestAddRejectsPastExpiry(t *testing.T) {
 	})
 }
 
-func TestPutRefreshesAndHasExpires(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var s Set[string]
-		assert.False(t, s.Has("a"))
-		s.Put("a", time.Now().Add(time.Minute))
-		s.Put("a", time.Now().Add(2*time.Minute))
-		time.Sleep(time.Minute)
-		assert.True(t, s.Has("a"))
-		time.Sleep(time.Minute)
-		assert.False(t, s.Has("a"))
-	})
-}
-
 func TestPutDropsExpiredKeys(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var s Set[int]
-		s.Put(1, time.Now().Add(time.Second))
+		var m Map[int, struct{}]
+		m.Put(1, struct{}{}, time.Now().Add(time.Second))
 		time.Sleep(time.Second)
-		s.Put(2, time.Now().Add(time.Second))
-		assert.Len(t, s.keys.entries, 1)
-	})
-}
-
-func TestDeleteFunc(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var s Set[int]
-		for i := range 4 {
-			s.Put(i, time.Now().Add(time.Minute))
-		}
-		s.DeleteFunc(func(k int) bool { return k%2 == 0 })
-		assert.False(t, s.Has(0))
-		assert.True(t, s.Has(1))
-		assert.False(t, s.Has(2))
-		assert.True(t, s.Has(3))
+		m.Put(2, struct{}{}, time.Now().Add(time.Second))
+		assert.Len(t, m.entries, 1)
 	})
 }
 

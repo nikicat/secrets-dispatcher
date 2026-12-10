@@ -315,8 +315,7 @@ demo_install() {
     fi
 
     # The permanence proof: a mouse-driven logout reads on camera as deliberate,
-    # not a crash. GDM won't AutomaticLogin after a logout, so prep's TimedLogin
-    # brings the session back.
+    # not a crash. prep_common's TimedLogin brings the session back.
     log "mouse-driven logout (host-side QMP) — GDM's TimedLogin re-logs-in"
     local oldshell
     oldshell=$(vmssh 'pgrep -u e2e -x gnome-shell | head -1' 2>/dev/null || true)

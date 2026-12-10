@@ -15,6 +15,16 @@ serve:
           params: [id]
           request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on Repository { nameWithOwner } } }"}
           format: "{{.data.node.nameWithOwner}}"
+        # Names an issue, PR or discussion from its node id.
+        issue:
+          params: [id]
+          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } ... on Discussion { number repository { nameWithOwner } } } }"}
+          format: "{{.data.node.repository.nameWithOwner}}#{{.data.node.number}}"
+        # Names the issue, PR or discussion that a comment or review thread is on.
+        comment:
+          params: [id]
+          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on IssueComment { parent: issue { number repository { nameWithOwner } } } ... on PullRequestReviewThread { parent: pullRequest { number repository { nameWithOwner } } } ... on DiscussionComment { parent: discussion { number repository { nameWithOwner } } } } }"}
+          format: "{{.data.node.parent.repository.nameWithOwner}}#{{.data.node.parent.number}}"
       operations:
         # Reads
         - {name: meta.root, request: {method: GET, host: api.github.com, path: /}}
@@ -134,25 +144,31 @@ serve:
         - name: repos.createRelease
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}
           show: [tag_name, name]
-        - {name: repos.delete, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}"}}
-        - {name: git.deleteRef, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref*}"}}
-        - {name: actions.reRunWorkflow, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"}}
-        - {name: actions.cancelWorkflowRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/cancel"}}
+          action: "Create release"
+        - {name: repos.delete, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}"}, action: "Delete repo"}
+        - {name: git.deleteRef, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref*}"}, action: "Delete ref"}
+        - {name: actions.reRunWorkflow, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"}, action: "Re-run workflow"}
+        - {name: actions.cancelWorkflowRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/cancel"}, action: "Cancel workflow run"}
         - name: repos.createDeployKey
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/keys"}
           show: [title, key, read_only]
+          action: "Add deploy key"
         - name: gists.create
           request: {method: POST, host: api.github.com, path: /gists}
           show: [description, public]
+          action: "Create gist"
         - name: graphql.addComment
           request: {host: api.github.com, graphql: {mutation: addComment}}
-          show: [input.body]
+          show: [input.body, input.subjectId]
           action: "Comment"
+          target: '{{lookup "issue" .input.subjectId}}'
           description: "{{.input.body}}"
         - name: graphql.createIssue
           request: {host: api.github.com, graphql: {mutation: createIssue}}
-          show: [input.title, input.body]
-        - {name: graphql.closeIssue, request: {host: api.github.com, graphql: {mutation: closeIssue}}}
+          show: [input.title, input.body, input.repositoryId]
+          action: "Open issue"
+          target: '{{lookup "repository" .input.repositoryId}}'
+        - {name: graphql.closeIssue, request: {host: api.github.com, graphql: {mutation: closeIssue}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Close issue"}
         - name: graphql.createPullRequest
           request: {host: api.github.com, graphql: {mutation: createPullRequest}}
           show: [input.title, input.baseRefName, input.headRefName, input.repositoryId]
@@ -161,17 +177,21 @@ serve:
           description: "{{.input.title}}\n{{.input.headRefName}} → {{.input.baseRefName}}"
         - name: graphql.mergePullRequest
           request: {host: api.github.com, graphql: {mutation: mergePullRequest}}
-          show: [input.mergeMethod]
+          show: [input.mergeMethod, input.pullRequestId]
+          action: "Merge PR"
+          target: '{{lookup "issue" .input.pullRequestId}}'
         - name: graphql.updatePullRequest
           request: {host: api.github.com, graphql: {mutation: updatePullRequest}}
-          show: [input.title, input.body, input.baseRefName, input.state]
+          show: [input.title, input.body, input.baseRefName, input.state, input.pullRequestId]
           action: "Edit PR"
+          target: '{{lookup "issue" .input.pullRequestId}}'
           description: "{{with .input.state}}State: {{.}}\n{{end}}{{with .input.baseRefName}}Base: {{.}}\n{{end}}{{with .input.title}}Title: {{.}}\n{{end}}{{.input.body}}"
-        - {name: graphql.closePullRequest, request: {host: api.github.com, graphql: {mutation: closePullRequest}}}
+        - {name: graphql.closePullRequest, request: {host: api.github.com, graphql: {mutation: closePullRequest}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Close PR"}
         - name: graphql.addPullRequestReview
           request: {host: api.github.com, graphql: {mutation: addPullRequestReview}}
-          show: [input.event, input.body]
+          show: [input.event, input.body, input.pullRequestId]
           action: "Review PR"
+          target: '{{lookup "issue" .input.pullRequestId}}'
           description: "{{with .input.event}}Verdict: {{.}}\n{{end}}{{.input.body}}"
         - name: pulls.createReview
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/reviews"}
@@ -182,120 +202,158 @@ serve:
         - name: pulls.createReviewComment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/comments"}
           show: [path, line, body]
+          action: "Comment on code"
         - name: pulls.createReplyForReviewComment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies"}
           show: [body]
+          action: "Reply to review"
         - name: pulls.requestReviewers
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers"}
           show: [reviewers, team_reviewers]
+          action: "Request review"
         - name: pulls.removeRequestedReviewers
           request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers"}
           show: [reviewers, team_reviewers]
-        - {name: pulls.updateBranch, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/update-branch"}}
+          action: "Remove reviewers"
+        - {name: pulls.updateBranch, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/update-branch"}, action: "Update PR branch"}
         - name: issues.addLabels
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels"}
           show: [labels]
-        - {name: issues.removeLabel, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels/{name*}"}}
+          action: "Add labels"
+        - {name: issues.removeLabel, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels/{name*}"}, action: "Remove label"}
         - name: issues.addAssignees
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/assignees"}
           show: [assignees]
+          action: "Assign"
         - name: issues.updateComment
           request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/issues/comments/{comment_id}"}
           show: [body]
-        - {name: issues.deleteComment, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/comments/{comment_id}"}}
+          action: "Edit comment"
+        - {name: issues.deleteComment, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/comments/{comment_id}"}, action: "Delete comment"}
         - name: issues.createLabel
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/labels"}
           show: [name, color, description]
+          action: "Create label"
         - name: repos.updateRelease
           request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}"}
           show: [tag_name, name, draft, prerelease]
-        - {name: repos.deleteRelease, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}"}}
-        - {name: repos.deleteReleaseAsset, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/releases/assets/{asset_id}"}}
+          action: "Edit release"
+        - {name: repos.deleteRelease, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}"}, action: "Delete release"}
+        - {name: repos.deleteReleaseAsset, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/releases/assets/{asset_id}"}, action: "Delete release asset"}
         - name: repos.generateReleaseNotes
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/releases/generate-notes"}
           show: [tag_name]
+          action: "Generate release notes"
         - name: repos.mergeUpstream
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/merge-upstream"}
           show: [branch]
+          action: "Sync fork"
         - name: repos.createFork
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/forks"}
           show: [organization, name]
-        - {name: actions.reRunWorkflowFailedJobs, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs"}}
-        - {name: actions.reRunJobForWorkflowRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/jobs/{job_id}/rerun"}}
+          action: "Fork repo"
+        - {name: actions.reRunWorkflowFailedJobs, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs"}, action: "Re-run failed jobs"}
+        - {name: actions.reRunJobForWorkflowRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/jobs/{job_id}/rerun"}, action: "Re-run job"}
         - name: actions.createWorkflowDispatch
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches"}
           show: [ref, inputs]
-        - {name: actions.deleteActionsCacheByKey, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/actions/caches"}}
-        - {name: actions.deleteActionsCacheById, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/actions/caches/{cache_id}"}}
+          action: "Run workflow"
+        - {name: actions.deleteActionsCacheByKey, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/actions/caches"}, action: "Delete cache"}
+        - {name: actions.deleteActionsCacheById, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/actions/caches/{cache_id}"}, action: "Delete cache"}
         - name: graphql.updateIssue
           request: {host: api.github.com, graphql: {mutation: updateIssue}}
-          show: [input.title, input.body, input.state]
+          show: [input.title, input.body, input.state, input.id]
+          action: "Edit issue"
+          target: '{{lookup "issue" .input.id}}'
         - name: graphql.updateIssueComment
           request: {host: api.github.com, graphql: {mutation: updateIssueComment}}
-          show: [input.body]
+          show: [input.body, input.id]
+          action: "Edit comment"
+          target: '{{lookup "comment" .input.id}}'
         - name: graphql.addPullRequestReviewThreadReply
           request: {host: api.github.com, graphql: {mutation: addPullRequestReviewThreadReply}}
-          show: [input.body]
-        - {name: graphql.requestReviews, request: {host: api.github.com, graphql: {mutation: requestReviews}}}
+          show: [input.body, input.pullRequestReviewThreadId]
+          action: "Reply to review"
+          target: '{{lookup "comment" .input.pullRequestReviewThreadId}}'
+        - {name: graphql.requestReviews, request: {host: api.github.com, graphql: {mutation: requestReviews}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Request review"}
         - name: graphql.requestReviewsByLogin
           request: {host: api.github.com, graphql: {mutation: requestReviewsByLogin}}
-          show: [input.userLogins, input.teamSlugs, input.botLogins]
-        - {name: graphql.addLabelsToLabelable, request: {host: api.github.com, graphql: {mutation: addLabelsToLabelable}}}
-        - {name: graphql.removeLabelsFromLabelable, request: {host: api.github.com, graphql: {mutation: removeLabelsFromLabelable}}}
-        - {name: graphql.replaceActorsForAssignable, request: {host: api.github.com, graphql: {mutation: replaceActorsForAssignable}}}
-        - {name: graphql.reopenIssue, request: {host: api.github.com, graphql: {mutation: reopenIssue}}}
-        - {name: graphql.reopenPullRequest, request: {host: api.github.com, graphql: {mutation: reopenPullRequest}}}
-        - {name: graphql.markPullRequestReadyForReview, request: {host: api.github.com, graphql: {mutation: markPullRequestReadyForReview}}}
-        - {name: graphql.convertPullRequestToDraft, request: {host: api.github.com, graphql: {mutation: convertPullRequestToDraft}}}
+          show: [input.userLogins, input.teamSlugs, input.botLogins, input.pullRequestId]
+          action: "Request review"
+          target: '{{lookup "issue" .input.pullRequestId}}'
+        - {name: graphql.addLabelsToLabelable, request: {host: api.github.com, graphql: {mutation: addLabelsToLabelable}}, show: [input.labelableId], target: '{{lookup "issue" .input.labelableId}}', action: "Add labels"}
+        - {name: graphql.removeLabelsFromLabelable, request: {host: api.github.com, graphql: {mutation: removeLabelsFromLabelable}}, show: [input.labelableId], target: '{{lookup "issue" .input.labelableId}}', action: "Remove labels"}
+        - {name: graphql.replaceActorsForAssignable, request: {host: api.github.com, graphql: {mutation: replaceActorsForAssignable}}, show: [input.assignableId], target: '{{lookup "issue" .input.assignableId}}', action: "Assign"}
+        - {name: graphql.reopenIssue, request: {host: api.github.com, graphql: {mutation: reopenIssue}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Reopen issue"}
+        - {name: graphql.reopenPullRequest, request: {host: api.github.com, graphql: {mutation: reopenPullRequest}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Reopen PR"}
+        - {name: graphql.markPullRequestReadyForReview, request: {host: api.github.com, graphql: {mutation: markPullRequestReadyForReview}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Mark PR ready"}
+        - {name: graphql.convertPullRequestToDraft, request: {host: api.github.com, graphql: {mutation: convertPullRequestToDraft}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Mark PR draft"}
         - name: graphql.enablePullRequestAutoMerge
           request: {host: api.github.com, graphql: {mutation: enablePullRequestAutoMerge}}
-          show: [input.mergeMethod]
-        - {name: graphql.disablePullRequestAutoMerge, request: {host: api.github.com, graphql: {mutation: disablePullRequestAutoMerge}}}
-        - {name: graphql.updatePullRequestBranch, request: {host: api.github.com, graphql: {mutation: updatePullRequestBranch}}}
-        - {name: graphql.revertPullRequest, request: {host: api.github.com, graphql: {mutation: revertPullRequest}}}
-        - {name: graphql.resolveReviewThread, request: {host: api.github.com, graphql: {mutation: resolveReviewThread}}}
-        - {name: graphql.unresolveReviewThread, request: {host: api.github.com, graphql: {mutation: unresolveReviewThread}}}
-        - {name: graphql.deleteIssueComment, request: {host: api.github.com, graphql: {mutation: deleteIssueComment}}}
-        - {name: graphql.deleteIssue, request: {host: api.github.com, graphql: {mutation: deleteIssue}}}
-        - {name: graphql.transferIssue, request: {host: api.github.com, graphql: {mutation: transferIssue}}}
-        - {name: graphql.pinIssue, request: {host: api.github.com, graphql: {mutation: pinIssue}}}
-        - {name: graphql.unpinIssue, request: {host: api.github.com, graphql: {mutation: unpinIssue}}}
-        - {name: graphql.lockLockable, request: {host: api.github.com, graphql: {mutation: lockLockable}}}
-        - {name: graphql.unlockLockable, request: {host: api.github.com, graphql: {mutation: unlockLockable}}}
-        - {name: graphql.createLinkedBranch, request: {host: api.github.com, graphql: {mutation: createLinkedBranch}}}
-        - {name: graphql.addSubIssue, request: {host: api.github.com, graphql: {mutation: addSubIssue}}}
-        - {name: graphql.removeSubIssue, request: {host: api.github.com, graphql: {mutation: removeSubIssue}}}
-        - {name: graphql.addBlockedBy, request: {host: api.github.com, graphql: {mutation: addBlockedBy}}}
-        - {name: graphql.removeBlockedBy, request: {host: api.github.com, graphql: {mutation: removeBlockedBy}}}
-        - {name: graphql.updateIssueIssueType, request: {host: api.github.com, graphql: {mutation: updateIssueIssueType}}}
+          show: [input.mergeMethod, input.pullRequestId]
+          action: "Enable auto-merge"
+          target: '{{lookup "issue" .input.pullRequestId}}'
+        - {name: graphql.disablePullRequestAutoMerge, request: {host: api.github.com, graphql: {mutation: disablePullRequestAutoMerge}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Disable auto-merge"}
+        - {name: graphql.updatePullRequestBranch, request: {host: api.github.com, graphql: {mutation: updatePullRequestBranch}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Update PR branch"}
+        - {name: graphql.revertPullRequest, request: {host: api.github.com, graphql: {mutation: revertPullRequest}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Revert PR"}
+        - {name: graphql.resolveReviewThread, request: {host: api.github.com, graphql: {mutation: resolveReviewThread}}, show: [input.threadId], target: '{{lookup "comment" .input.threadId}}', action: "Resolve thread"}
+        - {name: graphql.unresolveReviewThread, request: {host: api.github.com, graphql: {mutation: unresolveReviewThread}}, show: [input.threadId], target: '{{lookup "comment" .input.threadId}}', action: "Unresolve thread"}
+        - {name: graphql.deleteIssueComment, request: {host: api.github.com, graphql: {mutation: deleteIssueComment}}, show: [input.id], target: '{{lookup "comment" .input.id}}', action: "Delete comment"}
+        - {name: graphql.deleteIssue, request: {host: api.github.com, graphql: {mutation: deleteIssue}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Delete issue"}
+        - {name: graphql.transferIssue, request: {host: api.github.com, graphql: {mutation: transferIssue}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Transfer issue"}
+        - {name: graphql.pinIssue, request: {host: api.github.com, graphql: {mutation: pinIssue}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Pin issue"}
+        - {name: graphql.unpinIssue, request: {host: api.github.com, graphql: {mutation: unpinIssue}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Unpin issue"}
+        - {name: graphql.lockLockable, request: {host: api.github.com, graphql: {mutation: lockLockable}}, show: [input.lockableId], target: '{{lookup "issue" .input.lockableId}}', action: "Lock conversation"}
+        - {name: graphql.unlockLockable, request: {host: api.github.com, graphql: {mutation: unlockLockable}}, show: [input.lockableId], target: '{{lookup "issue" .input.lockableId}}', action: "Unlock conversation"}
+        - {name: graphql.createLinkedBranch, request: {host: api.github.com, graphql: {mutation: createLinkedBranch}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Create linked branch"}
+        - {name: graphql.addSubIssue, request: {host: api.github.com, graphql: {mutation: addSubIssue}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Add sub-issue"}
+        - {name: graphql.removeSubIssue, request: {host: api.github.com, graphql: {mutation: removeSubIssue}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Remove sub-issue"}
+        - {name: graphql.addBlockedBy, request: {host: api.github.com, graphql: {mutation: addBlockedBy}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Mark blocked"}
+        - {name: graphql.removeBlockedBy, request: {host: api.github.com, graphql: {mutation: removeBlockedBy}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Unmark blocked"}
+        - {name: graphql.updateIssueIssueType, request: {host: api.github.com, graphql: {mutation: updateIssueIssueType}}, show: [input.issueId], target: '{{lookup "issue" .input.issueId}}', action: "Set issue type"}
         - name: graphql.createDiscussion
           request: {host: api.github.com, graphql: {mutation: createDiscussion}}
-          show: [input.title, input.body]
+          show: [input.title, input.body, input.repositoryId]
+          action: "Open discussion"
+          target: '{{lookup "repository" .input.repositoryId}}'
         - name: graphql.updateDiscussion
           request: {host: api.github.com, graphql: {mutation: updateDiscussion}}
-          show: [input.title, input.body]
+          show: [input.title, input.body, input.discussionId]
+          action: "Edit discussion"
+          target: '{{lookup "issue" .input.discussionId}}'
         - name: graphql.addDiscussionComment
           request: {host: api.github.com, graphql: {mutation: addDiscussionComment}}
-          show: [input.body]
+          show: [input.body, input.discussionId]
+          action: "Comment"
+          target: '{{lookup "issue" .input.discussionId}}'
         - name: graphql.updateDiscussionComment
           request: {host: api.github.com, graphql: {mutation: updateDiscussionComment}}
-          show: [input.body]
-        - {name: graphql.deleteDiscussionComment, request: {host: api.github.com, graphql: {mutation: deleteDiscussionComment}}}
+          show: [input.body, input.commentId]
+          action: "Edit comment"
+          target: '{{lookup "comment" .input.commentId}}'
+        - {name: graphql.deleteDiscussionComment, request: {host: api.github.com, graphql: {mutation: deleteDiscussionComment}}, show: [input.id], target: '{{lookup "comment" .input.id}}', action: "Delete comment"}
         - name: graphql.createRepository
           request: {host: api.github.com, graphql: {mutation: createRepository}}
           show: [input.name, input.visibility]
+          action: "Create repo"
+          target: '{{.input.name}}'
         - name: graphql.cloneTemplateRepository
           request: {host: api.github.com, graphql: {mutation: cloneTemplateRepository}}
           show: [input.name, input.visibility]
+          action: "Create repo from template"
+          target: '{{.input.name}}'
         - name: graphql.updateRepository
           request: {host: api.github.com, graphql: {mutation: updateRepository}}
-          show: [input.name, input.description]
-        - {name: graphql.archiveRepository, request: {host: api.github.com, graphql: {mutation: archiveRepository}}}
-        - {name: graphql.unarchiveRepository, request: {host: api.github.com, graphql: {mutation: unarchiveRepository}}}
+          show: [input.name, input.description, input.repositoryId]
+          action: "Edit repo"
+          target: '{{lookup "repository" .input.repositoryId}}'
+        - {name: graphql.archiveRepository, request: {host: api.github.com, graphql: {mutation: archiveRepository}}, show: [input.repositoryId], target: '{{lookup "repository" .input.repositoryId}}', action: "Archive repo"}
+        - {name: graphql.unarchiveRepository, request: {host: api.github.com, graphql: {mutation: unarchiveRepository}}, show: [input.repositoryId], target: '{{lookup "repository" .input.repositoryId}}', action: "Unarchive repo"}
         - name: gists.update
           request: {method: PATCH, host: api.github.com, path: "/gists/{gist_id}"}
           show: [description]
-        - {name: git.push, request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}}
+          action: "Edit gist"
+        - {name: git.push, request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}, action: "Push"}
 
         # New tokens and keys
         - {name: apps.createInstallationAccessToken, request: {method: POST, host: api.github.com, path: "/app/installations/{installation_id}/access_tokens"}}

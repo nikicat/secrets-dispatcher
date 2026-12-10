@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -177,7 +178,7 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.repos.createDeployKey", method: "POST", url: "https://api.github.com/repos/alice/app/keys", body: `{"key":"ssh-ed25519 AAAA"}`, contentType: jsonType, auth: tokenAuth, want: waits},
 		{op: "github.git.deleteRef", method: "DELETE", url: "https://api.github.com/repos/alice/app/git/refs/heads/fix/y", auth: tokenAuth, want: waits},
 		{op: "github.issues.removeLabel", method: "DELETE", url: "https://api.github.com/repos/alice/app/issues/7/labels/kind/bug", auth: tokenAuth, want: waits},
-		{op: "github.git.push", method: "POST", url: "https://github.com/alice/app.git/git-receive-pack", body: push, auth: gitAuth, want: waits, text: presetText{"github.git.push", "alice/app.git"}},
+		{op: "github.git.push", method: "POST", url: "https://github.com/alice/app.git/git-receive-pack", body: push, auth: gitAuth, want: waits, text: presetText{"Push", "alice/app.git"}},
 
 		{op: "github.actions.createRegistrationTokenForRepo", method: "POST", url: "https://api.github.com/repos/alice/app/actions/runners/registration-token", auth: tokenAuth, want: denied},
 		{op: "github.oauth.accessToken", method: "POST", url: "https://github.com/login/oauth/access_token", want: denied},
@@ -241,6 +242,47 @@ func TestGitHubReadsAreApproved(t *testing.T) {
 	approved := ruleNamed(t, rules, "github-reads").Operation
 	for _, op := range presetReads(t, "github") {
 		assert.True(t, approved.Matches(string(op)), op)
+	}
+}
+
+// A GitHub mutation names what it acts on only by a node id, so each one
+// names its target, through a lookup where it needs one (ADR 0021).
+func TestGitHubMutationsNameTheirTarget(t *testing.T) {
+	cfg, _ := loadPreset(t, "github")
+	for _, op := range cfg.Operations {
+		if strings.HasPrefix(string(op.Name), "graphql.") && op.Name != "graphql.query" {
+			assert.False(t, op.Target.IsZero(), op.Name)
+		}
+	}
+}
+
+// Every GitHub operation that waits for approval names its action, rather
+// than showing its operation name.
+func TestGitHubApprovalsNameTheirAction(t *testing.T) {
+	cfg, rules := loadPreset(t, "github")
+	reads := ruleNamed(t, rules, "github-reads").Operation
+	denied := ruleNamed(t, rules, "github-new-tokens").Operation
+	for _, op := range cfg.Operations {
+		name := string(op.Name.in(cfg.Name))
+		if !reads.Matches(name) && !denied.Matches(name) {
+			assert.False(t, op.Action.IsZero(), name)
+		}
+	}
+}
+
+// The GitHub preset's issue and comment lookups format GitHub's answers as
+// owner/repo#N.
+func TestGitHubLookupFormats(t *testing.T) {
+	cfg, _ := loadPreset(t, "github")
+	for name, answer := range map[LookupName]string{
+		"issue":   `{"data":{"node":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}`,
+		"comment": `{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`,
+	} {
+		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))})
+		require.NoError(t, err)
+		text, err := cfg.Lookups[name].Format.render(values, noLookups{})
+		require.NoError(t, err)
+		assert.Equal(t, "alice/app#35", text, name)
 	}
 }
 

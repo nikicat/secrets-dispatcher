@@ -81,18 +81,38 @@ func TestRequestPathKeepsRawPath(t *testing.T) {
 	assert.Equal(t, requestPath{"x", "{n}", "heads/fix"}, mustPath("/x/{n}/heads%2Ffix"))
 }
 
-// A filled value with a slash stays one segment, and an empty, . or .. value
-// is refused.
+// A filled {name} value with a slash stays one segment, a {name*} value splits
+// at its slashes, and an empty, . or .. segment is refused.
 func TestPathTemplateFills(t *testing.T) {
-	tmpl := pathTemplate("/repos/{owner}/{ref*}")
-	p, err := tmpl.fill(map[approval.ParamName]string{"owner": "alice", "ref": "heads/fix"})
+	tmpl := pathTemplate("/repos/{owner}/{ref}/{path*}")
+	p, err := tmpl.fill(map[approval.ParamName]string{"owner": "alice", "ref": "heads/fix", "path": "app/package.json"})
 	require.NoError(t, err)
-	assert.Equal(t, requestPath{"repos", "alice", "heads/fix"}, p)
-	assert.Equal(t, "/repos/alice/heads%2Ffix", p.url().RawPath)
+	assert.Equal(t, requestPath{"repos", "alice", "heads/fix", "app", "package.json"}, p)
+	assert.Equal(t, "/repos/alice/heads%2Ffix/app/package.json", p.url().RawPath)
 
 	for _, v := range []string{"", ".", ".."} {
-		_, err := tmpl.fill(map[approval.ParamName]string{"owner": v, "ref": "x"})
+		_, err := tmpl.fill(map[approval.ParamName]string{"owner": v, "ref": "x", "path": "x"})
 		assert.ErrorContains(t, err, "cannot be a path segment", v)
+	}
+	for _, v := range []string{"", ".", "..", "a/", "a//b", "a/../b", "./a"} {
+		_, err := tmpl.fill(map[approval.ParamName]string{"owner": "alice", "ref": "x", "path": v})
+		assert.ErrorContains(t, err, "cannot be a path segment", v)
+	}
+}
+
+// Filling the parameters that a path matched gives the path back (ADR 0019).
+func TestPathTemplateFillInvertsMatch(t *testing.T) {
+	tmpl := pathTemplate("/repos/{owner}/{ref}/contents/{path*}")
+	for _, path := range []string{"/repos/alice/heads%2Ffix/contents/README.md", "/repos/alice/x/contents/app/src/main.go"} {
+		params, ok := tmpl.match(mustPath(path))
+		require.True(t, ok, path)
+		values := map[approval.ParamName]string{}
+		for _, param := range params {
+			values[param.Name] = param.Values[0]
+		}
+		p, err := tmpl.fill(values)
+		require.NoError(t, err, path)
+		assert.Equal(t, mustPath(path), p, path)
 	}
 }
 

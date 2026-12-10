@@ -244,10 +244,12 @@ func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 	postGPGSignPending(t, mgr, handlers, validGPGSignBody)
 }
 
-// An approval with a rule keeps its rule only when gpg signs: a failed
-// signature removes it (ADR 0004).
+// A failed signature keeps no rule (ADR 0004). An older rule that matches the
+// request stays either way.
 func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 	local := approval.LocalSenderForTest("git", "/usr/bin/git")
+	older := approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
+		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign")}}
 	for _, tt := range []struct {
 		name     string
 		res      approval.GPGResult
@@ -265,11 +267,23 @@ func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 				req := approval.GPGSignRequest{Sign: approval.CommitSignInfoForTest("repo", "fix"), Sender: local}
 				return signer.sign(t.Context(), req)
 			})
+			pending := waitPending(t, mgr)
+			mgr.AddMadeRuleForTest(older)
 
-			require.NoError(t, mgr.ApproveAndAddRule(waitPending(t, mgr).ID, approval.SurfaceCLI, approval.RuleDurationForTest))
+			require.NoError(t, mgr.ApproveAndAddRule(pending.ID, approval.SurfaceCLI, approval.RuleDurationForTest))
 
 			assert.Equal(t, gpgsign.Signed(tt.res), testutil.Recv(t, done, time.Second, "sign did not return"))
-			assert.Equal(t, tt.wantRule, len(mgr.ListMadeRules()) == 1)
+			want := []approval.Rule{older}
+			if tt.wantRule {
+				earned, err := pending.EarnedRule()
+				require.NoError(t, err)
+				want = append(want, earned)
+			}
+			var got []approval.Rule
+			for _, r := range mgr.ListMadeRules() {
+				got = append(got, r.Rule)
+			}
+			assert.Equal(t, want, got)
 		})
 	}
 }

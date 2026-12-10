@@ -1410,36 +1410,35 @@ type onEnded struct {
 
 func (o *onEnded) RequestEnded(e HistoryEntry) { o.f(e) }
 
-// An approval's burst rule and temporary rule exist before anyone hears that
-// the request ended, so the client's next request does not prompt again.
+// An approval's burst rule exists before anyone hears that the request ended,
+// so the client's next request does not prompt again.
 func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		approve func(*Manager, RequestID) error
-		settled func(*Manager, RequestInfo) bool
-	}{
-		{"burst rule", func(m *Manager, id RequestID) error { return m.Decide(id, Approval(SurfaceCLI)) }, (*Manager).burstCovers},
-		{"temporary rule", func(m *Manager, id RequestID) error {
-			return m.ApproveAndAddRule(id, SurfaceCLI, RuleDurationForTest)
-		}, func(m *Manager, info RequestInfo) bool {
-			_, ok := m.CheckApprovalRules(info)
-			return ok
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Minute})
-				info := ghRead()
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Minute})
+		info := ghRead()
 
-				var settled bool
-				mgr.Subscribe(&onEnded{f: func(HistoryEntry) { settled = tc.settled(mgr, info) }})
-				call := startApproval(t.Context(), mgr, info)
-				require.NoError(t, tc.approve(mgr, waitPendingID(t, mgr)))
-				call.wait()
-				assert.True(t, settled, "observers heard of the end before the approval settled")
-			})
-		})
-	}
+		var settled bool
+		mgr.Subscribe(&onEnded{f: func(HistoryEntry) { settled = mgr.burstCovers(info) }})
+		call := startApproval(t.Context(), mgr, info)
+		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
+		call.wait()
+		assert.True(t, settled, "observers heard of the end before the approval settled")
+	})
+}
+
+// An approval's temporary rule exists when RequireApproval returns, so the
+// client's next request does not prompt again.
+func TestApproveAndAddRule_RuleBeforeReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{})
+		info := ghRead()
+
+		call := startApproval(t.Context(), mgr, info)
+		require.NoError(t, mgr.ApproveAndAddRule(waitPendingID(t, mgr), SurfaceCLI, RuleDurationForTest))
+		call.wait()
+		_, ok := mgr.CheckApprovalRules(info)
+		assert.True(t, ok, "no rule when the approved call returned")
+	})
 }
 
 // An observer that holds every RequestEnded until release is closed.
@@ -1460,7 +1459,10 @@ func TestManager_WaiterReturnsBeforeObservers(t *testing.T) {
 		defer close(obs.release)
 
 		ended := make(chan HistoryEntry)
-		go func() { ended <- mgr.Await(context.Background(), getSecretRequest()) }()
+		go func() {
+			entry, _ := mgr.Await(context.Background(), getSecretRequest())
+			ended <- entry
+		}()
 		id := waitPendingID(t, mgr)
 		go func() { assert.NoError(t, mgr.Decide(id, Approval(SurfaceCLI))) }()
 
@@ -1476,7 +1478,7 @@ func TestAwait_Expiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
 
-		got := mgr.Await(t.Context(), getSecretRequest())
+		got, _ := mgr.Await(t.Context(), getSecretRequest())
 
 		assert.Equal(t, ResolutionExpired, got.Decision.Resolution())
 		assert.Zero(t, mgr.PendingCount())

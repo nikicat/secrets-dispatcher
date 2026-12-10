@@ -188,7 +188,8 @@ func (m *Manager) GetHistoryEntry(requestID RequestID) (HistoryEntry, bool) {
 // Returns the request's ID, and reports whether the user approved at a prompt.
 // Errors as Verdict does.
 func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id RequestID, prompted bool, err error) {
-	entry, err := m.Verdict(ctx, info)
+	entry, rule, err := m.Verdict(ctx, info)
+	rule.Keep()
 	return entry.Request.ID, err == nil && entry.Decision.EndsPending(), err
 }
 
@@ -196,31 +197,34 @@ func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id Req
 // with ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the context's
 // error, unless the request was approved. When it returns, History holds the
 // request, unless a burst rule or a disabled manager approved it. The observers
-// may learn of the end only after it returns.
-func (m *Manager) Verdict(ctx context.Context, info RequestInfo) (HistoryEntry, error) {
+// may learn of the end only after it returns. The rule that an approval earned
+// is held until the caller keeps it.
+func (m *Manager) Verdict(ctx context.Context, info RequestInfo) (HistoryEntry, HeldRule, error) {
 	switch {
 	case m.disabled:
-		return m.settleUnrecorded(info, decisionDisabled), nil
+		return m.settleUnrecorded(info, decisionDisabled), HeldRule{}, nil
 	case m.dropsChromeDummyWrite(info):
-		return m.settle(info, decisionChromeDummy), ErrIgnored
+		return m.settle(info, decisionChromeDummy), HeldRule{}, ErrIgnored
 	case m.burstCovers(info):
-		return m.settleUnrecorded(info, decisionBurst), nil
+		return m.settleUnrecorded(info, decisionBurst), HeldRule{}, nil
 	}
 	if rule, ok := m.CheckRules(info); ok {
-		return m.settleByRule(rule, info)
+		entry, err := m.settleByRule(rule, info)
+		return entry, HeldRule{}, err
 	}
 
-	entry := m.Await(ctx, info)
+	entry, held := m.Await(ctx, info)
 	if entry.Decision.Resolution() == ResolutionCancelled && ctx.Err() != nil {
-		return entry, ctx.Err()
+		return entry, held, ctx.Err()
 	}
-	return entry, entry.Decision.Resolution().err()
+	return entry, held, entry.Decision.Resolution().err()
 }
 
 // Adds the request as pending, waits until it ends, and returns the History
-// entry of its end. Ending the context cancels the request. The entry is then
-// ResolutionCancelled, unless the request ended another way first.
-func (m *Manager) Await(ctx context.Context, info RequestInfo) HistoryEntry {
+// entry of its end with the rule that its approval earned. Ending the context
+// cancels the request. The entry is then ResolutionCancelled, unless the
+// request ended another way first.
+func (m *Manager) Await(ctx context.Context, info RequestInfo) (HistoryEntry, HeldRule) {
 	p := m.addPending(info)
 	select {
 	case <-p.done:
@@ -228,7 +232,7 @@ func (m *Manager) Await(ctx context.Context, info RequestInfo) HistoryEntry {
 		m.Decide(p.ID, DecisionCancelled) //nolint:errcheck // resolved meanwhile is fine
 		<-p.done
 	}
-	return p.outcome
+	return p.outcome, p.held
 }
 
 // Adds the request as pending, tells observers it was created, and returns it
@@ -253,7 +257,7 @@ func (m *Manager) addPending(info RequestInfo) *pendingRequest {
 	m.mu.Lock()
 	if _, ok := m.pending[req.ID]; ok {
 		p.expiry = time.AfterFunc(time.Until(p.ExpiresAt), func() {
-			m.resolve(req.ID, decisionExpired, nil, nil) //nolint:errcheck // resolved meanwhile is fine
+			m.resolve(req.ID, decisionExpired, nil) //nolint:errcheck // resolved meanwhile is fine
 		})
 	}
 	m.mu.Unlock()
@@ -272,21 +276,23 @@ func logResolved(entry HistoryEntry) {
 	slog.LogAttrs(context.Background(), slog.LevelInfo, "request resolved", entry.logAttrs()...)
 }
 
-// Ends the pending request as Decide does, and runs settle before its waiter
-// and the observers hear of the end. Errors as Decide does, and with admit's
-// error, which keeps it pending.
-func (m *Manager) resolve(id RequestID, d Decision, admit func(*Request) error, settle func(*Request)) error {
+// Ends the pending request as Decide does, and hands its waiter the rule that
+// hold returns. Errors as Decide does, and with hold's error, which keeps it
+// pending.
+func (m *Manager) resolve(id RequestID, d Decision, hold func(*Request) (HeldRule, error)) error {
 	m.mu.Lock()
 	p, ok := m.pending[id]
 	if !ok {
 		m.mu.Unlock()
 		return ErrNotFound
 	}
-	if admit != nil {
-		if err := admit(p.Request); err != nil {
+	if hold != nil {
+		held, err := hold(p.Request)
+		if err != nil {
 			m.mu.Unlock()
 			return err
 		}
+		p.held = held
 	}
 	delete(m.pending, id)
 	if p.expiry != nil {
@@ -297,9 +303,6 @@ func (m *Manager) resolve(id RequestID, d Decision, admit func(*Request) error, 
 
 	if d.Resolution().Approves() {
 		m.addBurstRulesFor(p.Request)
-	}
-	if settle != nil {
-		settle(p.Request)
 	}
 	m.finish(p.outcome, func() { close(p.done) })
 	return nil
@@ -324,19 +327,18 @@ func (m *Manager) Pending() []Pending {
 // adds burst rules for the sender's connection (ADR 0004). Errors with
 // ErrNotFound when no such request is pending.
 func (m *Manager) Decide(id RequestID, d Decision) error {
-	return m.resolve(id, d, nil, nil)
+	return m.resolve(id, d, nil)
 }
 
 // Approves the pending request through the surface by, as Decide does, and
-// adds the temporary rule it earns for d (ADR 0004). Errors as Decide does.
-// Errors with ErrEarnsNoRule, approving nothing, when the request earns no
-// rule.
+// hands its waiter the temporary rule it earns for d (ADR 0004). Errors as
+// Decide does. Errors with ErrEarnsNoRule, approving nothing, when the request
+// earns no rule.
 func (m *Manager) ApproveAndAddRule(id RequestID, by Surface, d RuleDuration) error {
-	var rule Rule
-	return m.resolve(id, Approval(by), func(req *Request) (err error) {
-		rule, err = req.EarnedRule()
-		return err
-	}, func(*Request) { m.addMadeRule(rule, d) })
+	return m.resolve(id, Approval(by), func(req *Request) (HeldRule, error) {
+		rule, err := req.EarnedRule()
+		return HeldRule{m, rule, d}, err
+	})
 }
 
 // Ends every pending request as cancelled by the daemon's shutdown.
@@ -345,7 +347,7 @@ func (m *Manager) Close() {
 	ids := slices.Collect(maps.Keys(m.pending))
 	m.mu.RUnlock()
 	for _, id := range ids {
-		m.resolve(id, decisionShutdown, nil, nil) //nolint:errcheck // resolved meanwhile is fine
+		m.resolve(id, decisionShutdown, nil) //nolint:errcheck // resolved meanwhile is fine
 	}
 }
 

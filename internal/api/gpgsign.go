@@ -59,19 +59,17 @@ type GPGSigner struct {
 	slowCalls proxy.SlowCallNotifier
 }
 
-// Returns a signer that runs the system's gpg, and reports a slow gpg through
-// slowCalls.
+// Returns a signer that runs the system's gpg.
 func NewGPGSigner(manager *approval.Manager, slowCalls proxy.SlowCallNotifier) *GPGSigner {
 	return &GPGSigner{manager: manager, gpg: &defaultGPGRunner{}, slowCalls: slowCalls}
 }
 
-// Returns how the request ended. An approved request is signed and carries
-// gpg's result, failure included. A failed signature removes the made rule
-// that matches the request, since it would approve retries that fail the same
-// way (ADR 0004). Ending ctx cancels a request that waits for the user.
+// Returns how the request ended, with gpg's result when it was approved,
+// failure included. Only a signature keeps the rule its approval earned
+// (ADR 0004). Ending ctx cancels the request while it waits for the user.
 func (s *GPGSigner) sign(ctx context.Context, req approval.GPGSignRequest) gpgsign.SignOutcome {
 	// The error restates the resolution.
-	entry, _ := s.manager.Verdict(ctx, req.Info())
+	entry, rule, _ := s.manager.Verdict(ctx, req.Info())
 	res := entry.Decision.Resolution()
 	if !res.Approves() {
 		return gpgsign.Unsigned(res)
@@ -83,11 +81,10 @@ func (s *GPGSigner) sign(ctx context.Context, req approval.GPGSignRequest) gpgsi
 	gpg := s.slowCalls.Run(call, func() approval.GPGResult {
 		return s.gpg.Sign(req.Sign.KeyID, req.Sign.SignedObject())
 	})
-	if !gpg.Succeeded() {
+	if gpg.Succeeded() {
+		rule.Keep()
+	} else {
 		slog.Error("gpg signing failed", entry.Request.ID.LogAttr(), "gpg", gpg, req.LogAttrs())
-		if rule, ok := s.manager.CheckApprovalRules(req.Info()); ok {
-			s.manager.RemoveRule(rule.ID) //nolint:errcheck // removed meanwhile is fine
-		}
 	}
 	return gpgsign.Signed(gpg)
 }

@@ -78,9 +78,10 @@ func (p Pending) expired(now time.Time) bool {
 // Manager.end.
 type pendingRequest struct {
 	Pending
-	// Closed when the request ends, after the outcome field is set.
+	// Closed when the request ends, after the outcome and held fields are set.
 	done    chan struct{}
 	outcome HistoryEntry
+	held    HeldRule
 	// Ends the request at ExpiresAt.
 	expiry *time.Timer
 }

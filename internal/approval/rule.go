@@ -294,6 +294,22 @@ func (d *RuleDuration) UnmarshalText(text []byte) error {
 	return err
 }
 
+// A temporary rule that an approval earned, held until its waiter keeps it. A
+// rule never kept is dropped, since a failed signature earns none (ADR 0004).
+// The zero HeldRule holds no rule.
+type HeldRule struct {
+	m    *Manager
+	rule Rule
+	d    RuleDuration
+}
+
+// Adds the held rule, and tells the observers of it.
+func (h HeldRule) Keep() {
+	if h.m != nil {
+		h.m.addMadeRule(h.rule, h.d)
+	}
+}
+
 // Adds the temporary rule to expire after d, and returns it. When an equal
 // rule exists, keeps the later of the two expiries, so a second grant never
 // shortens a rule.

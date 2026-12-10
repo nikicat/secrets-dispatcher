@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -241,6 +242,33 @@ func TestGitHubReadsAreApproved(t *testing.T) {
 	approved := ruleNamed(t, rules, "github-reads").Operation
 	for _, op := range presetReads(t, "github") {
 		assert.True(t, approved.Matches(string(op)), op)
+	}
+}
+
+// A GitHub mutation names what it acts on only by a node id, so each one
+// names its target, through a lookup where it needs one (ADR 0021).
+func TestGitHubMutationsNameTheirTarget(t *testing.T) {
+	cfg, _ := loadPreset(t, "github")
+	for _, op := range cfg.Operations {
+		if strings.HasPrefix(string(op.Name), "graphql.") && op.Name != "graphql.query" {
+			assert.False(t, op.Target.IsZero(), op.Name)
+		}
+	}
+}
+
+// The GitHub preset's issue and comment lookups format GitHub's answers as
+// owner/repo#N.
+func TestGitHubLookupFormats(t *testing.T) {
+	cfg, _ := loadPreset(t, "github")
+	for name, answer := range map[LookupName]string{
+		"issue":   `{"data":{"node":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}`,
+		"comment": `{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`,
+	} {
+		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))})
+		require.NoError(t, err)
+		text, err := cfg.Lookups[name].Format.render(values, noLookups{})
+		require.NoError(t, err)
+		assert.Equal(t, "alice/app#35", text, name)
 	}
 }
 

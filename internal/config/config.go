@@ -246,11 +246,11 @@ type ServeConfig struct {
 	ApprovalWindow          Duration  `yaml:"approval_window"`
 	NotificationDelay       Duration  `yaml:"notification_delay"`
 	IgnoreChromeDummySecret *bool     `yaml:"ignore_chrome_dummy_secret"`
-	// How long the upstream may take before a request is reported as slow.
+	// How long a call may take before it is reported as slow.
 	// Unset means DefaultUpstreamSlowThreshold, and 0 turns the report off.
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
-	// Reports slow upstream replies for every request. By default a request
-	// that the user approved at a prompt gets no report.
+	// Reports slow calls for every request. By default a request that the user
+	// approved at a prompt gets no report.
 	UpstreamSlowAlways *bool                 `yaml:"upstream_slow_always,omitempty"`
 	Rules              []approval.ConfigRule `yaml:"rules,omitempty"`
 	ServeLists         `yaml:",inline"`
@@ -336,7 +336,7 @@ func (s ServeSettings) ChainEnd() procutil.ChainEnd {
 	return procutil.ChainToInit
 }
 
-// Returns the slow-upstream report settings, without the notifier.
+// Returns the settings of slow-call notifications, with Notifier unset.
 func (s ServeSettings) SlowCallNotifier() proxy.SlowCallNotifier {
 	return proxy.SlowCallNotifier{
 		Threshold: time.Duration(s.UpstreamSlowThreshold),

@@ -548,8 +548,9 @@ func (c serveCmd) Run(ctx context.Context) error {
 	})()
 
 	d := dispatcher{settings: settings, approvals: approval.NewManager(settings.Serve.ManagerConfig())}
-	slowCalls, stopNotifications := d.startNotifications(ctx)
-	defer stopNotifications()
+	notifier := d.desktopNotifier()
+	defer d.startNotifications(ctx, notifier)()
+	slowCalls := d.slowCallNotifier(notifier)
 
 	stateDir, err := settings.StateDir.OrDefault()
 	if err != nil {
@@ -624,16 +625,12 @@ type dispatcher struct {
 	approvals *approval.Manager
 }
 
-// Starts desktop notifications of the manager's requests when the settings
-// turn them on. Returns how slow upstreams are reported, and a func that stops
-// the notifications.
-func (d dispatcher) startNotifications(ctx context.Context) (proxy.SlowCallNotifier, func()) {
-	slowCalls := d.settings.Serve.SlowCallNotifier()
-	notifier := d.desktopNotifier()
+// Starts desktop notifications of the manager's requests, unless notifier is
+// nil. Returns a func that stops the notifications.
+func (d dispatcher) startNotifications(ctx context.Context, notifier *notification.DBusNotifier) func() {
 	if notifier == nil {
-		return slowCalls, func() {}
+		return func() {}
 	}
-	slowCalls.Notifier = notification.NewSlowUpstreamNotifier(notifier)
 	handler := notification.NewHandler(notifier, d.approvals, notification.HandlerConfig{
 		ListenAddr:        d.settings.Listen,
 		ShowPIDs:          d.settings.Serve.ShowPIDs,
@@ -642,7 +639,17 @@ func (d dispatcher) startNotifications(ctx context.Context) (proxy.SlowCallNotif
 	d.approvals.Subscribe(handler)
 	go handler.ListenActions(ctx, notifier.Actions())
 	slog.Debug("desktop notifications enabled")
-	return slowCalls, notifier.Stop
+	return notifier.Stop
+}
+
+// Returns the notifier of slow calls, which shows them through notifier. A nil
+// notifier shows none.
+func (d dispatcher) slowCallNotifier(notifier *notification.DBusNotifier) proxy.SlowCallNotifier {
+	slowCalls := d.settings.Serve.SlowCallNotifier()
+	if notifier != nil {
+		slowCalls.Notifier = notification.NewSlowUpstreamNotifier(notifier)
+	}
+	return slowCalls
 }
 
 // Returns the desktop notifier, or nil when the settings turn notifications

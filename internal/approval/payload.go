@@ -13,13 +13,9 @@ import (
 // asks of it (ADR 0015).
 type Payload interface {
 	Type() RequestType
-	// Returns what the request does (ADR 0021).
 	Action() Action
-	// Returns the full name of what the request acts on. Zero when it names
-	// nothing, such as a search for every item.
+	// Zero when the request names nothing, such as a search for every item.
 	Target() TargetName
-	// Returns the lines besides the action and the target that decide the
-	// request's answer.
 	Description() Description
 	// Returns the operation that the request performs (ADR 0020). Empty for an
 	// HTTP request that runs no operation (ADR 0019).

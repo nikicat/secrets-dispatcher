@@ -29,12 +29,10 @@ type PendingList[D any] struct {
 // has it as approval.Payload, and a client that only passes it on keeps it as
 // json.RawMessage, which also holds the data of a type it does not know.
 type Record[D any] struct {
-	ID        approval.RequestID   `json:"id"`
-	CreatedAt time.Time            `json:"created_at"`
-	Type      approval.RequestType `json:"type"`
-	Requester approval.Requester   `json:"requester"`
-	// What the request does, to what, and the other lines that decide its
-	// answer (ADR 0021).
+	ID          approval.RequestID   `json:"id"`
+	CreatedAt   time.Time            `json:"created_at"`
+	Type        approval.RequestType `json:"type"`
+	Requester   approval.Requester   `json:"requester"`
 	Action      approval.Action      `json:"action"`
 	Target      approval.TargetName  `json:"target"`
 	Description approval.Description `json:"description"`

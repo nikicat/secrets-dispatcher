@@ -27,8 +27,8 @@ func (l oneLine) String() string               { return l.text }
 func (l oneLine) IsZero() bool                 { return l.text == "" }
 func (l oneLine) MarshalText() ([]byte, error) { return []byte(l.text), nil }
 
-// What a request does, such as "Merge PR": one line, at most maxActionRunes
-// long (ADR 0021).
+// What a request does, such as "Merge PR". It is one line of at most
+// maxActionRunes characters (ADR 0021).
 type Action struct{ oneLine }
 
 func NewAction(s string) Action { return Action{newOneLine(s, maxActionRunes)} }
@@ -38,8 +38,9 @@ func (a *Action) UnmarshalText(text []byte) error { *a = NewAction(string(text))
 // Returns the action on the target as one line, such as "Merge PR alice/x#42".
 func (a Action) On(t TargetName) string { return strings.TrimSpace(a.text + " " + t.text) }
 
-// The full name of what a request acts on, which stands on its own, such as
-// alice/x#42: one line, at most maxTargetRunes long (ADR 0021).
+// The full name of what a request acts on, such as alice/x#42. It reads on its
+// own, without the description, and is one line of at most maxTargetRunes
+// characters (ADR 0021).
 type TargetName struct{ oneLine }
 
 func NewTargetName(s string) TargetName { return TargetName{newOneLine(s, maxTargetRunes)} }
@@ -51,7 +52,7 @@ func (t *TargetName) UnmarshalText(text []byte) error { *t = NewTargetName(strin
 // says how many it leaves out.
 type Description struct{ lines []string }
 
-// Returns a line per line of the text, trimmed. Blank lines are left out.
+// Returns the description of the text, read as addLines reads it.
 func DescriptionOf(text string) Description {
 	var d Description
 	d.addLines(text)
@@ -79,8 +80,7 @@ func (d *Description) addLines(text string) {
 	}
 }
 
-// Returns at most maxDescriptionLines lines, one per line, the last saying how
-// many it leaves out.
+// Returns the lines joined by line breaks.
 func (d Description) String() string {
 	lines := d.lines
 	if len(lines) > maxDescriptionLines {

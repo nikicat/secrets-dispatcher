@@ -16,6 +16,3 @@ through the notification button.
 ## Next
 Inject a click with Mutter RemoteDesktop or QMP input, aimed at the button's
 AT-SPI extents; the demo harness already injects input over QMP.
-
-## Related
-- Tv2ra7: qmpinput.py's commands get typed.

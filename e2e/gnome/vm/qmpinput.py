@@ -42,6 +42,8 @@ import os
 import socket
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal, NamedTuple, NotRequired, TypedDict
 
 
@@ -103,12 +105,34 @@ class Keystroke(NamedTuple):
     shift: bool
 
 
-if len(sys.argv) != 4:
-    sys.exit(__doc__)
-SOCK = sys.argv[1]
-W, H = int(sys.argv[2]), int(sys.argv[3])
+class Point(NamedTuple):
+    x: float
+    y: float
+
+
+AXIS_MAX = 32767  # QMP's absolute axes run 0..AXIS_MAX
+
+
+class Screen(NamedTuple):
+    """The guest screen in pixels, which QMP's absolute axes span."""
+
+    width: int
+    height: int
+
+    @staticmethod
+    def _axis(v: float, size: int) -> int:
+        return max(0, min(AXIS_MAX, round(v / size * AXIS_MAX)))
+
+    def axes(self, p: Point) -> tuple[int, int]:
+        return self._axis(p.x, self.width), self._axis(p.y, self.height)
+
+    @property
+    def parked(self) -> Point:
+        """The bottom centre, clear of the demo's windows."""
+        return Point(self.width // 2, self.height - 25)
+
+
 STATE = os.path.expanduser("~/.cache/secrets-dispatcher-qmpcursor")
-PARKED: tuple[float, float] = (float(W // 2), H - 25.0)
 
 # The keystroke for each character in the text the demo types (the keyring
 # password + short shell-ish tokens). Only what's needed; unknown chars warn.
@@ -128,25 +152,26 @@ CHAR2KEY["/"] = Keystroke("slash", False)
 NAMED = {"enter": "ret", "esc": "esc", "tab": "tab", "backspace": "backspace", "space": "spc"}
 
 
-def load_pos() -> tuple[float, float]:
+def load_pos(default: Point) -> Point:
     try:
         with open(STATE) as f:
             x, y = f.read().split()
-            return float(x), float(y)
+            return Point(float(x), float(y))
     except OSError, ValueError:
-        return PARKED
+        return default
 
 
-def save_pos(x: float, y: float) -> None:
+def save_pos(p: Point) -> None:
     try:
         with open(STATE, "w") as f:
-            f.write(f"{x} {y}")
+            f.write(f"{p.x} {p.y}")
     except OSError:
         pass
 
 
 class QMP:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, screen: Screen) -> None:
+        self.screen = screen
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(path)
         self.f = self.s.makefile("rw")
@@ -172,9 +197,8 @@ class QMP:
     def send(self, events: list[Event]) -> None:
         self._cmd({"execute": "input-send-event", "arguments": {"events": events}})
 
-    def abs_to(self, x: float, y: float) -> None:
-        ax = max(0, min(32767, round(x / W * 32767)))
-        ay = max(0, min(32767, round(y / H * 32767)))
+    def abs_to(self, p: Point) -> None:
+        ax, ay = self.screen.axes(p)
         self.send(
             [
                 {"type": "abs", "data": {"axis": "x", "value": ax}},
@@ -208,56 +232,133 @@ class QMP:
                 continue
             self.tap(k)
 
-    def key_named(self, name: str) -> None:
-        qcode = NAMED.get(name)
-        if qcode is None:
-            print(f"qmpinput: unknown key name {name!r}", file=sys.stderr)
-            return
-        self.tap(Keystroke(qcode, False))
-
 
 def ease(t: float) -> float:  # ease-in-out
     return 3 * t * t - 2 * t * t * t
 
 
+def glide(q: QMP, start: Point, end: Point) -> None:
+    steps = max(8, min(60, int(math.dist(start, end) / 12)))
+    for i in range(1, steps + 1):
+        t = ease(i / steps)
+        q.abs_to(Point(start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t))
+        time.sleep(0.016)
+
+
+# The script's commands. Each runs with the pointer at `at` and returns
+# where it leaves the pointer.
+
+
+@dataclass(frozen=True)
+class Glide:
+    to: Point
+
+    def run(self, q: QMP, at: Point) -> Point:
+        glide(q, at, self.to)
+        return self.to
+
+
+@dataclass(frozen=True)
+class Move:
+    to: Point
+
+    def run(self, q: QMP, at: Point) -> Point:
+        q.abs_to(self.to)
+        return self.to
+
+
+@dataclass(frozen=True)
+class Park:
+    def run(self, q: QMP, at: Point) -> Point:
+        return Move(q.screen.parked).run(q, at)
+
+
+@dataclass(frozen=True)
+class Click:
+    def run(self, q: QMP, at: Point) -> Point:
+        q.click()
+        return at
+
+
+@dataclass(frozen=True)
+class Type:
+    text: str
+
+    def run(self, q: QMP, at: Point) -> Point:
+        q.type_text(self.text)
+        return at
+
+
+@dataclass(frozen=True)
+class Key:
+    qcode: str
+
+    def run(self, q: QMP, at: Point) -> Point:
+        q.tap(Keystroke(self.qcode, False))
+        return at
+
+
+@dataclass(frozen=True)
+class Sleep:
+    seconds: float
+
+    def run(self, q: QMP, at: Point) -> Point:
+        time.sleep(self.seconds)
+        return at
+
+
+ScriptCommand = Glide | Move | Park | Click | Type | Key | Sleep
+
+
+def parse_point(arg: str) -> Point:
+    x, y = arg.split()
+    return Point(float(x), float(y))
+
+
+def parse_key(arg: str) -> Key:
+    name = arg.strip()
+    if name not in NAMED:
+        raise ValueError(f"unknown key name {name!r}")
+    return Key(NAMED[name])
+
+
+# Each command's parser, given the rest of its line; they raise ValueError.
+PARSERS: dict[str, Callable[[str], ScriptCommand]] = {
+    "glide": lambda arg: Glide(parse_point(arg)),
+    "move": lambda arg: Move(parse_point(arg)),
+    "park": lambda _: Park(),
+    "click": lambda _: Click(),
+    "type": Type,
+    "key": parse_key,
+    "sleep": lambda arg: Sleep(float(arg)),
+}
+
+
+def parse_command(line: str) -> ScriptCommand:
+    name, _, arg = line.partition(" ")
+    parser = PARSERS.get(name)
+    if parser is None:
+        raise ValueError(f"unknown command {name!r}")
+    return parser(arg)
+
+
 def main() -> None:
-    q = QMP(SOCK)
-    cx, cy = load_pos()
-    q.abs_to(cx, cy)
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    screen = Screen(int(sys.argv[2]), int(sys.argv[3]))
+    q = QMP(sys.argv[1], screen)
+    at = load_pos(screen.parked)
+    q.abs_to(at)
     for line in sys.stdin:
         line = line.rstrip("\n")
         if not line.strip():
             continue
-        cmd, _, arg = line.partition(" ")
-        if cmd == "click":
-            q.click()
-        elif cmd == "type":
-            q.type_text(arg)
-        elif cmd == "key":
-            q.key_named(arg.strip())
-        elif cmd == "sleep":
-            time.sleep(float(arg))
-        elif cmd == "park":
-            cx, cy = PARKED
-            q.abs_to(cx, cy)
-        elif cmd in ("glide", "move"):
-            parts = arg.split()
-            tx, ty = float(parts[0]), float(parts[1])
-            if cmd == "move":
-                cx, cy = tx, ty
-                q.abs_to(cx, cy)
-            else:
-                dist = math.hypot(tx - cx, ty - cy)
-                steps = max(8, min(60, int(dist / 12)))
-                sx, sy = cx, cy
-                for i in range(1, steps + 1):
-                    t = ease(i / steps)
-                    q.abs_to(sx + (tx - sx) * t, sy + (ty - sy) * t)
-                    time.sleep(0.016)
-                cx, cy = tx, ty
-        else:
-            print(f"qmpinput: unknown command: {line!r}", file=sys.stderr)
-    save_pos(cx, cy)
+        try:
+            command = parse_command(line)
+        except ValueError as e:
+            sys.exit(f"qmpinput: {line!r}: {e}")
+        at = command.run(q, at)
+    save_pos(at)
 
 
 if __name__ == "__main__":

@@ -37,16 +37,14 @@ func (h *handler) close(ctx context.Context) {
 }
 
 // Returns the context of an upstream call made for the given message outside
-// any approval request. The message's sender is resolved only if the call is
-// slow.
+// any approval request.
 func (h *handler) callContext(msg dbus.Message) UpstreamCallContext {
 	sender := senderOf(msg)
 	return SenderCall(func() approval.SenderInfo { return h.resolver.Resolve(sender) })
 }
 
 // Calls the given method, qualified by its interface, on the upstream object
-// at the given path. A call that outlasts the slow-upstream threshold is
-// reported with the caller and request that the call context names.
+// at the given path, and reports a slow call as SlowCallNotifier.Run does.
 func (h *handler) callUpstream(ctx UpstreamCallContext, path dbus.ObjectPath, method string, args ...any) *dbus.Call {
 	obj := h.backendConn.Object(dbustypes.BusName, path)
 	return h.slowCalls.Run(ctx, func() *dbus.Call { return obj.Call(method, 0, args...) })

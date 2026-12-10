@@ -35,8 +35,8 @@ type connection struct {
 type Config struct {
 	// Reads the callers' process chains. Nil for a forwarded bus, as
 	// forwardedScope explains.
-	Local            *sender.ChainReader
-	SlowCallNotifier SlowCallNotifier
+	Local     *sender.ChainReader
+	SlowCalls SlowCallNotifier
 }
 
 // Returns a proxy that serves nothing until Dial or ConnectWith.
@@ -47,7 +47,7 @@ func New(claim approval.ClientClaim, approvalMgr *approval.Manager, cfg Config) 
 		base: handlerBase{
 			logger:    logging.New(claim.Name),
 			approval:  approvalMgr,
-			slowCalls: cfg.SlowCallNotifier,
+			slowCalls: cfg.SlowCalls,
 		},
 	}
 }
@@ -102,7 +102,7 @@ type Claim struct {
 // given front bus. Errors as Proxy.Dial does.
 func (c Claim) Dial(front Connector) (*Proxy, error) {
 	f := c.factory
-	p := New(c.claim, f.approval, Config{Local: c.local, SlowCallNotifier: f.slowCalls})
+	p := New(c.claim, f.approval, Config{Local: c.local, SlowCalls: f.slowCalls})
 	if err := p.Dial(front, f.upstream); err != nil {
 		return nil, err
 	}

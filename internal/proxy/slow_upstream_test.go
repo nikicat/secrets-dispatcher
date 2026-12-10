@@ -27,21 +27,24 @@ func (m *mockNotifier) NotifySlowUpstream(req approval.RequestInfo) func() {
 	return func() { m.dismissCalls++ }
 }
 
+const threshold = 50 * time.Millisecond
+
 func instantCall() *dbus.Call { return &dbus.Call{} }
 
-// An upstream call that takes the given time to return.
-func callTaking(d time.Duration) func() *dbus.Call {
-	return func() *dbus.Call {
-		time.Sleep(d)
-		return &dbus.Call{}
-	}
+func slowCall() *dbus.Call {
+	time.Sleep(3 * threshold)
+	return &dbus.Call{}
+}
+
+func notifierFor(n *mockNotifier) SlowCallNotifier {
+	return SlowCallNotifier{Notifier: n, Threshold: threshold}
 }
 
 func TestSlowCallNotifierRun_FastCall(t *testing.T) {
 	notifier := &mockNotifier{}
 	ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}})
 
-	call := SlowCallNotifier{Notifier: notifier, Threshold: 100 * time.Millisecond}.Run(ctx, instantCall)
+	call := notifierFor(notifier).Run(ctx, instantCall)
 
 	require.NotNil(t, call)
 	assert.Equal(t, 0, notifier.notifyCalls, "notify calls for fast call")
@@ -53,7 +56,7 @@ func TestSlowCallNotifierRun_SlowCall(t *testing.T) {
 		notifier := &mockNotifier{}
 		ctx := RequestCall(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}})
 
-		call := SlowCallNotifier{Notifier: notifier, Threshold: 50 * time.Millisecond}.Run(ctx, callTaking(150*time.Millisecond))
+		call := notifierFor(notifier).Run(ctx, slowCall)
 
 		require.NotNil(t, call)
 		assert.Equal(t, 1, notifier.notifyCalls, "notify calls for slow call")
@@ -65,7 +68,7 @@ func TestSlowCallNotifierRun_SlowCall(t *testing.T) {
 }
 
 func TestSlowCallNotifierRun_NilNotifier(t *testing.T) {
-	call := SlowCallNotifier{Threshold: 50 * time.Millisecond}.Run(RequestCall(approval.RequestInfo{}), instantCall)
+	call := SlowCallNotifier{Threshold: threshold}.Run(RequestCall(approval.RequestInfo{}), instantCall)
 	require.NotNil(t, call, "call with nil notifier")
 }
 
@@ -91,12 +94,10 @@ func TestSlowCallNotifierRun_LazyResolution(t *testing.T) {
 			}
 		})
 
-		// Fast call: the sender must NOT be called
-		SlowCallNotifier{Notifier: notifier, Threshold: 100 * time.Millisecond}.Run(ctx, instantCall)
+		notifierFor(notifier).Run(ctx, instantCall)
 		require.False(t, resolved, "sender should not be resolved on fast path")
 
-		// Slow call: the sender must be called
-		SlowCallNotifier{Notifier: notifier, Threshold: 50 * time.Millisecond}.Run(ctx, callTaking(150*time.Millisecond))
+		notifierFor(notifier).Run(ctx, slowCall)
 		require.True(t, resolved, "sender should be resolved on slow path")
 
 		assert.Equal(t, new(procutil.PID(5678)), notifier.lastRequest.SenderInfo.ConnectionPID)
@@ -120,8 +121,9 @@ func TestSlowCallNotifierRun_Always(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				notifier := &mockNotifier{}
-				slow := SlowCallNotifier{Notifier: notifier, Threshold: 20 * time.Millisecond, Always: tc.always}
-				slow.Run(tc.call(approval.RequestInfo{}), callTaking(80*time.Millisecond))
+				slow := notifierFor(notifier)
+				slow.Always = tc.always
+				slow.Run(tc.call(approval.RequestInfo{}), slowCall)
 				assert.Equal(t, tc.wantCalls, notifier.notifyCalls, "notify calls")
 			})
 		})

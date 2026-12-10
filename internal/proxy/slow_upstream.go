@@ -52,7 +52,6 @@ func PromptedCall(info approval.RequestInfo) UpstreamCallContext {
 }
 
 // Returns the context of an upstream call that serves no approval request.
-// resolve is called only if the call's slow upstream notification fires.
 func SenderCall(resolve func() approval.SenderInfo) UpstreamCallContext {
 	return senderCall{resolve}
 }
@@ -72,8 +71,7 @@ type UpstreamNotifier interface {
 	NotifySlowUpstream(req approval.RequestInfo) func()
 }
 
-// Where to report an upstream call that outlasts Threshold.
-// The zero value reports nothing.
+// Reports a call that outlasts Threshold. The zero value reports nothing.
 type SlowCallNotifier struct {
 	Notifier  UpstreamNotifier
 	Threshold time.Duration
@@ -88,8 +86,7 @@ func (s SlowCallNotifier) reports(ctx UpstreamCallContext) bool {
 }
 
 // Returns fn's result. Shows a notification while fn runs past Threshold,
-// unless SlowCallNotifier.reports rejects ctx. The sender of ctx is resolved
-// only when that notification fires.
+// unless SlowCallNotifier.reports rejects ctx.
 func (s SlowCallNotifier) Run[T any](ctx UpstreamCallContext, fn func() T) T {
 	if !s.reports(ctx) {
 		return fn()

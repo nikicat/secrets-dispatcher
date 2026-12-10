@@ -42,8 +42,8 @@ func (p *gitProtocol) add(o Operation) error {
 	return nil
 }
 
-// Returns what the git request runs. A push has its refs as the ref parameter,
-// after the path's parameters, and shows its ref updates (ADR 0019).
+// Returns what the git request runs. A push has its refs as the ref parameter
+// and shows its ref updates (ADR 0019).
 func (p *gitProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
 	service, ok := gitServiceOf(r)
 	if !ok {

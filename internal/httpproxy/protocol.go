@@ -139,10 +139,10 @@ type invocation struct {
 	shown  approval.ShownFields
 }
 
-// Returns the parameters that the operation's path names, which come before
-// those that a body decoder adds.
+// Returns the parameters that the operation's path names.
 func (inv invocation) pathParams() approval.Params {
-	return inv.params[:len(inv.op.URL.Path.params())]
+	names := inv.op.URL.Path.params()
+	return slices.DeleteFunc(slices.Clone(inv.params), func(p approval.Param) bool { return !slices.Contains(names, p.Name) })
 }
 
 // A wire protocol that some HTTP requests speak, such as git's. It knows its

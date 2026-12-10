@@ -1,6 +1,6 @@
 ---
 status: todo
-deps: [Trx09c, T4t9bx, Tp1v4a, Tf7z8v]
+deps: [Trx09c, T4t9bx, Tf7z8v]
 tags: [e2e, refactor]
 ---
 # The demo's locator and pointer helpers still have open smells
@@ -16,5 +16,4 @@ touch the same locator docs and share a task.
 
 - Trx09c The demo locator's "label" means two things
 - T4t9bx Panel accessible names are checked on noble only
-- Tp1v4a The demo's logout comment restates the menu path
 - Tf7z8v The demo's window layout is fixed at 1280x800

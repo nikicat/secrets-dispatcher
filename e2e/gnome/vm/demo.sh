@@ -314,15 +314,9 @@ demo_install() {
             "demo install part1 failed"
     fi
 
-    # The permanence proof: a real, mouse-driven logout on camera (so it reads as
-    # a deliberate logout, not a crash), then GDM's TimedLogin logs back in. The
-    # cursor is driven host-side over QMP through the GNOME menu — quick settings
-    # -> power -> Log Out... -> Log Out — because in-guest RemoteDesktop can't
-    # open the panel menus and would flash the screen-share indicator. Host-side
-    # capture keeps rolling across the whole session cycle; the kernel console is
-    # already on serial (grub drop-in in prep), so the handoff shows clean black,
-    # not the boot-log console. An autologin desktop won't AutomaticLogin after a
-    # logout, so prep enabled TimedLogin to bring it back on its own.
+    # The permanence proof: a mouse-driven logout reads on camera as deliberate,
+    # not a crash. GDM won't AutomaticLogin after a logout, so prep's TimedLogin
+    # brings the session back.
     log "mouse-driven logout (host-side QMP) — GDM's TimedLogin re-logs-in"
     local oldshell
     oldshell=$(vmssh 'pgrep -u e2e -x gnome-shell | head -1' 2>/dev/null || true)

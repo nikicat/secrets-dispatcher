@@ -144,15 +144,3 @@ func TestGPGResultJSON(t *testing.T) {
 	_, ok := GPGResultJSON{}.Result()
 	assert.False(t, ok)
 }
-
-// Await returns the History entry of an expired gpg_sign request.
-func TestAwait_GPGSignExpiry(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
-
-		got := mgr.Await(t.Context(), sampleGPGSignRequest())
-
-		assert.Equal(t, ResolutionExpired, got.Decision.Resolution())
-		assert.Zero(t, mgr.PendingCount())
-	})
-}

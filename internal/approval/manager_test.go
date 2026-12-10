@@ -1471,6 +1471,18 @@ func TestManager_WaiterReturnsBeforeObservers(t *testing.T) {
 	})
 }
 
+// Await returns the History entry of a request that expires.
+func TestAwait_Expiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
+
+		got := mgr.Await(t.Context(), getSecretRequest())
+
+		assert.Equal(t, ResolutionExpired, got.Decision.Resolution())
+		assert.Zero(t, mgr.PendingCount())
+	})
+}
+
 // A process that sets its comm to a unit name must not match a `unit` rule,
 // which compares the caller's real systemd unit (ADR 0005).
 func TestProcessUnitMatchesSystemdUnitNotComm(t *testing.T) {

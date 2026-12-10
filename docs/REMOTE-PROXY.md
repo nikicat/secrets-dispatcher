@@ -180,7 +180,8 @@ returns to the template. Added to the Slack API of
 ```
 
 A GraphQL lookup gives `graphql` in place of the method and query, as the
-`repository` lookup of [presets/github.yaml](presets/github.yaml) does. A
+`repository` lookup of [presets/github.yaml](presets/github.yaml) does. Its
+document holds one query, which declares the params as its variables. A
 parameter's value goes into the request only as a whole path segment, a query
 value or a GraphQL variable. The request must run one of the API's operations.
 The `host` may be left out when the API has only one host. A lookup returns its

@@ -187,25 +187,67 @@ func TestLookupConfigIsChecked(t *testing.T) {
 		}),
 		"lookups.release: no format": withLookup("release", func(l *LookupConfig) { l.Format = textTemplate{} }),
 		"lookups.release: the request uses tag, which params lacks": withLookup("release", func(l *LookupConfig) {
-			l.Request.Query = []approval.ParamName{"tag"}
+			l.Request = lookupRequest(t, `{method: GET, path: "/public/{file}", query: [tag]}`)
 		}),
 		"lookups.release: the request leaves extra unused": withLookup("release", func(l *LookupConfig) {
 			l.Params = append(l.Params, "extra")
 		}),
+		"lookups.repository: a GraphQL lookup's path takes no parameters": withLookup("repository", func(l *LookupConfig) {
+			l.Request = lookupRequest(t, `{path: "/api/{id}", graphql: "{ viewer { login } }"}`)
+		}),
+		"lookups.repository: the request uses id, which params lacks": withLookup("repository", func(l *LookupConfig) {
+			l.Params = []approval.ParamName{"node"}
+		}),
+		"lookups.repository: the request leaves extra unused": withLookup("repository", func(l *LookupConfig) {
+			l.Params = append(l.Params, "extra")
+		}),
 		"lookups.release: no operation matches GET": withLookup("release", func(l *LookupConfig) {
-			require.NoError(t, l.Request.Path.UnmarshalText([]byte("/api/{file}")))
+			l.Request = lookupRequest(t, `{method: GET, path: "/api/{file}"}`)
 		}),
 		"lookups.release: no route matches": withLookup("release", func(l *LookupConfig) {
-			require.NoError(t, l.Request.Path.UnmarshalText([]byte("/other/{file}")))
-		}),
-		"lookups.repository: the request needs either graphql, or a method and a path": withLookup("repository", func(l *LookupConfig) {
-			l.Request.Method = "POST"
+			l.Request = lookupRequest(t, `{method: GET, path: "/other/{file}"}`)
 		}),
 	} {
 		c := lookupAPI(t)
 		edit(&c)
 		assert.ErrorContains(t, c.Validate(), want)
 	}
+	for want, request := range map[string]string{
+		"the request needs a method":           `{query: [file], path: /x}`,
+		"the request needs a path":             `{method: GET}`,
+		"the request needs a graphql document": `{graphql: }`,
+		`unknown key "method"`:                 `{method: POST, graphql: "{ viewer { login } }"}`,
+	} {
+		var r LookupRequest
+		assert.ErrorContains(t, yaml.Unmarshal([]byte(request), &r), want)
+	}
+	for want, document := range map[string]string{
+		"a lookup only reads, and the document is a mutation": "mutation { closeIssue(input: {}) { clientMutationId } }",
+		"the document holds 2 operations, not one":            "query a { viewer { login } } query b { viewer { id } }",
+		"Expected Name": "query {",
+	} {
+		var r LookupRequest
+		assert.ErrorContains(t, yaml.Unmarshal(fmt.Appendf(nil, "{graphql: %q}", document), &r), want)
+	}
+}
+
+func TestLookupRequestRoundTrips(t *testing.T) {
+	for _, text := range []string{
+		`{host: 127.0.0.1, path: /api/graphql, graphql: "query($id: ID!) { node(id: $id) { id } }"}`,
+		`{host: 127.0.0.1, method: GET, path: "/public/{file}", query: [tag]}`,
+	} {
+		r := lookupRequest(t, text)
+		out, err := yaml.Marshal(r)
+		require.NoError(t, err)
+		assert.Equal(t, r, lookupRequest(t, string(out)), text)
+	}
+}
+
+// Returns the lookup request that the YAML spells.
+func lookupRequest(t *testing.T, text string) LookupRequest {
+	var r LookupRequest
+	require.NoError(t, yaml.Unmarshal([]byte(text), &r))
+	return r
 }
 
 // Returns an edit of an API that applies edit to its named lookup.

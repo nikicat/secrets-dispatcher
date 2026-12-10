@@ -140,7 +140,10 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 // node.Decode ignores the config's KnownFields.
 func knownKeys[W any](node *yaml.Node) error {
 	var keys []string
-	for f := range reflect.TypeFor[W]().Fields() {
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[W]()) {
+		if f.Anonymous {
+			continue
+		}
 		key, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 		keys = append(keys, key)
 	}

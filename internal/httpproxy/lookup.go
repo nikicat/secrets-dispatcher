@@ -14,6 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/parser"
+	"gopkg.in/yaml.v3"
+
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
@@ -35,14 +39,216 @@ type LookupConfig struct {
 // whole path segments, query values or GraphQL variables (ADR 0021).
 type LookupRequest struct {
 	// Optional when the API has one host.
-	Host   HostPattern         `yaml:"host,omitempty"`
-	Method approval.HTTPMethod `yaml:"method,omitempty"`
-	Path   PathTemplate        `yaml:"path,omitempty"`
+	Host  HostPattern
+	shape lookupShape
+}
+
+func (r LookupRequest) MarshalYAML() (any, error) {
+	if r.shape == nil {
+		return lookupHost{r.Host}, nil
+	}
+	return r.shape.wire(r.Host), nil
+}
+
+// Errors when the request has a key of the other variant, or lacks one that
+// its variant needs. The graphql key picks the GraphQL variant.
+func (r *LookupRequest) UnmarshalYAML(node *yaml.Node) error {
+	decode := decodeLookupRequest[plainLookupWire]
+	if hasKey(node, "graphql") {
+		decode = decodeLookupRequest[graphQLLookupWire]
+	}
+	var err error
+	*r, err = decode(node)
+	return err
+}
+
+// Reports whether the mapping node has the key.
+func hasKey(node *yaml.Node, key string) bool {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
+}
+
+// A variant of a lookup's request as the config spells it.
+type lookupRequestWire interface {
+	// Errors when a key that the variant needs is missing.
+	request() (LookupRequest, error)
+}
+
+// Errors when the node has a key that W lacks, or W's request errors.
+func decodeLookupRequest[W lookupRequestWire](node *yaml.Node) (LookupRequest, error) {
+	if err := knownKeys[W](node); err != nil {
+		return LookupRequest{}, err
+	}
+	var w W
+	if err := node.Decode(&w); err != nil {
+		return LookupRequest{}, err
+	}
+	return w.request()
+}
+
+// The key that both variants of a lookup's request take.
+type lookupHost struct {
+	Host HostPattern `yaml:"host,omitempty"`
+}
+
+// A GraphQL lookup's request as the config spells it. Its path is /graphql
+// unless set.
+type graphQLLookupWire struct {
+	lookupHost `yaml:",inline"`
+	Path       PathTemplate `yaml:"path,omitempty"`
+	GraphQL    lookupQuery  `yaml:"graphql"`
+}
+
+// Errors when the document is missing.
+func (w graphQLLookupWire) request() (LookupRequest, error) {
+	if w.GraphQL.IsZero() {
+		return LookupRequest{}, errors.New("the request needs a graphql document")
+	}
+	return LookupRequest{w.Host, graphQLLookup{w.Path, w.GraphQL}}, nil
+}
+
+// A plain lookup's request as the config spells it.
+type plainLookupWire struct {
+	lookupHost `yaml:",inline"`
+	Method     approval.HTTPMethod `yaml:"method"`
+	Path       PathTemplate        `yaml:"path"`
 	// The parameters that go in the query, each under its own name.
 	Query []approval.ParamName `yaml:"query,omitempty"`
-	// A GraphQL document, POSTed with the parameters as its variables. It takes
-	// the place of method and query, and its path is /graphql unless set.
-	GraphQL string `yaml:"graphql,omitempty"`
+}
+
+// Errors when the method or the path is missing.
+func (w plainLookupWire) request() (LookupRequest, error) {
+	switch {
+	case w.Method == "":
+		return LookupRequest{}, errors.New("the request needs a method")
+	case w.Path.IsZero():
+		return LookupRequest{}, errors.New("the request needs a path")
+	}
+	return LookupRequest{w.Host, plainLookup{w.Method, w.Path, w.Query}}, nil
+}
+
+// A lookup's request before its arguments go in, GraphQL or plain.
+type lookupShape interface {
+	// Errors when the request cannot carry params' values.
+	check(params []approval.ParamName) error
+	// Returns what the request sends for the parameters' values.
+	message(values map[approval.ParamName]string) lookupMessage
+	// Returns the request as the config spells it, with the host.
+	wire(host HostPattern) any
+}
+
+// What a lookup sends upstream, before its path is filled.
+type lookupMessage struct {
+	method      approval.HTTPMethod
+	path        PathTemplate
+	query       url.Values
+	body        []byte
+	contentType string
+}
+
+// A GraphQL document, POSTed with the parameters as its variables.
+type graphQLLookup struct {
+	path     PathTemplate
+	document lookupQuery
+}
+
+// Errors when the path has parameters, since GraphQL variables carry every
+// value, or when the document's variables and params differ.
+func (g graphQLLookup) check(params []approval.ParamName) error {
+	if len(g.path.params()) > 0 {
+		return errors.New("a GraphQL lookup's path takes no parameters")
+	}
+	return checkUses(g.document.variables, params)
+}
+
+func (g graphQLLookup) message(values map[approval.ParamName]string) lookupMessage {
+	body, _ := json.Marshal(map[string]any{"query": g.document.text, "variables": values}) // strings always marshal
+	path := g.path
+	if path.IsZero() {
+		path = literalPath(requestPath{strings.TrimPrefix(graphQLPath, "/")})
+	}
+	return lookupMessage{http.MethodPost, path, nil, body, "application/json"}
+}
+
+func (g graphQLLookup) wire(host HostPattern) any {
+	return graphQLLookupWire{lookupHost{host}, g.path, g.document}
+}
+
+// A lookup's GraphQL document. It holds one query, since a lookup sends no
+// operation name and goes upstream before the approval, so it may only read
+// (ADR 0021).
+type lookupQuery struct {
+	text string
+	// The names of the variables that the query declares.
+	variables []approval.ParamName
+}
+
+// Errors when the text does not parse, holds other than one operation, or
+// holds no query.
+func (q *lookupQuery) UnmarshalText(text []byte) error {
+	doc, err := parser.ParseQuery(&ast.Source{Input: string(text)})
+	if err != nil {
+		return err
+	}
+	if len(doc.Operations) != 1 {
+		return fmt.Errorf("the document holds %d operations, not one", len(doc.Operations))
+	}
+	op := doc.Operations[0]
+	if op.Operation != ast.Query {
+		return fmt.Errorf("a lookup only reads, and the document is a %s", op.Operation)
+	}
+	*q = lookupQuery{text: string(text)}
+	for _, def := range op.VariableDefinitions {
+		q.variables = append(q.variables, approval.ParamName(def.Variable))
+	}
+	return nil
+}
+
+func (q lookupQuery) MarshalText() ([]byte, error) { return []byte(q.text), nil }
+
+func (q lookupQuery) IsZero() bool { return q.text == "" }
+
+// A method and a path, with parameters in the path and the query.
+type plainLookup struct {
+	method approval.HTTPMethod
+	path   PathTemplate
+	query  []approval.ParamName
+}
+
+func (p plainLookup) check(params []approval.ParamName) error {
+	return checkUses(append(p.path.params(), p.query...), params)
+}
+
+// Errors when the request uses a parameter that params lacks, or leaves one of
+// params unused.
+func checkUses(used, params []approval.ParamName) error {
+	for _, u := range used {
+		if !slices.Contains(params, u) {
+			return fmt.Errorf("the request uses %s, which params lacks", u)
+		}
+	}
+	for _, param := range params {
+		if !slices.Contains(used, param) {
+			return fmt.Errorf("the request leaves %s unused", param)
+		}
+	}
+	return nil
+}
+
+func (p plainLookup) message(values map[approval.ParamName]string) lookupMessage {
+	query := url.Values{}
+	for _, name := range p.query {
+		query.Set(string(name), values[name])
+	}
+	return lookupMessage{p.method, p.path, query, nil, ""}
+}
+
+func (p plainLookup) wire(host HostPattern) any {
+	return plainLookupWire{lookupHost{host}, p.method, p.path, p.query}
 }
 
 // How long a lookup may take before the approval goes on without it.
@@ -93,7 +299,10 @@ func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, err
 		return l, err
 	}
 	l.host = host
-	if err := c.Request.check(c.Params); err != nil {
+	if c.Request.shape == nil {
+		return l, errors.New("no request")
+	}
+	if err := c.Request.shape.check(c.Params); err != nil {
 		return l, err
 	}
 	req, path, err := l.sampleRequest()
@@ -131,37 +340,6 @@ func (l lookup) sampleRequest() (*http.Request, requestPath, error) {
 	return l.request(sample)
 }
 
-// Errors when the request is neither a GraphQL document nor a method and a
-// path, or when it uses a parameter that params lacks or leaves one of params
-// unused.
-func (r LookupRequest) check(params []approval.ParamName) error {
-	plain := r.Method != "" || r.Query != nil
-	if (r.GraphQL != "") == plain {
-		return errors.New("the request needs either graphql, or a method and a path")
-	}
-	if r.GraphQL != "" {
-		if len(r.Path.params()) > 0 {
-			return errors.New("a GraphQL lookup's path takes no parameters")
-		}
-		return nil
-	}
-	if r.Method == "" || r.Path.IsZero() {
-		return errors.New("the request needs a method and a path")
-	}
-	used := append(r.Path.params(), r.Query...)
-	for _, u := range used {
-		if !slices.Contains(params, u) {
-			return fmt.Errorf("the request uses %s, which params lacks", u)
-		}
-	}
-	for _, p := range params {
-		if !slices.Contains(used, p) {
-			return fmt.Errorf("the request leaves %s unused", p)
-		}
-	}
-	return nil
-}
-
 // Returns the lookup's HTTP request for the arguments, with no Authorization,
 // and its path. Errors when the arguments do not match the params, or when the
 // path cannot be filled.
@@ -173,35 +351,19 @@ func (l lookup) request(args []string) (*http.Request, requestPath, error) {
 	for i, p := range l.Params {
 		values[p] = args[i]
 	}
-	r := l.Request
-	template, method, contentType := r.Path, r.Method, ""
-	var body []byte
-	if r.GraphQL != "" {
-		var err error
-		if body, err = json.Marshal(map[string]any{"query": r.GraphQL, "variables": values}); err != nil {
-			return nil, nil, err
-		}
-		method, contentType = http.MethodPost, "application/json"
-		if template.IsZero() {
-			template = literalPath(requestPath{strings.TrimPrefix(graphQLPath, "/")})
-		}
-	}
-	path, err := template.fill(values)
+	msg := l.Request.shape.message(values)
+	path, err := msg.path.fill(values)
 	if err != nil {
 		return nil, nil, err
-	}
-	query := url.Values{}
-	for _, name := range r.Query {
-		query.Set(string(name), values[name])
 	}
 	u := path.url()
-	u.Scheme, u.Host, u.RawQuery = "https", l.host.String(), query.Encode()
-	req, err := http.NewRequest(string(method), u.String(), bytes.NewReader(body))
+	u.Scheme, u.Host, u.RawQuery = "https", l.host.String(), msg.query.Encode()
+	req, err := http.NewRequest(string(msg.method), u.String(), bytes.NewReader(msg.body))
 	if err != nil {
 		return nil, nil, err
 	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+	if msg.contentType != "" {
+		req.Header.Set("Content-Type", msg.contentType)
 	}
 	return req, path, nil
 }

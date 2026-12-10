@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/docs/presets"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -58,14 +59,45 @@ func TestEmbeddedPresetsLoad(t *testing.T) {
 	}
 }
 
+// An entry fails the load when it names no preset that the binary has.
 func TestPresetUnknown(t *testing.T) {
-	_, err := yamlFile(t, "serve:\n  http_apis:\n    - {preset: nope}\n").Load()
-	assert.ErrorContains(t, err, `no preset "nope"`)
+	for _, tc := range []struct{ entry, want string }{
+		{`{preset: nope}`, `no preset "nope"`},
+		{`{preset: }`, "preset: no name"},
+	} {
+		_, err := yamlFile(t, "serve:\n  http_apis:\n    - "+tc.entry+"\n").Load()
+		assert.ErrorContains(t, err, tc.want, tc.entry)
+	}
+}
+
+// An entry fails the load when it has a key that its variant lacks, at any depth.
+func TestHTTPAPIEntryUnknownKey(t *testing.T) {
+	for _, tc := range []struct{ name, entry, want string }{
+		{"named preset", `{preset: github, name: gh}`, "field name not found in type config.presetEntry"},
+		{"preset route", `{preset: github, routes: [{auth: none, colour: red}]}`, "field colour not found in type httpproxy.Route"},
+		{"full API", `{name: gh, colour: red}`, "field colour not found in type config.fullAPI"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := yamlFile(t, "serve:\n  http_apis:\n    - "+tc.entry+"\n").Load()
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+// A preset entry is written back as it was read.
+func TestPresetEntryRereads(t *testing.T) {
+	cfg, err := yamlFile(t, "serve:\n  http_apis:\n    - {preset: github, hosts: [ghe.example.org]}\n").Load()
+	require.NoError(t, err)
+	out, err := yaml.Marshal(cfg)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "preset: github")
+	reread, err := parseStrict[Config](out)
+	require.NoError(t, err)
+	assert.Equal(t, cfg.Serve.HTTPAPIs, reread.Serve.HTTPAPIs)
 }
 
 func TestPresetErrors(t *testing.T) {
 	for _, tc := range []struct{ name, entry, want string }{
-		{"named", `{preset: github, name: gh}`, "http_apis[0]: preset github: a preset names its API"},
 		{"lookup clash", `{preset: github, lookups: {repository: {params: [id], request: {graphql: "query { viewer { login } }"}, format: x}}}`, "http_apis[0]: preset github: lookup repository: the preset has one"},
 		{"operation clash", `{preset: github, operations: [{name: git.push, request: {method: GET, host: github.com, path: /x}}]}`, "http_apis[0]: preset github: operation git.push: the preset has one"},
 	} {

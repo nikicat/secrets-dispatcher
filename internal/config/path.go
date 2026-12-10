@@ -104,23 +104,23 @@ func (f File) Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := parseConfig(data)
+	cfg, err := parseStrict[Config](data)
 	if err != nil {
 		return nil, fmt.Errorf("parsing config %s: %w", f, err)
 	}
 	return cfg, nil
 }
 
-// Returns the config in data. Errors when data is not YAML or has a key that
-// Config does not know.
-func parseConfig(data []byte) (*Config, error) {
-	var cfg Config
+// Returns the T in data. Errors when data is not YAML or has a key that T does
+// not know.
+func parseStrict[T any](data []byte) (*T, error) {
+	var v T
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&cfg); err != nil {
+	if err := dec.Decode(&v); err != nil {
 		return nil, err
 	}
-	return &cfg, nil
+	return &v, nil
 }
 
 // Returns the config in f, or an empty config when f does not exist.

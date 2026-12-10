@@ -29,9 +29,8 @@ Reads a command script on stdin, one per line:
   type  TEXT  type TEXT into the focused window (rest of the line, spaces kept)
   key   NAME  press a named key: enter esc tab backspace space
   sleep S     wait S seconds (let a menu open/animate before the next click)
-Pointer coordinates are guest pixels in a WIDTHxHEIGHT screen, mapped to QMP's
-0..32767 absolute axis range. The pointer position is persisted
-between invocations so glides continue from where they stopped.
+Pointer coordinates are guest pixels in a WIDTHxHEIGHT screen. The pointer
+position is persisted between invocations so glides continue from where they stopped.
 
 Usage: qmpinput.py <qmp.sock> WIDTH HEIGHT   # script on stdin
 """
@@ -110,11 +109,16 @@ class Point(NamedTuple):
     y: float
 
 
-AXIS_MAX = 32767  # QMP's absolute axes run 0..AXIS_MAX
+AXIS_MAX = 32767
+
+
+class AxisPoint(NamedTuple):
+    x: int
+    y: int
 
 
 class Screen(NamedTuple):
-    """The guest screen in pixels, which QMP's absolute axes span."""
+    """The guest screen in pixels, which QMP's absolute axes span as 0..AXIS_MAX."""
 
     width: int
     height: int
@@ -123,12 +127,11 @@ class Screen(NamedTuple):
     def _axis(v: float, size: int) -> int:
         return max(0, min(AXIS_MAX, round(v / size * AXIS_MAX)))
 
-    def axes(self, p: Point) -> tuple[int, int]:
-        return self._axis(p.x, self.width), self._axis(p.y, self.height)
+    def axes(self, p: Point) -> AxisPoint:
+        return AxisPoint(self._axis(p.x, self.width), self._axis(p.y, self.height))
 
     @property
     def parked(self) -> Point:
-        """The bottom centre, clear of the demo's windows."""
         return Point(self.width // 2, self.height - 25)
 
 
@@ -198,11 +201,11 @@ class QMP:
         self._cmd({"execute": "input-send-event", "arguments": {"events": events}})
 
     def abs_to(self, p: Point) -> None:
-        ax, ay = self.screen.axes(p)
+        a = self.screen.axes(p)
         self.send(
             [
-                {"type": "abs", "data": {"axis": "x", "value": ax}},
-                {"type": "abs", "data": {"axis": "y", "value": ay}},
+                {"type": "abs", "data": {"axis": "x", "value": a.x}},
+                {"type": "abs", "data": {"axis": "y", "value": a.y}},
             ]
         )
 

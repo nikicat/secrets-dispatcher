@@ -8,9 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A result decodes back to itself, a missing gpg keeps its exit status for a
-// thin client that predates NotRun, and a message without exit_code carries
-// no result.
+// A result decodes back to itself, a NotRun carries exit status 2, and a wire
+// form without exit_code carries no result.
 func TestResultJSON(t *testing.T) {
 	for _, tc := range []struct {
 		res  Result

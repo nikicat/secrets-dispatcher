@@ -14,8 +14,6 @@ import (
 )
 
 type GPGRunner interface {
-	// Returns what gpg produced when it signed the object with the given key,
-	// or why it could not run. A gpg that runs and fails is a gpgsign.Ran.
 	Sign(keyID approval.GPGKeyID, obj approval.SignedObject) gpgsign.Result
 }
 

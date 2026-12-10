@@ -104,11 +104,21 @@ func (f File) Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := parseConfig(data)
+	if err != nil {
+		return nil, fmt.Errorf("parsing config %s: %w", f, err)
+	}
+	return cfg, nil
+}
+
+// Returns the config in data. Errors when data is not YAML or has a key that
+// Config does not know.
+func parseConfig(data []byte) (*Config, error) {
 	var cfg Config
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil {
-		return nil, fmt.Errorf("parsing config %s: %w", f, err)
+		return nil, err
 	}
 	return &cfg, nil
 }

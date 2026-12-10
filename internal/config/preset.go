@@ -1,14 +1,11 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"slices"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/docs/presets"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -114,14 +111,13 @@ func loadPreset(name PresetName) (preset, error) {
 	if err != nil {
 		return preset{}, fmt.Errorf("no preset %q", name)
 	}
-	var cfg Config
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&cfg); err != nil {
+	cfg, err := parseConfig(data)
+	if err != nil {
 		return preset{}, fmt.Errorf("preset %s: %w", name, err)
 	}
-	if apis := cfg.Serve.HTTPAPIs; len(apis) != 1 || apis[0].Preset != "" {
+	apis := cfg.Serve.HTTPAPIs
+	if len(apis) != 1 || apis[0].Preset != "" {
 		return preset{}, fmt.Errorf("preset %s: declares no single API", name)
 	}
-	return preset{cfg.Serve.HTTPAPIs[0].APIConfig, cfg.Serve.Rules}, nil
+	return preset{apis[0].APIConfig, cfg.Serve.Rules}, nil
 }

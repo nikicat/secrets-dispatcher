@@ -454,35 +454,29 @@ func (a *API) payloads(r httpRequest) ([]approval.HTTPRequestPayload, error) {
 }
 
 // Returns the approval payload of one operation that the HTTP request runs.
-// Without a template, its action is the operation's name, its object the
-// parameters' values joined by slashes, and its description the shown fields
-// (ADR 0021).
+// An action, target or description that its template leaves empty, or that has
+// no template, takes its default (ADR 0021).
 func (a *API) payload(r httpRequest, inv invocation) approval.HTTPRequestPayload {
 	p := r.payload()
 	p.Op = a.operation(inv.op.Name)
 	p.Parameters = inv.params
 	p.Shown = inv.shown
-	text, err := inv.text()
-	if err != nil {
-		slog.Warn("an operation's template failed; the approval shows the default text", "operation", p.Op, "error", err)
+	d := inv.textData()
+	render := func(t textTemplate) string {
+		text, err := t.render(d)
+		if err != nil {
+			slog.Warn("an operation's template failed; the approval shows the default text", "operation", p.Op, "error", err)
+			return ""
+		}
+		return text
 	}
-	p.Act = approval.NewAction(cmp.Or(text.action, string(p.Op)))
-	p.Tgt = approval.NewTargetName(cmp.Or(text.target, joinedValues(inv.params)))
-	p.Desc = inv.shown.Description()
-	if text.description != "" {
-		p.Desc = approval.DescriptionOf(text.description)
+	p.Act = cmp.Or(approval.NewAction(render(inv.op.Action)), approval.NewAction(string(p.Op)))
+	p.Tgt = cmp.Or(approval.NewTargetName(render(inv.op.Target)), approval.NewTargetName(inv.params.Path()))
+	p.Desc = approval.DescriptionOf(render(inv.op.Description))
+	if p.Desc.IsZero() {
+		p.Desc = inv.shown.Description()
 	}
 	return p
-}
-
-// Returns the parameters' values joined by slashes, several values of one
-// parameter by commas, such as alice/x/42.
-func joinedValues(ps approval.Params) string {
-	words := make([]string, len(ps))
-	for i, p := range ps {
-		words[i] = strings.Join(p.Values, ",")
-	}
-	return strings.Join(words, "/")
 }
 
 // An Authorization value that a client sent, split into its parts.

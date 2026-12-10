@@ -80,6 +80,9 @@ type Param struct {
 // Returns the values as text, joined by ", ".
 func (p Param) Text() string { return strings.Join(p.Values, ", ") }
 
+// Returns the values joined by commas.
+func (p Param) joinedValues() string { return strings.Join(p.Values, ",") }
+
 // The parameters of a request's operation, in the order the operation lists
 // them.
 type Params []Param
@@ -98,9 +101,19 @@ func (ps Params) Values(name ParamName) []string {
 func (ps Params) String() string {
 	words := make([]string, len(ps))
 	for i, p := range ps {
-		words[i] = string(p.Name) + "=" + strings.Join(p.Values, ",")
+		words[i] = string(p.Name) + "=" + p.joinedValues()
 	}
 	return strings.Join(words, " ")
+}
+
+// Returns the values joined by slashes, such as alice/x/42. A parameter with
+// several values joins them by commas.
+func (ps Params) Path() string {
+	words := make([]string, len(ps))
+	for i, p := range ps {
+		words[i] = p.joinedValues()
+	}
+	return strings.Join(words, "/")
 }
 
 // Alternative globs: a value matches them when it matches at least one.

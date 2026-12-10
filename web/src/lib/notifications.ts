@@ -80,7 +80,6 @@ export function showRequestNotification(request: PendingRequest): void {
   };
 }
 
-// Returns what the request does and to what, the other facts, then who asks.
 function formatBody(request: PendingRequest): string {
   const lines = [
     headline(request),

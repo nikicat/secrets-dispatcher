@@ -83,13 +83,9 @@ func (o Operation) checkText() error {
 	return errors.Join(o.Action.check("action", d), o.Target.check("target", d), o.Description.check("description", d))
 }
 
-// What an operation's templates make of a request, each empty when the
-// operation has no template for it or the template failed.
-type renderedText struct{ action, target, description string }
-
-// Returns what the operation's templates make of the invocation's parameters
-// and shown fields.
-func (inv invocation) text() (renderedText, error) {
+// Returns the invocation's parameters and shown fields by the names that the
+// operation's templates read.
+func (inv invocation) textData() textData {
 	d := inv.op.textData()
 	for _, p := range inv.params {
 		d.set(string(p.Name), p.Text())
@@ -97,23 +93,7 @@ func (inv invocation) text() (renderedText, error) {
 	for _, f := range inv.shown {
 		d.set(string(f.Path), f.Text())
 	}
-	return inv.op.text(d)
-}
-
-// Returns what the operation's templates make of d. A template that fails
-// leaves its part empty, and its error is returned with the others.
-func (o Operation) text(d textData) (renderedText, error) {
-	var errs []error
-	render := func(t textTemplate) string {
-		text, err := t.render(d)
-		if err != nil {
-			errs = append(errs, err)
-			return ""
-		}
-		return text
-	}
-	text := renderedText{render(o.Action), render(o.Target), render(o.Description)}
-	return text, errors.Join(errs...)
+	return d
 }
 
 // Errors when the template, run with data, would read a name that data does not

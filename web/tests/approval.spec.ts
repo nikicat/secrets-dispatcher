@@ -4,6 +4,7 @@ import {
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
+import type { PendingListResponse } from "../src/lib/types.ts";
 
 // These tests verify the approval flow of the WebUI.
 
@@ -96,24 +97,16 @@ test.describe("Approval Flow", () => {
   });
 
   test("pending list response has the request envelope", async () => {
+    const reqId = await backend.createGPGSignRequest({ repo_name: "envelope" });
+
     const res = await backend.api(`/api/v1/pending`);
-
     expect(res.status).toBe(200);
-    const data = await res.json();
+    const data = (await res.json()) as PendingListResponse;
+    const req = data.requests.find((r) => r.id === reqId);
+    expect(req?.action).toBe("Sign commit");
+    expect(req?.target).toBe("envelope");
+    expect(req?.description).toBeTruthy();
 
-    expect(data).toHaveProperty("requests");
-    expect(Array.isArray(data.requests)).toBe(true);
-
-    // Each request has the fields of ADR 0016.
-    for (const req of data.requests) {
-      expect(req).toHaveProperty("id");
-      expect(req).toHaveProperty("type");
-      expect(req).toHaveProperty("requester");
-      expect(req).toHaveProperty("action");
-      expect(req).toHaveProperty("target");
-      expect(req).toHaveProperty("description");
-      expect(req).toHaveProperty("data");
-      expect(req).toHaveProperty("choices");
-    }
+    await backend.resolve(reqId, "deny");
   });
 });

@@ -2,7 +2,7 @@
 
 Use secrets stored on your trusted laptop from an untrusted server **without
 forwarding your gpg-agent** — which would hand the server blanket power to
-decrypt _any_ secret with no per-secret control. Instead, the server's apps talk
+decrypt *any* secret with no per-secret control. Instead, the server's apps talk
 to a standard Secret Service over an SSH tunnel, and every request surfaces on
 your laptop for approval.
 
@@ -47,7 +47,7 @@ and gpg-agent never leave the laptop and every commit is shown to you first
 # 1. ~/.config/secrets-dispatcher/config.yaml on the laptop, then restart
 serve:
   remotes:
-    - name: myserver # served at $XDG_RUNTIME_DIR/secrets-dispatcher/remote/myserver.sock
+    - name: myserver   # served at $XDG_RUNTIME_DIR/secrets-dispatcher/remote/myserver.sock
 ```
 
 ```bash
@@ -76,66 +76,31 @@ its upstream secret, after a rule or you approve it
 # 1. ~/.config/secrets-dispatcher/config.yaml on the laptop, then restart
 serve:
   remotes:
-    - name: myserver # proxy at $XDG_RUNTIME_DIR/secrets-dispatcher/http-proxy/myserver.sock
+    - name: myserver   # proxy at $XDG_RUNTIME_DIR/secrets-dispatcher/http-proxy/myserver.sock
   http_apis:
     - name: github
       hosts: [github.com, api.github.com]
-      secret: { service: "gh:github.com" } # the item `gh auth login` keeps; omit to use the dispatcher's own
-      routes: # the first match decides; an unmatched request is refused
-        - { host: api.github.com, auth: token } # gh
-        - { host: github.com, path: "/*/*/git-*", auth: basic } # git fetch and push
-        - { host: github.com, path: "/*/*/info/refs", auth: basic }
-        - { host: github.com, auth: none } # web pages and downloads
-      operations: # the first match names a request; an unmatched one is refused
-        - {
-            name: user.get,
-            request: { method: GET, host: api.github.com, path: /user },
-          }
+      secret: {service: "gh:github.com"}   # the item `gh auth login` keeps; omit to use the dispatcher's own
+      routes:                              # the first match decides; an unmatched request is refused
+        - {host: api.github.com, auth: token}               # gh
+        - {host: github.com, path: "/*/*/git-*", auth: basic}  # git fetch and push
+        - {host: github.com, path: "/*/*/info/refs", auth: basic}
+        - {host: github.com, auth: none}                    # web pages and downloads
+      operations:                          # the first match names a request; an unmatched one is refused
+        - {name: user.get, request: {method: GET, host: api.github.com, path: /user}}
         - name: issues.comment
-          request:
-            {
-              method: POST,
-              host: api.github.com,
-              path: "/repos/{owner}/{repo}/issues/{number}/comments",
-            }
-          show: [body] # body fields the approval shows
-          action: "Comment" # Go text/templates over the path's parameters and shown fields
+          request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{number}/comments"}
+          show: [body]                     # body fields the approval shows
+          action: "Comment"                # Go text/template over the path's parameters and shown fields
           target: "{{.owner}}/{{.repo}}#{{.number}}"
           description: "{{.body}}"
-        - name: issues.addComment # one root field of a GraphQL document
-          request: { host: api.github.com, graphql: { mutation: addComment } }
-          show: [input.body] # read from the field's arguments
-        - {
-            name: graphql.read,
-            request: { host: api.github.com, graphql: { query: "*" } },
-          }
-        - {
-            name: git.fetch,
-            request:
-              {
-                host: github.com,
-                path: "/{owner}/{repo}/git-upload-pack",
-                git: fetch,
-              },
-          }
-        - {
-            name: git.push,
-            request:
-              {
-                host: github.com,
-                path: "/{owner}/{repo}/git-receive-pack",
-                git: push,
-              },
-          }
-        - {
-            name: git.refs,
-            request:
-              {
-                method: GET,
-                host: github.com,
-                path: "/{owner}/{repo}/info/refs",
-              },
-          }
+        - name: issues.addComment          # one root field of a GraphQL document
+          request: {host: api.github.com, graphql: {mutation: addComment}}
+          show: [input.body]               # read from the field's arguments
+        - {name: graphql.read, request: {host: api.github.com, graphql: {query: "*"}}}
+        - {name: git.fetch, request: {host: github.com, path: "/{owner}/{repo}/git-upload-pack", git: fetch}}
+        - {name: git.push, request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}}
+        - {name: git.refs, request: {method: GET, host: github.com, path: "/{owner}/{repo}/info/refs"}}
 ```
 
 At its first start, the daemon makes the remote's client secret for each API
@@ -186,18 +151,18 @@ parameter. Its approval also shows each ref's old and new object.
 
 Each approval shows up as an `http_request` from `remote:myserver`, with the
 operation, its parameters and the fields that the operation shows. Its action,
-target and description are the operation's `action`, `target` and
-`description` templates (ADR 0021). Without them, the action is the operation's name, the
-target its parameters' values joined by slashes, and the description one line per
-shown field. A template may call `cut N s` to shorten a text s to N characters.
-A text it shortens ends in an ellipsis. A template that names a parameter or
-field the operation does not declare, or calls a function or template wrongly,
-stops the config from loading. The template reads a record of those names, not
-a map, so `index`, `len` and `range` do not apply to it. A shown field that the
-body lacks renders as empty. A rule can match the operation and its parameters,
-naming the operation as `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)).
-For example, these rules let fetches through and ask about comments outside
-your own repositories:
+target and description are the operation's `action`, `target` and `description`
+templates (ADR 0021). Without them, the action is the operation's name, the
+target its path parameters' values joined by slashes, and the description one
+line per shown field. A template may call `cut N s` to shorten a text s to N
+characters. A text it shortens ends in an ellipsis. A template that names a
+parameter or field the operation does not declare, or calls a function or
+template wrongly, stops the config from loading. The template reads a record of
+those names, not a map, so `index`, `len` and `range` do not apply to it. A
+shown field that the body lacks renders as empty. A rule can match the operation
+and its parameters, naming the operation as `<api>.<operation>`
+([TRUST-RULES.md](TRUST-RULES.md)). For example, these rules let fetches through
+and ask about comments outside your own repositories:
 
 ```yaml
 serve:
@@ -208,7 +173,7 @@ serve:
     - client: "remote:myserver"
       action: approve
       operation: github.issues.comment
-      params: { owner: alice }
+      params: {owner: alice}
 ```
 
 On a route with auth, a request without the right client secret gets 401

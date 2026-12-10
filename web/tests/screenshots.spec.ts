@@ -53,7 +53,6 @@ const secretRequest: WSRequestCreatedMessage = {
         username: "developer",
       },
     }),
-    target: "GitHub Personal Access Token",
     requester: {
       sender: ":1.142",
       invoker: { name: "app-org.freedesktop.secrets.slice", pid: 48210 },
@@ -211,7 +210,6 @@ function makeHistory(): HistoryEntry[] {
       {
         id: r.id,
         ...secretKind(r.type, secretItem(r.collection, r.label)),
-        target: r.label,
         requester: {
           invoker: { name: r.unit, pid: 10000 },
         },

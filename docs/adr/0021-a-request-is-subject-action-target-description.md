@@ -1,6 +1,6 @@
 # ADR 0021: a request says who does what to what, and the rest
 
-Date: 2026-12-10 · Status: proposed
+Date: 2026-12-10 · Status: accepted
 
 Amends [ADR 0016](0016-approval-request-model-for-frontends.md) and
 [ADR 0019](0019-proxied-requests-are-declared-operations.md).
@@ -22,12 +22,12 @@ A request is shown by the label of its type, a summary and a description
 
 **A request is shown as its subject, action, target and description.**
 
-| Part          | What it is                                                                                                                                                                       |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `subject`     | Who asks: the requester (ADR 0016), meaning a process chain or a remote client. The daemon takes it from the sender. No payload or template writes it.                           |
-| `action`      | What the request does, such as "Merge PR", "Sign commit" or "Read secret". One line of plain text, at most 40 characters.                                                        |
-| `target`      | The full name of what it acts on, which stands on its own: `owner/repo#42`, `#channel`, a secret's label, a key. One line of plain text, at most 80 characters. It may be empty. |
-| `description` | Everything else that decides the answer: the merge method, a comment's body, a commit's message, the collection. At most 5 lines of 100 characters, such as "Author: Alice".     |
+| Part          | What it is                                                                                                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subject`     | Who asks: the requester (ADR 0016), meaning a process chain or a remote client. The daemon takes it from the sender. No payload or template writes it.                                          |
+| `action`      | What the request does, such as "Merge PR", "Sign commit" or "Read secret". One line of plain text, at most 40 characters.                                                                       |
+| `target`      | The full name of what it acts on, which stands on its own: `owner/repo#42`, `#channel`, a secret's label, a key. One line of plain text, at most 80 characters. It may be empty.                |
+| `description` | Everything else that decides the answer: the merge method, a comment's body, a commit's message, the collection. At most 5 lines, each at most 100 characters. A line may read "Author: Alice". |
 
 - **The subject comes only from the sender.** A payload cannot forge who asks,
   or leave it out.
@@ -38,13 +38,13 @@ A request is shown by the label of its type, a summary and a description
   The type stays in the model for rules and for custom handling. A frontend no
   longer needs a table of labels.
 - **An operation writes its action, target and description as templates** over its
-  parameters and its `show` fields, as it writes its summary and description
-  today (ADR 0019). Without a template:
+  parameters and its `show` fields, as it wrote its summary and description
+  (ADR 0019). Without a template:
   - the action is the operation's name;
   - the target is built from its path parameters;
   - the description holds a line per `show` field.
-- **The daemon writes all three in its own language** (ADR 0017), as it writes
-  the summary today.
+- **The daemon writes all three in its own language** (ADR 0017), as it wrote
+  the summary.
 
 Each request type fills them as follows:
 

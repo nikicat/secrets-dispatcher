@@ -146,9 +146,15 @@ func (m *Manager) notify(deliver func(Observer)) {
 	}
 }
 
-// Records the entry in History, and tells observers that its request ended.
-func (m *Manager) recordEnd(entry HistoryEntry) {
+// Logs the end of the entry's request and records it in History, then runs
+// wake when it is set, then tells the observers. A woken waiter's own log line
+// and History read come after the end's, and no observer delays it.
+func (m *Manager) finish(entry HistoryEntry, wake func()) {
+	logResolved(entry)
 	m.pushHistory(entry)
+	if wake != nil {
+		wake()
+	}
 	m.notify(func(o Observer) { o.RequestEnded(entry) })
 }
 
@@ -184,8 +190,9 @@ func (m *Manager) GetHistoryEntry(requestID RequestID) (HistoryEntry, bool) {
 // Blocks until the user decides, unless a rule decides first (ADR 0004).
 // Returns the request's ID, and reports whether the user approved at a prompt.
 // Errors with ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the
-// context's error. History and the observers may learn of the end only after
-// it returns.
+// context's error. When it returns, History holds the request, unless a burst
+// rule or a disabled manager approved it. The observers may learn of the end
+// only after it returns.
 func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id RequestID, prompted bool, err error) {
 	if m.disabled {
 		return m.settleUnrecorded(info, decisionDisabled), false, nil
@@ -310,10 +317,7 @@ func (m *Manager) end(id RequestID, entry func(*Request) HistoryEntry, admit fun
 	if settle != nil {
 		settle(p.Request)
 	}
-	// Logged before the waiter returns, so that the transport's line comes after.
-	logResolved(p.outcome)
-	close(p.done)
-	m.recordEnd(p.outcome)
+	m.finish(p.outcome, func() { close(p.done) })
 	return nil
 }
 
@@ -465,20 +469,20 @@ func (m *Manager) Refuse(info RequestInfo) RequestID {
 // observers. Returns the request's ID.
 func (m *Manager) settle(info RequestInfo, d Decision) RequestID {
 	entry := m.settledEntry(info, d)
-	m.recordEnd(entry)
+	m.finish(entry, nil)
 	return entry.Request.ID
 }
 
 // Ends the request as settle does, but keeps it out of History and from the
 // observers, which bursts and a disabled manager would flood.
 func (m *Manager) settleUnrecorded(info RequestInfo, d Decision) RequestID {
-	return m.settledEntry(info, d).Request.ID
+	entry := m.settledEntry(info, d)
+	logResolved(entry)
+	return entry.Request.ID
 }
 
 // Returns the History entry of a new request that d ends at once, and logs its
-// creation and end.
+// creation.
 func (m *Manager) settledEntry(info RequestInfo, d Decision) HistoryEntry {
-	entry := m.newRequest(info).historyEntry(d)
-	logResolved(entry)
-	return entry
+	return m.newRequest(info).historyEntry(d)
 }

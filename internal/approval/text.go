@@ -16,31 +16,35 @@ const (
 	maxLineRunes        = 100
 )
 
-// What a request does, such as "Merge PR": one line, at most maxActionRunes
-// long (ADR 0021).
-type Action struct{ text string }
+// One line of text, cut to a bound.
+type oneLine struct{ text string }
 
-func NewAction(s string) Action { return Action{strs.Truncate(strs.OneLine(s), maxActionRunes)} }
+func newOneLine(s string, maxRunes int) oneLine {
+	return oneLine{strs.Truncate(strs.OneLine(s), maxRunes)}
+}
 
-func (a Action) String() string                   { return a.text }
-func (a Action) IsZero() bool                     { return a.text == "" }
-func (a Action) MarshalText() ([]byte, error)     { return []byte(a.text), nil }
+func (l oneLine) String() string               { return l.text }
+func (l oneLine) IsZero() bool                 { return l.text == "" }
+func (l oneLine) MarshalText() ([]byte, error) { return []byte(l.text), nil }
+
+// What a request does, such as "Merge PR". It is one line of at most
+// maxActionRunes characters (ADR 0021).
+type Action struct{ oneLine }
+
+func NewAction(s string) Action { return Action{newOneLine(s, maxActionRunes)} }
+
 func (a *Action) UnmarshalText(text []byte) error { *a = NewAction(string(text)); return nil }
 
 // Returns the action on the target as one line, such as "Merge PR alice/x#42".
 func (a Action) On(t TargetName) string { return strings.TrimSpace(a.text + " " + t.text) }
 
-// The full name of what a request acts on, which stands on its own, such as
-// alice/x#42: one line, at most maxTargetRunes long (ADR 0021).
-type TargetName struct{ text string }
+// The full name of what a request acts on, such as alice/x#42. It reads on its
+// own, without the description, and is one line of at most maxTargetRunes
+// characters (ADR 0021).
+type TargetName struct{ oneLine }
 
-func NewTargetName(s string) TargetName {
-	return TargetName{strs.Truncate(strs.OneLine(s), maxTargetRunes)}
-}
+func NewTargetName(s string) TargetName { return TargetName{newOneLine(s, maxTargetRunes)} }
 
-func (t TargetName) String() string                   { return t.text }
-func (t TargetName) IsZero() bool                     { return t.text == "" }
-func (t TargetName) MarshalText() ([]byte, error)     { return []byte(t.text), nil }
 func (t *TargetName) UnmarshalText(text []byte) error { *t = NewTargetName(string(text)); return nil }
 
 // The lines besides the action and the target that decide a request's answer,
@@ -48,34 +52,35 @@ func (t *TargetName) UnmarshalText(text []byte) error { *t = NewTargetName(strin
 // says how many it leaves out.
 type Description struct{ lines []string }
 
-// Returns a line per line of the text, trimmed. Blank lines are left out.
+// Returns a line per line of the text. Blank lines are left out.
 func DescriptionOf(text string) Description {
 	var d Description
 	d.addLines(text)
 	return d
 }
 
-// Adds the value as a line, after its label when it has one, cut to
-// maxLineRunes, or nothing when the value is empty.
-func (d *Description) add(label, value string) {
-	if value == "" {
-		return
+// Adds the value as one line cut to maxLineRunes, or nothing when it is blank.
+func (d *Description) line(value string) {
+	if value = strs.OneLine(value); value != "" {
+		d.lines = append(d.lines, strs.Truncate(value, maxLineRunes))
 	}
-	if label != "" {
-		value = label + ": " + value
-	}
-	d.lines = append(d.lines, strs.Truncate(value, maxLineRunes))
 }
 
-// Adds a line per line of the text, trimmed. Blank lines are left out.
+// Adds the value after its label as one line, or nothing when the value is blank.
+func (d *Description) field(label, value string) {
+	if value = strs.OneLine(value); value != "" {
+		d.line(label + ": " + value)
+	}
+}
+
+// Adds the lines of the text as DescriptionOf reads them.
 func (d *Description) addLines(text string) {
 	for line := range strings.SplitSeq(text, "\n") {
-		d.add("", strings.TrimSpace(line))
+		d.line(line)
 	}
 }
 
-// Returns at most maxDescriptionLines lines, one per line, the last saying how
-// many it leaves out.
+// Returns the lines joined by line breaks.
 func (d Description) String() string {
 	lines := d.lines
 	if len(lines) > maxDescriptionLines {
@@ -93,7 +98,7 @@ func (d *Description) UnmarshalText(text []byte) error { *d = DescriptionOf(stri
 func (sf ShownFields) Description() Description {
 	var d Description
 	for _, f := range sf {
-		d.add(string(f.Path), strs.OneLine(f.Text()))
+		d.field(string(f.Path), f.Text())
 	}
 	return d
 }
@@ -114,17 +119,17 @@ func (s SecretObjects) targetName() TargetName {
 func (s SecretObjects) description() Description {
 	var d Description
 	if len(s) > 0 && s[0].Collection != nil {
-		d.add("Collection", string(*s[0].Collection))
+		d.field("Collection", string(*s[0].Collection))
 	}
 	if len(s) == 1 {
-		d.add("Attributes", s[0].Attributes.String())
+		d.field("Attributes", s[0].Attributes.String())
 		return d
 	}
 	for _, o := range s {
 		if len(o.Attributes) == 0 {
-			d.add("", o.DisplayLabel())
+			d.line(o.DisplayLabel())
 		} else {
-			d.add("", o.DisplayLabel()+" ("+o.Attributes.String()+")")
+			d.line(o.DisplayLabel() + " (" + o.Attributes.String() + ")")
 		}
 	}
 	return d
@@ -149,7 +154,7 @@ func (p SearchPayload) Target() TargetName          { return NewTargetName(p.Att
 func (p SearchPayload) Description() Description {
 	var d Description
 	if len(p.Attributes) == 0 {
-		d.add("", "Searches every item.")
+		d.line("Searches every item.")
 	}
 	return d
 }
@@ -168,9 +173,9 @@ func (p SSHSignPayload) Target() TargetName {
 func (p SSHSignPayload) Description() Description {
 	var d Description
 	if p.Comment != "" {
-		d.add("Key", p.Fingerprint)
+		d.field("Key", p.Fingerprint)
 	}
-	d.add("Host", p.Destination)
+	d.field("Host", p.Destination)
 	return d
 }
 
@@ -185,24 +190,24 @@ func (i *GPGSignInfo) Description() Description {
 }
 
 func (c SignedCommit) describe(d *Description) {
-	d.add("", c.Subject())
-	d.add("Author", c.Author)
+	d.line(c.Subject())
+	d.field("Author", c.Author)
 	if c.Committer != c.Author {
-		d.add("Committer", c.Committer)
+		d.field("Committer", c.Committer)
 	}
 	if len(c.ChangedFiles) > 0 {
-		d.add(fmt.Sprintf("Files (%d)", len(c.ChangedFiles)), strings.Join(strs.Of(c.ChangedFiles), ", "))
+		d.field(fmt.Sprintf("Files (%d)", len(c.ChangedFiles)), strings.Join(strs.Of(c.ChangedFiles), ", "))
 	}
 }
 
 func (t SignedTag) describe(d *Description) {
-	d.add("", t.Subject())
-	d.add("Tag", string(t.Name))
-	d.add("Tagger", t.Tagger)
+	d.line(t.Subject())
+	d.field("Tag", string(t.Name))
+	d.field("Tagger", t.Tagger)
 }
 
 func (p SignedPush) describe(d *Description) {
-	d.add("Pushee", string(p.Pushee))
-	d.add("Pusher", p.Pusher)
+	d.field("Pushee", string(p.Pushee))
+	d.field("Pusher", p.Pusher)
 	d.addLines(p.RefUpdates)
 }

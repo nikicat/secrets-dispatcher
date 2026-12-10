@@ -80,7 +80,7 @@
           {/if}
         </span>
       </div>
-      <span class="item-summary">
+      <span class="item-headline">
         {headline(request)}
       </span>
       {#if request.description}
@@ -229,7 +229,7 @@
     font-family: var(--font-mono);
   }
 
-  .item-summary {
+  .item-headline {
     font-weight: 600;
     font-size: 15px;
     color: var(--color-text);

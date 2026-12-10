@@ -1556,3 +1556,32 @@ func TestApprove_SettlesBeforeTheEnd(t *testing.T) {
 		})
 	}
 }
+
+// An observer that holds every RequestEnded until release is closed.
+type holdingObserver struct {
+	IgnoreEvents
+	release chan struct{}
+}
+
+func (o holdingObserver) RequestEnded(HistoryEntry) { <-o.release }
+
+// A waiter returns with its request already in History, while an observer is
+// still being told of the end.
+func TestManager_WaiterReturnsBeforeObservers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{})
+		obs := holdingObserver{release: make(chan struct{})}
+		mgr.Subscribe(obs)
+		defer close(obs.release)
+
+		ended := make(chan HistoryEntry)
+		go func() { ended <- mgr.Await(context.Background(), getSecretRequest()) }()
+		id := waitPendingID(t, mgr)
+		go func() { assert.NoError(t, mgr.Decide(id, Approval(SurfaceCLI))) }()
+
+		entry := <-ended
+		history := mgr.History()
+		require.NotEmpty(t, history)
+		assert.Equal(t, entry.Request.ID, history[0].Request.ID)
+	})
+}

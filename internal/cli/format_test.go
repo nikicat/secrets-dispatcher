@@ -129,7 +129,7 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 }
 
 // A request of a kind that a newer daemon sends shows its requester's name, its
-// action, its choices and its data (ADR 0016).
+// action and target, its choices and its data (ADR 0016).
 func TestFormatEntry_UnknownKinds(t *testing.T) {
 	var entry PendingEntry
 	require.NoError(t, json.Unmarshal([]byte(`{"id":"abc","type":"http","action":"GET","target":"api.github.com",

@@ -173,8 +173,7 @@ func (f ListedFiles) List() ([]RepoPath, error) { return f, nil }
 
 var _ Payload = (*GPGSignInfo)(nil)
 
-// A gpg_sign request's object and its context. RepoName describes the working
-// tree, not the signed object (ADR 0008).
+// RepoName describes the working tree, not the signed object (ADR 0008).
 type GPGSignInfo struct {
 	RepoName RepoName
 	KeyID    GPGKeyID
@@ -395,6 +394,6 @@ func (r GPGSignRequest) LogAttrs() slog.Attr {
 func (m *Manager) RecordSettledGPGSign(info RequestInfo, res GPGResult, d Decision) RequestID {
 	entry := m.settledEntry(info, d)
 	entry.gpgResult = res
-	m.recordEnd(entry)
+	m.finish(entry, nil)
 	return entry.Request.ID
 }

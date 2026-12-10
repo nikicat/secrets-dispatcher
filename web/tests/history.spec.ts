@@ -93,7 +93,6 @@ test.describe("Request History UI", () => {
                 "xdg:schema": "_chrome_dummy_schema_for_unlocking",
               },
             }),
-            target: "Chrome Safe Storage",
             requester: { invoker: { name: "chrome.service", pid: 12345 } },
           }),
         },
@@ -120,8 +119,6 @@ test.describe("Request History UI", () => {
             "xdg:schema": "_chrome_dummy_schema_for_unlocking",
           },
         }),
-        action: "Write secret",
-        target: "Chrome Dummy",
         requester: {
           sender: ":1.200",
           invoker: { name: "chrome.service", pid: 54321 },
@@ -294,6 +291,8 @@ test("a history item opens to its details", async ({ page }) => {
         action: "Comment",
         target: "alice/x#1",
       },
+      action: "Comment",
+      target: "alice/x#1",
     }),
   ]);
 

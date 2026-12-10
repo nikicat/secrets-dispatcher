@@ -71,7 +71,7 @@ test.describe("GPG Sign Card Rendering", () => {
     // Badge should say "GPG Sign".
     await expect(card.locator(".type-badge--gpg_sign")).toHaveText("GPG Sign");
 
-    // Commit subject shown in the context.
+    // Commit subject shown in the description.
     await expect(card.locator(".item-description")).toContainText(
       "fix: resolve null pointer in parser",
     );
@@ -366,7 +366,6 @@ test.describe("GPG Sign Corner Cases", () => {
           label: "ChainItem",
           attributes: {},
         }),
-        target: "ChainItem",
         requester: {
           sender: ":1.42",
           invoker: { name: "claude", pid: 1234 },
@@ -420,7 +419,9 @@ test.describe("GPG Sign Corner Cases", () => {
 test.describe("GPG Sign Approval Flow", () => {
   test("deny removes request from UI and adds to history", async ({ page }) => {
     await backend.authenticate(page);
-    await backend.createGPGSignRequest({ commit_msg: "feat: to be denied" });
+    const reqId = await backend.createGPGSignRequest({
+      commit_msg: "feat: to be denied",
+    });
 
     const card = page.locator(".card--gpg_sign");
     await expect(card).toBeVisible();
@@ -435,9 +436,7 @@ test.describe("GPG Sign Approval Flow", () => {
     await expect(page.getByText("No pending requests")).toBeVisible();
 
     // History should contain the denied entry.
-    const historyEntry = page.locator(".history-entry", {
-      hasText: "Sign commit",
-    });
+    const historyEntry = historyRow(page, reqId);
     await expect(historyEntry).toBeVisible();
     await expect(historyEntry.locator(".history-resolution")).toHaveText(
       "denied",

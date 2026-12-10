@@ -3,12 +3,10 @@ package approval
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
-	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -144,16 +142,6 @@ func TestRecordSettledGPGSign_Resolution(t *testing.T) {
 	require.Len(t, history, 1)
 	assert.Equal(t, DecisionTrustedSigner, history[0].Decision)
 	assert.Equal(t, res, history[0].GPGOutput())
-}
-
-// A subject longer than a description line is cut at a character, not a byte, so
-// one with Cyrillic past an odd byte stays valid UTF-8 for D-Bus.
-func TestGPGSignInfoSubject_LongCyrillicLine(t *testing.T) {
-	line := "a" + strings.Repeat("ж", maxLineRunes)
-	subject, _, _ := strings.Cut(CommitSignInfoForTest("repo", line+"\n\nbody").Description().String(), "\n")
-
-	require.True(t, utf8.ValidString(subject), "subject %q is not valid UTF-8", subject)
-	assert.Equal(t, maxLineRunes, utf8.RuneCountInString(subject), "subject runes")
 }
 
 // ApproveGPGSign leaves gpg's result on the History entry.

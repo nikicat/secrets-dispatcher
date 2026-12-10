@@ -124,7 +124,6 @@ test.describe("Browser Notifications", () => {
           label: "API Key",
           attributes: {},
         }),
-        target: "API Key",
         requester: {
           connection_pid: 1234,
           invoker: undefined,
@@ -173,7 +172,6 @@ test.describe("Browser Notifications", () => {
           { path: "/secrets/key2", label: "Key 2", attributes: {} },
           { path: "/secrets/key3", label: "Key 3", attributes: {} },
         ),
-        target: "3 items",
         description: "Key 1\nKey 2\nKey 3",
         requester: { connection_pid: 5678, invoker: undefined },
       }),

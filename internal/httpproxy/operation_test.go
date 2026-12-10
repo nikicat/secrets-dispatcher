@@ -176,9 +176,10 @@ func TestOperationShowsBodyFields(t *testing.T) {
 	assert.Empty(t, op.shown(nil))
 }
 
-// An operation's templates read its path parameters and its shown fields, a
-// missing field as empty, and the payload shows the action and the object as
-// one line each.
+// The templates read the path parameters and the shown fields. A missing field
+// reads as empty. The action and the target are one line each. An action that
+// renders only whitespace falls back to the operation's name, and a missing
+// target template to the path parameters.
 func TestOperationRender(t *testing.T) {
 	ops := mustOperations(`
 - name: pulls.update
@@ -187,12 +188,22 @@ func TestOperationRender(t *testing.T) {
   action: "Edit PR{{with .title}}: {{.}}{{end}}"
   target: "{{.owner}}/{{.repo}}#{{.pull_number}}\n"
   description: "{{with .input.state}}State: {{.}}\n{{end}}{{cut 5 .body}}"
+- name: pulls.get
+  request: {method: GET, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
+  show: [title]
+  action: "{{with .title}}Get {{.}}{{end}}\n"
 `)
-	invs, err := run(t, ops, "PATCH", "https://api.github.com/repos/alice/app/pulls/7", "application/json", `{"body":"long body","input":{"state":"closed"}}`)
-	require.NoError(t, err)
-	text, err := invs[0].text()
-	require.NoError(t, err)
-	assert.Equal(t, renderedText{"Edit PR", "alice/app#7\n", "State: closed\nlong…"}, text)
-	p := (&API{}).payload(httpRequest{}, invs[0])
-	assert.Equal(t, [3]string{"Edit PR", "alice/app#7", "State: closed\nlong…"}, [3]string{p.Action().String(), p.Target().String(), p.Description().String()})
+	type rendered struct{ action, target, description string }
+	for _, tc := range []struct {
+		method, body string
+		want         rendered
+	}{
+		{"PATCH", `{"body":"long body","input":{"state":"closed"}}`, rendered{"Edit PR", "alice/app#7", "State: closed\nlong…"}},
+		{"GET", "", rendered{".pulls.get", "alice/app/7", ""}},
+	} {
+		invs, err := run(t, ops, tc.method, "https://api.github.com/repos/alice/app/pulls/7", "application/json", tc.body)
+		require.NoError(t, err)
+		p := (&API{}).payload(httpRequest{}, invs[0])
+		assert.Equal(t, tc.want, rendered{p.Action().String(), p.Target().String(), p.Description().String()}, tc.method)
+	}
 }

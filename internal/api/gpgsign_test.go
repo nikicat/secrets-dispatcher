@@ -77,7 +77,7 @@ func TestHandleGPGSignRequest_Outcome(t *testing.T) {
 		decision approval.Decision
 		want     gpgsign.SignOutcome
 	}{
-		{approval.Approval(approval.SurfaceCLI), gpgsign.Signed(approval.ResolutionApproved, testSignature)},
+		{approval.Approval(approval.SurfaceCLI), gpgsign.Signed(testSignature)},
 		{approval.Denial(approval.SurfaceCLI), gpgsign.Unsigned(approval.ResolutionDenied)},
 	} {
 		t.Run(string(tt.decision.Resolution()), func(t *testing.T) {
@@ -268,7 +268,7 @@ func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 
 			require.NoError(t, mgr.ApproveAndAddRule(waitPending(t, mgr).ID, approval.SurfaceCLI, approval.RuleDurationForTest))
 
-			assert.Equal(t, gpgsign.Signed(approval.ResolutionApproved, tt.res), testutil.Recv(t, done, time.Second, "sign did not return"))
+			assert.Equal(t, gpgsign.Signed(tt.res), testutil.Recv(t, done, time.Second, "sign did not return"))
 			assert.Equal(t, tt.wantRule, len(mgr.ListMadeRules()) == 1)
 		})
 	}

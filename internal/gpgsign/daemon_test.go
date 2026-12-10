@@ -69,8 +69,8 @@ func signAnswered(t *testing.T, ctx context.Context, body string) (SignOutcome, 
 func TestSignThrough_Outcomes(t *testing.T) {
 	sig := []byte("-----BEGIN PGP SIGNATURE-----\ntest\n-----END PGP SIGNATURE-----")
 	for _, want := range []SignOutcome{
-		Signed(approval.ResolutionApproved, approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")}),
-		Signed(approval.ResolutionApproved, approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}),
+		Signed(approval.GPGRan{Signature: sig, Status: []byte("[GNUPG:] SIG_CREATED")}),
+		Signed(approval.GPGRan{Status: []byte("[GNUPG:] ERROR"), ExitCode: 2}),
 		Unsigned(approval.ResolutionDenied),
 		Unsigned(approval.ResolutionExpired),
 		Unsigned(approval.ResolutionCancelled),
@@ -105,8 +105,8 @@ func TestSignThrough_ContextCancelled(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// An approval that carries no gpg output decodes, and the thin client then
-// fails as a system error rather than handing git an empty signature.
+// An approval that carries no gpg output fails to decode, rather than handing
+// git an empty signature.
 func TestSignRemote_ApprovedWithoutOutput(t *testing.T) {
 	socket := unixsock.Dir(t.TempDir()).Socket("remote")
 	ln, err := socket.Listen()
@@ -118,7 +118,6 @@ func TestSignRemote_ApprovedWithoutOutput(t *testing.T) {
 	srv.Start()
 	defer srv.Close()
 
-	outcome, err := SignRemote(context.Background(), socket, testSignInfo())
-	require.NoError(t, err)
-	assert.Equal(t, exitSystemError, outcome.report())
+	_, err = SignRemote(context.Background(), socket, testSignInfo())
+	assert.ErrorContains(t, err, "approved without gpg output")
 }

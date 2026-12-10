@@ -89,7 +89,7 @@ func (s *GPGSigner) sign(ctx context.Context, req approval.GPGSignRequest) gpgsi
 			s.manager.RemoveRule(rule.ID) //nolint:errcheck // removed meanwhile is fine
 		}
 	}
-	return gpgsign.Signed(res, gpg)
+	return gpgsign.Signed(gpg)
 }
 
 // Answers a gpg-sign request from sender with how it ended, as sign says. A

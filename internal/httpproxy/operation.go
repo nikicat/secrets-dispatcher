@@ -56,10 +56,15 @@ type approvalText struct {
 	Description textTemplate `yaml:"description,omitempty"`
 }
 
-// Yields each template with its yaml name.
+// Yields each template with its yaml key.
 func (t approvalText) templates() iter.Seq2[string, textTemplate] {
 	return func(yield func(string, textTemplate) bool) {
-		_ = yield("action", t.Action) && yield("target", t.Target) && yield("description", t.Description)
+		v := reflect.ValueOf(t)
+		for i := range v.NumField() {
+			if !yield(yamlKey(v.Type().Field(i)), v.Field(i).Interface().(textTemplate)) {
+				return
+			}
+		}
 	}
 }
 
@@ -163,15 +168,31 @@ func knownKeys[W any](node *yaml.Node) error {
 		if f.Anonymous {
 			continue
 		}
-		key, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
-		keys = append(keys, key)
+		keys = append(keys, yamlKey(f))
 	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if k := node.Content[i]; !slices.Contains(keys, k.Value) {
+	for k := range mappingKeys(node) {
+		if !slices.Contains(keys, k.Value) {
 			return fmt.Errorf("line %d: unknown key %q, expected one of %v", k.Line, k.Value, keys)
 		}
 	}
 	return nil
+}
+
+// Returns the key that the field's yaml tag names.
+func yamlKey(f reflect.StructField) string {
+	key, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+	return key
+}
+
+// Yields the keys of the mapping node.
+func mappingKeys(node *yaml.Node) iter.Seq[*yaml.Node] {
+	return func(yield func(*yaml.Node) bool) {
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if !yield(node.Content[i]) {
+				return
+			}
+		}
+	}
 }
 
 // Errors when the name or the protocol is missing, or when the host is not
@@ -220,33 +241,30 @@ func (o Operation) checkLookups(lookups map[LookupName]lookup) error {
 // full name. Errors when a default does not parse.
 func (o Operation) withDefaults(api approval.HTTPAPIName) (servedOperation, error) {
 	served := servedOperation{Operation: o, fullName: o.Name.in(api)}
-	d := &served.defaults
-	err := errors.Join(
-		d.Action.UnmarshalText([]byte(templateText(string(served.fullName)))),
-		d.Target.UnmarshalText([]byte(defaultTarget(o.URL.Path.params()))),
-		d.Description.UnmarshalText([]byte(defaultDescription(o.Show))),
-	)
-	return served, err
+	action, actionErr := parseTextTemplate(templateText(string(served.fullName)))
+	target, targetErr := defaultTarget(o.URL.Path.params())
+	description, descriptionErr := defaultDescription(o.Show)
+	served.defaults = approvalText{action, target, description}
+	return served, errors.Join(actionErr, targetErr, descriptionErr)
 }
 
-// Returns the template of the default target, which joins the parameters by
-// slashes.
-func defaultTarget(params []approval.ParamName) string {
+// Returns the default target, which joins the parameters by slashes.
+func defaultTarget(params []approval.ParamName) (textTemplate, error) {
 	var target []string
 	for _, p := range params {
-		target = append(target, "{{index . "+indexKeys(string(p))+"}}")
+		target = append(target, "{{index . "+valueName(p).indexKeys()+"}}")
 	}
-	return strings.Join(target, "/")
+	return parseTextTemplate(strings.Join(target, "/"))
 }
 
-// Returns the template of the default description, which has a line per shown
-// field that the body has.
-func defaultDescription(show []approval.FieldPath) string {
+// Returns the default description, which has a line per shown field that the
+// body has.
+func defaultDescription(show []approval.FieldPath) (textTemplate, error) {
 	var b strings.Builder
 	for _, f := range show {
-		fmt.Fprintf(&b, "{{with (index . %s)}}%s: {{oneLine .}}\n{{end}}", indexKeys(string(f)), templateText(string(f)))
+		fmt.Fprintf(&b, "{{with (index . %s)}}%s: {{%s .}}\n{{end}}", valueName(f).indexKeys(), templateText(string(f)), oneLineFuncName)
 	}
-	return b.String()
+	return parseTextTemplate(b.String())
 }
 
 // Returns a template that renders s as it is.

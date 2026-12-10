@@ -27,12 +27,15 @@ type textTemplate struct {
 
 // The functions a template may call besides the builtins (docs/REMOTE-PROXY.md).
 var textFuncs = template.FuncMap{
-	"cut":          func(n int, s string) string { return strs.Truncate(s, n) },
-	"oneLine":      strs.OneLine,
-	lookupFuncName: noLookups{}.lookup,
+	"cut":           func(n int, s string) string { return strs.Truncate(s, n) },
+	oneLineFuncName: strs.OneLine,
+	lookupFuncName:  noLookups{}.lookup,
 }
 
-const lookupFuncName = "lookup"
+const (
+	oneLineFuncName = "oneLine"
+	lookupFuncName  = "lookup"
+)
 
 // What a template's lookup calls go to (ADR 0021).
 type lookuper interface {
@@ -52,12 +55,18 @@ func (t textTemplate) IsZero() bool                 { return t.text == "" }
 func (t textTemplate) MarshalText() ([]byte, error) { return []byte(t.text), nil }
 
 func (t *textTemplate) UnmarshalText(text []byte) error {
-	tmpl, err := template.New("").Option("missingkey=error").Funcs(textFuncs).Parse(string(text))
+	var err error
+	*t, err = parseTextTemplate(string(text))
+	return err
+}
+
+// Errors when the text does not parse as a template.
+func parseTextTemplate(text string) (textTemplate, error) {
+	tmpl, err := template.New("").Option("missingkey=error").Funcs(textFuncs).Parse(text)
 	if err != nil {
-		return err
+		return textTemplate{}, err
 	}
-	*t = textTemplate{string(text), tmpl}
-	return nil
+	return textTemplate{text, tmpl}, nil
 }
 
 // Returns the text the template makes of data, or "" for the zero template.
@@ -132,11 +141,11 @@ func argAt(cmd *parse.CommandNode, i int) parse.Node {
 	return nil
 }
 
-// The values that a text template reads, by name. A dotted name is nested.
+// The values that a text template reads, by name.
 type templateValues map[string]any
 
-func (d templateValues) set(name string, value string) {
-	names := nameParts(name)
+func (d templateValues) set(name valueName, value string) {
+	names := name.parts()
 	m := d
 	for _, n := range names[:len(names)-1] {
 		next, ok := m[n].(templateValues)
@@ -149,13 +158,16 @@ func (d templateValues) set(name string, value string) {
 	m[names[len(names)-1]] = value
 }
 
-// Returns the names that a dotted name nests in templateValues.
-func nameParts(dotted string) []string { return strings.Split(dotted, ".") }
+// A name that a text template reads. A dotted name is nested.
+type valueName string
 
-// Returns a dotted name's parts as quoted index keys, such as "input" "body",
-// which read what set wrote.
-func indexKeys(dotted string) string {
-	keys := nameParts(dotted)
+// Returns the names that the name nests in templateValues.
+func (n valueName) parts() []string { return strings.Split(string(n), ".") }
+
+// Returns the name's parts as quoted index keys, such as "input" "body", which
+// read what templateValues.set wrote.
+func (n valueName) indexKeys() string {
+	keys := n.parts()
 	for i, k := range keys {
 		keys[i] = strconv.Quote(k)
 	}
@@ -167,10 +179,10 @@ func indexKeys(dotted string) string {
 func (o Operation) templateValues() templateValues {
 	d := templateValues{}
 	for _, name := range o.URL.Path.params() {
-		d.set(string(name), "")
+		d.set(valueName(name), "")
 	}
 	for _, path := range o.Show {
-		d.set(string(path), "")
+		d.set(valueName(path), "")
 	}
 	return d
 }
@@ -190,10 +202,10 @@ func (o Operation) checkText() error {
 func (inv invocation) templateValues() templateValues {
 	d := inv.op.templateValues()
 	for _, p := range inv.params {
-		d.set(string(p.Name), p.Text())
+		d.set(valueName(p.Name), p.Text())
 	}
 	for _, f := range inv.shown {
-		d.set(string(f.Path), f.Text())
+		d.set(valueName(f.Path), f.Text())
 	}
 	return d
 }

@@ -51,10 +51,11 @@ func (r LookupRequest) MarshalYAML() (any, error) {
 }
 
 // Errors when the request has a key of the other variant, or lacks one that
-// its variant needs. The graphql key picks the GraphQL variant.
+// its variant needs. The graphql key picks the GraphQL variant, as it picks an
+// operation's protocol.
 func (r *LookupRequest) UnmarshalYAML(node *yaml.Node) error {
 	decode := decodeLookupRequest[plainLookupWire]
-	if hasKey(node, "graphql") {
+	if hasKey(node, string(graphQLKey)) {
 		decode = decodeLookupRequest[graphQLLookupWire]
 	}
 	var err error
@@ -64,8 +65,8 @@ func (r *LookupRequest) UnmarshalYAML(node *yaml.Node) error {
 
 // Reports whether the mapping node has the key.
 func hasKey(node *yaml.Node, key string) bool {
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == key {
+	for k := range mappingKeys(node) {
+		if k.Value == key {
 			return true
 		}
 	}

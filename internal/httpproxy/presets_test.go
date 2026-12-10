@@ -186,7 +186,7 @@ func TestGitHubPreset(t *testing.T) {
 
 // Returns the operations of the preset's API under its "# Reads" comment, up to
 // the next comment.
-func presetReads(t *testing.T, name string) []string {
+func presetReads(t *testing.T, name string) []approval.OperationName {
 	t.Helper()
 	cfg, _ := loadPreset(t, name)
 	var preset struct {
@@ -197,7 +197,7 @@ func presetReads(t *testing.T, name string) []string {
 		} `yaml:"serve"`
 	}
 	require.NoError(t, yaml.Unmarshal(readPreset(t, name), &preset))
-	var reads []string
+	var reads []approval.OperationName
 	inReads := false
 	for _, n := range preset.Serve.APIs[0].Operations {
 		if n.HeadComment != "" {
@@ -206,7 +206,7 @@ func presetReads(t *testing.T, name string) []string {
 		if inReads {
 			var op Operation
 			require.NoError(t, n.Decode(&op))
-			reads = append(reads, string(op.Name.in(cfg.Name)))
+			reads = append(reads, op.Name.in(cfg.Name))
 		}
 	}
 	require.NotEmpty(t, reads)
@@ -226,9 +226,9 @@ func TestReadsAreApproved(t *testing.T) {
 	for _, name := range []string{"slack", "grafana"} {
 		t.Run(name, func(t *testing.T) {
 			_, rules := loadPreset(t, name)
-			var approved []string
+			var approved []approval.OperationName
 			for _, g := range ruleNamed(t, rules, approval.RuleLabel(name+"-reads")).Operation {
-				approved = append(approved, g.String())
+				approved = append(approved, approval.OperationName(g.String()))
 			}
 			assert.ElementsMatch(t, presetReads(t, name), approved)
 		})
@@ -240,7 +240,7 @@ func TestGitHubReadsAreApproved(t *testing.T) {
 	_, rules := loadPreset(t, "github")
 	approved := ruleNamed(t, rules, "github-reads").Operation
 	for _, op := range presetReads(t, "github") {
-		assert.True(t, approved.Matches(op), op)
+		assert.True(t, approved.Matches(string(op)), op)
 	}
 }
 

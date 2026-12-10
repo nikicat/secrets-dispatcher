@@ -149,6 +149,10 @@ func (m *Manager) notify(deliver func(Observer)) {
 // Records the entry in History, and tells observers that its request ended.
 func (m *Manager) recordEnd(entry HistoryEntry) {
 	m.pushHistory(entry)
+	m.tellEnded(entry)
+}
+
+func (m *Manager) tellEnded(entry HistoryEntry) {
 	m.notify(func(o Observer) { o.RequestEnded(entry) })
 }
 
@@ -184,8 +188,9 @@ func (m *Manager) GetHistoryEntry(requestID RequestID) (HistoryEntry, bool) {
 // Blocks until the user decides, unless a rule decides first (ADR 0004).
 // Returns the request's ID, and reports whether the user approved at a prompt.
 // Errors with ErrDenied, ErrTimeout, ErrDeniedByRule, ErrIgnored or the
-// context's error. History and the observers may learn of the end only after
-// it returns.
+// context's error. When it returns, History holds the request, unless a burst
+// rule or a disabled manager approved it. The observers may learn of the end
+// only after it returns.
 func (m *Manager) RequireApproval(ctx context.Context, info RequestInfo) (id RequestID, prompted bool, err error) {
 	if m.disabled {
 		return m.settleUnrecorded(info, decisionDisabled), false, nil
@@ -310,10 +315,12 @@ func (m *Manager) end(id RequestID, entry func(*Request) HistoryEntry, admit fun
 	if settle != nil {
 		settle(p.Request)
 	}
-	// Logged before the waiter returns, so that the transport's line comes after.
+	// Logged and in History before the waiter returns, so that the transport's
+	// line comes after and its client finds the request in History.
 	logResolved(p.outcome)
+	m.pushHistory(p.outcome)
 	close(p.done)
-	m.recordEnd(p.outcome)
+	m.tellEnded(p.outcome)
 	return nil
 }
 

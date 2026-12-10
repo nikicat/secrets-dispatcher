@@ -25,7 +25,7 @@
 #
 # Two windows are used the way a user would: an upper "admin" window for the
 # service commands, a lower "client" window for the secret request. Both are
-# placed by the locator extension (a Wayland client can't position itself).
+# placed by the locator extension.
 #
 # GUI input (leaving the overview, typing the keyring password, clicking APPROVE)
 # is NOT done here: demo.sh drives it host-side over QMP between these phases, so
@@ -37,6 +37,7 @@ set -euo pipefail
 export PATH="$HOME/go/bin:$PATH"
 USAGE="usage: demo-driver-install.sh part1|part2|part2b|uninstall <screen-width> <screen-height>"
 SCREEN_W=${2:?$USAGE} SCREEN_H=${3:?$USAGE}
+LAYOUT_W=1280 LAYOUT_H=800
 
 type_cmd() { # type_cmd <tmux-session> <command line> — type at human pace, Enter
     local s=$1 i
@@ -67,14 +68,12 @@ owner_is() { # owner_is <exe-substr> — is that binary the org.freedesktop.secr
     [[ $(readlink "/proc/$pid/exe") == *"$1"* ]]
 }
 
-# place moves/resizes the just-opened (focused) window via the locator extension
-# — the compositor-side way to position a Wayland win. The rectangle is laid out
-# on a 1280x800 screen and scaled to the real one.
+# Moves and resizes the focused window; the rectangle is in layout pixels.
 place() { # place <x> <y> <w> <h>
     busctl --user call org.gnome.Shell /org/gnome/Shell/SecretsDemoLocator \
         org.gnome.Shell.SecretsDemoLocator PlaceActive iiii \
-        $(($1 * SCREEN_W / 1280)) $(($2 * SCREEN_H / 800)) \
-        $(($3 * SCREEN_W / 1280)) $(($4 * SCREEN_H / 800)) >/dev/null
+        $(($1 * SCREEN_W / LAYOUT_W)) $(($2 * SCREEN_H / LAYOUT_H)) \
+        $(($3 * SCREEN_W / LAYOUT_W)) $(($4 * SCREEN_H / LAYOUT_H)) >/dev/null
 }
 
 open_window() { # open_window <tmux-session> — open a gnome-terminal on that session

@@ -16,25 +16,16 @@ func escapeMarkup(s string) string {
 	return markupEscaper.Replace(s)
 }
 
-// Returns how a process of a chain is written: its name, followed by its PID in
-// brackets when showPIDs is true.
-func processWord(showPIDs bool) func(procutil.Process) string {
-	if showPIDs {
-		return procutil.Process.String
-	}
-	return func(p procutil.Process) string { return string(p.Name) }
-}
-
-// Returns the process chain escaped for a notification body (ADR 0007), each
-// process written by processWord.
-func formatProcessChain(chain []procutil.Process, showPIDs bool) string {
-	return escapeMarkup(procutil.JoinChain(chain, processWord(showPIDs)))
-}
+func processName(p procutil.Process) string { return string(p.Name) }
 
 // Returns the request's notification body in markup, laid out as ADR 0021 says.
 // Every value in it is escaped (ADR 0007).
 func (h *Handler) formatBody(req *approval.Request) string {
-	subject := req.SenderInfo.Requester().Subject(processWord(h.showPIDs))
+	word := processName
+	if h.showPIDs {
+		word = procutil.Process.String
+	}
+	subject := req.SenderInfo.Requester().Subject(word)
 	head := strs.JoinNonEmpty(" · ", escapeMarkup(subject), escapeMarkup(req.Payload.Target().String()))
 	body := "<b>" + head + "</b>"
 	if description := req.Payload.Description(); !description.IsZero() {

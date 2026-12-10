@@ -4,6 +4,7 @@ import (
 	"log/slog"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
@@ -59,5 +60,5 @@ func formatSlowUpstreamBody(req approval.RequestInfo) string {
 	if req.Payload != nil {
 		target = escapeMarkup(req.Payload.Target().String())
 	}
-	return strs.JoinNonEmpty("\n", target, formatProcessChain(req.SenderInfo.ProcessChain, false))
+	return strs.JoinNonEmpty("\n", target, escapeMarkup(procutil.JoinChain(req.SenderInfo.ProcessChain, processName)))
 }

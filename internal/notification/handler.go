@@ -257,7 +257,6 @@ func (h *Handler) handleRefused(req *approval.Request) {
 	h.closeFor(prev)
 }
 
-// Returns the icon of a request's notification.
 func notificationIcon(t approval.RequestType) string {
 	switch t {
 	case approval.RequestTypeGPGSign:

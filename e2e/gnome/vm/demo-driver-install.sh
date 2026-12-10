@@ -164,7 +164,7 @@ part2() {
     # Lower "client" window: a real secret request. Ends with the lookup typed;
     # the (re-locked) keyring's unlock dialog is now up. The prompter bridge
     # forwards it to gnome-shell's modal (re-established after the relogin), so
-    # it's in the shell actor tree and the locator can aim at it by text —
+    # it's in the shell actor tree and the locator can aim at it by label —
     # demo.sh then types the password + Enter and clicks APPROVE, host-side.
     open_window client
     sleep 1

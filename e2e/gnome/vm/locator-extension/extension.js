@@ -9,6 +9,15 @@ import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+// Yields the visible actors under `root`, depth first, `root` included.
+function* visibleActors(root) {
+    if (!root.visible)
+        return;
+    yield root;
+    for (const child of root.get_children())
+        yield* visibleActors(child);
+}
+
 const IFACE = `
 <node>
   <interface name="org.gnome.Shell.SecretsDemoLocator">
@@ -48,13 +57,12 @@ export default class LocatorExtension extends Extension {
         this._dbus = null;
     }
 
-    // Returns [found, x, y, w, h], the rectangle of the clickable element with
-    // `label`, in stage logical pixels: the guest pixels QMP uses at scale 1.
+    // Returns the rectangle of the clickable element with `label`, in stage
+    // logical pixels. Returns found=false when no element has that label.
     Locate(label) {
-        const target = this._matchByLabel(global.stage, label);
-        if (!target)
+        const clickable = this._clickableByLabel(label);
+        if (!clickable)
             return [false, 0, 0, 0, 0];
-        const clickable = this._clickableAncestor(target);
         const [x, y] = clickable.get_transformed_position();
         const [w, h] = clickable.get_transformed_size();
         return [true, x, y, w, h];
@@ -125,19 +133,11 @@ export default class LocatorExtension extends Extension {
         return true;
     }
 
-    // ClickButton activates the clickable element with `label` (a
-    // notification's Approve/Deny) *in-process*, by emitting the
-    // St.Button 'clicked' signal that notification actions connect to. The demo
-    // still glides the real cursor onto the button first (over QMP) for the
-    // on-camera "click", but the activation itself runs here — so it doesn't
-    // depend on pointer-event routing or the banner's slide-in animation, which a
-    // synthesized pointer click raced on slower hosts (the banner sometimes never
-    // took the hover, so the click landed on nothing and the request timed out).
+    // Activates the clickable element with `label` in the shell, so the click
+    // does not depend on pointer routing or the banner's slide-in. Returns false
+    // when no element has that label or it is not an St.Button.
     ClickButton(label) {
-        const target = this._matchByLabel(global.stage, label);
-        if (!target)
-            return false;
-        const btn = this._clickableAncestor(target);
+        const btn = this._clickableByLabel(label);
         try {
             if (btn instanceof St.Button) {
                 btn.emit('clicked', 1); // 1 = primary; runs the action's handler
@@ -149,39 +149,30 @@ export default class LocatorExtension extends Extension {
         return false;
     }
 
-    // Dump lists every visible actor with text, and its rectangle — a debugging
-    // aid for finding how a given button is structured.
+    // Returns one line per visible actor with text, giving the text, the
+    // actor's rectangle and its class.
     Dump() {
         const lines = [];
-        const walk = actor => {
-            if (!actor.visible)
-                return;
+        for (const actor of visibleActors(global.stage)) {
             const text = this._textOf(actor);
-            if (text) {
-                const [x, y] = actor.get_transformed_position();
-                const [w, h] = actor.get_transformed_size();
-                lines.push(`${JSON.stringify(text)} @ ${Math.round(x)},${Math.round(y)} ` +
-                    `${Math.round(w)}x${Math.round(h)} mapped=${actor.mapped} ` +
-                    `reactive=${actor.reactive} ${actor.constructor.name}`);
-            }
-            for (const child of actor.get_children())
-                walk(child);
-        };
-        walk(global.stage);
+            if (!text)
+                continue;
+            const [x, y] = actor.get_transformed_position();
+            const [w, h] = actor.get_transformed_size();
+            lines.push(`${JSON.stringify(text)} @ ${Math.round(x)},${Math.round(y)} ` +
+                `${Math.round(w)}x${Math.round(h)} mapped=${actor.mapped} ` +
+                `reactive=${actor.reactive} ${actor.constructor.name}`);
+        }
         return lines.join('\n');
     }
 
-    // A label is an actor's visible text, or its accessible name, which a
-    // button that shows only an icon has instead.
-    _matchByLabel(actor, label) {
-        if (!actor.visible)
-            return null;
-        if (this._textOf(actor) === label || actor.accessible_name === label)
-            return actor;
-        for (const child of actor.get_children()) {
-            const found = this._matchByLabel(child, label);
-            if (found)
-                return found;
+    // Returns the clickable ancestor of the first visible actor whose text or
+    // accessible name is `label`, or null. A button that shows only an icon
+    // has only an accessible name.
+    _clickableByLabel(label) {
+        for (const actor of visibleActors(global.stage)) {
+            if (this._textOf(actor) === label || actor.accessible_name === label)
+                return this._clickableAncestor(actor);
         }
         return null;
     }

@@ -32,7 +32,7 @@ func findEvent(events []testEvent, et eventKind) *testEvent {
 func TestCreate_GPGSign_ValidInfo(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{})
 
-	id := mgr.Create(sampleGPGSignRequest())
+	id := mgr.CreateForTest(sampleGPGSignRequest())
 	require.NotEmpty(t, id, "request ID")
 
 	_, ok := mgr.GetPending(id)
@@ -51,7 +51,7 @@ func TestCreate_GPGSign_Expiry(t *testing.T) {
 		const timeout = 50 * time.Millisecond
 		mgr, obs := newObservedManager(ManagerConfig{Timeout: timeout})
 
-		id := mgr.Create(sampleGPGSignRequest())
+		id := mgr.CreateForTest(sampleGPGSignRequest())
 
 		time.Sleep(2 * timeout)
 		events := obs.Events()
@@ -72,7 +72,7 @@ func TestCreate_GPGSign_Resolve(t *testing.T) {
 		t.Run(string(d.Resolution()), func(t *testing.T) {
 			mgr, obs := newObservedManager(ManagerConfig{})
 
-			id := mgr.Create(sampleGPGSignRequest())
+			id := mgr.CreateForTest(sampleGPGSignRequest())
 
 			require.NoError(t, mgr.Decide(id, d))
 
@@ -96,7 +96,7 @@ func TestCreate_GPGSign_InfoPreserved(t *testing.T) {
 
 	in := sampleGPGSignRequest()
 	info, _ := in.GPGSign()
-	id := mgr.Create(in)
+	id := mgr.CreateForTest(in)
 
 	req, ok := mgr.GetPending(id)
 	require.True(t, ok, "request %q is not pending", id)
@@ -114,7 +114,7 @@ func TestCreate_GPGSign_Concurrent(t *testing.T) {
 	ids := make([]RequestID, n)
 	var wg sync.WaitGroup
 	for i := range n {
-		wg.Go(func() { ids[i] = mgr.Create(sampleGPGSignRequest()) })
+		wg.Go(func() { ids[i] = mgr.CreateForTest(sampleGPGSignRequest()) })
 	}
 	wg.Wait()
 

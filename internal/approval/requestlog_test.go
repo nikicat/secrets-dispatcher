@@ -68,7 +68,7 @@ func TestRequestLogLines_ShownFieldsAndRemoteRequester(t *testing.T) {
 		URL:        HTTPURLForTest("https://api.github.com/repos/o/r/issues/1/comments"),
 		Desc:       DescriptionOf("the full description"),
 	}
-	id := mgr.Create(RequestInfo{Payload: payload, SenderInfo: SenderInfo{Client: RemoteName("laptop").Client()}})
+	id := mgr.CreateForTest(RequestInfo{Payload: payload, SenderInfo: SenderInfo{Client: RemoteName("laptop").Client()}})
 
 	created := logs.Record(t, "request created", map[string]any{"request_id": string(id)})
 	assert.Equal(t, "remote:laptop", created["requester"])

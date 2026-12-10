@@ -217,12 +217,6 @@ func (m *Manager) Verdict(ctx context.Context, info RequestInfo) (HistoryEntry, 
 	return entry, entry.Decision.Resolution().err()
 }
 
-// Creates a pending request that expires after the manager's timeout
-// (ADR 0004), and returns its ID without waiting, unlike Await.
-func (m *Manager) Create(info RequestInfo) RequestID {
-	return m.addPending(info).ID
-}
-
 // Adds the request as pending, waits until it ends, and returns the History
 // entry of its end. Ending the context cancels the request. The entry is then
 // ResolutionCancelled, unless the request ended another way first.

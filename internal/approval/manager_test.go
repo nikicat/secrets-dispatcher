@@ -675,7 +675,7 @@ func TestReleaseClient_ApprovalsStayWithTheirClaim(t *testing.T) {
 			return next
 		}},
 		{"pending request approved after the next claim", func(t *testing.T, mgr *Manager, first ClientClaim) ClientClaim {
-			id := mgr.Create(read(first.Sender(":1.5")))
+			id := mgr.CreateForTest(read(first.Sender(":1.5")))
 			mgr.ReleaseClient(first)
 			next := claim(t, mgr, "vm")
 			require.NoError(t, mgr.Decide(id, Approval(SurfaceCLI)))
@@ -1380,7 +1380,7 @@ func TestManager_RequireApproval_ExpiryEndsRequestOnce(t *testing.T) {
 func TestManager_ResolvedRequestDoesNotExpire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{Timeout: 20 * time.Millisecond})
-		id := mgr.Create(sampleGPGSignRequest())
+		id := mgr.CreateForTest(sampleGPGSignRequest())
 
 		require.NoError(t, mgr.Decide(id, Denial(SurfaceCLI)))
 		time.Sleep(60 * time.Millisecond)

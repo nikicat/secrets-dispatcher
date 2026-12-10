@@ -116,6 +116,12 @@ func (m *Manager) AddRuleForTest(req *Request) RuleID {
 	return rule.ID
 }
 
+// Adds a pending request that expires after the manager's timeout, and returns
+// its ID without waiting, unlike Await.
+func (m *Manager) CreateForTest(info RequestInfo) RequestID {
+	return m.addPending(info).ID
+}
+
 // Adds the rule as if an approval had made it, and returns its ID.
 func (m *Manager) AddMadeRuleForTest(rule Rule) RuleID {
 	return m.addMadeRule(rule, RuleDurationForTest).ID

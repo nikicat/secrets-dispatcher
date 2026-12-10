@@ -139,13 +139,19 @@ func literalPath(p requestPath) PathTemplate {
 	return PathTemplate{text: p.escaped(), segments: segments}
 }
 
-// Returns the path with each parameter's value as one segment.
-func (t PathTemplate) fill(values map[approval.ParamName]string) requestPath {
+// Returns the path with each parameter's value as one segment. Errors when a
+// value is empty, . or .., which a server may resolve.
+func (t PathTemplate) fill(values map[approval.ParamName]string) (requestPath, error) {
+	for _, name := range t.params() {
+		if v := values[name]; v == "" || v == "." || v == ".." {
+			return nil, fmt.Errorf("%s is %q, which cannot be a path segment", name, v)
+		}
+	}
 	p := make(requestPath, len(t.segments))
 	for i, segment := range t.segments {
 		p[i] = segment.fill(values)
 	}
-	return p
+	return p, nil
 }
 
 // Returns the path as a URL's path, each segment escaped.
@@ -156,6 +162,12 @@ func (p requestPath) escaped() string {
 		b.WriteString(url.PathEscape(segment))
 	}
 	return b.String()
+}
+
+// Returns a URL with only its path set, so that an escaped slash stays inside
+// its segment.
+func (p requestPath) url() *url.URL {
+	return &url.URL{Path: "/" + strings.Join(p, "/"), RawPath: p.escaped()}
 }
 
 func (t PathTemplate) IsZero() bool                 { return t.text == "" }

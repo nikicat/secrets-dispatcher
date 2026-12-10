@@ -162,8 +162,8 @@ func (r LookupRequest) check(params []approval.ParamName) error {
 }
 
 // Returns the lookup's HTTP request for the arguments, with no Authorization,
-// and its path. Errors when the arguments do not match the params, or when a
-// path parameter's value is empty, . or .., which a server may resolve.
+// and its path. Errors when the arguments do not match the params, or when the
+// path cannot be filled.
 func (l lookup) request(args []string) (*http.Request, requestPath, error) {
 	if len(args) != len(l.Params) {
 		return nil, nil, fmt.Errorf("%d arguments for %d params", len(args), len(l.Params))
@@ -185,17 +185,16 @@ func (l lookup) request(args []string) (*http.Request, requestPath, error) {
 			template = literalPath(requestPath{strings.TrimPrefix(graphQLPath, "/")})
 		}
 	}
-	for _, name := range template.params() {
-		if v := values[name]; v == "" || v == "." || v == ".." {
-			return nil, nil, fmt.Errorf("%s is %q, which cannot be a path segment", name, v)
-		}
+	path, err := template.fill(values)
+	if err != nil {
+		return nil, nil, err
 	}
-	path := template.fill(values)
 	query := url.Values{}
 	for _, name := range r.Query {
 		query.Set(string(name), values[name])
 	}
-	u := &url.URL{Scheme: "https", Host: l.host.String(), Path: "/" + strings.Join(path, "/"), RawPath: path.escaped(), RawQuery: query.Encode()}
+	u := path.url()
+	u.Scheme, u.Host, u.RawQuery = "https", l.host.String(), query.Encode()
 	req, err := http.NewRequest(string(method), u.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err

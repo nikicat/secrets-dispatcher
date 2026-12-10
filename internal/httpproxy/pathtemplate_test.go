@@ -81,6 +81,21 @@ func TestRequestPathKeepsRawPath(t *testing.T) {
 	assert.Equal(t, requestPath{"x", "{n}", "heads/fix"}, mustPath("/x/{n}/heads%2Ffix"))
 }
 
+// A filled value with a slash stays one segment, and an empty, . or .. value
+// is refused.
+func TestPathTemplateFills(t *testing.T) {
+	tmpl := pathTemplate("/repos/{owner}/{ref*}")
+	p, err := tmpl.fill(map[approval.ParamName]string{"owner": "alice", "ref": "heads/fix"})
+	require.NoError(t, err)
+	assert.Equal(t, requestPath{"repos", "alice", "heads/fix"}, p)
+	assert.Equal(t, "/repos/alice/heads%2Ffix", p.url().RawPath)
+
+	for _, v := range []string{"", ".", ".."} {
+		_, err := tmpl.fill(map[approval.ParamName]string{"owner": v, "ref": "x"})
+		assert.ErrorContains(t, err, "cannot be a path segment", v)
+	}
+}
+
 // A path template fails to load for each error that PathTemplate.UnmarshalText names.
 func TestPathTemplateRejects(t *testing.T) {
 	for text, want := range map[string]string{

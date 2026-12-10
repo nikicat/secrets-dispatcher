@@ -1,6 +1,6 @@
 # ADR 0021: a request says who does what to what, and the rest
 
-Date: 2026-12-10 · Status: proposed
+Date: 2026-12-10 · Status: accepted
 
 Amends [ADR 0016](0016-approval-request-model-for-frontends.md) and
 [ADR 0019](0019-proxied-requests-are-declared-operations.md).
@@ -38,13 +38,13 @@ A request is shown by the label of its type, a summary and a description
   The type stays in the model for rules and for custom handling. A frontend no
   longer needs a table of labels.
 - **An operation writes its action, target and description as templates** over its
-  parameters and its `show` fields, as it writes its summary and description
-  today (ADR 0019). Without a template:
+  parameters and its `show` fields, as it wrote its summary and description
+  (ADR 0019). Without a template:
   - the action is the operation's name;
   - the target is built from its path parameters;
   - the description holds a line per `show` field.
-- **The daemon writes all three in its own language** (ADR 0017), as it writes
-  the summary today.
+- **The daemon writes all three in its own language** (ADR 0017), as it wrote
+  the summary.
 
 Each request type fills them as follows:
 

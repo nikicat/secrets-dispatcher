@@ -394,6 +394,6 @@ func (r GPGSignRequest) LogAttrs() slog.Attr {
 func (m *Manager) RecordSettledGPGSign(info RequestInfo, res GPGResult, d Decision) RequestID {
 	entry := m.settledEntry(info, d)
 	entry.gpgResult = res
-	m.recordEnd(entry)
+	m.finish(entry, nil)
 	return entry.Request.ID
 }

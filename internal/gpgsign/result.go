@@ -70,7 +70,7 @@ type NotRun struct {
 func (NotRun) Succeeded() bool { return false }
 
 func (r NotRun) ForGit(_, stderr io.Writer) ExitStatus {
-	fmt.Fprintf(stderr, "[secrets-dispatcher] the daemon could not run gpg: %s\n", r.Reason)
+	fmt.Fprintf(stderr, stderrPrefix+"the daemon could not run gpg: %s\n", r.Reason)
 	return exitSystemError
 }
 

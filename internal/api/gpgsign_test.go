@@ -38,9 +38,9 @@ func postGPGSign(t *testing.T, h *Handlers, body string) *httptest.ResponseRecor
 // is not a gpg_sign request.
 func requireGPGSign(t *testing.T, req *approval.Request) *approval.GPGSignInfo {
 	t.Helper()
-	sign, ok := req.GPGSign()
+	sign, ok := req.Payload.(*approval.GPGSignInfo)
 	require.True(t, ok, "not a gpg_sign request")
-	return sign.Sign
+	return sign
 }
 
 // Returns the given object's bytes as a JSON string.
@@ -262,7 +262,7 @@ func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 			signer := testHandlers(t, mgr).signer
 			signer.gpg = &fakeGPGRunner{res: tt.res}
 			done := testutil.Go(func() gpgsign.SignOutcome {
-				req, _ := approval.CommitSignRequestForTest(local, "repo").GPGSign()
+				req := approval.GPGSignRequest{Sign: approval.CommitSignInfoForTest("repo", "fix"), Sender: local}
 				return signer.sign(t.Context(), req)
 			})
 

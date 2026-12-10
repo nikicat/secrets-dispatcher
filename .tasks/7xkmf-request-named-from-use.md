@@ -38,8 +38,8 @@ Rules match each half on its own.
 
 ## Next
 1. Turn the kind checks into methods of the per-kind interface:
-   `info.Payload.(WritePayload)` in manager.go, and `RequestInfo.GPGSign()` and
-   `RequestInfo.Search()` in request.go.
+   `info.Payload.(WritePayload)` in manager.go, and `RequestInfo.Search()` in
+   request.go.
 2. Rename `RequestInfo` to `Request`, `Request` to `Record`, `SenderInfo` to
    `Sender` and `Payload` to `RequestInfo`, and embed it. Update ADR 0015's
    wording.

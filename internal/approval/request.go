@@ -32,12 +32,6 @@ type RequestInfo struct {
 // Returns the request's type, which its payload decides.
 func (info RequestInfo) Type() RequestType { return info.Payload.Type() }
 
-// Returns the request as a gpg_sign request, or false for any other request.
-func (info RequestInfo) GPGSign() (GPGSignRequest, bool) {
-	sign, ok := info.Payload.(*GPGSignInfo)
-	return GPGSignRequest{Sign: sign, Sender: info.SenderInfo}, ok && sign != nil
-}
-
 // Returns what a search request searches for, or false for any other request.
 func (info RequestInfo) Search() (SearchPayload, bool) {
 	search, ok := info.Payload.(SearchPayload)

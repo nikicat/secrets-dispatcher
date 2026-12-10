@@ -95,15 +95,12 @@ func TestCreate_GPGSign_InfoPreserved(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	in := sampleGPGSignRequest()
-	info, _ := in.GPGSign()
 	id := mgr.CreateForTest(in)
 
 	req, ok := mgr.GetPending(id)
 	require.True(t, ok, "request %q is not pending", id)
 	assert.Equal(t, RequestTypeGPGSign, req.Type())
-	got, ok := req.GPGSign()
-	require.True(t, ok, "expected GPGSignInfo on pending request")
-	assert.Equal(t, info, got)
+	assert.Same(t, in.Payload, req.Payload)
 }
 
 // Concurrent creations each get a distinct ID and all stay pending.

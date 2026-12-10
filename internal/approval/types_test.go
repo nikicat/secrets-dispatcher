@@ -49,12 +49,8 @@ func TestRequestInfo_TypeFromPayload(t *testing.T) {
 
 	signReq := RequestInfo{Payload: sign}
 	assert.Equal(t, RequestTypeGPGSign, signReq.Type())
-	got, ok := signReq.GPGSign()
-	assert.True(t, ok)
-	assert.Same(t, sign, got.Sign)
-	_, ok = signReq.Search()
-	assert.False(t, ok)
-	_, ok = RequestInfo{Payload: (*GPGSignInfo)(nil)}.GPGSign()
+	assert.Same(t, sign, signReq.Payload)
+	_, ok := signReq.Search()
 	assert.False(t, ok)
 
 	searchReq := RequestInfo{Payload: SearchPayload{attrs}}
@@ -62,8 +58,6 @@ func TestRequestInfo_TypeFromPayload(t *testing.T) {
 	search, ok := searchReq.Search()
 	assert.True(t, ok)
 	assert.Equal(t, attrs, search.Attributes)
-	_, ok = searchReq.GPGSign()
-	assert.False(t, ok)
 }
 
 // A rule matches the operations it names, and a request that lacks one of its

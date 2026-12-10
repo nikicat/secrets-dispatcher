@@ -2,7 +2,7 @@
 status: todo
 tags: [external-pr, proxy, gnome, bug]
 ---
-# Review PR #36: pin prompter conversations to the accepting prompter
+# Pin a keyring prompt to the prompter that began it (port of PR #36)
 
 ## Goal
 Decide on [#36](https://github.com/nikicat/secrets-dispatcher/pull/36) by
@@ -20,14 +20,25 @@ The fix makes three changes:
 
 It comes with two new Go tests.
 
-## State (2026-11-07)
-- The PR is a draft, opened on 2026-09-17 from a fork: +7662/-505 in 78 files,
-  21 commits.
-- It is stacked on #35 (Tea918). Only the last commit is this fix.
-- It conflicts with `master`.
+## State (2026-12-10)
+- Not fixed on `master`: `internal/proxy/prompter.go:84-95` forwards every
+  call through `toShell` by the well-known name, with no `NoAutoStart` and no
+  owner watch.
+- The PR's own commit is 70006a7 (`forward.go`, `prompter.go`,
+  `prompter_test.go`). All three files conflict with `master`.
+- It re-implements helpers `master` has: `busDaemon.nameOwner`
+  (`internal/proxy/busdaemon.go:47`) and the `NameOwnerChanged` tracker
+  (`internal/proxy/tracker.go`).
 
 ## Next
-- Like Tea918, this is a real bug with a small fix buried under the stack.
-- Ask the author to rebase the single commit onto `master` as its own PR, or
-  cherry-pick it with their consent.
-- Check it against ADR 0001 (proxying the Secret Service).
+Port 70006a7 onto `master` with the author's credit, reusing those helpers,
+and fix its defects first:
+- Pin the owner before `BeginPrompting` is sent. The PR stores it only after
+  the call returns, so a `PromptReady` that arrives first still goes out by the
+  well-known name.
+- Watch the pinned unique name, not the well-known one. If gcr-prompter has
+  taken the name and the shell then dies, the PR never sends `PromptDone`.
+- Match `NameOwnerChanged` with an `arg0` filter instead of taking every name
+  change on the bus.
+- Keep the two tests and add one for `PromptReady` before the pin.
+- Check it against ADR 0001.

@@ -16,4 +16,4 @@ Repeated requests of one kind, such as the same refused operation or the same se
 ## Decisions
 - The handler never reads `NotificationClosed` (`DBusNotifier.ClosedEvents` has no consumer), so it cannot tell when the user dismissed a notification. A design that waits for a dismissal needs that first.
 
-Related: Thaxg6 (GNOME evicts the oldest past 3 per app), Tkkqqz (one method to show and track a notification), Tnzb1p (PR #31 re-issues a dismissed notification), Tbej8r (notification text per operation).
+Related: Thaxg6 (GNOME evicts the oldest past 3 per app), Tkkqqz (one method to show and track a notification), Tfb9e1 (re-showing a notification after an open click), Tbej8r (notification text per operation).

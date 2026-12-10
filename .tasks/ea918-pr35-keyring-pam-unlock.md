@@ -2,7 +2,7 @@
 status: todo
 tags: [external-pr, service, gnome, bug]
 ---
-# Review PR #35: PAM cannot unlock the backend keyring at login
+# PAM unlocks the backend keyring at login (port of PR #35)
 
 ## Goal
 Decide on [#35](https://github.com/nikicat/secrets-dispatcher/pull/35) by
@@ -17,27 +17,30 @@ required" dialog for the login keyring:
 The fix moves the backend to `%t/keyring`, adds `WantedBy=default.target` so
 the backend runs from boot under linger, and enables it on install.
 
-## State (2026-11-07)
-- The PR is a draft, opened on 2026-09-17 from a fork: +7306/-482 in 75 files,
-  20 commits.
-- Only the last two commits are the fix. The rest is the whole #29–#34 stack,
-  plus five unreviewed commits:
-  - binding prompt objects to the requesting sender;
-  - rejecting stale secret sessions;
-  - an authenticated admin view opened from notifications, via xdg-open;
-  - migrating legacy saved rules;
-  - restoring approval workflows and rule management.
-- It conflicts with `master`.
-- It touches ADR 0009 (demoting gnome-keyring to secrets-only): one commit
-  moves the demoted session keyring off the standard control socket.
+## S## State (2026-12-10)
+- Not fixed on `master`: the backend still uses the private control dir
+  (`internal/service/backend.go:105`), the demoted daemon sits on `%t/keyring`
+  (`gnomekeyring.go:64`), and the backend unit has no `[Install]`.
+- The PR's own commits are 46a3bf8 (backend on `%t/keyring`, `WantedBy`,
+  enable on install) and 93b52ca (demoted daemon on `%t/keyring-session`).
+  Every file conflicts with `master` (typed systemd commands, `RuntimeDir`,
+  kong). None of the 18 stacked commits under them may come along.
+- CI fails for reasons of the stack: `fast` on the #33 commit (prompt bound to
+  its sender), the VM jobs because `e2e/gnome/vm/scenario.sh:245` still looks
+  for the old control paths.
 
 ## Next
-- The user-facing bug is real, so it is worth fixing first.
-- Ask whether the two fix commits can stand alone on `master` as their own PR,
-  apart from the stack.
-- Check the control-socket change against ADR 0009 and the e2e-gnome VM test.
+Port the two commits onto `master` with the author's credit
+(`Co-authored-by`), or ask the author to resubmit them alone. Before it lands:
+- Handle Ubuntu's `gnome-keyring-daemon.socket`, which also listens on
+  `%t/keyring/control`; the demotion must stop or mask it, or the backend and
+  socket activation race for the path.
+- Update `scenario.sh` and run the VM gate.
+- Amend ADR 0009, which says PAM unlocks the session daemon.
+- Decide on linger. Without it the backend can still start after the PAM
+  session on the first login after boot. With it the unlocked backend outlives
+  logout; record that trade-off in the ADR.
 
-## Related
+elated
 - Tdd5kv (PR #36) is stacked on this PR.
-- Twhz82 (PR #29) is the bottom of the stack.
 - Tp4w8c: the companion's own PAM hook.

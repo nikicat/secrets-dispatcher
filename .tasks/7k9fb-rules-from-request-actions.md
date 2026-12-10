@@ -16,6 +16,12 @@ separate rules file the daemon reloads) and which matchers to prefill from the
 request (`exe`, per ADR 0005).
 
 ## Related
-Tytty7 (PR #34) is one concrete design for part of this task. It writes
-exact, approve-only grants to a separate `state_dir/approval-rules.json`.
-Review it before designing from scratch.
+PR #34 (closed as superseded) wrote exact, approve-only grants to a separate
+`state_dir/approval-rules.json`. Ideas worth keeping from it:
+- the file handling: owner-only mode, no symlinks, a version field, size caps,
+  unknown fields rejected;
+- exact values only, with no wildcards;
+- config deny and ignore win over every learned rule (Tk0dz3).
+Not to keep: binding the direct caller's exe alone, which lets any process
+that runs the same tool (`secret-tool`) read the secret, against ADR 0005; and
+the script path taken from argv, which ADR 0005 calls advisory.

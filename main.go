@@ -22,9 +22,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/api"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/cli"
-	"github.com/nikicat/secrets-dispatcher/internal/companion"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
-	"github.com/nikicat/secrets-dispatcher/internal/daemon"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/notification"
@@ -127,26 +125,23 @@ func helpVars() kong.Vars {
 		"default_notifications": strconv.FormatBool(config.DefaultNotifications),
 		"modes":                 service.Modes.String(),
 		"default_mode":          service.DefaultMode.String(),
-		"default_home_base":     companion.DefaultHomeBase,
 		"backends":              service.BackendKeywords(),
 	}
 }
 
 type commandLine struct {
-	Serve     serveCmd               `cmd:"" help:"Start the proxy server and API."`
-	Login     loginCmd               `cmd:"" help:"Generate a login URL for the web UI."`
-	List      listCmd                `cmd:"" help:"List pending approval requests."`
-	Show      showCmd                `cmd:"" help:"Show details of a request (pending or resolved)."`
-	Approve   decideCmd[cli.Approve] `cmd:"" help:"Approve a pending request."`
-	Deny      decideCmd[cli.Deny]    `cmd:"" help:"Deny a pending request."`
-	History   historyCmd             `cmd:"" help:"Show resolved requests."`
-	Config    configCmd              `cmd:"" help:"Show or manage configuration."`
-	Try       tryCmd                 `cmd:"" help:"Reversible trial: take over the Secret Service, Ctrl-C restores everything."`
-	Service   serviceCmd             `cmd:"" help:"Manage the systemd user service."`
-	GPGSign   gpgSignCmd             `cmd:"" name:"gpg-sign" help:"GPG signing proxy, which git runs as gpg.program."`
-	Provision provisionCmd           `cmd:"" help:"Provision companion user and deployment artifacts (requires root)."`
-	Daemon    daemonCmd              `cmd:"" help:"Run companion daemon (registers on system D-Bus)."`
-	Version   versionCmd             `cmd:"" help:"Print the version and exit."`
+	Serve   serveCmd               `cmd:"" help:"Start the proxy server and API."`
+	Login   loginCmd               `cmd:"" help:"Generate a login URL for the web UI."`
+	List    listCmd                `cmd:"" help:"List pending approval requests."`
+	Show    showCmd                `cmd:"" help:"Show details of a request (pending or resolved)."`
+	Approve decideCmd[cli.Approve] `cmd:"" help:"Approve a pending request."`
+	Deny    decideCmd[cli.Deny]    `cmd:"" help:"Deny a pending request."`
+	History historyCmd             `cmd:"" help:"Show resolved requests."`
+	Config  configCmd              `cmd:"" help:"Show or manage configuration."`
+	Try     tryCmd                 `cmd:"" help:"Reversible trial: take over the Secret Service, Ctrl-C restores everything."`
+	Service serviceCmd             `cmd:"" help:"Manage the systemd user service."`
+	GPGSign gpgSignCmd             `cmd:"" name:"gpg-sign" help:"GPG signing proxy, which git runs as gpg.program."`
+	Version versionCmd             `cmd:"" help:"Print the version and exit."`
 }
 
 type loginCmd struct {
@@ -465,54 +460,6 @@ func (c gpgSignSetupCmd) Run() error {
 		scope = gpgsign.ScopeLocal
 	}
 	return gpgsign.SetupGitConfig(scope, c.RemoteSocket)
-}
-
-// Sets up the companion user's deployment, or checks an existing one.
-type provisionCmd struct {
-	User          string `env:"SUDO_USER" placeholder:"USER" help:"Desktop username to provision the companion for."`
-	CompanionName string `placeholder:"NAME" help:"Override companion username (default: secrets-{user})."`
-	HomeBase      string `placeholder:"DIR" help:"Parent directory for companion homes (default: ${default_home_base})."`
-	Check         bool   `help:"Validate deployment instead of provisioning."`
-}
-
-func (c provisionCmd) Run() error {
-	cfg := companion.Config{
-		DesktopUser:   c.User,
-		CompanionName: c.CompanionName,
-		HomeBase:      c.HomeBase,
-	}
-	if !c.Check {
-		return companion.Provision(cfg)
-	}
-	results := companion.Check(cfg)
-	for _, r := range results {
-		fmt.Println(r)
-	}
-	if !companion.AllPass(results) {
-		return errors.New("the deployment check failed")
-	}
-	return nil
-}
-
-// Serves net.mowaka.SecretsDispatcher1 on D-Bus until SIGTERM or SIGINT.
-type daemonCmd struct {
-	BusAddress string `placeholder:"ADDRESS" help:"D-Bus address to connect to (default: the system bus)."`
-	logFlags
-}
-
-func (c daemonCmd) Run(ctx context.Context) error {
-	setDefaultLogger(c.LogLevel, c.LogFormat)
-	return daemon.Run(ctx, daemon.Config{
-		Bus:     c.bus(),
-		Version: version,
-	})
-}
-
-func (c daemonCmd) bus() daemon.Bus {
-	if c.BusAddress == "" {
-		return daemon.SystemBus{}
-	}
-	return daemon.BusAt(c.BusAddress)
 }
 
 type versionCmd struct{}

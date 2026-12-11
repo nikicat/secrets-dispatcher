@@ -75,9 +75,7 @@ come from there).
 │   ├── api/                # HTTP API + embedded frontend + WebSocket
 │   ├── approval/           # Approval engine + rules
 │   ├── cli/                # CLI commands (list, approve, deny, login, ...)
-│   ├── companion/          # Companion-user provisioning (privsep, exploratory)
 │   ├── config/             # Configuration loading
-│   ├── daemon/             # System D-Bus daemon path (privsep, exploratory)
 │   ├── dbus/               # D-Bus Secret Service proxy
 │   ├── dhcrypto/           # Diffie-Hellman session encryption (Secret Service)
 │   ├── gpgsign/            # GPG signing proxy
@@ -98,8 +96,3 @@ come from there).
 └── docs/                   # Documentation
 ```
 
-> The `companion`/`daemon` packages back an exploratory privilege-separation
-> path: secrets under a dedicated companion user reached over the **system** bus,
-> with a dedicated VT for approvals as the intended trusted-I/O surface (the VT
-> TUI is not implemented yet). It runs in parallel with the shipped session-bus
-> proxy — neither path is legacy.

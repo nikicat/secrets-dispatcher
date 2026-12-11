@@ -133,8 +133,7 @@ user's systemd manager over its D-Bus API, through
 [go-systemd](https://github.com/coreos/go-systemd), and do not run `systemctl`.
 A dry run still prints each manager call as the `systemctl --user` command that
 does the same, and each session bus call as the `busctl --user` command that
-does the same, for people to read. The companion's PAM hook stays a
-`systemctl --user --machine=…` command line, because pam_exec runs a program.
+does the same, for people to read.
 
 An install is planned as a list of steps. Each step holds a change, as the dry
 run prints it, and the call that makes that change. `service install` runs the

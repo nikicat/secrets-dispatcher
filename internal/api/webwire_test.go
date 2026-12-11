@@ -99,9 +99,9 @@ func goldenValues() []goldenValue {
 		approval.DeletePayload{Object: item},
 		approval.SearchPayload{Attributes: dbustypes.Attributes{"service": "github.com"}},
 		approval.SSHSignPayload{Fingerprint: "SHA256:abc", Comment: "alice@laptop", Destination: "github.com"},
-		approval.SignInfoForTest("repo", approval.SignedObject("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice <a@x> 1700000000 +0000\ncommitter Bob <b@x> 1700000001 +0000\n\nfix: thing\n"), "a.go"),
-		approval.SignInfoForTest("repo", approval.SignedObject("object 8754a964a0ce1b6c5f7a88202174955bdcd58a98\ntype commit\ntag v1.0.0\ntagger Alice <a@x> 1700000000 +0000\n\nRelease v1.0.0\n")),
-		approval.SignInfoForTest("repo", approval.SignedObject("certificate version 0.1\npusher Alice <a@x> 1700000000 +0000\npushee https://example.com/repo.git\nnonce 1700000000-abc\n\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\n")),
+		approval.SignInfoForTest("repo", approval.SignedObject("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice <a@x> 1700000000 +0000\ncommitter Bob <b@x> 1700000001 +0000\n\nfix: thing\n"), approval.StagedChange{Files: []approval.RepoPath{"a.go"}, Stat: approval.DiffStat{Insertions: 3, Deletions: 1}}),
+		approval.SignInfoForTest("repo", approval.SignedObject("object 8754a964a0ce1b6c5f7a88202174955bdcd58a98\ntype commit\ntag v1.0.0\ntagger Alice <a@x> 1700000000 +0000\n\nRelease v1.0.0\n"), approval.StagedChange{}),
+		approval.SignInfoForTest("repo", approval.SignedObject("certificate version 0.1\npusher Alice <a@x> 1700000000 +0000\npushee https://example.com/repo.git\nnonce 1700000000-abc\n\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\n"), approval.StagedChange{}),
 		approval.HTTPRequestPayload{
 			Op: "slack.chat.postMessage", Shown: approval.ShownFields{{Path: "channel", Value: []byte(`"C1"`)}, {Path: "text", Value: []byte(`"hi"`)}},
 			Method: "POST", URL: approval.HTTPURLForTest("https://slack.com/api/chat.postMessage"),

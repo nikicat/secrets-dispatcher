@@ -60,7 +60,9 @@ type Description struct{ lines []string }
 // Returns a line per line of the text. Blank lines are left out.
 func DescriptionOf(text string) Description {
 	var d Description
-	d.addLines(text)
+	for line := range strings.SplitSeq(text, "\n") {
+		d.line(line)
+	}
 	return d
 }
 
@@ -68,13 +70,6 @@ func DescriptionOf(text string) Description {
 func (d *Description) line(value string) {
 	if value = strs.OneLine(value); value != "" {
 		d.lines = append(d.lines, strs.Truncate(value, maxLineRunes))
-	}
-}
-
-// Adds the lines of the text as DescriptionOf reads them.
-func (d *Description) addLines(text string) {
-	for line := range strings.SplitSeq(text, "\n") {
-		d.line(line)
 	}
 }
 
@@ -149,8 +144,8 @@ func (i *GPGSignInfo) textValues() texttmpl.Values {
 	return v
 }
 
-// The staged change is the client's report, not a part of the commit
-// (ADR 0008).
+// Offers the author and the committer that the signed bytes hold, never the
+// client's copy (ADR 0024).
 func (c SignedCommit) textValues() texttmpl.Values {
 	v := texttmpl.Values{"subject": c.Subject(), "message": c.Message, "author": c.Author, "committer": c.Committer}
 	v["staged"] = texttmpl.Values{
@@ -163,7 +158,6 @@ func (t SignedTag) textValues() texttmpl.Values {
 	return texttmpl.Values{"subject": t.Subject(), "message": t.Message, "tag": string(t.Name), "tagger": t.Tagger, "object": string(t.Target)}
 }
 
-// Returns a record per ref update: its old and new object, and its ref.
 func (p SignedPush) textValues() texttmpl.Values {
 	updates := texttmpl.Records{}
 	for line := range strings.Lines(p.RefUpdates) {

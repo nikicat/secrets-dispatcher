@@ -407,7 +407,7 @@ export const pendingList: PendingListResponse = {
       },
       "action": "Sign commit",
       "target": "repo",
-      "description": "fix: thing\n1 file changed, 0 insertions(+), 0 deletions(-)",
+      "description": "fix: thing\n1 file changed, 3 insertions(+), 1 deletion(-)",
       "data": {
         "repo_name": "repo",
         "kind": "commit",
@@ -418,6 +418,8 @@ export const pendingList: PendingListResponse = {
         "changed_files": [
           "a.go"
         ],
+        "insertions": 3,
+        "deletions": 1,
         "parent_hash": "8754a964a0ce1b6c5f7a88202174955bdcd58a98",
         "commit_object": "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice \u003ca@x\u003e 1700000000 +0000\ncommitter Bob \u003cb@x\u003e 1700000001 +0000\n\nfix: thing\n"
       },
@@ -1122,7 +1124,7 @@ export const snapshot: WSMessage = {
       },
       "action": "Sign commit",
       "target": "repo",
-      "description": "fix: thing\n1 file changed, 0 insertions(+), 0 deletions(-)",
+      "description": "fix: thing\n1 file changed, 3 insertions(+), 1 deletion(-)",
       "data": {
         "repo_name": "repo",
         "kind": "commit",
@@ -1133,6 +1135,8 @@ export const snapshot: WSMessage = {
         "changed_files": [
           "a.go"
         ],
+        "insertions": 3,
+        "deletions": 1,
         "parent_hash": "8754a964a0ce1b6c5f7a88202174955bdcd58a98",
         "commit_object": "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice \u003ca@x\u003e 1700000000 +0000\ncommitter Bob \u003cb@x\u003e 1700000001 +0000\n\nfix: thing\n"
       },
@@ -1884,7 +1888,7 @@ export const snapshot: WSMessage = {
         },
         "action": "Sign commit",
         "target": "repo",
-        "description": "fix: thing\n1 file changed, 0 insertions(+), 0 deletions(-)",
+        "description": "fix: thing\n1 file changed, 3 insertions(+), 1 deletion(-)",
         "data": {
           "repo_name": "repo",
           "kind": "commit",
@@ -1895,6 +1899,8 @@ export const snapshot: WSMessage = {
           "changed_files": [
             "a.go"
           ],
+          "insertions": 3,
+          "deletions": 1,
           "parent_hash": "8754a964a0ce1b6c5f7a88202174955bdcd58a98",
           "commit_object": "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice \u003ca@x\u003e 1700000000 +0000\ncommitter Bob \u003cb@x\u003e 1700000001 +0000\n\nfix: thing\n"
         },

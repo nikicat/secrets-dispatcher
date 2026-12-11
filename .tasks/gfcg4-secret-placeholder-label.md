@@ -6,8 +6,9 @@ tags: [approval, ui]
 
 ## Goal
 Some apps store items labelled `org.freedesktop.Secret.Generic` or a similar
-placeholder. `SecretObject.DisplayLabel` (`internal/approval/payload.go:42`)
-shows the label whenever it is not empty, so the request names nothing useful.
+placeholder. The secret templates' `{{or .label .path}}`
+(`internal/approval/operations.yaml`) show the label whenever it is not empty,
+so the request names nothing useful.
 PR #30 had the frontends fall back to the `service` and `account` attributes.
 
 ## Next

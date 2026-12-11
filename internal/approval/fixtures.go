@@ -52,10 +52,10 @@ func RemoteSenderForTest(comm procutil.ProcessName) SenderInfo {
 	return SenderInfo{Client: "laptop", Invoker: &procutil.Invoker{Name: comm}}
 }
 
-// Returns the sign info of the given object with the given staged files in the
-// given repo, under key ABCD1234.
-func SignInfoForTest(repo RepoName, object SignedObject, staged ...RepoPath) *GPGSignInfo {
-	info, err := NewGPGSignInfo(object, repo, "ABCD1234", StagedChange{Files: staged})
+// Returns the sign info of the given object with the given staged change in
+// the given repo, under key ABCD1234.
+func SignInfoForTest(repo RepoName, object SignedObject, staged StagedChange) *GPGSignInfo {
+	info, err := NewGPGSignInfo(object, repo, "ABCD1234", staged)
 	if err != nil {
 		panic(err)
 	}
@@ -66,7 +66,7 @@ func SignInfoForTest(repo RepoName, object SignedObject, staged ...RepoPath) *GP
 // given message.
 func CommitSignInfoForTest(repo RepoName, message string, staged ...RepoPath) *GPGSignInfo {
 	object := SignedObject("tree 0\nauthor A <a@x> 1 +0000\ncommitter A <a@x> 1 +0000\n\n" + message + "\n")
-	return SignInfoForTest(repo, object, staged...)
+	return SignInfoForTest(repo, object, StagedChange{Files: staged})
 }
 
 // Returns a record of the request, with its text as WithTextForTest makes it.

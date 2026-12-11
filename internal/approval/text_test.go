@@ -12,13 +12,6 @@ import (
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
-func signInfo(t *testing.T, object string, staged ...RepoPath) *GPGSignInfo {
-	t.Helper()
-	info, err := NewGPGSignInfo(SignedObject(object), "myrepo", "ABCD1234", StagedChange{Files: staged})
-	require.NoError(t, err)
-	return info
-}
-
 func TestText(t *testing.T) {
 	login := dbustypes.CollectionName("login")
 	item := SecretObject{
@@ -76,20 +69,20 @@ func TestText(t *testing.T) {
 		},
 		{
 			name: "a commit, whose committer differs from its author",
-			payload: signInfo(t,
-				"tree 0\nparent deadbeef\nauthor Alice <a@x> 1 +0000\ncommitter Bob <b@x> 1 +0000\n\nfix: correct typo\n\nLonger description here.\n",
-				"main.go", "go.sum"),
+			payload: SignInfoForTest("myrepo",
+				SignedObject("tree 0\nparent deadbeef\nauthor Alice <a@x> 1 +0000\ncommitter Bob <b@x> 1 +0000\n\nfix: correct typo\n\nLonger description here.\n"),
+				StagedChange{Files: []RepoPath{"main.go", "go.sum"}}),
 			want: rendered{"Sign commit", "myrepo", "fix: correct typo\n2 files changed, 0 insertions(+), 0 deletions(-)"},
 		},
 		{
 			name:    "an annotated tag",
-			payload: signInfo(t, "object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"),
+			payload: SignInfoForTest("myrepo", SignedObject("object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"), StagedChange{}),
 			want:    rendered{"Sign tag", "myrepo", "v1\nTag: v1.0\nTagger: Alice <a@x>"},
 		},
 		{
 			name: "a push certificate whose ref updates hold whole hashes",
-			payload: signInfo(t, "certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n"+
-				mainUpdate+"\n"+tagUpdate+"\n"),
+			payload: SignInfoForTest("myrepo", SignedObject("certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n"+
+				mainUpdate+"\n"+tagUpdate+"\n"), StagedChange{}),
 			want: rendered{"Sign push", "myrepo", "Pushee: https://x/r.git\nPusher: Alice <a@x>\n" + mainUpdate + "\n" + tagUpdate},
 		},
 	}

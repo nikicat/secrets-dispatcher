@@ -36,14 +36,6 @@ type SecretObject struct {
 	Attributes dbustypes.Attributes      `json:"attributes,omitempty"`
 }
 
-// Returns the object's label, or its path when it has no label.
-func (o SecretObject) DisplayLabel() string {
-	if o.Label != "" {
-		return o.Label
-	}
-	return string(o.Path)
-}
-
 // Returns the object with the label and attributes that the given item
 // property dict holds. Errors when a property has the wrong type.
 func (o SecretObject) WithProperties(props map[string]dbus.Variant) (SecretObject, error) {

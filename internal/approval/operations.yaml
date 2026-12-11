@@ -1,6 +1,4 @@
-# The text of the dispatcher's own operations (ADR 0024). A config's
-# serve.operations replaces any of these templates. A secret operation names
-# its one item, or how many there are.
+# The text of the dispatcher's own operations (ADR 0024).
 secret.read:
   action: Read secret
   target: &secret-target >-
@@ -31,10 +29,10 @@ ssh.sign:
   description: |-
     {{if .comment}}Key: {{.fingerprint}}{{end}}
     {{with .host}}Host: {{.}}{{end}}
-# The staged change reads as git diff --shortstat writes it.
+# The staged change reads as git diff --shortstat writes it (ADR 0024).
 gpg.sign.commit:
   action: Sign commit
-  target: '{{.repo}}'
+  target: &repo-target '{{.repo}}'
   description: |-
     {{.subject}}
     {{with .staged}}{{if .files}}{{len .files}} {{plural (len .files) "file" "files"}} changed
@@ -42,14 +40,14 @@ gpg.sign.commit:
     {{- if or .deletions (not .insertions)}}, {{.deletions}} {{plural .deletions "deletion" "deletions"}}(-){{end}}{{end}}{{end}}
 gpg.sign.tag:
   action: Sign tag
-  target: '{{.repo}}'
+  target: *repo-target
   description: |-
     {{.subject}}
     {{with .tag}}Tag: {{.}}{{end}}
     {{with .tagger}}Tagger: {{.}}{{end}}
 gpg.sign.push:
   action: Sign push
-  target: '{{.repo}}'
+  target: *repo-target
   description: |-
     {{with .pushee}}Pushee: {{.}}{{end}}
     {{with .pusher}}Pusher: {{.}}{{end}}

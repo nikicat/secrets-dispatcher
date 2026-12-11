@@ -98,7 +98,7 @@ func (s SecretObjects) textValues() texttmpl.Values {
 	if len(s) > 0 && s[0].Collection != nil {
 		v["collection"] = string(*s[0].Collection)
 	}
-	items := make([]texttmpl.Values, len(s))
+	items := make(texttmpl.Records, len(s))
 	for i, o := range s {
 		items[i] = texttmpl.Values{"path": string(o.Path), "label": o.Label, "attributes": map[string]string(o.Attributes)}
 	}
@@ -165,7 +165,7 @@ func (t SignedTag) textValues() texttmpl.Values {
 
 // Returns a record per ref update: its old and new object, and its ref.
 func (p SignedPush) textValues() texttmpl.Values {
-	updates := []texttmpl.Values{}
+	updates := texttmpl.Records{}
 	for line := range strings.Lines(p.RefUpdates) {
 		if f := strings.Fields(line); len(f) == 3 {
 			updates = append(updates, texttmpl.Values{"old": f[0], "new": f[1], "ref": f[2]})

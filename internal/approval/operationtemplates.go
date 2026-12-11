@@ -38,8 +38,8 @@ var defaultTemplates = func() OperationTemplates {
 	return ts
 }()
 
-// The values that each built-in operation's templates read, each empty but a
-// list, which holds one record so that the check knows its fields.
+// The values that each built-in operation's templates may read, as
+// Template.Check takes them.
 var builtinValues = map[OperationName]texttmpl.Values{
 	OperationSecretRead:    SecretObjects{{}}.textValues(),
 	OperationSecretUnlock:  SecretObjects{{}}.textValues(),

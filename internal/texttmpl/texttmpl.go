@@ -225,7 +225,6 @@ func (d Values) Set(name Name, value string) {
 // A name that a text template reads. A dotted name is nested.
 type Name string
 
-// Returns the names that the name nests in Values.
 func (n Name) parts() []string { return strings.Split(string(n), ".") }
 
 // Returns a template expression that reads what Values.Set stored under the
@@ -238,30 +237,38 @@ func (n Name) index() string {
 	return "index . " + strings.Join(keys, " ")
 }
 
-// Errors when the template, run with data, would read a name that data does not
-// have, in any branch, or would call a function or template wrongly. The error
-// calls the template name.
-func (t Template) Check(name string, data Values) error {
+// Errors when the template, run with data, would read a value that data lacks,
+// in any branch, or would call a function or template wrongly. The error refers
+// to the template as templateName.
+func (t Template) Check(templateName string, data Values) error {
 	if t.IsZero() {
 		return nil
 	}
-	// templatecheck checks against a Go type, whose fields are exported, so it
-	// runs on a copy whose names all start with exportPrefix.
-	c := template.New(name).Funcs(funcs)
-	for _, tt := range t.tmpl.Templates() {
-		tree := tt.Tree.Copy()
-		exportNames(tree.Root)
-		if _, err := c.AddParseTree(cmp.Or(tt.Name(), name), tree); err != nil {
-			return err
-		}
+	c, err := t.exportedCopy(templateName)
+	if err != nil {
+		return err
 	}
-	if err := templatecheck.CheckText(c, reflect.New(data.structOf()).Elem().Interface()); err != nil {
+	if err := templatecheck.CheckText(c, reflect.New(data.checkType()).Elem().Interface()); err != nil {
 		return errors.New(exportedName.ReplaceAllString(err.Error(), "$1"))
 	}
 	return nil
 }
 
-// Starts every name in the copy that templatecheck checks, making it exported.
+// Returns a copy of the template whose names all start with exportPrefix.
+func (t Template) exportedCopy(templateName string) (*template.Template, error) {
+	c := template.New(templateName).Funcs(funcs)
+	for _, tt := range t.tmpl.Templates() {
+		tree := tt.Tree.Copy()
+		exportNames(tree.Root)
+		if _, err := c.AddParseTree(cmp.Or(tt.Name(), templateName), tree); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// Starts every name in the copy that templatecheck checks, since templatecheck
+// reads only exported fields.
 const exportPrefix = "X"
 
 // A name in a templatecheck error, as exportNames spelled it.
@@ -275,11 +282,9 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// Returns a struct type with a field exportPrefix+name for each name. A nested
-// name's field is a struct of its own, and a list of records a slice of its
-// first record's struct, so a checked list needs one. Any other field has its
-// value's type, or string for nil.
-func (d Values) structOf() reflect.Type {
+// Returns a struct type with an exported field for each name, of the type that
+// typeOf gives its value.
+func (d Values) checkType() reflect.Type {
 	var fields []reflect.StructField
 	for _, n := range slices.Sorted(maps.Keys(d)) {
 		fields = append(fields, reflect.StructField{Name: exportPrefix + n, Type: typeOf(d[n])})
@@ -287,16 +292,26 @@ func (d Values) structOf() reflect.Type {
 	return reflect.StructOf(fields)
 }
 
+// A list of records that a template ranges over. It is checked against its
+// first record.
+type Records []Values
+
+func (r Records) checkType() reflect.Type {
+	if len(r) == 0 {
+		return reflect.TypeFor[[]struct{}]()
+	}
+	return reflect.SliceOf(r[0].checkType())
+}
+
+// A value whose check type is not its Go type.
+type checked interface{ checkType() reflect.Type }
+
+// Returns the type a value is checked as: string for nil.
 func typeOf(v any) reflect.Type {
-	switch v := v.(type) {
-	case Values:
-		return v.structOf()
-	case []Values:
-		if len(v) == 0 {
-			return reflect.TypeFor[[]struct{}]()
-		}
-		return reflect.SliceOf(v[0].structOf())
-	case nil:
+	if c, ok := v.(checked); ok {
+		return c.checkType()
+	}
+	if v == nil {
 		return reflect.TypeFor[string]()
 	}
 	return reflect.TypeOf(v)

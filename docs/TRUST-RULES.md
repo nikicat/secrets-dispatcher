@@ -169,7 +169,8 @@ serve:
 | `gpg.sign.tag` | `repo`, `subject`, `message`, `tag`, `tagger`, `object` |
 | `gpg.sign.push` | `repo`, `pushee`, `pusher`, and `ref_updates`, a record per ref with `old`, `new` and `ref` |
 
-Besides the Go template builtins, a template may call `plural n one many`.
+A template may call the same functions as an HTTP operation's
+([REMOTE-PROXY.md](REMOTE-PROXY.md#calling-https-apis-with-a-credential-the-remote-never-holds)).
 `staged` is what the signing client reports from
 `git diff --cached`, not part of the signed commit. A template that names a
 value its operation lacks, or calls `lookup`, stops the config from loading.

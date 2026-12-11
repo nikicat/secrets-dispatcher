@@ -51,14 +51,14 @@ A request is shown by the label of its type, a summary and a description
 
 Each request type fills them as follows:
 
-| Request            | Action                           | Target            | Description                         |
-| ------------------ | -------------------------------- | ----------------- | ----------------------------------- |
-| get_secret, unlock | Read secret, Unlock              | the item's label  | collection, attributes, other items |
-| write, delete      | Write secret, Delete secret      | the item's label  | collection, attributes              |
-| search             | Search secrets                   | the attributes    | "every item" when none are named    |
-| ssh_sign           | SSH sign                         | the key's comment | fingerprint, host                   |
-| gpg_sign           | Sign commit, Sign tag, Sign push | the repository    | message, author, files              |
-| HTTP operation     | its template, such as Merge PR   | `owner/repo#42`   | its `show` fields                   |
+| Request            | Action                           | Target            | Description                                           |
+| ------------------ | -------------------------------- | ----------------- | ----------------------------------------------------- |
+| get_secret, unlock | Read secret, Unlock              | the item's label  | collection, attributes, other items                   |
+| write, delete      | Write secret, Delete secret      | the item's label  | collection, attributes                                |
+| search             | Search secrets                   | the attributes    | "every item" when none are named                      |
+| ssh_sign           | SSH sign                         | the key's comment | fingerprint, host                                     |
+| gpg_sign           | Sign commit, Sign tag, Sign push | the repository    | message, author, files (ADR 0024: subject, diff stat) |
+| HTTP operation     | its template, such as Merge PR   | `owner/repo#42`   | its `show` fields                                     |
 
 ## Consequences
 
@@ -67,7 +67,7 @@ Each request type fills them as follows:
   change shape, and the operations' `summary` templates become `action` and
   `target` in the presets and in configs.
 - A notification is titled by its action. Its first line is the subject and
-  the target.
+  the target (ADR 0024: `target @ subject`).
 - A GraphQL mutation names what it acts on only by a node id. Slack and
   Grafana requests name it by a channel id or a uid. An API declares lookups
   that its templates call to turn such an id into a name:

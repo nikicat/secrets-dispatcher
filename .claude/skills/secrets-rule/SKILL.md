@@ -117,10 +117,10 @@ Valid actions: `approve`, `deny`, `ignore` (ignore only valid for `operation: se
 Operations and their params (docs/TRUST-RULES.md):
 - `secret.read`, `secret.unlock`, `secret.write`, `secret.delete` — params `item`, `collection`, `label`, `attributes.<key>`
 - `secret.search` — params `attributes.<key>`, one per attribute searched for
-- `ssh.sign` — params `key` (fingerprint), `host`; `gpg.sign` — param `repo`
+- `ssh.sign` — params `key` (fingerprint), `host`; `gpg.sign.commit`, `gpg.sign.tag`, `gpg.sign.push` — param `repo`
 - `<api>.<operation>` for proxied HTTP requests — the API's path params, `ref` for a git push
 
-A history entry's request `type` maps to an operation: `get_secret` → `secret.read`, `unlock` → `secret.unlock`, `write` → `secret.write`, `delete` → `secret.delete`, `search` → `secret.search`, `ssh_sign` → `ssh.sign`, `gpg_sign` → `gpg.sign`, `http_request` → its `data.operation`.
+A history entry's request `type` maps to an operation: `get_secret` → `secret.read`, `unlock` → `secret.unlock`, `write` → `secret.write`, `delete` → `secret.delete`, `search` → `secret.search`, `ssh_sign` → `ssh.sign`, `gpg_sign` → `gpg.sign.commit`/`.tag`/`.push` by the object signed, `http_request` → its `data.operation`.
 Matchers use `path.Match` glob syntax (NOT regex). All matchers that are set are AND-ed. `operation` and each param take a glob, or a list of globs that a value matches when it matches at least one. A request without a param the rule names does not match. An empty pattern fails to load; omit the key to match anything. The old keys `request_types`, `secret` and `search_attributes` still load with a warning — never write them.
 
 ```yaml

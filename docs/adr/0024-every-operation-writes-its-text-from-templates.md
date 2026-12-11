@@ -2,7 +2,8 @@
 
 Date: 2026-12-11 · Status: accepted
 
-Amends [ADR 0020](0020-requests-are-operations-and-rules-decide-them.md),
+Amends [ADR 0008](0008-gpg-signing-through-gpg-program.md),
+[ADR 0020](0020-requests-are-operations-and-rules-decide-them.md),
 [ADR 0021](0021-a-request-is-subject-action-target-description.md) and
 [ADR 0023](0023-presets-ship-in-the-binary.md).
 
@@ -34,24 +35,27 @@ from templates, as an HTTP operation does.**
 - **`gpg.sign` splits into `gpg.sign.commit`, `gpg.sign.tag` and
   `gpg.sign.push`.** Each signs one kind of object and has its own values, so no
   template branches on the kind. A rule that names `gpg.sign` exactly is read as
-  `gpg.sign.*`, with a warning at load, so existing configs keep their meaning.
+  `gpg.sign.*`, with a warning at load that names the rule, so existing configs
+  keep their meaning. Nothing else accepts the old name.
 - **The default templates ship in the binary** as a preset of the
   dispatcher's own operations, like the API presets (ADR 0023). Their output is
-  what the Go code writes today. The Go code that writes the text goes.
+  what the Go code wrote before, except for a commit's description (below). The
+  Go code that writes the text goes.
 - **A config may replace an operation's templates.** It names the operation
   under `serve.operations`, with an `action`, a `target` or a `description`, and
   each template it sets replaces the default's. It cannot add an operation or
   change its parameters, since the dispatcher, not the config, decides what a
   request is.
 - **A template reads only values that the request holds.** A value that the
-  client reports, rather than one read from the signed object, is named as
-  such: `.staged` of `gpg.sign.commit` comes from the client's
-  `git diff --cached`, not from the commit (ADR 0008). The client's copy of a
-  value that the signed bytes hold is never offered, so a template cannot show
-  a forged author.
+  client reports, rather than one read from the signed object, is documented
+  as the client's. For example, `.staged` of `gpg.sign.commit` comes from the
+  client's `git diff --cached`, not from the commit (ADR 0008). The client's
+  copy of a value that the signed bytes hold is never offered, so a template
+  cannot show a forged author.
 - **A failed template falls back.** A config's template that renders only
-  whitespace or fails is replaced by the default's, and then by the operation's
-  name, so an approval always shows some text. The failure is logged.
+  whitespace or fails is replaced by the default's. An action that is still
+  blank is replaced by the operation's name, so an approval always has an
+  action. The failure is logged.
 - **There are no lookups.** A built-in operation has no upstream API to ask.
 - **A commit's default description is its subject and its diff stat**, such as
   `3 files changed, 61 insertions(+), 46 deletions(-)`, as git diff --shortstat
@@ -65,13 +69,10 @@ from templates, as an HTTP operation does.**
 
 - The text of every request, built-in or HTTP, is written in one way and
   changed in one place: a template.
-- The commit's diff stat becomes the default `gpg.sign.commit` description. The
-  client still has to send the counts (`--numstat`), since no template can show
-  a value that the request does not hold.
+- The client sends the staged change's line counts (`--numstat`), since no
+  template can show a value that the request does not hold.
 - `config show --defaults` prints the built-in templates, so a user can copy
   one before changing it.
 - The text stays in the daemon's language (ADR 0017). A frontend that
   translates a request renders it from the request's data, not from this text.
 - A rule, a history entry or a log line now names the kind of object signed.
-  The old name `gpg.sign` is accepted in rules only, and the warning names the
-  rule to update.

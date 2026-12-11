@@ -131,7 +131,7 @@ func (c APIConfig) Validate() error {
 
 type resolvedAPI struct {
 	protocols protocolSet
-	lookups   map[LookupName]lookup
+	lookups   lookupSet
 }
 
 // Returns the API resolved. Errors when an operation's default does not parse,

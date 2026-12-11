@@ -23,7 +23,7 @@ import (
 )
 
 // Names one of an API's lookups, such as repository.
-type LookupName string
+type LookupName = texttmpl.LookupName
 
 // Turns an id into a name, e.g. a repo's node id into owner/repo (ADR 0021).
 // Templates call {{lookup "repository" .input.repositoryId}}.
@@ -273,13 +273,37 @@ type lookup struct {
 	auth AuthScheme
 }
 
+type lookupSet map[LookupName]lookup
+
+// Errors when the set has no lookup of the name.
+func (s lookupSet) get(name LookupName) (lookup, error) {
+	l, ok := s[name]
+	if !ok {
+		return lookup{}, fmt.Errorf("no lookup %q", name)
+	}
+	return l, nil
+}
+
+// Errors as lookupSet.get does, or when the call passes another number of
+// arguments than that lookup's params.
+func (s lookupSet) checkCall(c texttmpl.LookupCall) error {
+	l, err := s.get(c.Name)
+	if err != nil {
+		return err
+	}
+	if c.ArgCount != len(l.Params) {
+		return fmt.Errorf("lookup %q takes %d arguments, and gets %d", c.Name, len(l.Params), c.ArgCount)
+	}
+	return nil
+}
+
 // Returns the API's lookups, resolved. Errors when a lookup does not fit the
 // API's routes and operations (ADR 0021).
-func (c APIConfig) resolveLookups(protocols protocolSet) (map[LookupName]lookup, error) {
+func (c APIConfig) resolveLookups(protocols protocolSet) (lookupSet, error) {
 	if len(c.Lookups) == 0 {
 		return nil, nil
 	}
-	lookups := map[LookupName]lookup{}
+	lookups := lookupSet{}
 	for name, cfg := range c.Lookups {
 		l, err := cfg.resolve(c, protocols)
 		if err != nil {
@@ -418,8 +442,7 @@ type apiLookups struct {
 
 var _ texttmpl.Lookuper = apiLookups{}
 
-func (l apiLookups) Lookup(lookupName string, values ...string) (string, error) {
-	name := LookupName(lookupName)
+func (l apiLookups) Lookup(name LookupName, values ...string) (string, error) {
 	args := lookupArgs(values)
 	if !args.complete() {
 		return args.fallback(), nil
@@ -440,9 +463,9 @@ func (l apiLookups) Lookup(lookupName string, values ...string) (string, error) 
 // Sends the lookup upstream with the API's secret, and returns the text its
 // format makes of the answer.
 func (l apiLookups) send(name LookupName, args lookupArgs) (lookupResult, error) {
-	lk, ok := l.api.lookups[name]
-	if !ok {
-		return "", fmt.Errorf("no lookup %q", name)
+	lk, err := l.api.lookups.get(name)
+	if err != nil {
+		return "", err
 	}
 	req, _, err := lk.request(args)
 	if err != nil {

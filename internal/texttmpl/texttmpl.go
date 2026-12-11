@@ -44,13 +44,16 @@ const (
 // meaning the caller supplies.
 type Lookuper interface {
 	// Returns what the named lookup answers for the arguments.
-	Lookup(name string, args ...string) (string, error)
+	Lookup(name LookupName, args ...string) (string, error)
 }
+
+// The quoted name that a template passes to lookup.
+type LookupName string
 
 // The Lookuper of a template that may not call lookup.
 type NoLookups struct{}
 
-func (NoLookups) Lookup(name string, _ ...string) (string, error) {
+func (NoLookups) Lookup(name LookupName, _ ...string) (string, error) {
 	return "", fmt.Errorf("lookup %q cannot be called here", name)
 }
 
@@ -88,11 +91,10 @@ func (t Template) Render(data Values, l Lookuper) (string, error) {
 	return b.String(), err
 }
 
-// A call of lookup in a template: the lookup's name and how many arguments it
-// passes.
+// A call of lookup in a template.
 type LookupCall struct {
-	Name string
-	Args int
+	Name     LookupName
+	ArgCount int
 }
 
 // Returns the template's lookup calls. Errors when a call's first argument is
@@ -154,7 +156,7 @@ func lookupCallOf(cmd *parse.CommandNode, piped bool) (LookupCall, bool, error) 
 	if piped {
 		args++
 	}
-	return LookupCall{name.Text, args}, true, nil
+	return LookupCall{LookupName(name.Text), args}, true, nil
 }
 
 // Yields each command below root, and whether a value is piped into it.

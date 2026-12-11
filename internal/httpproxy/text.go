@@ -2,23 +2,9 @@ package httpproxy
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
-
-// Errors when lookups has no lookup of the call's name, or when the call
-// passes another number of arguments than its params.
-func checkLookupCall(c texttmpl.LookupCall, lookups map[LookupName]lookup) error {
-	l, ok := lookups[LookupName(c.Name)]
-	switch {
-	case !ok:
-		return fmt.Errorf("no lookup %q", c.Name)
-	case c.Args != len(l.Params):
-		return fmt.Errorf("lookup %q takes %d arguments, and gets %d", c.Name, len(l.Params), c.Args)
-	}
-	return nil
-}
 
 // Returns the names that the operation's templates may read: its path's
 // parameters and its shown fields, each empty.

@@ -204,15 +204,14 @@ func (o Operation) shown(body json.RawMessage) approval.ShownFields {
 	return shown
 }
 
-// Errors when a template calls lookup without a quoted name, or as
-// checkLookupCall does.
-func (o Operation) checkLookups(lookups map[LookupName]lookup) error {
+// Errors as texttmpl.Template.LookupCalls and lookupSet.checkCall do.
+func (o Operation) checkLookups(lookups lookupSet) error {
 	var errs []error
 	for _, t := range o.Templates() {
 		calls, err := t.LookupCalls()
 		errs = append(errs, err)
 		for _, c := range calls {
-			errs = append(errs, checkLookupCall(c, lookups))
+			errs = append(errs, lookups.checkCall(c))
 		}
 	}
 	return errors.Join(errs...)

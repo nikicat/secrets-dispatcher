@@ -22,6 +22,24 @@ func changeIndex(changes []Change, op changeOp, targetSubstr string) int {
 	return -1
 }
 
+// A change that a plan must hold, by its op and a part of its target.
+type wantChange struct {
+	op     changeOp
+	target string
+}
+
+// Fails the test unless each of want is in changes, after the one before it.
+func requireInOrder(t *testing.T, changes []Change, want []wantChange) {
+	t.Helper()
+	prev := -1
+	for _, w := range want {
+		i := changeIndex(changes, w.op, w.target)
+		require.GreaterOrEqual(t, i, 0, "missing %s of %s in plan: %v", w.op, w.target, changes)
+		require.Greater(t, i, prev, "%s of %s is out of order in plan: %v", w.op, w.target, changes)
+		prev = i
+	}
+}
+
 // Returns each change as one "op|target|note" row, for comparing in a test.
 func changeRows(changes []Change) []string {
 	rows := make([]string, len(changes))
@@ -34,43 +52,24 @@ func changeRows(changes []Change) []string {
 func TestPlanLocalGnomeKeyringTakeoverOrder(t *testing.T) {
 	tmpDir := tempXDG(t)
 
-	mockLookPath(t, defaultLookPath)
-	mockSession(t, 4242)
-	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+	onGnomeKeyring(t)
 
 	changes, err := Plan(t.Context(), Options{Mode: new(ModeLocal), Start: true})
 	require.NoError(t, err)
 
-	config := changeIndex(changes, changeWrite, "config.yaml")
-	mask := changeIndex(changes, changeWrite, dbusServiceFile)
-	serviceMask := changeIndex(changes, changeWrite, string(gkServiceUnit))
-	socketMask := changeIndex(changes, changeWrite, string(gkSocketUnit))
-	shadow := changeIndex(changes, changeWrite, gkAutostartName)
-	stopSocket := changeIndex(changes, changeRun, opStop.commandFor(gkSocketUnit))
-	sigterm := changeIndex(changes, changeSignal, "pid 4242")
-	relayUnit := changeIndex(changes, changeWrite, string(keyringControlSocketUnit))
-	proxyUnit := changeIndex(changes, changeWrite, string(proxyServiceUnit))
-	startRelay := changeIndex(changes, changeRun, opStart.commandFor(keyringControlSocketUnit))
-	start := changeIndex(changes, changeRun, opRestart.commandFor(proxyServiceUnit))
-
-	for name, idx := range map[string]int{
-		"config": config, "mask": mask, "service mask": serviceMask, "socket mask": socketMask,
-		"shadow": shadow, "stop socket": stopSocket, "sigterm": sigterm, "relay unit": relayUnit,
-		"proxy unit": proxyUnit, "start relay": startRelay, "start": start,
-	} {
-		require.GreaterOrEqual(t, idx, 0, "missing %s change in plan: %v", name, changes)
-	}
-
-	assert.Less(t, config, mask)
-	assert.Less(t, mask, serviceMask)
-	assert.Less(t, serviceMask, socketMask)
-	assert.Less(t, socketMask, shadow)
-	assert.Less(t, shadow, stopSocket)
-	assert.Less(t, stopSocket, sigterm)
-	assert.Less(t, sigterm, relayUnit)
-	assert.Less(t, relayUnit, proxyUnit)
-	assert.Less(t, proxyUnit, startRelay)
-	assert.Less(t, startRelay, start)
+	requireInOrder(t, changes, []wantChange{
+		{changeWrite, "config.yaml"},
+		{changeWrite, dbusServiceFile},
+		{changeWrite, string(gkServiceUnit)},
+		{changeWrite, string(gkSocketUnit)},
+		{changeWrite, gkAutostartName},
+		{changeRun, opStop.commandFor(gkSocketUnit)},
+		{changeSignal, "pid 4242"},
+		{changeWrite, string(keyringControlSocketUnit)},
+		{changeWrite, string(proxyServiceUnit)},
+		{changeRun, opStart.commandFor(keyringControlSocketUnit)},
+		{changeRun, opRestart.commandFor(proxyServiceUnit)},
+	})
 	assert.Equal(t, -1, changeIndex(changes, changeWrite, gkDropInName), "no demotion")
 
 	// A plan must not touch the filesystem.
@@ -82,9 +81,7 @@ func TestPlanLocalGnomeKeyringTakeoverOrder(t *testing.T) {
 func TestPlanSurfacesResolvedBackend(t *testing.T) {
 	tempXDG(t)
 
-	mockLookPath(t, defaultLookPath)
-	mockSession(t, 4242)
-	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+	onGnomeKeyring(t)
 
 	changes, err := Plan(t.Context(), Options{Mode: new(ModeLocal)})
 	require.NoError(t, err)
@@ -116,7 +113,7 @@ func TestPlanRemoteReversesTakeoverState(t *testing.T) {
 	mockSession(t, 0)
 
 	// Simulate a previous takeover: our mask, drop-in, and autostart shadow.
-	files.place(t)
+	files.placeDemoted(t)
 
 	changes, err := Plan(t.Context(), Options{Mode: new(ModeRemote)})
 	require.NoError(t, err)
@@ -133,9 +130,7 @@ func TestPlanRemoteReversesTakeoverState(t *testing.T) {
 func TestPlannedWritesLandOnDisk(t *testing.T) {
 	tempXDG(t)
 
-	mockLookPath(t, defaultLookPath)
-	mockSession(t, 4242)
-	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+	onGnomeKeyring(t)
 	mockUnits(t)
 	shortOwnerWait(t)
 
@@ -155,9 +150,7 @@ func TestPlannedWritesLandOnDisk(t *testing.T) {
 // The dry run lists the demotion's changes, in Install's order (ADR 0009).
 func TestPlanTakeoverFileChanges(t *testing.T) {
 	files := tempTakeoverFiles(t)
-	mockLookPath(t, defaultLookPath)
-	mockSession(t, 4242)
-	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+	onGnomeKeyring(t)
 
 	mask, dropIn, shadow := files.mask.file.String(), files.dropIn.file.String(), files.shadow.file.String()
 	maskBackup, shadowBackup := files.mask.backup().String(), files.shadow.backup().String()
@@ -182,7 +175,7 @@ func TestPlanTakeoverFileChanges(t *testing.T) {
 	// Plan remote after a takeover. The foreign mask from above is backed up
 	// when place writes ours. The shadow is removed first, so it has no backup.
 	require.NoError(t, files.shadow.file.Remove())
-	files.place(t)
+	files.placeDemoted(t)
 	changes, err = Plan(t.Context(), Options{Mode: new(ModeRemote)})
 	require.NoError(t, err)
 	restart := changeIndex(changes, changeRun, opTryRestart.commandFor(gkServiceUnit))
@@ -198,12 +191,11 @@ func TestPlanTakeoverFileChanges(t *testing.T) {
 }
 
 // The dry run lists the masks' changes, in Install's order (ADR 0027). An
-// older takeover's drop-in goes, and uninstall brings the stock units back.
+// older takeover's drop-in goes, and leaving the takeover (a remote install
+// here) brings the stock units back.
 func TestPlanRelayedTakeoverFileChanges(t *testing.T) {
 	files := tempTakeoverFiles(t)
-	mockLookPath(t, defaultLookPath)
-	mockSession(t, 4242)
-	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+	onGnomeKeyring(t)
 
 	mask, dropIn, shadow := files.mask.file.String(), files.dropIn.file.String(), files.shadow.file.String()
 	serviceMask, socketMask := files.serviceMask.file.String(), files.socketMask.file.String()

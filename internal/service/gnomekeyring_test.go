@@ -116,10 +116,10 @@ func TestRestoreGnomeKeyringLeavesForeignShadowAlone(t *testing.T) {
 	assert.Empty(t, f.units.calls)
 }
 
-// Makes the masking's changes (ADR 0027), and fails the test when one fails.
-func (f gkFixture) relay(t *testing.T) {
+// Makes the changes that put k in place, and fails the test when one fails.
+func (f gkFixture) enter(t *testing.T, k sessionKeyring) {
 	t.Helper()
-	steps, err := keyringRelayed{}.enterSteps(f.files)
+	steps, err := k.enterSteps(f.files)
 	require.NoError(t, err)
 	require.NoError(t, f.host.run(t.Context(), steps))
 }
@@ -127,7 +127,7 @@ func (f gkFixture) relay(t *testing.T) {
 func TestRelayedKeyringMasksAndStopsStockUnits(t *testing.T) {
 	f := newGKFixture(t)
 
-	f.relay(t)
+	f.enter(t, keyringRelayed{})
 
 	assert.Empty(t, readFile(t, f.files.serviceMask.file))
 	assert.Empty(t, readFile(t, f.files.socketMask.file))
@@ -140,7 +140,7 @@ func TestRelayedKeyringReplacesDemotion(t *testing.T) {
 	mockLookPath(t, defaultLookPath)
 	f.demote(t)
 
-	f.relay(t)
+	f.enter(t, keyringRelayed{})
 
 	assert.False(t, f.files.dropIn.present())
 	assert.True(t, f.files.serviceMask.present())
@@ -148,7 +148,7 @@ func TestRelayedKeyringReplacesDemotion(t *testing.T) {
 
 func TestRestoreRelayedKeyringStartsStockUnits(t *testing.T) {
 	f := newGKFixture(t)
-	f.relay(t)
+	f.enter(t, keyringRelayed{})
 	f.units.calls = nil
 
 	f.restore(t)
@@ -157,13 +157,13 @@ func TestRestoreRelayedKeyringStartsStockUnits(t *testing.T) {
 	assert.Equal(t, []unitCall{{opReload, ""}, {opStart, gkSocketUnit}, {opStart, gkServiceUnit}}, f.units.calls)
 }
 
-// A user's own masks of gnome-keyring are theirs: the round trip keeps them.
+// A user's own unit file for gnome-keyring survives the relay and its restore.
 func TestRelayedKeyringKeepsUserUnitOverride(t *testing.T) {
 	f := newGKFixture(t)
 	userUnit := "[Service]\nExecStart=/opt/my-keyring\n"
 	require.NoError(t, f.files.serviceMask.file.Write(userUnit))
 
-	f.relay(t)
+	f.enter(t, keyringRelayed{})
 	assert.Empty(t, readFile(t, f.files.serviceMask.file))
 	f.restore(t)
 
@@ -175,11 +175,9 @@ func TestRelayedKeyringKeepsUserUnitOverride(t *testing.T) {
 func TestDemotedKeyringUnmasks(t *testing.T) {
 	f := newGKFixture(t)
 	mockLookPath(t, defaultLookPath)
-	f.relay(t)
+	f.enter(t, keyringRelayed{})
 
-	steps, err := keyringDemoted{}.enterSteps(f.files)
-	require.NoError(t, err)
-	require.NoError(t, f.host.run(t.Context(), steps))
+	f.enter(t, keyringDemoted{})
 
 	assert.False(t, f.files.serviceMask.file.Exists())
 	assert.False(t, f.files.socketMask.file.Exists())

@@ -22,8 +22,8 @@ type unitCall struct {
 	unit systemd.Unit
 }
 
-// Records every call and succeeds while ctx lives, reporting states (default
-// active).
+// Records every call. Each call succeeds while ctx lives, except a Start of a
+// unit in failStart. ActiveStates reports states, active by default.
 type fakeUnits struct {
 	calls  []unitCall
 	states map[systemd.Unit]unitState

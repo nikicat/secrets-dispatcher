@@ -18,9 +18,6 @@ var privateBackendUnits = []systemd.Unit{busSocketUnit, busServiceUnit, backendS
 // The units of a takeover with the gopass backend.
 var gopassTakeoverUnits = append(privateBackendUnits, proxyServiceUnit)
 
-// The units that only a gnome-keyring backend adds (ADR 0027).
-var gnomeKeyringUnits = []systemd.Unit{keyringControlSocketUnit, keyringPkcs11SocketUnit, backendSocketUnit}
-
 // Points the XDG config and data homes at a new temp dir, and XDG_RUNTIME_DIR
 // at fakeRuntimeDir. Returns the temp dir.
 func tempXDG(t *testing.T) string {

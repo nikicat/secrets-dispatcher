@@ -53,9 +53,7 @@ func TestTryMissingRuntimeDir(t *testing.T) {
 func TestTryDryRunWritesNothing(t *testing.T) {
 	tmpDir := tempXDGWithRuntime(t)
 
-	mockLookPath(t, defaultLookPath)
-	mockSession(t, 4242)
-	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+	onGnomeKeyring(t)
 
 	require.NoError(t, Try(t.Context(), TryOptions{DryRun: true}))
 
@@ -98,15 +96,14 @@ func TestTryInstallsThenRestoresEverything(t *testing.T) {
 	assert.Contains(t, string(trialData), "127.0.0.1:9999")
 	testutil.AssertPerm(t, trialConfig, 0600)
 	// gnome-keyring is the backend, so the session's is masked (ADR 0027).
-	assert.True(t, l.files.serviceMask.present())
-	assert.True(t, l.files.socketMask.present())
+	l.files.assertRelayed(t)
 
 	// Ctrl-C.
 	cancel()
 	require.NoError(t, <-done)
 	assert.Contains(t, units.calls, unitCall{opStart, gkSocketUnit}, "the stock socket listens again")
 
-	// Everything reverted: units, mask, demotion, trial config.
+	// Everything is reverted.
 	assert.Empty(t, l.installed())
 	l.files.assertAbsent(t)
 	assert.NoFileExists(t, trialConfig)
@@ -119,10 +116,8 @@ func TestTryInstallsThenRestoresEverything(t *testing.T) {
 func TestTryRestoresAfterFailedInstall(t *testing.T) {
 	tmpDir := tempXDGWithRuntime(t)
 
-	mockLookPath(t, defaultLookPath)
 	mockUnits(t)
-	mockSession(t, 4242)
-	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+	onGnomeKeyring(t)
 	// Install fails after masking D-Bus activation, at the first write into the
 	// unit directory: a plain file stands where that directory goes.
 	unitsDir := filepath.Join(tmpDir, "systemd", "user")

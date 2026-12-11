@@ -45,10 +45,18 @@ func (f *statusFixture) problems(t *testing.T) []string {
 	return f.layout.readStatus(t.Context()).installation().problems()
 }
 
+// Runs Status, and returns what it printed and its error.
+func (f *statusFixture) status(t *testing.T) (string, error) {
+	t.Helper()
+	var err error
+	out := captureStdout(t, func() { err = Status(t.Context()) })
+	return out, err
+}
+
 func TestStatusHealthyTakeover(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 
 	assert.NoError(t, Status(t.Context()))
 }
@@ -56,7 +64,7 @@ func TestStatusHealthyTakeover(t *testing.T) {
 func TestStatusWarnsOnRegrab(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/gnome-keyring-daemon")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 
 	assert.Equal(t, []string{"installed for takeover but NOT in front — the owner is gnome-keyring (pid 4242) (re-grab? try `systemctl --user restart secrets-dispatcher.service`)"}, f.problems(t))
 }
@@ -84,8 +92,7 @@ func TestStatusHealthyRelayedTakeover(t *testing.T) {
 	f.writeUnits(t, allUnitNames...)
 	f.layout.files.placeRelayed(t)
 
-	var err error
-	out := captureStdout(t, func() { err = Status(t.Context()) })
+	out, err := f.status(t)
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "D-Bus activation masked: true, gnome-keyring demoted: false, gnome-keyring masked: true\n")
@@ -125,7 +132,7 @@ func TestStatusWarnsOnLeftoverKeyringMasks(t *testing.T) {
 func TestStatusWarnsOnDeadBackend(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 	f.units.states[backendServiceUnit] = "failed"
 
 	assert.Equal(t, []string{"secrets-dispatcher-backend.service is failed"}, f.problems(t))
@@ -134,12 +141,11 @@ func TestStatusWarnsOnDeadBackend(t *testing.T) {
 func TestStatusNamesEachInactiveTakeoverUnit(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 	f.units.states[proxyServiceUnit] = "inactive"
 	f.units.states[busSocketUnit] = "failed"
 
-	var err error
-	out := captureStdout(t, func() { err = Status(t.Context()) })
+	out, err := f.status(t)
 
 	assert.EqualError(t, err, "2 problem(s) found")
 	assert.Contains(t, out, "⚠ secrets-dispatcher-bus.socket is failed\n⚠ secrets-dispatcher.service is inactive\n")
@@ -187,11 +193,10 @@ func TestStatusRemoteModeNamesInactiveProxy(t *testing.T) {
 func TestStatusReportsUnreachableUserManagerOnce(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 	mockUnitsUnreachable(t)
 
-	var err error
-	out := captureStdout(t, func() { err = Status(t.Context()) })
+	out, err := f.status(t)
 
 	assert.EqualError(t, err, "1 problem(s) found")
 	assert.Contains(t, out, "  secrets-dispatcher.service             unknown\n")

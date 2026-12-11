@@ -31,22 +31,35 @@ func applySteps(t *testing.T, steps []step) {
 	require.NoError(t, host{}.run(t.Context(), steps))
 }
 
-// Places the three takeover files as the dispatcher's own.
-func (f takeoverFiles) place(t *testing.T) {
+// Places the takeover files of a demotion as the dispatcher's own (ADR 0009).
+func (f takeoverFiles) placeDemoted(t *testing.T) {
 	t.Helper()
 	applySteps(t, f.mask.writeSteps())
 	applySteps(t, []step{f.dropIn.writeStep("x")})
 	applySteps(t, f.shadow.writeSteps())
 }
 
-// Places the takeover files of a gnome-keyring backend as the dispatcher's own
-// (ADR 0027).
+// The takeover files of a gnome-keyring backend (ADR 0027).
+func (f takeoverFiles) relayed() []managedFile {
+	return []managedFile{f.mask, f.serviceMask, f.socketMask, f.shadow}
+}
+
+// Places the takeover files of a gnome-keyring backend as the dispatcher's own.
 func (f takeoverFiles) placeRelayed(t *testing.T) {
 	t.Helper()
-	applySteps(t, f.mask.writeSteps())
-	applySteps(t, f.serviceMask.writeSteps())
-	applySteps(t, f.socketMask.writeSteps())
-	applySteps(t, f.shadow.writeSteps())
+	for _, file := range f.relayed() {
+		applySteps(t, file.writeSteps())
+	}
+}
+
+// Asserts that the takeover files of a gnome-keyring backend are in place, and
+// the demotion's drop-in is not.
+func (f takeoverFiles) assertRelayed(t *testing.T) {
+	t.Helper()
+	for _, file := range f.relayed() {
+		assert.True(t, file.present(), file.label())
+	}
+	assert.False(t, f.dropIn.present(), f.dropIn.label())
 }
 
 // Asserts that none of the dispatcher's takeover files is in place.

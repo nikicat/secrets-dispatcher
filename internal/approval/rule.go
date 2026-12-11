@@ -497,19 +497,19 @@ type ruleKeys struct {
 	SearchAttributes map[string]Glob `yaml:"search_attributes,omitempty"`
 }
 
-// Reads an operation of exactly gpg.sign as gpg.sign.*, since gpg.sign split
-// by the kind of object signed (ADR 0024), and warns that the rule is old.
+// Reads an operation of exactly oldGPGSign as oldGPGSign.*, and warns that the
+// rule is old.
 func (c *ConfigRule) splitGPGSign() {
 	for i, g := range c.Operation {
-		if g.String() == oldGPGSign {
-			c.Operation[i] = MustGlob(oldGPGSign + ".*")
+		if g.String() == string(oldGPGSign) {
+			c.Operation[i] = MustGlob(string(oldGPGSign) + ".*")
 			slog.Warn("rule names the operation gpg.sign, which split into gpg.sign.commit, gpg.sign.tag and gpg.sign.push; read as gpg.sign.* (ADR 0024)", "rule", c.Name)
 		}
 	}
 }
 
-// The operation that gpg.sign.commit, gpg.sign.tag and gpg.sign.push replace.
-const oldGPGSign = "gpg.sign"
+// The operation that ADR 0024 split by the kind of object signed.
+const oldGPGSign OperationName = "gpg.sign"
 
 // A ConfigRule without its YAML methods.
 type plainRule ConfigRule
@@ -530,11 +530,9 @@ var legacyOperations = map[RequestType]OperationName{
 	RequestTypeSearch:    OperationSecretSearch,
 }
 
-// Decodes the keys with the caller's decoder, so that it still refuses an
-// unknown key. Reads the keys of the rules before ADR 0020 into the operation
-// and the parameters, and warns that they are old. Errors when such a rule
-// names a request type that has no one operation, or sets operation or params
-// too.
+// Decodes with the caller's decoder, so it still refuses an unknown key. Reads
+// a rule written before ADR 0020 or 0024 as today's, and warns that it is old.
+// Errors when its old keys meet operation or params, or map to no one operation.
 func (c *ConfigRule) UnmarshalYAML(unmarshal func(any) error) error {
 	var k ruleKeys
 	if err := unmarshal(&k); err != nil {

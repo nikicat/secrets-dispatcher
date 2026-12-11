@@ -31,7 +31,8 @@ type plannedUnit struct{ content, note string }
 type unitFiles map[systemd.Unit]plannedUnit
 
 // Every unit file the package may install. An uninstall stops them in this
-// order, so the keyring sockets go first and start nothing again.
+// order. Each socket unit comes before the service it starts, so no connection
+// starts a stopped service again.
 var allUnitNames = []systemd.Unit{
 	keyringControlSocketUnit,
 	keyringPkcs11SocketUnit,

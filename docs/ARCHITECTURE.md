@@ -163,22 +163,19 @@ runs: the backend, with its own control directory,
 ([ADR 0027](adr/0027-the-dispatcher-takes-the-keyring-control-socket.md)).
 
 - The install masks the session's gnome-keyring. Empty unit files mask
-  `gnome-keyring-daemon.service` and `gnome-keyring-daemon.socket`, a shadow
-  hides its autostart entry, and a D-Bus file masks its activation.
+  `gnome-keyring-daemon.service` and `gnome-keyring-daemon.socket`, a hidden
+  copy of its autostart entry overrides the original, and a D-Bus file masks
+  its activation. An install over an older takeover removes the demotion.
 - Two socket units of the dispatcher listen on `$XDG_RUNTIME_DIR/keyring/control`
   and `$XDG_RUNTIME_DIR/keyring/pkcs11`, where `pam_gnome_keyring` and the
-  PKCS#11 module connect. A connection starts the dispatcher, so PAM's
-  connection at login starts it without linger.
+  PKCS#11 module connect. A connection starts the dispatcher.
 - `serve` takes the two sockets from systemd and relays each connection, byte
-  for byte, to the socket of the same name in the backend's directory. So the
-  login password reaches the backend and unlocks its login keyring.
-- A socket unit of the backend holds the backend's control socket, so a relayed
-  connection waits while the backend starts.
+  for byte, to the socket of the same name in the backend's directory.
+- A socket unit of the backend holds the backend's control socket.
 
-With another backend, gnome-keyring is demoted instead
-([ADR 0009](adr/0009-gnome-keyring-secrets-only-demotion.md)). An install over
-an older takeover removes the demotion. `service uninstall` and `try` remove
-the masks and start gnome-keyring's own units again.
+`service uninstall`, and `try` when it exits, remove the masks and start
+gnome-keyring's own units again. With another backend, gnome-keyring is demoted
+instead ([ADR 0009](adr/0009-gnome-keyring-secrets-only-demotion.md)).
 
 ## Terms
 

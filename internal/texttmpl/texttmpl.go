@@ -20,7 +20,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
-// A Go text/template, such as "{{.owner}}/{{.repo}}". Reading a value that the
+// A Go text/template, such as "{{.a}}/{{.b}}". Reading a value that the
 // data lacks is an error, not "<no value>".
 type Template struct {
 	text string
@@ -31,12 +31,12 @@ type Template struct {
 var funcs = template.FuncMap{
 	"cut":       func(n int, s string) string { return strs.Truncate(s, n) },
 	"plural":    plural,
-	OneLineFunc: strs.OneLine,
+	oneLineFunc: strs.OneLine,
 	lookupFunc:  NoLookups{}.Lookup,
 }
 
 const (
-	OneLineFunc = "oneLine"
+	oneLineFunc = "oneLine"
 	lookupFunc  = "lookup"
 )
 
@@ -74,6 +74,34 @@ func Parse(text string) (Template, error) {
 		return Template{}, err
 	}
 	return Template{text, tmpl}, nil
+}
+
+// Returns a template that writes each named value, joined by sep.
+func Joined[N ~string](names []N, sep string) Template {
+	var parts []string
+	for _, n := range names {
+		parts = append(parts, "{{"+Name(n).index()+"}}")
+	}
+	return mustParse(strings.Join(parts, sep))
+}
+
+// Returns a template that writes a "name: value" line for each named value that
+// the data has, with the value on one line.
+func Labelled[N ~string](names []N) Template {
+	var b strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&b, "{{with (%s)}}{{%s}}: {{%s .}}\n{{end}}", Name(n).index(), strconv.Quote(string(n)), oneLineFunc)
+	}
+	return mustParse(b.String())
+}
+
+// Panics when the text, which this package wrote, does not parse.
+func mustParse(text string) Template {
+	t, err := Parse(text)
+	if err != nil {
+		panic(err)
+	}
+	return t
 }
 
 // Returns the text the template makes of data, or "" for the zero template.
@@ -200,14 +228,14 @@ type Name string
 // Returns the names that the name nests in Values.
 func (n Name) parts() []string { return strings.Split(string(n), ".") }
 
-// Returns the name's parts as quoted index keys, such as "input" "body", which
-// read what Values.Set wrote.
-func (n Name) IndexKeys() string {
+// Returns a template expression that reads what Values.Set stored under the
+// name, such as index . "a" "b".
+func (n Name) index() string {
 	keys := n.parts()
 	for i, k := range keys {
 		keys[i] = strconv.Quote(k)
 	}
-	return strings.Join(keys, " ")
+	return "index . " + strings.Join(keys, " ")
 }
 
 // Errors when the template, run with data, would read a name that data does not

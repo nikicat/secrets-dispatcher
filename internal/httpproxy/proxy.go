@@ -134,15 +134,11 @@ type resolvedAPI struct {
 	lookups   lookupSet
 }
 
-// Returns the API resolved. Errors when an operation's default does not parse,
-// or as protocolsOf and resolveLookups do.
+// Returns the API resolved. Errors as protocolsOf and resolveLookups do.
 func (c APIConfig) resolve() (resolvedAPI, error) {
 	ops := make([]servedOperation, len(c.Operations))
 	for i, o := range c.Operations {
-		var err error
-		if ops[i], err = o.withDefaults(c.Name); err != nil {
-			return resolvedAPI{}, fmt.Errorf("%s: %w", o.Name, err)
-		}
+		ops[i] = o.withDefaults(c.Name)
 	}
 	protocols, err := protocolsOf(ops)
 	if err != nil {

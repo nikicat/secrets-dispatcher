@@ -8,7 +8,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -218,34 +217,13 @@ func (o Operation) checkLookups(lookups lookupSet) error {
 }
 
 // Returns the operation as the named API serves it (ADR 0021).
-func (o Operation) withDefaults(api approval.HTTPAPIName) (servedOperation, error) {
-	served := servedOperation{Operation: o, fullName: o.Name.in(api)}
-	target, targetErr := defaultTarget(o.URL.Path.params())
-	description, descriptionErr := defaultDescription(o.Show)
-	served.defaults = approval.TextTemplates{Target: target, Description: description}
-	return served, errors.Join(targetErr, descriptionErr)
-}
-
-// Returns the default target, which joins the parameters by slashes.
-func defaultTarget(params []approval.ParamName) (texttmpl.Template, error) {
-	var target []string
-	for _, p := range params {
-		target = append(target, "{{index . "+texttmpl.Name(p).IndexKeys()+"}}")
+func (o Operation) withDefaults(api approval.HTTPAPIName) servedOperation {
+	return servedOperation{
+		Operation: o,
+		fullName:  o.Name.in(api),
+		defaults: approval.TextTemplates{
+			Target:      texttmpl.Joined(o.URL.Path.params(), "/"),
+			Description: texttmpl.Labelled(o.Show),
+		},
 	}
-	return texttmpl.Parse(strings.Join(target, "/"))
-}
-
-// Returns the default description, which has a line per shown field that the
-// body has.
-func defaultDescription(show []approval.FieldPath) (texttmpl.Template, error) {
-	var b strings.Builder
-	for _, f := range show {
-		fmt.Fprintf(&b, "{{with (index . %s)}}%s: {{%s .}}\n{{end}}", texttmpl.Name(f).IndexKeys(), templateText(string(f)), texttmpl.OneLineFunc)
-	}
-	return texttmpl.Parse(b.String())
-}
-
-// Returns a template that renders s as it is.
-func templateText(s string) string {
-	return "{{" + strconv.Quote(s) + "}}"
 }

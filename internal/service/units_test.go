@@ -165,5 +165,5 @@ func TestStartIfPresentGoesOnWhenStartFails(t *testing.T) {
 	})
 
 	assert.Equal(t, "note: Unit gnome-keyring-daemon.socket not found.\n", out)
-	assert.Equal(t, []unitCall{{opStart, gkSocketUnit}, {opStart, gkServiceUnit}}, units.calls)
+	assert.Equal(t, []unitCall{{opReload, ""}, {opStart, gkSocketUnit}, {opStart, gkServiceUnit}}, units.calls)
 }

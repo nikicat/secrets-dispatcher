@@ -134,7 +134,7 @@ func TestUninstalledProblems(t *testing.T) {
 	assert.Equal(t, []string{
 		"leftover D-Bus activation mask but no units installed — run `secrets-dispatcher service uninstall` to restore",
 		"leftover gnome-keyring autostart shadow but no units installed — run `secrets-dispatcher service uninstall` to restore",
-	}, uninstalled{statusState{mask: placedFile{files.mask, true}, shadow: placedFile{files.shadow, true}}}.problems())
+	}, uninstalled{statusState{placed: []takeoverFile{files.activationMask, files.shadow}}}.problems())
 }
 
 func TestRemoteProblems(t *testing.T) {
@@ -152,7 +152,7 @@ func TestRemoteProblems(t *testing.T) {
 		"org.freedesktop.secrets has no owner — no Secret Service provider is running upstream, so secret lookups will hang",
 	}, remoteInstall{unitsInstalled{statusState{
 		provider:  Provider{},
-		mask:      placedFile{files.mask, true},
+		placed:    []takeoverFile{files.activationMask},
 		installed: []systemd.Unit{backendServiceUnit},
 		states:    reportedStates{backendServiceUnit: "active"},
 	}}}.problems())
@@ -168,13 +168,13 @@ func TestRemoteProblems(t *testing.T) {
 }
 
 func TestTakeoverProblems(t *testing.T) {
-	files := tempTakeoverFiles(t)
 	takeoverUnits := []systemd.Unit{busSocketUnit, backendServiceUnit, proxyServiceUnit}
 	healthy := statusState{
-		provider:  ownedBy("/usr/bin/secrets-dispatcher"),
-		mask:      placedFile{files.mask, true},
-		installed: takeoverUnits,
-		states:    reportedStates{busSocketUnit: "active", backendServiceUnit: "active", proxyServiceUnit: "active"},
+		provider:         ownedBy("/usr/bin/secrets-dispatcher"),
+		activationMasked: true,
+		keyring:          noKeyringTakeover{},
+		installed:        takeoverUnits,
+		states:           reportedStates{busSocketUnit: "active", backendServiceUnit: "active", proxyServiceUnit: "active"},
 	}
 	assert.Empty(t, takeoverInstall{unitsInstalled{healthy}}.problems())
 
@@ -187,7 +187,7 @@ func TestTakeoverProblems(t *testing.T) {
 		string(proxyServiceUnit) + " is inactive",
 	}, takeoverInstall{unitsInstalled{statusState{
 		provider:  owner,
-		dropIn:    placedFile{files.dropIn, true},
+		keyring:   mixedKeyringTakeover{keyringPlacement{dropIn: true}},
 		installed: takeoverUnits,
 		states:    reportedStates{busSocketUnit: "failed", backendServiceUnit: "active", proxyServiceUnit: "inactive"},
 	}}}.problems())

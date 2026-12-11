@@ -288,7 +288,7 @@ ExecStart=/usr/bin/gnome-keyring-daemon --foreground --components=secrets,pkcs11
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/secrets-dispatcher/backend-bus.sock
 `, readFile(t, l.unitDir.UnitFile(backendServiceUnit).File))
 
-	for _, mask := range []managedFile{l.files.serviceMask, l.files.socketMask} {
+	for _, mask := range []managedFile{l.files.masks.service, l.files.masks.socket} {
 		assert.Empty(t, readFile(t, mask.file), "an empty unit file masks %s", mask.file)
 	}
 	l.files.assertRelayed(t)
@@ -343,8 +343,8 @@ func TestInstallGopassOverGnomeKeyringDemotes(t *testing.T) {
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal), Backend: new(BackendGopass)}))
 
 	assert.True(t, l.files.dropIn.present())
-	assert.False(t, l.files.serviceMask.file.Exists())
-	assert.False(t, l.files.socketMask.file.Exists())
+	assert.False(t, l.files.masks.service.file.Exists())
+	assert.False(t, l.files.masks.socket.file.Exists())
 	assert.ElementsMatch(t, gopassTakeoverUnits, l.installed())
 }
 
@@ -361,8 +361,8 @@ func TestUninstallGnomeKeyringRestoresStockUnits(t *testing.T) {
 
 	assert.Empty(t, l.installed())
 	l.files.assertAbsent(t)
-	assert.NoFileExists(t, l.files.serviceMask.file.String())
-	assert.NoFileExists(t, l.files.socketMask.file.String())
+	assert.NoFileExists(t, l.files.masks.service.file.String())
+	assert.NoFileExists(t, l.files.masks.socket.file.String())
 	n := len(units.calls)
 	require.GreaterOrEqual(t, n, 4)
 	assert.Equal(t, []unitCall{{opReload, ""}, {opStart, gkSocketUnit}, {opStart, gkServiceUnit}}, units.calls[n-4:n-1],
@@ -582,7 +582,7 @@ func TestUninstallAllUnits(t *testing.T) {
 // --- D-Bus activation masking ---
 
 func TestInstallLocalMasksDBusActivation(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockLookPath(t, defaultLookPath)
@@ -599,7 +599,7 @@ func TestInstallLocalMasksDBusActivation(t *testing.T) {
 }
 
 func TestInstallLocalMaskIdempotent(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockLookPath(t, defaultLookPath)
@@ -617,7 +617,7 @@ func TestInstallLocalMaskIdempotent(t *testing.T) {
 }
 
 func TestInstallLocalReplacesFormerMask(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockLookPath(t, defaultLookPath)
@@ -632,7 +632,7 @@ func TestInstallLocalReplacesFormerMask(t *testing.T) {
 }
 
 func TestInstallRemoteUnmasks(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 
@@ -651,7 +651,7 @@ func TestInstallRemoteUnmasks(t *testing.T) {
 }
 
 func TestUninstallUnmasks(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockSession(t, 0)
@@ -668,7 +668,7 @@ func TestUninstallUnmasks(t *testing.T) {
 }
 
 func TestUninstallUnmasksBeforeStopping(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	units := mockUnits(t)
 	mockSession(t, 0)
@@ -687,7 +687,7 @@ func TestUninstallUnmasksBeforeStopping(t *testing.T) {
 }
 
 func TestUninstallRemovesFormerMask(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockSession(t, 0)
@@ -699,7 +699,7 @@ func TestUninstallRemovesFormerMask(t *testing.T) {
 }
 
 func TestUnmaskNoBackupRemovesMask(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockSession(t, 0)

@@ -124,7 +124,7 @@ func TestPlanRemoteReversesTakeoverState(t *testing.T) {
 	assert.GreaterOrEqual(t, changeIndex(changes, changeRun, opTryRestart.commandFor(gkServiceUnit)), 0)
 
 	// Reading state must not modify it.
-	assert.True(t, files.mask.file.Exists())
+	assert.True(t, files.activationMask.file.Exists())
 }
 
 func TestPlannedWritesLandOnDisk(t *testing.T) {
@@ -152,9 +152,9 @@ func TestPlanTakeoverFileChanges(t *testing.T) {
 	files := tempTakeoverFiles(t)
 	onGnomeKeyring(t)
 
-	mask, dropIn, shadow := files.mask.file.String(), files.dropIn.file.String(), files.shadow.file.String()
-	maskBackup, shadowBackup := files.mask.backup().String(), files.shadow.backup().String()
-	require.NoError(t, files.mask.file.Write("foreign"))
+	mask, dropIn, shadow := files.activationMask.file.String(), files.dropIn.file.String(), files.shadow.file.String()
+	maskBackup, shadowBackup := files.activationMask.backup().String(), files.shadow.backup().String()
+	require.NoError(t, files.activationMask.file.Write("foreign"))
 	require.NoError(t, files.shadow.file.Write("foreign"))
 	changes, err := Plan(t.Context(), Options{Mode: new(ModeLocal), Backend: new(BackendGopass)})
 	require.NoError(t, err)
@@ -197,8 +197,8 @@ func TestPlanRelayedTakeoverFileChanges(t *testing.T) {
 	files := tempTakeoverFiles(t)
 	onGnomeKeyring(t)
 
-	mask, dropIn, shadow := files.mask.file.String(), files.dropIn.file.String(), files.shadow.file.String()
-	serviceMask, socketMask := files.serviceMask.file.String(), files.socketMask.file.String()
+	mask, dropIn, shadow := files.activationMask.file.String(), files.dropIn.file.String(), files.shadow.file.String()
+	serviceMask, socketMask := files.masks.service.file.String(), files.masks.socket.file.String()
 	applySteps(t, []step{files.dropIn.writeStep("x")})
 	changes, err := Plan(t.Context(), Options{Mode: new(ModeLocal)})
 	require.NoError(t, err)
@@ -229,9 +229,9 @@ func TestPlanRelayedTakeoverFileChanges(t *testing.T) {
 	assert.Equal(t, []string{
 		"remove|" + mask + "|D-Bus activation mask",
 		"run|" + reloadConfigCommand + "|reread the D-Bus activation files",
+		"remove|" + shadow + "|gnome-keyring autostart shadow",
 		"remove|" + serviceMask + "|mask of gnome-keyring-daemon.service",
 		"remove|" + socketMask + "|mask of gnome-keyring-daemon.socket",
-		"remove|" + shadow + "|gnome-keyring autostart shadow",
 		"run|systemctl --user daemon-reload|",
 		"run|systemctl --user start gnome-keyring-daemon.socket|the session gnome-keyring is back",
 		"run|systemctl --user start gnome-keyring-daemon.service|",

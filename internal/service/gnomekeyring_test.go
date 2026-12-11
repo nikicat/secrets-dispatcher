@@ -132,8 +132,8 @@ func TestRelayedKeyringMasksAndStopsStockUnits(t *testing.T) {
 
 	f.enter(t, keyringRelayed{})
 
-	assert.Empty(t, readFile(t, f.files.serviceMask.file))
-	assert.Empty(t, readFile(t, f.files.socketMask.file))
+	assert.Empty(t, readFile(t, f.files.masks.service.file))
+	assert.Empty(t, readFile(t, f.files.masks.socket.file))
 	assert.True(t, f.files.shadow.present())
 	assert.Equal(t, []unitCall{{opReload, ""}, {opStop, gkSocketUnit}, {opStop, gkServiceUnit}}, f.units.calls)
 }
@@ -146,7 +146,7 @@ func TestRelayedKeyringReplacesDemotion(t *testing.T) {
 	f.enter(t, keyringRelayed{})
 
 	assert.False(t, f.files.dropIn.present())
-	assert.True(t, f.files.serviceMask.present())
+	assert.True(t, f.files.masks.service.present())
 }
 
 func TestRestoreRelayedKeyringStartsStockUnits(t *testing.T) {
@@ -164,13 +164,13 @@ func TestRestoreRelayedKeyringStartsStockUnits(t *testing.T) {
 func TestRelayedKeyringKeepsUserUnitOverride(t *testing.T) {
 	f := newGKFixture(t)
 	userUnit := "[Service]\nExecStart=/opt/my-keyring\n"
-	require.NoError(t, f.files.serviceMask.file.Write(userUnit))
+	require.NoError(t, f.files.masks.service.file.Write(userUnit))
 
 	f.enter(t, keyringRelayed{})
-	assert.Empty(t, readFile(t, f.files.serviceMask.file))
+	assert.Empty(t, readFile(t, f.files.masks.service.file))
 	f.restore(t)
 
-	assert.Equal(t, userUnit, readFile(t, f.files.serviceMask.file))
+	assert.Equal(t, userUnit, readFile(t, f.files.masks.service.file))
 }
 
 // Another backend over gnome-keyring takes the masks of a gnome-keyring backend
@@ -182,8 +182,8 @@ func TestDemotedKeyringUnmasks(t *testing.T) {
 
 	f.enter(t, keyringDemoted{})
 
-	assert.False(t, f.files.serviceMask.file.Exists())
-	assert.False(t, f.files.socketMask.file.Exists())
+	assert.False(t, f.files.masks.service.file.Exists())
+	assert.False(t, f.files.masks.socket.file.Exists())
 	assert.True(t, f.files.dropIn.present())
 }
 

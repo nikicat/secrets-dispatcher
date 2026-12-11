@@ -34,14 +34,14 @@ func applySteps(t *testing.T, steps []step) {
 // Places the takeover files of a demotion as the dispatcher's own (ADR 0009).
 func (f takeoverFiles) placeDemoted(t *testing.T) {
 	t.Helper()
-	applySteps(t, f.mask.writeSteps())
+	applySteps(t, f.activationMask.writeSteps())
 	applySteps(t, []step{f.dropIn.writeStep("x")})
 	applySteps(t, f.shadow.writeSteps())
 }
 
 // The takeover files of a gnome-keyring backend (ADR 0027).
 func (f takeoverFiles) relayed() []managedFile {
-	return []managedFile{f.mask, f.serviceMask, f.socketMask, f.shadow}
+	return []managedFile{f.activationMask, f.masks.service, f.masks.socket, f.shadow}
 }
 
 // Places the takeover files of a gnome-keyring backend as the dispatcher's own.
@@ -65,7 +65,7 @@ func (f takeoverFiles) assertRelayed(t *testing.T) {
 // Asserts that none of the dispatcher's takeover files is in place.
 func (f takeoverFiles) assertAbsent(t *testing.T) {
 	t.Helper()
-	for _, file := range []takeoverFile{f.mask, f.dropIn, f.serviceMask, f.socketMask, f.shadow} {
+	for _, file := range f.all() {
 		assert.False(t, file.present(), file.label())
 	}
 }
@@ -143,10 +143,9 @@ func TestManagedDropInRoundTrip(t *testing.T) {
 	assert.False(t, f.present())
 }
 
-// A user's own `systemctl mask` is a symlink to /dev/null. It reads as empty,
-// like our mask, but it is theirs: it is backed up and comes back (ADR 0009).
+// A user's `systemctl mask` symlink is backed up and comes back (ADR 0009).
 func TestUnitMaskKeepsUsersSystemctlMask(t *testing.T) {
-	f := tempTakeoverFiles(t).socketMask
+	f := tempTakeoverFiles(t).masks.socket
 	require.NoError(t, f.file.Dir().Create(0o755))
 	require.NoError(t, os.Symlink("/dev/null", f.file.String()))
 

@@ -45,10 +45,6 @@ Name=Secret Storage Service
 Hidden=true
 `
 
-// systemd treats an empty unit file as a mask, and unlike a /dev/null
-// symlink it is not what `systemctl mask` leaves, so it is ours (ADR 0027).
-const gkUnitMask = ""
-
 // Returns the drop-in that demotes gnome-keyring, in dir.
 func gkDropIn(dir systemd.UnitDir) managedDropIn {
 	return managedDropIn{narratedFile[systemd.DropIn]{
@@ -69,14 +65,30 @@ func gkAutostart(dir textfile.Dir) managedFile {
 	}
 }
 
-// Returns the mask in dir of gnome-keyring's unit u (ADR 0027).
-func gkMask(dir systemd.UnitDir, u systemd.Unit) managedFile {
-	return managedFile{
-		file:    dir.UnitFile(u).File,
-		name:    "mask of " + string(u),
-		purpose: "mask the session gnome-keyring (the backend takes its place)",
-		content: gkUnitMask,
+// The masks of the session gnome-keyring's service and socket units. Each is an
+// empty unit file, not a /dev/null symlink, so a user's own `systemctl mask`
+// stays recognisably theirs (ADR 0027).
+type keyringMasks struct{ service, socket managedFile }
+
+// Returns the masks in dir of gnome-keyring's stock units.
+func gkMasks(dir systemd.UnitDir) keyringMasks {
+	mask := func(u systemd.Unit) managedFile {
+		return managedFile{
+			file:    dir.UnitFile(u).File,
+			name:    "mask of " + string(u),
+			purpose: "mask the session gnome-keyring (the backend takes its place)",
+			content: "",
+		}
 	}
+	return keyringMasks{service: mask(gkServiceUnit), socket: mask(gkSocketUnit)}
+}
+
+func (m keyringMasks) writeSteps() []step {
+	return append(m.service.writeSteps(), m.socket.writeSteps()...)
+}
+
+func (m keyringMasks) restoreSteps() []step {
+	return append(m.service.restoreSteps(), m.socket.restoreSteps()...)
 }
 
 // What a takeover does to the session's own gnome-keyring.
@@ -129,7 +141,7 @@ type keyringRelayed struct{}
 
 // The old demotion's drop-in goes, so an install upgrades an older takeover.
 func (keyringRelayed) enterSteps(f takeoverFiles) ([]step, error) {
-	steps := slices.Concat(f.dropIn.restoreSteps(), f.serviceMask.writeSteps(), f.socketMask.writeSteps(), f.shadow.writeSteps())
+	steps := slices.Concat(f.dropIn.restoreSteps(), f.masks.writeSteps(), f.shadow.writeSteps())
 	return append(steps, reloadStep(),
 		unitStep(opStop, gkSocketUnit, "the dispatcher takes its control socket"),
 		unitStep(opStop, gkServiceUnit, "the backend takes its place"),
@@ -223,33 +235,105 @@ func gkDaemonCommand(components string, dir unixsock.Dir) (systemd.Command, erro
 // Returns the steps that take the masks of gnome-keyring's units away, and
 // start it again. Returns none when no mask is ours.
 func (f takeoverFiles) unmaskKeyringSteps() []step {
-	steps := append(f.serviceMask.restoreSteps(), f.socketMask.restoreSteps()...)
+	steps := f.masks.restoreSteps()
 	if len(steps) == 0 {
 		return nil
 	}
-	return append(append(steps, reloadStep()), startKeyringSteps()...)
+	return append(steps, startKeyringSteps()...)
 }
 
-func (f takeoverFiles) keyringMasked() bool { return f.serviceMask.present() || f.socketMask.present() }
+// Returns the steps that undo the takeover of gnome-keyring that f holds, and
+// start gnome-keyring with all its components. Returns none when f holds none.
+func (f takeoverFiles) restoreKeyringSteps() []step { return f.keyringTakeover().restoreSteps(f) }
 
-// Returns the steps that undo demoteSteps or the masks, and start
-// gnome-keyring with all its components (ADR 0009, ADR 0027). Returns none
-// when no file of a takeover of gnome-keyring is ours.
-func (f takeoverFiles) restoreKeyringSteps() []step {
-	steps := slices.Concat(f.dropIn.restoreSteps(), f.serviceMask.restoreSteps(), f.socketMask.restoreSteps(), f.shadow.restoreSteps())
-	switch {
-	case len(steps) == 0:
-		return nil
-	case f.keyringMasked():
-		return append(append(steps, reloadStep()), startKeyringSteps()...)
+// Returns the takeover of gnome-keyring that the files in place make.
+func (f takeoverFiles) keyringTakeover() keyringTakeover {
+	switch placed := (keyringPlacement{
+		dropIn:      f.dropIn.present(),
+		serviceMask: f.masks.service.present(),
+		socketMask:  f.masks.socket.present(),
+		shadow:      f.shadow.present(),
+	}); placed {
+	case keyringPlacement{}:
+		return noKeyringTakeover{}
+	case keyringPlacement{dropIn: true, shadow: true}:
+		return keyringDemotion{}
+	case keyringPlacement{serviceMask: true, socketMask: true, shadow: true}:
+		return keyringMasking{}
+	default:
+		return mixedKeyringTakeover{placed}
 	}
-	return append(steps, restartKeyringSteps("restart with all components")...)
 }
 
-// Returns the steps that start the session's gnome-keyring as it starts at
-// login.
+// Which files of a takeover of gnome-keyring are in place.
+type keyringPlacement struct{ dropIn, serviceMask, socketMask, shadow bool }
+
+// What a takeover did to the session's gnome-keyring, as the files in place show.
+type keyringTakeover interface {
+	// Returns the state that status reports, in a word.
+	state() string
+	// Returns the problems that status reports.
+	problems() []string
+	// Returns the steps that undo the takeover and start gnome-keyring with all
+	// its components.
+	restoreSteps(f takeoverFiles) []step
+}
+
+// No takeover changed gnome-keyring.
+type noKeyringTakeover struct{}
+
+func (noKeyringTakeover) state() string                     { return "untouched" }
+func (noKeyringTakeover) problems() []string                { return nil }
+func (noKeyringTakeover) restoreSteps(takeoverFiles) []step { return nil }
+
+var _ keyringTakeover = noKeyringTakeover{}
+
+// gnome-keyring runs without its secrets component (ADR 0009).
+type keyringDemotion struct{}
+
+func (keyringDemotion) state() string      { return "demoted" }
+func (keyringDemotion) problems() []string { return nil }
+func (keyringDemotion) restoreSteps(f takeoverFiles) []step {
+	return slices.Concat(f.dropIn.restoreSteps(), f.shadow.restoreSteps(), restartKeyringSteps("restart with all components"))
+}
+
+var _ keyringTakeover = keyringDemotion{}
+
+// gnome-keyring's units are masked (ADR 0027).
+type keyringMasking struct{}
+
+func (keyringMasking) state() string      { return "masked" }
+func (keyringMasking) problems() []string { return nil }
+func (keyringMasking) restoreSteps(f takeoverFiles) []step {
+	return append(f.shadow.restoreSteps(), f.unmaskKeyringSteps()...)
+}
+
+var _ keyringTakeover = keyringMasking{}
+
+// Some files of a takeover are in place, and they make neither a demotion nor
+// a masking.
+type mixedKeyringTakeover struct{ placed keyringPlacement }
+
+func (mixedKeyringTakeover) state() string { return "inconsistent" }
+
+func (m mixedKeyringTakeover) problems() []string {
+	return []string{fmt.Sprintf("gnome-keyring takeover is inconsistent (drop-in: %v, service mask: %v, socket mask: %v, autostart shadow: %v) — reinstall or uninstall to converge",
+		m.placed.dropIn, m.placed.serviceMask, m.placed.socketMask, m.placed.shadow)}
+}
+
+// A mix may leave gnome-keyring demoted and running, or masked and stopped, so
+// the steps both restart and start it.
+func (mixedKeyringTakeover) restoreSteps(f takeoverFiles) []step {
+	return append(keyringDemotion{}.restoreSteps(f), f.unmaskKeyringSteps()...)
+}
+
+var _ keyringTakeover = mixedKeyringTakeover{}
+
+// Returns the steps that reload the unit files and start the session's
+// gnome-keyring as it starts at login.
 func startKeyringSteps() []step {
 	return []step{
+		reloadStep(),
 		startIfPresentStep(gkSocketUnit, "the session gnome-keyring is back"),
 		startIfPresentStep(gkServiceUnit, ""),
 	}
@@ -265,11 +349,9 @@ func restartKeyringSteps(note string) []step {
 // desktop, prints a note and does not stop the steps after it.
 func startIfPresentStep(u systemd.Unit, note string) step {
 	return step{Change{changeRun, opStart.commandFor(u), note}, func(ctx context.Context, h host) error {
-		if err := h.units.Unit(u).Start(ctx); err != nil {
-			fmt.Printf("note: %v\n", err)
-			return nil
+		if err := h.start(ctx, u); err != nil {
+			h.note(err)
 		}
-		h.narration.printf("Started %s\n", u)
 		return nil
 	}}
 }

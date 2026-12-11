@@ -124,7 +124,7 @@ func (t takeover) prepare(f takeoverFiles) ([]step, error) {
 	if err != nil {
 		return nil, err
 	}
-	steps := append(f.maskSteps(), keyring...)
+	steps := append(f.activationMaskSteps(), keyring...)
 	if o := t.provider.displaced(); o != nil {
 		steps = append(steps, o.stopStep())
 	}

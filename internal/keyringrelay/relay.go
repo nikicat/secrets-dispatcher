@@ -9,17 +9,28 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/coreos/go-systemd/v22/activation"
 
+	"github.com/nikicat/secrets-dispatcher/internal/poll"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
 // A listener whose connections go to one socket of the backend.
 type route struct {
-	listener *net.UnixListener
+	listener unixListener
 	target   unixsock.Path
 }
+
+// The part of *net.UnixListener a route uses.
+type unixListener interface {
+	AcceptUnix() (*net.UnixConn, error)
+	Addr() net.Addr
+	Close() error
+}
+
+var _ unixListener = (*net.UnixListener)(nil)
 
 // Relays the connections of its listeners byte for byte. It does not read the
 // gnome-keyring protocols, so it never logs what passes through.
@@ -63,20 +74,27 @@ func (r Relay) Run(ctx context.Context) error {
 	return nil
 }
 
-// Accepts until the listener closes.
+// How long a route waits before it accepts again after a failed accept, as
+// net/http's Server.Serve does.
+var acceptBackoff = poll.Backoff{Min: 5 * time.Millisecond, Max: time.Second}
+
+// Accepts until ctx ends. A failed accept, such as one out of file descriptors,
+// is retried with backoff, so the listener never stays open with nobody accepting.
 func (rt route) serve(ctx context.Context) {
 	var conns sync.WaitGroup
 	defer conns.Wait()
-	for {
-		client, err := rt.listener.AcceptUnix()
-		if err != nil {
-			if ctx.Err() == nil {
-				slog.Error("keyring relay stopped accepting", "listen", rt.listener.Addr(), "error", err)
+	acceptBackoff.Retry(ctx, func(reset func()) error { //nolint:errcheck // ends only with ctx
+		for {
+			client, err := rt.listener.AcceptUnix()
+			if err != nil {
+				return err
 			}
-			return
+			reset()
+			conns.Go(func() { rt.relay(ctx, client) })
 		}
-		conns.Go(func() { rt.relay(ctx, client) })
-	}
+	}, func(err error, delay time.Duration) {
+		slog.Warn("keyring relay cannot accept, retrying", "listen", rt.listener.Addr(), "error", err, "after", delay)
+	})
 }
 
 // Connects client to the target and copies both ways until both ends close.

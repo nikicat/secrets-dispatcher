@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -166,6 +167,38 @@ func TestRelayStopsWithContext(t *testing.T) {
 	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
 	_, err = io.ReadAll(conn)
 	assert.NoError(t, err, "the relayed connection is closed")
+}
+
+// A listener whose first accepts fail as if out of file descriptors.
+type flakyListener struct {
+	*net.UnixListener
+	failures int
+}
+
+func (l *flakyListener) AcceptUnix() (*net.UnixConn, error) {
+	if l.failures > 0 {
+		l.failures--
+		return nil, &net.OpError{Op: "accept", Net: "unix", Err: syscall.EMFILE}
+	}
+	return l.UnixListener.AcceptUnix()
+}
+
+func TestRelayAcceptsAgainAfterAcceptFails(t *testing.T) {
+	dir := unixsock.Dir(t.TempDir())
+	backend := listen(t, dir.Path("control"))
+	session := &flakyListener{listen(t, dir.Path("session")), 3}
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { Relay{routes: []route{{session, dir.Path("control")}}}.Run(ctx) }) //nolint:errcheck // returns nil
+	t.Cleanup(func() { cancel(); wg.Wait() })
+
+	conn, err := dir.Path("session").Dial(t.Context())
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, backend.SetDeadline(time.Now().Add(5*time.Second)))
+	relayed, err := backend.AcceptUnix()
+	require.NoError(t, err, "the connection is relayed once accept recovers")
+	relayed.Close()
 }
 
 func TestInheritedWithoutSocketsRelaysNothing(t *testing.T) {

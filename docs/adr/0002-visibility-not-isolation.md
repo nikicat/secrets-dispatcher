@@ -1,6 +1,6 @@
 # ADR 0002: Same-user visibility and control, not a privilege boundary
 
-Date: 2026-03-12 · Status: accepted
+Date: 2026-03-12 · Status: superseded by [ADR 0026](0026-isolation-is-a-vm-boundary.md)
 
 ## Context
 

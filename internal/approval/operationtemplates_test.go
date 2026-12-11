@@ -11,12 +11,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Every built-in operation has default templates, and each reads only its
-// operation's values.
+// Every built-in operation has default templates.
 func TestDefaultTemplates(t *testing.T) {
 	assert.Equal(t, slices.Sorted(maps.Keys(builtinValues)), slices.Sorted(maps.Keys(defaultTemplates)))
-	var ts OperationTemplates
-	require.NoError(t, yaml.Unmarshal(defaultTemplatesYAML, &ts))
 }
 
 // A config's template replaces the default's, and one that fails or makes only

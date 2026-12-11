@@ -182,6 +182,11 @@ type TextTemplates struct {
 	Description texttmpl.Template `yaml:"description,omitempty"`
 }
 
+// Returns t, with each template that t does not set taken from def (ADR 0024).
+func (t TextTemplates) or(def TextTemplates) TextTemplates {
+	return TextTemplates{t.Action.Or(def.Action), t.Target.Or(def.Target), t.Description.Or(def.Description)}
+}
+
 // Yields each template with its yaml key.
 func (t TextTemplates) Templates() iter.Seq2[string, texttmpl.Template] {
 	return func(yield func(string, texttmpl.Template) bool) {

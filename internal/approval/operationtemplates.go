@@ -27,16 +27,14 @@ type OperationTemplates map[OperationName]TextTemplates
 //go:embed operations.yaml
 var defaultTemplatesYAML []byte
 
-// The templates that ship in the binary. Every built-in operation has one.
-// They decode unchecked, since the check reads builtinValues, which a package
-// variable cannot wait for; TestDefaultTemplates checks them.
-var defaultTemplates = func() OperationTemplates {
-	var ts map[OperationName]TextTemplates
-	if err := yaml.Unmarshal(defaultTemplatesYAML, &ts); err != nil {
+// The templates that ship in the binary (ADR 0024).
+var defaultTemplates OperationTemplates
+
+func init() {
+	if err := yaml.Unmarshal(defaultTemplatesYAML, &defaultTemplates); err != nil {
 		panic(fmt.Sprintf("operations.yaml: %v", err))
 	}
-	return ts
-}()
+}
 
 // The values that each built-in operation's templates may read, as
 // Template.Check takes them.
@@ -53,8 +51,8 @@ var builtinValues = map[OperationName]texttmpl.Values{
 }
 
 // Decodes with the caller's decoder, so that it still refuses an unknown key.
-// Errors when an operation is not one of the dispatcher's own, or when a
-// template reads a value that its operation does not have or calls lookup.
+// Errors when an operation is not one of the dispatcher's own, when a template
+// calls lookup, or as Template.Check does.
 func (ts *OperationTemplates) UnmarshalYAML(unmarshal func(any) error) error {
 	var m map[OperationName]TextTemplates
 	if err := unmarshal(&m); err != nil {
@@ -90,15 +88,7 @@ func (t TextTemplates) checkBuiltin(op OperationName) error {
 func (ts OperationTemplates) WithDefaults() OperationTemplates {
 	out := maps.Clone(defaultTemplates)
 	for op, own := range ts {
-		d := out[op]
-		for _, f := range []struct{ own, def *texttmpl.Template }{
-			{&own.Action, &d.Action}, {&own.Target, &d.Target}, {&own.Description, &d.Description},
-		} {
-			if !f.own.IsZero() {
-				*f.def = *f.own
-			}
-		}
-		out[op] = d
+		out[op] = own.or(out[op])
 	}
 	return out
 }

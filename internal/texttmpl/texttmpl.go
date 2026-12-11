@@ -3,7 +3,6 @@
 package texttmpl
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"iter"
@@ -60,6 +59,14 @@ func (NoLookups) Lookup(name LookupName, _ ...string) (string, error) {
 func (t Template) String() string               { return t.text }
 func (t Template) IsZero() bool                 { return t.text == "" }
 func (t Template) MarshalText() ([]byte, error) { return []byte(t.text), nil }
+
+// Returns t, or def when t is the zero template.
+func (t Template) Or(def Template) Template {
+	if t.IsZero() {
+		return def
+	}
+	return t
+}
 
 func (t *Template) UnmarshalText(text []byte) error {
 	var err error
@@ -254,15 +261,15 @@ func (t Template) Check(templateName string, data Values) error {
 	return nil
 }
 
-// Returns a copy of the template whose names all start with exportPrefix.
+// Returns a fresh parse of the template whose names all start with
+// exportPrefix. Tree.Copy would share a chain's operand with t.
 func (t Template) exportedCopy(templateName string) (*template.Template, error) {
-	c := template.New(templateName).Funcs(funcs)
-	for _, tt := range t.tmpl.Templates() {
-		tree := tt.Tree.Copy()
-		exportNames(tree.Root)
-		if _, err := c.AddParseTree(cmp.Or(tt.Name(), templateName), tree); err != nil {
-			return nil, err
-		}
+	c, err := template.New(templateName).Funcs(funcs).Parse(t.text)
+	if err != nil {
+		return nil, err
+	}
+	for _, tt := range c.Templates() {
+		exportNames(tt.Tree.Root)
 	}
 	return c, nil
 }

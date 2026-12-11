@@ -24,9 +24,6 @@ its `messageTray.js` and `notificationDaemon.js`) showed that GNOME ignores
 without `transient`. `expire_timeout=0` is what spec-honoring daemons (dunst,
 mako, KDE) need, where `-1` meant "use the server's default timeout".
 
-A terminal UI for bulk approval exists only in the exploratory privsep path and
-is not shipped.
-
 ## Consequences
 
 - gnome-shell keeps at most three notifications per app

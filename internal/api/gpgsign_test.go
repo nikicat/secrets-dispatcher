@@ -230,6 +230,10 @@ func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) gpgsign.R
 // A gpg result that signed.
 var testSignature = gpgsign.Ran{Signature: []byte("FAKE_SIG"), Status: []byte("[GNUPG:] SIG_CREATED D")}
 
+// Approves every gpg.sign operation from any client and invoker.
+var anyInvokerSignRule = approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
+	Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign.*")}}
+
 // A gpg_sign request whose invoker's exe cannot be resolved stays pending, even
 // under a gpg_sign rule. The podman E2E suite covers a matching exe.
 func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
@@ -237,8 +241,7 @@ func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 	handlers := testHandlers(t, mgr)
 
 	// A rule for any invoker still needs the invoker's executable.
-	mgr.AddMadeRuleForTest(approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
-		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign.*")}})
+	mgr.AddMadeRuleForTest(anyInvokerSignRule)
 
 	// The request must be pending (awaiting a decision), not silently signed.
 	postGPGSignPending(t, mgr, handlers, validGPGSignBody)
@@ -248,8 +251,6 @@ func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 // request stays either way.
 func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 	local := approval.LocalSenderForTest("git", "/usr/bin/git")
-	older := approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
-		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign.*")}}
 	for _, tt := range []struct {
 		name     string
 		res      gpgsign.Result
@@ -268,12 +269,12 @@ func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 				return signer.sign(t.Context(), req)
 			})
 			pending := waitPending(t, mgr)
-			mgr.AddMadeRuleForTest(older)
+			mgr.AddMadeRuleForTest(anyInvokerSignRule)
 
 			require.NoError(t, mgr.ApproveAndAddRule(pending.ID, approval.SurfaceCLI, approval.RuleDurationForTest))
 
 			assert.Equal(t, gpgsign.Signed(tt.res), testutil.Recv(t, done, time.Second, "sign did not return"))
-			want := []approval.Rule{older}
+			want := []approval.Rule{anyInvokerSignRule}
 			if tt.wantRule {
 				earned, err := pending.EarnedRule()
 				require.NoError(t, err)

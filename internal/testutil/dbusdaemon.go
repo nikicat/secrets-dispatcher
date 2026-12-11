@@ -1,9 +1,7 @@
 package testutil
 
 import (
-	"os"
 	"os/exec"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -29,26 +27,7 @@ func StartDBusDaemon(t testing.TB) string {
 func StartKillableDBusDaemon(t testing.TB) (addr string, kill func()) {
 	t.Helper()
 	socket := unixsock.Dir(t.TempDir()).Socket("bus")
-	kill = startDBusDaemon(t, socket, "--session", "--address="+socket.Address())
-	return socket.Address(), kill
-}
-
-// Starts a private bus as StartDBusDaemon does, configured by the text that the
-// given function returns for the bus's address. The test fails when that
-// configuration does not listen on the address.
-func StartDBusDaemonWithConfig(t testing.TB, config func(addr string) string) string {
-	t.Helper()
-	dir := t.TempDir()
-	socket := unixsock.Dir(dir).Socket("bus")
-	confPath := filepath.Join(dir, "bus.conf")
-	require.NoError(t, os.WriteFile(confPath, []byte(config(socket.Address())), 0600), "write dbus-daemon config")
-	startDBusDaemon(t, socket, "--config-file="+confPath)
-	return socket.Address()
-}
-
-func startDBusDaemon(t testing.TB, socket unixsock.Path, args ...string) (kill func()) {
-	t.Helper()
-	cmd := exec.Command("dbus-daemon", append([]string{"--nofork"}, args...)...)
+	cmd := exec.Command("dbus-daemon", "--nofork", "--session", "--address="+socket.Address())
 	require.NoError(t, cmd.Start(), "start dbus-daemon")
 	kill = sync.OnceFunc(func() {
 		cmd.Process.Kill()
@@ -56,5 +35,5 @@ func startDBusDaemon(t testing.TB, socket unixsock.Path, args ...string) (kill f
 	})
 	t.Cleanup(kill)
 	require.Eventually(t, socket.Exists, 5*time.Second, 50*time.Millisecond, "dbus-daemon socket not created: %s", socket)
-	return kill
+	return socket.Address(), kill
 }

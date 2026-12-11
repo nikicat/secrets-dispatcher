@@ -133,8 +133,7 @@ user's systemd manager over its D-Bus API, through
 [go-systemd](https://github.com/coreos/go-systemd), and do not run `systemctl`.
 A dry run still prints each manager call as the `systemctl --user` command that
 does the same, and each session bus call as the `busctl --user` command that
-does the same, for people to read. The companion's PAM hook stays a
-`systemctl --user --machine=…` command line, because pam_exec runs a program.
+does the same, for people to read.
 
 An install is planned as a list of steps. Each step holds a change, as the dry
 run prints it, and the call that makes that change. `service install` runs the
@@ -187,9 +186,9 @@ Each term builds on the ones above it, which it names in italics
 
 ## Scope
 
-secrets-dispatcher runs as your user and adds **visibility and control**, not a
-privilege boundary — it gates the keyring and GPG signing, not `.env` files or
-arbitrary disk reads. See [SECURITY.md](../SECURITY.md) for the threat model.
+What the dispatcher protects against depends on where the requester runs.
+[SECURITY.md](../SECURITY.md) says what it is in each case, and
+[ADR 0026](adr/0026-isolation-is-a-vm-boundary.md) says why.
 
 ## Diagram source
 

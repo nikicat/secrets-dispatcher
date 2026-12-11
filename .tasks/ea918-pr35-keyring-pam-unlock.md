@@ -43,4 +43,3 @@ Port the two commits onto `master` with the author's credit
 
 elated
 - Tdd5kv (PR #36) is stacked on this PR.
-- Tp4w8c: the companion's own PAM hook.

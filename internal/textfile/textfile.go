@@ -19,9 +19,6 @@ func (d Dir) String() string { return d.path }
 // Creates d and its missing parents with mode perm. Errors when a step fails.
 func (d Dir) Create(perm fs.FileMode) error { return os.MkdirAll(d.path, perm) }
 
-// Returns the directory that holds d. The root is its own parent.
-func (d Dir) Parent() Dir { return Dir{filepath.Dir(d.path)} }
-
 // Returns the subdirectory called name in d.
 func (d Dir) Dir(name string) Dir { return Dir{filepath.Join(d.path, name)} }
 

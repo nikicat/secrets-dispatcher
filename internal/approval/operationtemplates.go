@@ -15,10 +15,11 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
-// A request's action, target and description, as an approval shows them
+// A request's text besides its subject, which comes only from the sender
 // (ADR 0021).
 type Text struct {
-	Action      Action
+	Action Action
+	// Zero when the request names nothing, such as a search for every item.
 	Target      TargetName
 	Description Description
 }

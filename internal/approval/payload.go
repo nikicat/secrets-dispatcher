@@ -13,9 +13,7 @@ import (
 // asks of it (ADR 0015).
 type Payload interface {
 	Type() RequestType
-	// Returns the request's text as the templates make it (ADR 0024). Its
-	// target is zero when the request names nothing, such as a search for every
-	// item.
+	// Returns the request's text (ADR 0021, ADR 0024).
 	text(ts OperationTemplates) Text
 	// Returns the operation that the request performs (ADR 0020). Empty for an
 	// HTTP request that runs no operation (ADR 0019).

@@ -1,14 +1,11 @@
 package approval
 
 import (
-	"cmp"
 	_ "embed"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -106,30 +103,8 @@ func (ts OperationTemplates) WithDefaults() OperationTemplates {
 	return out
 }
 
-// Returns the operation's text made of the values. A template of ts that fails
-// or makes only whitespace gives way to the default's, and an action to the
-// operation's name (ADR 0024). A failure is logged.
+// Returns the operation's text made of the values. The shipped templates are
+// the fallback (ADR 0024).
 func (ts OperationTemplates) render(op OperationName, values texttmpl.Values) Text {
-	own, def := ts[op], defaultTemplates[op]
-	return Text{
-		Action:      NewAction(cmp.Or(firstText(op, values, own.Action, def.Action), string(op))),
-		Target:      NewTargetName(firstText(op, values, own.Target, def.Target)),
-		Description: DescriptionOf(firstText(op, values, own.Description, def.Description)),
-	}
-}
-
-// Returns the first text that a template makes of the values, besides
-// whitespace, or "".
-func firstText(op OperationName, values texttmpl.Values, ts ...texttmpl.Template) string {
-	for _, t := range ts {
-		text, err := t.Render(values, texttmpl.NoLookups{})
-		if err != nil {
-			slog.Warn("an operation's template failed; the approval shows the default text", "operation", op, "error", err)
-			continue
-		}
-		if strings.TrimSpace(text) != "" {
-			return text
-		}
-	}
-	return ""
+	return ts[op].Render(op, values, texttmpl.NoLookups{}, defaultTemplates[op])
 }

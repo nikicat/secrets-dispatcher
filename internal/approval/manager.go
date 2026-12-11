@@ -97,8 +97,8 @@ type ManagerConfig struct {
 	IgnoreChromeDummy bool
 	// The rules from the config, resolved.
 	Rules []ConfigRule
-	// The templates of the dispatcher's own operations. Where it has none, the
-	// defaults write the text (ADR 0024).
+	// The templates in effect. Each one the config sets replaces the default's
+	// (ADR 0024).
 	Templates OperationTemplates
 }
 

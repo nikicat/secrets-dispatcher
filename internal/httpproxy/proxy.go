@@ -518,26 +518,9 @@ func (inv invocation) payload(r httpRequest, l texttmpl.Lookuper) approval.HTTPR
 	p.Op = inv.op.fullName
 	p.Parameters = inv.params
 	p.Shown = inv.shown
-	d := inv.op.defaults
-	p.Act = approval.NewAction(inv.render(l, inv.op.Action, d.Action))
-	p.Tgt = approval.NewTargetName(inv.render(l, inv.op.Target, d.Target))
-	p.Desc = approval.DescriptionOf(inv.render(l, inv.op.Description, d.Description))
+	text := inv.op.TextTemplates.Render(inv.op.fullName, inv.templateValues(), l, inv.op.defaults)
+	p.Act, p.Tgt, p.Desc = text.Action, text.Target, text.Description
 	return p
-}
-
-// Returns the text that t makes of the invocation. When t fails or makes only
-// whitespace, returns the text of fallback instead (ADR 0021). A failure is
-// logged.
-func (inv invocation) render(l texttmpl.Lookuper, t, fallback texttmpl.Template) string {
-	values := inv.templateValues()
-	text, err := t.Render(values, l)
-	if err != nil {
-		slog.Warn("an operation's template failed; the approval shows the default text", "operation", inv.op.fullName, "error", err)
-	}
-	if err != nil || strings.TrimSpace(text) == "" {
-		text, _ = fallback.Render(values, l) // a default reads only declared names
-	}
-	return text
 }
 
 // An Authorization value that a client sent, split into its parts.

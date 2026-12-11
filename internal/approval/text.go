@@ -1,8 +1,11 @@
 package approval
 
 import (
+	"cmp"
 	"fmt"
 	"iter"
+	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
@@ -183,5 +186,29 @@ type TextTemplates struct {
 func (t TextTemplates) Templates() iter.Seq2[string, texttmpl.Template] {
 	return func(yield func(string, texttmpl.Template) bool) {
 		_ = yield("action", t.Action) && yield("target", t.Target) && yield("description", t.Description)
+	}
+}
+
+// Returns the text that t makes of the values for operation op. The templates'
+// lookup calls go to l. A template that fails or makes only whitespace gives
+// way to fallback's, and a blank action to op's name (ADR 0021, ADR 0024). A
+// failure is logged.
+func (t TextTemplates) Render(op OperationName, values texttmpl.Values, l texttmpl.Lookuper, fallback TextTemplates) Text {
+	text := func(own, def texttmpl.Template) string {
+		// Compact renders a template that is its own fallback once.
+		for _, tmpl := range slices.Compact([]texttmpl.Template{own, def}) {
+			s, err := tmpl.Render(values, l)
+			if err != nil {
+				slog.Warn("an operation's template failed; the approval shows the default text", "operation", op, "error", err)
+			} else if strings.TrimSpace(s) != "" {
+				return s
+			}
+		}
+		return ""
+	}
+	return Text{
+		Action:      NewAction(cmp.Or(text(t.Action, fallback.Action), string(op))),
+		Target:      NewTargetName(text(t.Target, fallback.Target)),
+		Description: DescriptionOf(text(t.Description, fallback.Description)),
 	}
 }

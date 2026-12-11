@@ -54,7 +54,7 @@ type servedOperation struct {
 	Operation
 	// Such as github.issues.comment (ADR 0020).
 	fullName approval.OperationName
-	// The text its approval shows where its templates make none (ADR 0021).
+	// The templates that stand in for its own (ADR 0021).
 	defaults approval.TextTemplates
 }
 
@@ -217,15 +217,13 @@ func (o Operation) checkLookups(lookups lookupSet) error {
 	return errors.Join(errs...)
 }
 
-// Returns the operation as the named API serves it. Its default action is its
-// full name. Errors when a default does not parse.
+// Returns the operation as the named API serves it (ADR 0021).
 func (o Operation) withDefaults(api approval.HTTPAPIName) (servedOperation, error) {
 	served := servedOperation{Operation: o, fullName: o.Name.in(api)}
-	action, actionErr := texttmpl.Parse(templateText(string(served.fullName)))
 	target, targetErr := defaultTarget(o.URL.Path.params())
 	description, descriptionErr := defaultDescription(o.Show)
-	served.defaults = approval.TextTemplates{Action: action, Target: target, Description: description}
-	return served, errors.Join(actionErr, targetErr, descriptionErr)
+	served.defaults = approval.TextTemplates{Target: target, Description: description}
+	return served, errors.Join(targetErr, descriptionErr)
 }
 
 // Returns the default target, which joins the parameters by slashes.

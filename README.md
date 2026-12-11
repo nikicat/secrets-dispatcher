@@ -21,11 +21,12 @@ When something reads a secret, you see *what* it touched and the full process ch
 - **The keyring has no per-app access control.** Once it's unlocked, any process running as you can read any secret over the Secret Service D-Bus API — no prompt, no audit trail, no way to know which process accessed what.
 - **`git commit -S` signs blindly.** GPG signs whatever it's handed, with no human-visible context — so an agent or CI step can produce a commit signed by *you* with content you never reviewed.
 
-> **Honest scope.** This is visibility and control — *not* a sandbox or a privilege
-> boundary. It runs as your user, and it gates the **keyring** and **GPG signing**, not
-> `.env` files or arbitrary disk reads. A smoke detector, not a vault door: pair it with a
-> sandbox if you need to *contain* an agent; use this to *see and decide* when the agents,
-> apps, and scripts you run natively touch your secrets or signing key. [More on the security
+> **Honest scope.** On one host this is visibility and gating — *not* a security control.
+> It runs as your user and gates the **keyring** and **GPG signing**, not `.env` files or
+> arbitrary disk reads. It is a smoke detector, not a vault door. Use it to *see and decide*
+> when the agents, apps, and scripts you trust touch your secrets or signing key. To
+> *contain* an untrusted agent, run it in a VM that asks this dispatcher from another host.
+> [Why a VM →](docs/adr/0026-isolation-is-a-vm-boundary.md) · [More on the security
 > model →](SECURITY.md)
 
 > **Applies to:** **Linux desktops** with a Secret Service keyring on the session bus.

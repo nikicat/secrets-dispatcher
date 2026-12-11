@@ -186,9 +186,9 @@ Each term builds on the ones above it, which it names in italics
 
 ## Scope
 
-secrets-dispatcher runs as your user and adds **visibility and control**, not a
-privilege boundary — it gates the keyring and GPG signing, not `.env` files or
-arbitrary disk reads. See [SECURITY.md](../SECURITY.md) for the threat model.
+What the dispatcher protects against depends on where the requester runs.
+[SECURITY.md](../SECURITY.md) says what it is in each case, and
+[ADR 0026](adr/0026-isolation-is-a-vm-boundary.md) says why.
 
 ## Diagram source
 

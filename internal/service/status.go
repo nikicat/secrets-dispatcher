@@ -35,12 +35,12 @@ func Status(ctx context.Context) error {
 func (l layout) readStatus(ctx context.Context) statusState {
 	installed := l.installed()
 	return statusState{
-		provider:  DetectProvider(ctx),
-		mask:      place(l.files.mask),
-		dropIn:    place(l.files.dropIn),
-		shadow:    place(l.files.shadow),
-		installed: installed,
-		states:    activeStates(ctx, installed),
+		provider:         DetectProvider(ctx),
+		activationMasked: l.files.activationMask.present(),
+		keyring:          l.files.keyringTakeover(),
+		placed:           slices.DeleteFunc(l.files.all(), func(f takeoverFile) bool { return !f.present() }),
+		installed:        installed,
+		states:           activeStates(ctx, installed),
 	}
 }
 
@@ -76,8 +76,8 @@ func (uninstalled) report() { fmt.Println("Installed: no") }
 // halfway, and the stock provider stays masked or demoted.
 func (st uninstalled) problems() []string {
 	var problems []string
-	for _, what := range st.residue() {
-		problems = append(problems, fmt.Sprintf("leftover %s but no units installed — run %s to restore", what, UninstallCommand.hint()))
+	for _, f := range st.placed {
+		problems = append(problems, fmt.Sprintf("leftover %s but no units installed — run %s to restore", f.label(), UninstallCommand.hint()))
 	}
 	return problems
 }
@@ -88,7 +88,7 @@ type unitsInstalled struct{ statusState }
 func (st unitsInstalled) report() {
 	fmt.Println("Installed units:")
 	st.states.report(st.installed)
-	fmt.Printf("D-Bus activation masked: %v, gnome-keyring demoted: %v\n", st.mask.placed, st.dropIn.placed)
+	fmt.Printf("D-Bus activation masked: %v, gnome-keyring: %s\n", st.activationMasked, st.keyring.state())
 }
 
 // The remote topology is installed. The dispatcher fronts a remote bus and
@@ -97,13 +97,13 @@ type remoteInstall struct{ unitsInstalled }
 
 func (st remoteInstall) problems() []string {
 	var problems []string
-	if len(st.residue()) > 0 {
+	if len(st.placed) > 0 {
 		problems = append(problems, fmt.Sprintf("remote topology installed but local takeover state present (mask/demotion) — run %s, then reinstall", UninstallCommand.hint()))
 	}
 	if !slices.Contains(st.installed, proxyServiceUnit) {
 		problems = append(problems, fmt.Sprintf("%s is missing while other units are installed — reinstall or uninstall", proxyServiceUnit))
 	}
-	problems = append(problems, st.states.notActive(remote{}.activated()...)...)
+	problems = append(problems, st.states.notActive(proxyServiceUnit)...)
 	// With no owner upstream, every secret lookup hangs while the proxy unit
 	// still looks active.
 	if st.provider.Owner == nil {
@@ -120,46 +120,25 @@ func (st takeoverInstall) problems() []string {
 	if !st.provider.is(ProviderDispatcher) {
 		problems = append(problems, fmt.Sprintf("installed for takeover but NOT in front — the owner is %s (re-grab? try `%s`)", st.provider, opRestart.commandFor(proxyServiceUnit)))
 	}
-	if !st.mask.placed {
+	if !st.activationMasked {
 		problems = append(problems, "D-Bus activation of org.freedesktop.secrets is not masked — the stock provider can be activated back in front")
 	}
-	if st.dropIn.placed != st.shadow.placed {
-		problems = append(problems, fmt.Sprintf("gnome-keyring demotion is inconsistent (drop-in: %v, autostart shadow: %v) — reinstall or uninstall to converge", st.dropIn.placed, st.shadow.placed))
-	}
-	// The proxy pulls in the backend through Requires=; the bus service is
-	// socket-activated and may sit idle.
-	return append(problems, st.states.notActive(busSocketUnit, backendServiceUnit, proxyServiceUnit)...)
+	problems = append(problems, st.keyring.problems()...)
+	return append(problems, st.states.notActive(slices.DeleteFunc(slices.Clone(st.installed), mayIdle)...)...)
 }
 
 // What Status observed on this desktop, for an installation to judge.
 type statusState struct {
 	// The owner of org.freedesktop.secrets.
-	provider Provider
-	// The takeover files, each with whether it is in place.
-	mask, dropIn, shadow placedFile
+	provider         Provider
+	activationMasked bool
+	keyring          keyringTakeover
+	// The takeover files in place, in the order that leaving removes them.
+	placed []takeoverFile
 	// The installed units, as layout.installed returns them.
 	installed []systemd.Unit
 	// The installed units' states.
 	states unitStates
-}
-
-// A takeover file, and whether it was in place when Status looked.
-type placedFile struct {
-	file   takeoverFile
-	placed bool
-}
-
-func place(f takeoverFile) placedFile { return placedFile{f, f.present()} }
-
-// Returns the takeover residue in place, in the order status reports it.
-func (st statusState) residue() []string {
-	var residue []string
-	for _, f := range []placedFile{st.mask, st.dropIn, st.shadow} {
-		if f.placed {
-			residue = append(residue, f.file.label())
-		}
-	}
-	return residue
 }
 
 // The states of the installed units: either what the user's systemd manager

@@ -28,6 +28,14 @@ func mockExePath(t *testing.T, path procutil.Path) {
 	mockExe(t, func(procutil.PID) (procutil.Path, bool) { return path, true })
 }
 
+// Fakes a desktop where gnome-keyring owns org.freedesktop.secrets.
+func onGnomeKeyring(t *testing.T) {
+	t.Helper()
+	mockLookPath(t, defaultLookPath)
+	mockSession(t, 4242)
+	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+}
+
 // A session bus on which owner owns org.freedesktop.secrets, and nothing
 // does when owner is 0.
 type fakeSession struct {

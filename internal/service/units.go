@@ -84,10 +84,7 @@ func (h host) apply(ctx context.Context, op unitOp, u systemd.Unit) error {
 		h.narrateFileChanges(changes)
 		h.narration.printf("Enabled %s\n", u)
 	case opStart:
-		if err := unit.Start(ctx); err != nil {
-			return err
-		}
-		h.narration.printf("Started %s\n", u)
+		return h.start(ctx, u)
 	case opStop:
 		if unit.Stop(ctx) == nil {
 			h.narration.printf("Stopped %s\n", u)
@@ -98,7 +95,7 @@ func (h host) apply(ctx context.Context, op unitOp, u systemd.Unit) error {
 		}
 	case opTryRestart:
 		if err := unit.TryRestart(ctx); err != nil {
-			fmt.Printf("note: %v\n", err)
+			h.note(err)
 			return nil
 		}
 		h.narration.printf("Restarted %s if it was running\n", u)
@@ -112,6 +109,18 @@ func (h host) apply(ctx context.Context, op unitOp, u systemd.Unit) error {
 	}
 	return nil
 }
+
+// Starts u and narrates it.
+func (h host) start(ctx context.Context, u systemd.Unit) error {
+	if err := h.units.Unit(u).Start(ctx); err != nil {
+		return err
+	}
+	h.narration.printf("Started %s\n", u)
+	return nil
+}
+
+// Prints a failure that does not stop the steps.
+func (host) note(err error) { fmt.Printf("note: %v\n", err) }
 
 func reloadStep() step {
 	return step{Change{changeRun, opReload.command(), ""}, func(ctx context.Context, h host) error { return h.reload(ctx) }}

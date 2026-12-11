@@ -43,11 +43,13 @@ sockets through systemd socket activation and relays them to the backend.**
 - **The session daemon is masked, not demoted.** User-level files mask its
   systemd units, its socket unit included, its D-Bus activation and its
   autostart entry. PAM finds the dispatcher's socket listening, so it starts no
-  daemon of its own.
-- **The dispatcher owns the standard control directory's sockets.** A socket
-  unit of its own listens on `%t/keyring/control` and `%t/keyring/pkcs11`.
-  PAM's connection at login starts the dispatcher, if it is not already
-  running. Linger is not needed.
+  daemon of its own. The unit masks are empty unit files, not the `/dev/null`
+  symlinks that `systemctl mask` makes, so a mask the user made stays theirs.
+- **The dispatcher owns the standard control directory's sockets.** Two socket
+  units of its own listen, one on `%t/keyring/control` and one on
+  `%t/keyring/pkcs11`. There are two because `FileDescriptorName=` gives every
+  socket of a unit the same name. PAM's connection at login starts the
+  dispatcher, if it is not already running. Linger is not needed.
 - **The dispatcher relays each connection byte for byte** to the same socket in
   the backend's control directory. It does not parse the control protocol, so
   an unlock, a password change and whatever gnome-keyring adds later all pass
@@ -80,7 +82,9 @@ sockets through systemd socket activation and relays them to the backend.**
   control directory, which gnome-keyring does not document as an interface. The GNOME VM tests
   ([ADR 0010](0010-e2e-on-a-real-desktop-vm.md)) cover a password login on each
   release.
-- The demotion's drop-in and the backend's `--components=secrets` go away.
+- With gnome-keyring as the backend, the demotion's drop-in and the backend's
+  `--components=secrets` go away. Another backend over a gnome-keyring provider
+  still demotes it, as ADR 0009 decides.
 - A spike on Ubuntu 24.04 and 26.04, with `systemd-socket-proxyd` as the relay,
   found that a password login unlocks the keyring with one gnome-keyring
   running, pkcs11 works through the relay, a password change re-keys the

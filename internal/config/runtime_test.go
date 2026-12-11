@@ -37,6 +37,7 @@ func TestLookupRuntimeDirRelative(t *testing.T) {
 
 func TestSystemdRuntimeDir(t *testing.T) {
 	for _, tc := range []struct{ name, got, want string }{
+		{"SystemdRuntimeDir", string(SystemdRuntimeDir), "%t/secrets-dispatcher"},
 		{"BackendBusSocket", string(SystemdRuntimeDir.BackendBusSocket()), "%t/secrets-dispatcher/backend-bus.sock"},
 		{"KeyringControlDir", SystemdRuntimeDir.KeyringControlDir().String(), "%t/secrets-dispatcher/keyring"},
 	} {

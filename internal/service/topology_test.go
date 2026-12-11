@@ -79,22 +79,28 @@ func TestTopologyServe(t *testing.T) {
 func TestTopologyUnits(t *testing.T) {
 	mockLookPath(t, defaultLookPath)
 	tk := newTakeover(nil, Provider{})
+	gk := newTakeover(new(BackendGnomeKeyring), Provider{})
+	relayed := []systemd.Unit{busSocketUnit, keyringControlSocketUnit, keyringPkcs11SocketUnit}
 
 	for _, tc := range []struct {
-		name          string
-		topology      topology
-		wantUnits     []systemd.Unit
-		wantActivated []systemd.Unit
+		name           string
+		topology       topology
+		wantUnits      []systemd.Unit
+		wantSockets    []systemd.Unit
+		wantProxyStart unitOp
 	}{
-		{"remote", remote{}, []systemd.Unit{proxyServiceUnit}, []systemd.Unit{proxyServiceUnit}},
-		{"local", tk, allUnitNames, []systemd.Unit{busSocketUnit, proxyServiceUnit}},
-		{"full", full{tk}, allUnitNames, []systemd.Unit{busSocketUnit, proxyServiceUnit}},
+		{"remote", remote{}, []systemd.Unit{proxyServiceUnit}, nil, opStart},
+		{"local", tk, gopassTakeoverUnits, []systemd.Unit{busSocketUnit}, opStart},
+		{"full", full{tk}, gopassTakeoverUnits, []systemd.Unit{busSocketUnit}, opStart},
+		{"local gnome-keyring", gk, allUnitNames, relayed, opRestart},
+		{"full gnome-keyring", full{gk}, allUnitNames, relayed, opRestart},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			units, err := tc.topology.units(systemd.NewCommand("/usr/bin/secrets-dispatcher", "serve"))
 			require.NoError(t, err)
 			assert.ElementsMatch(t, tc.wantUnits, slices.Collect(maps.Keys(units)))
-			assert.Equal(t, tc.wantActivated, tc.topology.activated())
+			assert.Equal(t, tc.wantSockets, tc.topology.sockets())
+			assert.Equal(t, tc.wantProxyStart, tc.topology.proxyStart())
 		})
 	}
 }
@@ -128,7 +134,7 @@ func TestUninstalledProblems(t *testing.T) {
 	assert.Equal(t, []string{
 		"leftover D-Bus activation mask but no units installed — run `secrets-dispatcher service uninstall` to restore",
 		"leftover gnome-keyring autostart shadow but no units installed — run `secrets-dispatcher service uninstall` to restore",
-	}, uninstalled{statusState{mask: placedFile{files.mask, true}, shadow: placedFile{files.shadow, true}}}.problems())
+	}, uninstalled{statusState{placed: []takeoverFile{files.activationMask, files.shadow}}}.problems())
 }
 
 func TestRemoteProblems(t *testing.T) {
@@ -146,7 +152,7 @@ func TestRemoteProblems(t *testing.T) {
 		"org.freedesktop.secrets has no owner — no Secret Service provider is running upstream, so secret lookups will hang",
 	}, remoteInstall{unitsInstalled{statusState{
 		provider:  Provider{},
-		mask:      placedFile{files.mask, true},
+		placed:    []takeoverFile{files.activationMask},
 		installed: []systemd.Unit{backendServiceUnit},
 		states:    reportedStates{backendServiceUnit: "active"},
 	}}}.problems())
@@ -162,13 +168,13 @@ func TestRemoteProblems(t *testing.T) {
 }
 
 func TestTakeoverProblems(t *testing.T) {
-	files := tempTakeoverFiles(t)
 	takeoverUnits := []systemd.Unit{busSocketUnit, backendServiceUnit, proxyServiceUnit}
 	healthy := statusState{
-		provider:  ownedBy("/usr/bin/secrets-dispatcher"),
-		mask:      placedFile{files.mask, true},
-		installed: takeoverUnits,
-		states:    reportedStates{busSocketUnit: "active", backendServiceUnit: "active", proxyServiceUnit: "active"},
+		provider:         ownedBy("/usr/bin/secrets-dispatcher"),
+		activationMasked: true,
+		keyring:          noKeyringTakeover{},
+		installed:        takeoverUnits,
+		states:           reportedStates{busSocketUnit: "active", backendServiceUnit: "active", proxyServiceUnit: "active"},
 	}
 	assert.Empty(t, takeoverInstall{unitsInstalled{healthy}}.problems())
 
@@ -176,12 +182,12 @@ func TestTakeoverProblems(t *testing.T) {
 	assert.Equal(t, []string{
 		"installed for takeover but NOT in front — the owner is " + owner.String() + " (re-grab? try `systemctl --user restart " + string(proxyServiceUnit) + "`)",
 		"D-Bus activation of org.freedesktop.secrets is not masked — the stock provider can be activated back in front",
-		"gnome-keyring demotion is inconsistent (drop-in: true, autostart shadow: false) — reinstall or uninstall to converge",
+		"gnome-keyring takeover is inconsistent (drop-in: true, service mask: false, socket mask: false, autostart shadow: false) — reinstall or uninstall to converge",
 		string(busSocketUnit) + " is failed",
 		string(proxyServiceUnit) + " is inactive",
 	}, takeoverInstall{unitsInstalled{statusState{
 		provider:  owner,
-		dropIn:    placedFile{files.dropIn, true},
+		keyring:   mixedKeyringTakeover{keyringPlacement{dropIn: true}},
 		installed: takeoverUnits,
 		states:    reportedStates{busSocketUnit: "failed", backendServiceUnit: "active", proxyServiceUnit: "inactive"},
 	}}}.problems())
@@ -218,7 +224,7 @@ func TestTopologyUnitsExecStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[systemd.Unit][]string{
 		busServiceUnit:     {"ExecStart=/usr/bin/dbus-daemon --session --nofork --nopidfile --address=systemd:"},
-		backendServiceUnit: {"ExecStart=/usr/bin/gnome-keyring-daemon --foreground --components=secrets --control-directory=%t/secrets-dispatcher/keyring"},
+		backendServiceUnit: {"ExecStart=" + gnomeKeyringExecLine(t)},
 		proxyServiceUnit:   {want},
 	}, unitLines(units, "ExecStart="))
 }

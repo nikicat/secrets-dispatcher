@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tier-2 acceptance scenario on a real GNOME desktop VM (ADR 0010). It covers
 # the reversible trial and the takeover from gnome-keyring and its reversal
-# (ADR 0009). main runs these legs in order:
+# (ADR 0009, ADR 0027). main runs these legs in order:
 #   leg_push_binary   copies the binaries into the VM.
 #   leg_baseline      stock gnome-keyring owns the name; seeds a secret.
 #   leg_notification  real gnome-shell keeps the approval notification.
@@ -14,10 +14,15 @@
 #   leg_prompt        Unlock then Dismiss through the dispatcher.
 #   leg_approval      a blocked GetSecret is approved via the CLI.
 #   leg_reboot        after a session restart gnome-keyring does not re-grab.
-#   leg_uninstall     gnome-keyring owns again, the secret is intact, no
-#                     dispatcher state is left.
+#   leg_password_login  turns autologin off for every later leg; a gdm
+#                     password login unlocks the backend's keyring, with one
+#                     gnome-keyring and no prompt.
+#   leg_first_login   linger off: the first login after boot unlocks it too.
+#   leg_uninstall     gnome-keyring owns again, the secret is intact, its
+#                     stock units are back, no dispatcher state is left.
 #
-# Autologin realism: PAM gets no password, so the login collection is LOCKED —
+# Autologin realism (up to leg_reboot): PAM gets no password, so the login
+# collection is LOCKED —
 # exactly like a stock autologin desktop. Non-interactive unlock of a running
 # unit-managed gnome-keyring is not possible (--unlock only works when it
 # becomes the daemon itself), so the data-continuity gate uses SearchItems:
@@ -31,8 +36,9 @@
 #   function names below) runs just those — handy when iterating — but each
 #   leg assumes the end state of the ones before it: legs up to leg_trial
 #   start AND end with stock gnome-keyring in front; leg_takeover leaves the
-#   dispatcher in front for leg_prompt/leg_approval/leg_reboot, and
-#   leg_uninstall returns to stock.
+#   dispatcher in front for leg_prompt through leg_first_login, and
+#   leg_uninstall returns to stock. leg_reboot cannot follow leg_password_login,
+#   which leaves autologin off for leg_first_login.
 #
 # shellcheck disable=SC2016,SC2088  # single-quoted $… and ~ are deliberate:
 # they are remote scripts, expanded by the VM's shell, not this one.
@@ -41,8 +47,18 @@ set -euo pipefail
 BIN=$(readlink -f "${1:?usage: scenario.sh <secrets-dispatcher-binary> [leg...]}")
 # shellcheck source=SCRIPTDIR/lib.sh
 source "$(dirname "$0")/lib.sh"
-KEYRING_PW=tier2-keyring-password
+# The login password is the keyring's, as on a desktop whose keyring was made
+# at the first login; user-data provisions it.
+KEYRING_PW=$(sed -n 's/^ *plain_text_passwd: *//p' "$(dirname "$0")/user-data")
+[[ -n "$KEYRING_PW" ]] || die "user-data provisions no plain_text_passwd"
 ITEM_ATTRS="service tier2 user demo"
+# The remote command prefix of a Secret Service method call, and the login
+# collection's object path.
+SECRET_SERVICE_CALL="timeout 10 busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
+    org.freedesktop.Secret.Service"
+LOGIN_COLLECTION=/org/freedesktop/secrets/collection/login
+# The stock gnome-keyring units of the session.
+GK_UNITS="gnome-keyring-daemon.socket gnome-keyring-daemon.service"
 # NOTIFPROBE (env, optional): path to the notifprobe binary for
 # leg_notification — the no-auto-expire gate (ADR 0007) against real gnome-shell.
 NOTIFPROBE=${NOTIFPROBE:+$(readlink -f "$NOTIFPROBE")}
@@ -89,13 +105,70 @@ state_snapshot() {
 # The pre-takeover item must be visible via SearchItems (unlocked or locked
 # array — the collection is locked on an autologin desktop).
 expect_item_visible() {
-    vmssh "timeout 10 busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
-        org.freedesktop.Secret.Service SearchItems 'a{ss}' 2 $ITEM_ATTRS \
-        | grep -q '/org/freedesktop/secrets/collection/login/'"
+    vmssh "$SECRET_SERVICE_CALL SearchItems 'a{ss}' 2 $ITEM_ATTRS \
+        | grep -q '$LOGIN_COLLECTION/'"
     echo "   pre-takeover item visible via SearchItems"
 }
 
 dump_try_log() { vmssh 'cat /tmp/try.log' >&2; }
+
+# pgrep patterns of the gnome-keyring on the session's keyring control
+# directory, and of the one on the backend's (ADR 0027).
+SESSION_KEYRING='--control-directory=/run/user/[0-9]*/keyring$'
+BACKEND_KEYRING='--control-directory=/run/user/[0-9]*/secrets-dispatcher/keyring$'
+
+# Exactly one gnome-keyring runs, the backend. noble's autostart clients
+# (gnome-keyring-daemon --start) come and go at login, so this waits them out.
+expect_one_keyring() {
+    wait_for "one gnome-keyring, the backend" 20 vmssh "
+        [ \"\$(pgrep -c -x gnome-keyring-d)\" = 1 ] && pgrep -f -- '$BACKEND_KEYRING' >/dev/null" \
+        || { vmssh 'pgrep -a gnome-keyring' >&2; die "expected exactly one gnome-keyring, the backend"; }
+    echo "   one gnome-keyring: the backend"
+}
+
+# Reboots and waits for gdm's greeter, without logging in as e2e: an ssh login
+# starts the user's systemd, which is what linger would do.
+reboot_to_greeter() {
+    reboot_vm
+    # gdm's greeter comes up shortly after sshd.
+    sleep 30
+}
+
+# Logs e2e in at gdm's greeter over QMP, with the password typed, then waits
+# for the session. PAM opens the session within the sleep, before any ssh.
+gdm_password_login() {
+    printf 'key enter\nsleep 2\ntype %s\nkey enter\n' "$KEYRING_PW" | qmp
+    sleep 15
+    "$RUN" wait-desktop
+    sleep 5
+}
+
+# PAM's login password reached the backend: its login keyring is unlocked, so
+# no app makes GNOME ask for the password again (PR #35).
+expect_login_unlocked() {
+    vmssh "
+        sudo journalctl -b --no-pager | grep -E 'gkr-pam: (unlocked|couldn.t|the password)' >&2 || true
+        locked=\$(timeout 10 busctl --user get-property org.freedesktop.secrets \
+            $LOGIN_COLLECTION org.freedesktop.Secret.Collection Locked)
+        echo \"   Locked: \$locked\"
+        [ \"\$locked\" = 'b false' ]" || die "the backend's login keyring is locked after a password login"
+    # Unlocking an unlocked collection needs no prompt: Unlock answers "/".
+    vmssh "$SECRET_SERVICE_CALL Unlock ao 1 $LOGIN_COLLECTION \
+            | grep -q '\"/\"\$'" || die "unlocking the login keyring still needs a prompt"
+    vmssh 'refute pgrep -a gcr-prompter' || die "a gcr-prompter dialog is up"
+    expect_item_visible
+    echo "   login keyring unlocked by PAM, no prompt"
+    expect_one_keyring
+}
+
+# Reboots to gdm's greeter, logs in with the password, and expects PAM to
+# have unlocked the backend's login keyring.
+password_login_unlocks() {
+    reboot_to_greeter
+    gdm_password_login
+    expect_owner secrets-dispatcher
+    expect_login_unlocked
+}
 
 # --- legs ---
 
@@ -143,14 +216,14 @@ leg_baseline() {
     # units. The secret lands in ~/.local/share/keyrings/login.keyring, which
     # every later daemon (stock or demoted private backend) reads.
     vmssh "
-        systemctl --user stop gnome-keyring-daemon.service gnome-keyring-daemon.socket
-        printf '%s\n' $KEYRING_PW | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+        systemctl --user stop $GK_UNITS
+        printf '%s' $KEYRING_PW | gnome-keyring-daemon --unlock --components=secrets >/dev/null
         sleep 1
         printf 'takeover-survivor' | timeout 10 secret-tool store --label='Tier2' $ITEM_ATTRS
         [[ \$(timeout 10 secret-tool lookup $ITEM_ATTRS) == takeover-survivor ]]
         pkill -f '^gnome-keyring-daemon' || true
         sleep 1
-        systemctl --user start gnome-keyring-daemon.socket gnome-keyring-daemon.service
+        systemctl --user start $GK_UNITS
         sleep 2"
     expect_owner gnome-keyring-daemon
     expect_item_visible
@@ -209,7 +282,7 @@ leg_trial() {
         dump_try_log
         exit 1
     fi
-    vmssh '! test -e "$XDG_RUNTIME_DIR/secrets-dispatcher/try-config.yaml"'
+    vmssh 'refute test -e "$XDG_RUNTIME_DIR/secrets-dispatcher/try-config.yaml"'
     echo "   trial reversed byte-exact, trial config gone"
 }
 
@@ -222,10 +295,14 @@ leg_takeover() {
     log "status doctor reports a healthy takeover"
     vmssh '~/.local/bin/secrets-dispatcher service status'
 
-    log "session gnome-keyring demoted to pkcs11-only, private backend running"
-    vmssh '
-        pgrep -f "components=pkcs11 --control-directory=/run/user/[0-9]*/keyring" >/dev/null
-        pgrep -f "components=secrets --control-directory=/run/user/[0-9]*/secrets-dispatcher/keyring" >/dev/null'
+    log "session gnome-keyring masked, the backend runs secrets and pkcs11, the dispatcher holds its sockets"
+    vmssh "
+        [ \"\$(systemctl --user is-enabled $GK_UNITS | sort -u)\" = masked ]
+        refute pgrep -af -- '$SESSION_KEYRING'
+        pgrep -f -- '--components=secrets,pkcs11 $BACKEND_KEYRING' >/dev/null
+        systemctl --user is-active secrets-dispatcher-keyring-control.socket secrets-dispatcher-keyring-pkcs11.socket \
+            secrets-dispatcher-backend.socket >/dev/null"
+    expect_one_keyring
 
     log "pre-takeover secret visible THROUGH the dispatcher"
     expect_item_visible
@@ -233,12 +310,11 @@ leg_takeover() {
 
 leg_prompt() {
     log "prompt plumbing works in the real topology: Unlock -> Dismiss"
-    vmssh '
-        prompt=$(timeout 10 busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
-            org.freedesktop.Secret.Service Unlock ao 1 /org/freedesktop/secrets/collection/login \
-            | grep -o "/org/freedesktop/secrets/prompt/[[:alnum:]_/]*")
-        [[ -n "$prompt" ]]
-        timeout 10 busctl --user call org.freedesktop.secrets "$prompt" org.freedesktop.Secret.Prompt Dismiss'
+    vmssh "
+        prompt=\$($SECRET_SERVICE_CALL Unlock ao 1 $LOGIN_COLLECTION \
+            | grep -o '/org/freedesktop/secrets/prompt/[[:alnum:]_/]*')
+        [[ -n \"\$prompt\" ]]
+        timeout 10 busctl --user call org.freedesktop.secrets \"\$prompt\" org.freedesktop.Secret.Prompt Dismiss"
     echo "   Unlock returned a prompt path and Dismiss was forwarded"
 }
 
@@ -252,9 +328,8 @@ leg_approval() {
     # post-takeover; the value-returning path is shown in the demo, which unlocks
     # interactively). The pre-seeded rule auto-approves /usr/bin/busctl, so the
     # request is driven from a copy at another path that no rule matches.
-    vmssh "timeout 10 busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
-        org.freedesktop.Secret.Service SearchItems 'a{ss}' 2 $ITEM_ATTRS \
-        | grep -o '/org/freedesktop/secrets/collection/login/[[:alnum:]_/]*' | head -1 > /tmp/fa.item
+    vmssh "$SECRET_SERVICE_CALL SearchItems 'a{ss}' 2 $ITEM_ATTRS \
+        | grep -o '$LOGIN_COLLECTION/[[:alnum:]_/]*' | head -1 > /tmp/fa.item
         [ -s /tmp/fa.item ]"
     vmssh '
         cp /usr/bin/busctl /tmp/fake-agent
@@ -275,7 +350,7 @@ EOF
             sleep 1
         done; exit 1') || { echo "error: blocked GetSecret never became a pending request" >&2; exit 1; }
     echo "   pending request: $id"
-    vmssh '[ ! -e /tmp/fa.exit ]' || { echo "error: request did not block pending approval" >&2; exit 1; }
+    vmssh 'refute test -e /tmp/fa.exit' || { echo "error: request did not block pending approval" >&2; exit 1; }
 
     vmssh "~/.local/bin/secrets-dispatcher approve $id"
     vmssh 'for i in $(seq 15); do [ -e /tmp/fa.exit ] && exit 0; sleep 1; done
@@ -296,6 +371,20 @@ leg_reboot() {
     echo "   still in front after a full session restart"
 }
 
+leg_password_login() {
+    log "PASSWORD LOGIN: PAM's password unlocks the backend's keyring (ADR 0027)"
+    vmssh "sudo sed -i 's/^AutomaticLoginEnable=.*/AutomaticLoginEnable=false/' /etc/gdm3/custom.conf"
+    password_login_unlocks
+}
+
+leg_first_login() {
+    log "FIRST LOGIN AFTER BOOT, linger off: PAM's connection starts the dispatcher"
+    vmssh 'sudo loginctl disable-linger "$USER"'
+    password_login_unlocks
+    vmssh '[ "$(loginctl show-user "$USER" -p Linger)" = Linger=no ]' || die "linger is still on"
+    vmssh 'sudo loginctl enable-linger "$USER"'
+}
+
 leg_uninstall() {
     log "UNINSTALL: full reversal"
     vmssh '~/.local/bin/secrets-dispatcher service uninstall'
@@ -309,10 +398,23 @@ leg_uninstall() {
     echo "   gnome-keyring restored as owner, secret intact"
 
     log "no leftover dispatcher state"
-    vmssh '
-        ! test -e ~/.config/systemd/user/gnome-keyring-daemon.service.d/50-secrets-dispatcher.conf
-        ! test -e ~/.config/autostart/gnome-keyring-secrets.desktop
-        ! test -e ~/.local/share/dbus-1/services/org.freedesktop.secrets.service'
+    vmssh "
+        refute test -e ~/.config/systemd/user/gnome-keyring-daemon.service.d/50-secrets-dispatcher.conf
+        for u in $GK_UNITS; do refute test -e ~/.config/systemd/user/\$u; done
+        [ -z \"\$(find ~/.config/systemd/user -name 'secrets-dispatcher*' 2>/dev/null)\" ]
+        refute test -e ~/.config/autostart/gnome-keyring-secrets.desktop
+        refute test -e ~/.local/share/dbus-1/services/org.freedesktop.secrets.service"
+
+    log "the stock gnome-keyring units are back, and its socket listens"
+    vmssh "
+        for u in $GK_UNITS; do
+            systemctl --user show -p LoadState -p FragmentPath -p ActiveState \$u
+            [ \"\$(systemctl --user show -P FragmentPath \$u)\" = /usr/lib/systemd/user/\$u ]
+            [ \"\$(systemctl --user is-enabled \$u)\" = enabled ]
+            [ \"\$(systemctl --user is-active \$u)\" = active ]
+        done
+        pgrep -f -- '$SESSION_KEYRING' >/dev/null
+        refute pgrep -af -- '$BACKEND_KEYRING'"
 
     log "status doctor reports clean after uninstall"
     vmssh '~/.local/bin/secrets-dispatcher service status'
@@ -336,8 +438,10 @@ main() {
     leg_prompt
     leg_approval
     leg_reboot
+    leg_password_login
+    leg_first_login
     leg_uninstall
-    log "PASS: takeover, trial reversibility, notification persistence, CLI approval, re-grab resistance, and full reversal all verified"
+    log "PASS: takeover, trial reversibility, notification persistence, CLI approval, re-grab resistance, PAM unlock at a password login, and full reversal all verified"
 }
 
 main "${@:2}"

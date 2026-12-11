@@ -27,9 +27,10 @@ func locateLayout() (layout, error) {
 	return layout{
 		unitDir: unitDir,
 		files: takeoverFiles{
-			mask:   dbusMask(textfile.DirAt(dataHome, "dbus-1", "services")),
-			shadow: gkAutostart(textfile.DirAt(configHome, "autostart")),
-			dropIn: gkDropIn(unitDir),
+			activationMask: dbusMask(textfile.DirAt(dataHome, "dbus-1", "services")),
+			shadow:         gkAutostart(textfile.DirAt(configHome, "autostart")),
+			dropIn:         gkDropIn(unitDir),
+			masks:          gkMasks(unitDir),
 		},
 	}, nil
 }

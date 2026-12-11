@@ -42,8 +42,8 @@ func TestBackendExec(t *testing.T) {
 			want: "/usr/bin/gopass-secret service --bus-address unix:path=%t/secrets-dispatcher/backend-bus.sock",
 		},
 		{
-			name: "gnome-keyring keyword demotes it to a private backend", value: BackendGnomeKeyring,
-			want: "/usr/bin/gnome-keyring-daemon --foreground --components=secrets --control-directory=%t/secrets-dispatcher/keyring",
+			name: "gnome-keyring keyword runs secrets and pkcs11 in a private control directory", value: BackendGnomeKeyring,
+			want: "/usr/bin/gnome-keyring-daemon --foreground --components=secrets,pkcs11 --control-directory=%t/secrets-dispatcher/keyring",
 		},
 		{
 			name: "command line passes through verbatim", value: Backend{backendCommand("/opt/custom/backend --flag")},
@@ -58,4 +58,12 @@ func TestBackendExec(t *testing.T) {
 			assert.Equal(t, tc.want, got.ExecLine())
 		})
 	}
+}
+
+// Returns the gnome-keyring backend's command line under the current lookPath mock.
+func gnomeKeyringExecLine(t *testing.T) string {
+	t.Helper()
+	cmd, err := BackendGnomeKeyring.exec()
+	require.NoError(t, err)
+	return cmd.ExecLine()
 }

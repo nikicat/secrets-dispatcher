@@ -25,6 +25,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
+	"github.com/nikicat/secrets-dispatcher/internal/keyringrelay"
 	"github.com/nikicat/secrets-dispatcher/internal/notification"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
@@ -494,6 +495,13 @@ func (c serveCmd) Run(ctx context.Context) error {
 		slog.Info("received signal, shutting down", "cause", context.Cause(ctx))
 	})()
 
+	// Before anything that reads the backend, which PAM's relayed connection may be unlocking.
+	relay, err := inheritedKeyringRelay()
+	if err != nil {
+		return err
+	}
+	defer startKeyringRelay(ctx, relay)()
+
 	d := dispatcher{settings: settings, approvals: approval.NewManager(settings.Serve.ManagerConfig())}
 	notifier := d.desktopNotifier()
 	defer d.startNotifications(ctx, notifier)()
@@ -562,7 +570,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 	slog.Info("starting proxy topology",
 		"upstream", settings.Serve.Upstream.Bus.Type(),
 		"downstreams", len(settings.Serve.Downstream))
-	runAll(ctx, runners)
+	startAll(ctx, runners)()
 	return nil
 }
 
@@ -629,6 +637,30 @@ func (d dispatcher) sshRunner(chains sender.ChainReader) runner {
 	return sshagent.NewServer(*ssh, d.approvals, chains, slog.Default()).Run
 }
 
+// Starts relay and returns a func that stops it and waits until it returns.
+func startKeyringRelay(ctx context.Context, relay keyringrelay.Relay) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	wait := startAll(ctx, []runner{relay.Run})
+	return func() {
+		cancel()
+		wait()
+	}
+}
+
+// Returns the relay of the keyring sockets that systemd passed serve (ADR 0027).
+// Without a runtime directory, systemd passed none.
+func inheritedKeyringRelay() (keyringrelay.Relay, error) {
+	runtimeDir, err := config.LookupRuntimeDir()
+	if err != nil {
+		return keyringrelay.Relay{}, nil
+	}
+	relay, err := keyringrelay.Inherited(runtimeDir.KeyringControlDir())
+	if err != nil {
+		return keyringrelay.Relay{}, fmt.Errorf("keyring relay: %w", err)
+	}
+	return relay, nil
+}
+
 // Serves the API socket in the runtime directory. Without a runtime directory
 // it logs a warning and serves none.
 func serveAPISocket(apiServer *api.Server) error {
@@ -651,8 +683,9 @@ func shutdownAPI(apiServer *api.Server) {
 	apiServer.Shutdown(ctx)
 }
 
-// Runs every runner until all of them return, logging their errors.
-func runAll(ctx context.Context, runners []runner) {
+// Starts every runner and returns a func that waits until all of them return.
+// Logs their errors.
+func startAll(ctx context.Context, runners []runner) (wait func()) {
 	var wg sync.WaitGroup
 	for i, run := range runners {
 		wg.Go(func() {
@@ -661,7 +694,7 @@ func runAll(ctx context.Context, runners []runner) {
 			}
 		})
 	}
-	wg.Wait()
+	return wg.Wait
 }
 
 // Opens the signing socket of every configured remote.

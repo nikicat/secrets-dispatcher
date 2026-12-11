@@ -13,7 +13,10 @@ import (
 const fakeRuntimeDir = "/run/user/1000"
 
 // The units only local and full modes install.
-var privateBusUnits = []systemd.Unit{busSocketUnit, busServiceUnit, backendServiceUnit}
+var privateBackendUnits = []systemd.Unit{busSocketUnit, busServiceUnit, backendServiceUnit}
+
+// The units of a takeover with the gopass backend.
+var gopassTakeoverUnits = append(privateBackendUnits, proxyServiceUnit)
 
 // Points the XDG config and data homes at a new temp dir, and XDG_RUNTIME_DIR
 // at fakeRuntimeDir. Returns the temp dir.

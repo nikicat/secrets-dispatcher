@@ -157,6 +157,26 @@ variable keeps pointing at the session bus for its children. That matters
 because gpg-agent starts pinentry with the `DBUS_SESSION_BUS_ADDRESS` that gpg
 passes it, and pinentry must reach the desktop's prompter on the session bus.
 
+On a GNOME desktop with gnome-keyring as the backend, only one gnome-keyring
+runs: the backend, with its own control directory,
+`$XDG_RUNTIME_DIR/secrets-dispatcher/keyring`
+([ADR 0027](adr/0027-the-dispatcher-takes-the-keyring-control-socket.md)).
+
+- The install masks the session's gnome-keyring. Empty unit files mask
+  `gnome-keyring-daemon.service` and `gnome-keyring-daemon.socket`, a hidden
+  copy of its autostart entry overrides the original, and a D-Bus file masks
+  its activation. An install over an older takeover removes the demotion.
+- Two socket units of the dispatcher listen on `$XDG_RUNTIME_DIR/keyring/control`
+  and `$XDG_RUNTIME_DIR/keyring/pkcs11`, where `pam_gnome_keyring` and the
+  PKCS#11 module connect. A connection starts the dispatcher.
+- `serve` takes the two sockets from systemd and relays each connection, byte
+  for byte, to the socket of the same name in the backend's directory.
+- A socket unit of the backend holds the backend's control socket.
+
+`service uninstall`, and `try` when it exits, remove the masks and start
+gnome-keyring's own units again. With another backend, gnome-keyring is demoted
+instead ([ADR 0009](adr/0009-gnome-keyring-secrets-only-demotion.md)).
+
 ## Terms
 
 Each term builds on the ones above it, which it names in italics

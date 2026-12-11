@@ -146,13 +146,17 @@ func (l layout) plan(in installInputs) (installPlan, error) {
 	}
 
 	steps = append(steps, reloadStep())
-	for _, u := range in.topology.activated() {
+	sockets := in.topology.sockets()
+	for _, u := range sockets {
 		steps = append(steps, unitStep(opEnable, u, ""))
 	}
+	steps = append(steps, unitStep(opEnable, proxyServiceUnit, ""))
 	if in.start {
-		for _, u := range in.topology.activated() {
+		// The sockets start first, so the proxy takes them as it starts.
+		for _, u := range sockets {
 			steps = append(steps, unitStep(opStart, u, ""))
 		}
+		steps = append(steps, unitStep(in.topology.proxyStart(), proxyServiceUnit, ""))
 	}
 	return installPlan{steps: steps, topology: in.topology, start: in.start}, nil
 }

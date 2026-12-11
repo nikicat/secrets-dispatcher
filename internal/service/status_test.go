@@ -45,10 +45,18 @@ func (f *statusFixture) problems(t *testing.T) []string {
 	return f.layout.readStatus(t.Context()).installation().problems()
 }
 
+// Runs Status, and returns what it printed and its error.
+func (f *statusFixture) status(t *testing.T) (string, error) {
+	t.Helper()
+	var err error
+	out := captureStdout(t, func() { err = Status(t.Context()) })
+	return out, err
+}
+
 func TestStatusHealthyTakeover(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 
 	assert.NoError(t, Status(t.Context()))
 }
@@ -56,7 +64,7 @@ func TestStatusHealthyTakeover(t *testing.T) {
 func TestStatusWarnsOnRegrab(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/gnome-keyring-daemon")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 
 	assert.Equal(t, []string{"installed for takeover but NOT in front — the owner is gnome-keyring (pid 4242) (re-grab? try `systemctl --user restart secrets-dispatcher.service`)"}, f.problems(t))
 }
@@ -73,16 +81,58 @@ func TestStatusWarnsOnMissingMask(t *testing.T) {
 func TestStatusWarnsOnInconsistentDemotion(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	applySteps(t, f.layout.files.mask.writeSteps())
+	applySteps(t, f.layout.files.activationMask.writeSteps())
 	applySteps(t, []step{f.layout.files.dropIn.writeStep("x")}) // drop-in without the autostart shadow
 
-	assert.Equal(t, []string{"gnome-keyring demotion is inconsistent (drop-in: true, autostart shadow: false) — reinstall or uninstall to converge"}, f.problems(t))
+	assert.Equal(t, []string{"gnome-keyring takeover is inconsistent (drop-in: true, service mask: false, socket mask: false, autostart shadow: false) — reinstall or uninstall to converge"}, f.problems(t))
+}
+
+func TestStatusHealthyRelayedTakeover(t *testing.T) {
+	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
+	f.writeUnits(t, allUnitNames...)
+	f.layout.files.placeRelayed(t)
+
+	out, err := f.status(t)
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "D-Bus activation masked: true, gnome-keyring: masked\n")
+	assert.Contains(t, out, "  "+string(keyringControlSocketUnit))
+}
+
+func TestStatusWarnsOnHalfMaskedKeyring(t *testing.T) {
+	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
+	f.writeUnits(t, allUnitNames...)
+	f.layout.files.placeRelayed(t)
+	require.NoError(t, f.layout.files.masks.socket.file.Remove())
+
+	assert.Equal(t, []string{"gnome-keyring takeover is inconsistent (drop-in: false, service mask: true, socket mask: false, autostart shadow: true) — reinstall or uninstall to converge"}, f.problems(t))
+}
+
+func TestStatusNamesInactiveKeyringSocket(t *testing.T) {
+	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
+	f.writeUnits(t, allUnitNames...)
+	f.layout.files.placeRelayed(t)
+	f.units.states[keyringPkcs11SocketUnit] = "failed"
+
+	assert.Equal(t, []string{"secrets-dispatcher-keyring-pkcs11.socket is failed"}, f.problems(t))
+}
+
+func TestStatusWarnsOnLeftoverKeyringMasks(t *testing.T) {
+	f := newStatusFixture(t, "/usr/bin/gnome-keyring-daemon")
+	f.layout.files.placeRelayed(t)
+
+	assert.Equal(t, []string{
+		"leftover D-Bus activation mask but no units installed — run `secrets-dispatcher service uninstall` to restore",
+		"leftover gnome-keyring autostart shadow but no units installed — run `secrets-dispatcher service uninstall` to restore",
+		"leftover mask of gnome-keyring-daemon.service but no units installed — run `secrets-dispatcher service uninstall` to restore",
+		"leftover mask of gnome-keyring-daemon.socket but no units installed — run `secrets-dispatcher service uninstall` to restore",
+	}, f.problems(t))
 }
 
 func TestStatusWarnsOnDeadBackend(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 	f.units.states[backendServiceUnit] = "failed"
 
 	assert.Equal(t, []string{"secrets-dispatcher-backend.service is failed"}, f.problems(t))
@@ -91,12 +141,11 @@ func TestStatusWarnsOnDeadBackend(t *testing.T) {
 func TestStatusNamesEachInactiveTakeoverUnit(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 	f.units.states[proxyServiceUnit] = "inactive"
 	f.units.states[busSocketUnit] = "failed"
 
-	var err error
-	out := captureStdout(t, func() { err = Status(t.Context()) })
+	out, err := f.status(t)
 
 	assert.EqualError(t, err, "2 problem(s) found")
 	assert.Contains(t, out, "⚠ secrets-dispatcher-bus.socket is failed\n⚠ secrets-dispatcher.service is inactive\n")
@@ -110,7 +159,7 @@ func TestStatusNotInstalledClean(t *testing.T) {
 
 func TestStatusWarnsOnLeftoverMask(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/gnome-keyring-daemon")
-	applySteps(t, f.layout.files.mask.writeSteps()) // takeover residue without any units
+	applySteps(t, f.layout.files.activationMask.writeSteps()) // takeover residue without any units
 
 	assert.Equal(t, []string{"leftover D-Bus activation mask but no units installed — run `secrets-dispatcher service uninstall` to restore"}, f.problems(t))
 }
@@ -144,11 +193,10 @@ func TestStatusRemoteModeNamesInactiveProxy(t *testing.T) {
 func TestStatusReportsUnreachableUserManagerOnce(t *testing.T) {
 	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
 	f.writeUnits(t, allUnitNames...)
-	f.layout.files.place(t)
+	f.layout.files.placeDemoted(t)
 	mockUnitsUnreachable(t)
 
-	var err error
-	out := captureStdout(t, func() { err = Status(t.Context()) })
+	out, err := f.status(t)
 
 	assert.EqualError(t, err, "1 problem(s) found")
 	assert.Contains(t, out, "  secrets-dispatcher.service             unknown\n")

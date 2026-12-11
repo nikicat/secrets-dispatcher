@@ -43,7 +43,7 @@ func TestInstallRemoteWritesProxyUnit(t *testing.T) {
 	assert.NotContains(t, content, "Requires=", "remote proxy unit should not have Requires=")
 
 	// Private-bus units should NOT exist.
-	for _, name := range privateBusUnits {
+	for _, name := range privateBackendUnits {
 		assert.False(t, dir.UnitFile(name).Exists(), "stale unit %s should not exist in remote mode", name)
 	}
 }
@@ -110,7 +110,7 @@ func TestInstallCustomConfigPath(t *testing.T) {
 // --- local mode ---
 
 func TestInstallLocalWritesAllUnits(t *testing.T) {
-	dir := tempLayout(t).unitDir
+	l := tempLayout(t)
 
 	mockUnits(t)
 	mockLookPath(t, defaultLookPath)
@@ -118,26 +118,24 @@ func TestInstallLocalWritesAllUnits(t *testing.T) {
 
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal)}))
 
-	for _, name := range allUnitNames {
-		assert.True(t, dir.UnitFile(name).Exists(), "unit file %s not found", name)
-	}
+	assert.ElementsMatch(t, gopassTakeoverUnits, l.installed())
 
 	// Socket unit.
-	content := readFile(t, dir.UnitFile(busSocketUnit).File)
+	content := readFile(t, l.unitDir.UnitFile(busSocketUnit).File)
 	assert.Contains(t, content, "ListenStream=%t/secrets-dispatcher/backend-bus.sock", "socket unit wrong ListenStream")
 	assert.Contains(t, content, "WantedBy=sockets.target", "socket unit missing WantedBy=sockets.target")
 
 	// Bus service.
-	content = readFile(t, dir.UnitFile(busServiceUnit).File)
+	content = readFile(t, l.unitDir.UnitFile(busServiceUnit).File)
 	assert.Contains(t, content, "/usr/bin/dbus-daemon --session --nofork --nopidfile --address=systemd:", "bus service wrong ExecStart")
 
 	// Backend service.
-	content = readFile(t, dir.UnitFile(backendServiceUnit).File)
+	content = readFile(t, l.unitDir.UnitFile(backendServiceUnit).File)
 	assert.Contains(t, content, "ExecStart=/usr/bin/gopass-secret service --bus-address", "backend service wrong ExecStart")
 	assert.Contains(t, content, "Requires=secrets-dispatcher-bus.socket", "backend service missing Requires")
 
 	// Proxy service (local variant).
-	content = readFile(t, dir.UnitFile(proxyServiceUnit).File)
+	content = readFile(t, l.unitDir.UnitFile(proxyServiceUnit).File)
 	assert.Contains(t, content, "serve --config", "proxy service missing 'serve --config'")
 	assert.Contains(t, content, "Requires=secrets-dispatcher-backend.service", "proxy service missing Requires=backend")
 }
@@ -230,7 +228,7 @@ func TestReinstallKeepsInstalledMode(t *testing.T) {
 }
 
 func TestInstallFullWritesAllUnits(t *testing.T) {
-	dir := tempLayout(t).unitDir
+	l := tempLayout(t)
 
 	mockUnits(t)
 	mockLookPath(t, defaultLookPath)
@@ -238,9 +236,137 @@ func TestInstallFullWritesAllUnits(t *testing.T) {
 
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeFull)}))
 
-	for _, name := range allUnitNames {
-		assert.True(t, dir.UnitFile(name).Exists(), "unit file %s not found", name)
+	assert.ElementsMatch(t, gopassTakeoverUnits, l.installed())
+}
+
+// --- gnome-keyring backend (ADR 0027) ---
+
+func TestInstallGnomeKeyringWritesRelayUnits(t *testing.T) {
+	l := tempLayout(t)
+	mockUnits(t)
+	onGnomeKeyring(t)
+
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal)}))
+
+	assert.Equal(t, allUnitNames, l.installed())
+	assert.Equal(t, `[Unit]
+Description=Secrets Dispatcher - relay of the session keyring control socket
+
+[Socket]
+ListenStream=%t/keyring/control
+FileDescriptorName=control
+Service=secrets-dispatcher.service
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target
+`, readFile(t, l.unitDir.UnitFile(keyringControlSocketUnit).File))
+	pkcs11 := readFile(t, l.unitDir.UnitFile(keyringPkcs11SocketUnit).File)
+	assert.Contains(t, pkcs11, "ListenStream=%t/keyring/pkcs11\nFileDescriptorName=pkcs11\n")
+
+	assert.Equal(t, `[Unit]
+Description=Secrets Dispatcher - control socket of the gnome-keyring backend
+
+[Socket]
+Priority=6
+Backlog=5
+ListenStream=%t/secrets-dispatcher/keyring/control
+DirectoryMode=0700
+Service=secrets-dispatcher-backend.service
+
+[Install]
+WantedBy=sockets.target
+`, readFile(t, l.unitDir.UnitFile(backendSocketUnit).File))
+	assert.Equal(t, `[Unit]
+Description=Secrets Dispatcher - Secret Service backend
+Requires=secrets-dispatcher-bus.socket secrets-dispatcher-backend.socket
+After=secrets-dispatcher-bus.socket secrets-dispatcher-backend.socket
+
+[Service]
+Type=simple
+ExecStart=`+gnomeKeyringExecLine(t)+`
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/secrets-dispatcher/backend-bus.sock
+`, readFile(t, l.unitDir.UnitFile(backendServiceUnit).File))
+
+	for _, mask := range []managedFile{l.files.masks.service, l.files.masks.socket} {
+		assert.Empty(t, readFile(t, mask.file), "an empty unit file masks %s", mask.file)
 	}
+	l.files.assertRelayed(t)
+}
+
+func TestInstallGnomeKeyringUnitCalls(t *testing.T) {
+	tempXDG(t)
+	units := mockUnits(t)
+	onGnomeKeyring(t)
+	shortOwnerWait(t)
+
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal), Start: true}))
+
+	assert.Equal(t, []unitCall{
+		{opReload, ""},
+		{opStop, gkSocketUnit},
+		{opStop, gkServiceUnit},
+		{opReload, ""},
+		{opEnable, busSocketUnit},
+		{opEnable, keyringControlSocketUnit},
+		{opEnable, keyringPkcs11SocketUnit},
+		{opEnable, proxyServiceUnit},
+		{opStart, busSocketUnit},
+		{opStart, keyringControlSocketUnit},
+		{opStart, keyringPkcs11SocketUnit},
+		{opRestart, proxyServiceUnit},
+	}, units.calls)
+}
+
+// An install over an older takeover of gnome-keyring replaces its demotion
+// with the masks.
+func TestInstallGnomeKeyringUpgradesDemotion(t *testing.T) {
+	files := tempTakeoverFiles(t)
+	mockUnits(t)
+	onGnomeKeyring(t)
+	files.placeDemoted(t)
+	// The dispatcher owns the name on a reinstall.
+	mockExePath(t, "/usr/bin/secrets-dispatcher")
+
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal), Backend: new(BackendGnomeKeyring)}))
+
+	files.assertRelayed(t)
+	assert.NoDirExists(t, files.dropIn.file.Dir().String())
+}
+
+// gopass behind gnome-keyring keeps ADR 0009's demotion.
+func TestInstallGopassOverGnomeKeyringDemotes(t *testing.T) {
+	l := tempLayout(t)
+	mockUnits(t)
+	onGnomeKeyring(t)
+
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal), Backend: new(BackendGopass)}))
+
+	assert.True(t, l.files.dropIn.present())
+	assert.False(t, l.files.masks.service.file.Exists())
+	assert.False(t, l.files.masks.socket.file.Exists())
+	assert.ElementsMatch(t, gopassTakeoverUnits, l.installed())
+}
+
+func TestUninstallGnomeKeyringRestoresStockUnits(t *testing.T) {
+	tempXDG(t)
+	units := mockUnits(t)
+	onGnomeKeyring(t)
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal)}))
+	l, err := locateLayout()
+	require.NoError(t, err)
+	units.calls = nil
+
+	require.NoError(t, Uninstall(t.Context(), NarrateMilestones))
+
+	assert.Empty(t, l.installed())
+	l.files.assertAbsent(t)
+	assert.NoFileExists(t, l.files.masks.service.file.String())
+	assert.NoFileExists(t, l.files.masks.socket.file.String())
+	n := len(units.calls)
+	require.GreaterOrEqual(t, n, 4)
+	assert.Equal(t, []unitCall{{opReload, ""}, {opStart, gkSocketUnit}, {opStart, gkServiceUnit}}, units.calls[n-4:n-1],
+		"the stock units start again before the last reload")
 }
 
 // --- config preservation ---
@@ -291,12 +417,12 @@ func TestInstallSwitchLocalToRemoteRemovesStaleUnits(t *testing.T) {
 
 	// Only proxy unit should remain.
 	assert.True(t, dir.UnitFile(proxyServiceUnit).Exists(), "proxy unit should exist")
-	for _, name := range privateBusUnits {
+	for _, name := range privateBackendUnits {
 		assert.False(t, dir.UnitFile(name).Exists(), "stale unit %s should have been removed", name)
 	}
 
 	// Verify stop+disable were called for stale units.
-	for _, name := range privateBusUnits {
+	for _, name := range privateBackendUnits {
 		assert.Contains(t, units.calls, unitCall{opStop, name}, "missing stop call for %s", name)
 		assert.Contains(t, units.calls, unitCall{opDisable, name}, "missing disable call for %s", name)
 	}
@@ -456,7 +582,7 @@ func TestUninstallAllUnits(t *testing.T) {
 // --- D-Bus activation masking ---
 
 func TestInstallLocalMasksDBusActivation(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockLookPath(t, defaultLookPath)
@@ -473,7 +599,7 @@ func TestInstallLocalMasksDBusActivation(t *testing.T) {
 }
 
 func TestInstallLocalMaskIdempotent(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockLookPath(t, defaultLookPath)
@@ -491,7 +617,7 @@ func TestInstallLocalMaskIdempotent(t *testing.T) {
 }
 
 func TestInstallLocalReplacesFormerMask(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockLookPath(t, defaultLookPath)
@@ -506,7 +632,7 @@ func TestInstallLocalReplacesFormerMask(t *testing.T) {
 }
 
 func TestInstallRemoteUnmasks(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 
@@ -525,7 +651,7 @@ func TestInstallRemoteUnmasks(t *testing.T) {
 }
 
 func TestUninstallUnmasks(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockSession(t, 0)
@@ -542,7 +668,7 @@ func TestUninstallUnmasks(t *testing.T) {
 }
 
 func TestUninstallUnmasksBeforeStopping(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	units := mockUnits(t)
 	mockSession(t, 0)
@@ -561,7 +687,7 @@ func TestUninstallUnmasksBeforeStopping(t *testing.T) {
 }
 
 func TestUninstallRemovesFormerMask(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockSession(t, 0)
@@ -573,7 +699,7 @@ func TestUninstallRemovesFormerMask(t *testing.T) {
 }
 
 func TestUnmaskNoBackupRemovesMask(t *testing.T) {
-	mask := tempTakeoverFiles(t).mask
+	mask := tempTakeoverFiles(t).activationMask
 
 	mockUnits(t)
 	mockSession(t, 0)

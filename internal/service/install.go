@@ -11,6 +11,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/poll"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 	"github.com/nikicat/secrets-dispatcher/internal/textfile"
 )
@@ -19,6 +20,7 @@ const (
 	proxyServiceUnit   systemd.Unit = "secrets-dispatcher.service"
 	busSocketUnit      systemd.Unit = "secrets-dispatcher-bus.socket"
 	busServiceUnit     systemd.Unit = "secrets-dispatcher-bus.service"
+	backendSocketUnit  systemd.Unit = "secrets-dispatcher-backend.socket"
 	backendServiceUnit systemd.Unit = "secrets-dispatcher-backend.service"
 )
 
@@ -28,13 +30,20 @@ type plannedUnit struct{ content, note string }
 // The unit files to install, by unit.
 type unitFiles map[systemd.Unit]plannedUnit
 
-// Every unit file the package may install.
-var allUnitNames = []systemd.Unit{
+// Every unit file the package may install. An uninstall stops them in this
+// order. Each socket unit comes before the service it starts, so no connection
+// starts a stopped service again.
+var allUnitNames = append(keyringRelayed{}.sockets(),
 	busSocketUnit,
 	busServiceUnit,
+	backendSocketUnit,
 	backendServiceUnit,
 	proxyServiceUnit,
-}
+)
+
+// Reports whether u may sit idle in a healthy install. The bus service is
+// socket-activated.
+func mayIdle(u systemd.Unit) bool { return u == busServiceUnit }
 
 const unitTemplate = `[Unit]
 Description=Secrets Dispatcher - D-Bus Secret Service approval proxy
@@ -71,22 +80,24 @@ ExecStart=%s
 
 const backendServiceTemplate = `[Unit]
 Description=Secrets Dispatcher - Secret Service backend
-Requires=` + string(busSocketUnit) + `
-After=` + string(busSocketUnit) + `
+Requires=%[1]s
+After=%[1]s
 
 [Service]
 Type=simple
-ExecStart=%s
+ExecStart=%[2]s
 `
 
-// Returns the backend unit that runs cmd with the assignments in env.
-func backendServiceContent(cmd systemd.Command, env []string) string {
+// Returns the backend unit that runs cmd with the assignments in env, after
+// the private bus socket and the extra sockets.
+func backendServiceFile(cmd systemd.Command, env []string, extra ...systemd.Unit) plannedUnit {
+	sockets := append([]systemd.Unit{busSocketUnit}, extra...)
 	var b strings.Builder
-	fmt.Fprintf(&b, backendServiceTemplate, cmd.ExecLine())
+	fmt.Fprintf(&b, backendServiceTemplate, strings.Join(strs.Of(sockets), " "), cmd.ExecLine())
 	for _, v := range env {
 		fmt.Fprintf(&b, "Environment=%s\n", v)
 	}
-	return b.String()
+	return plannedUnit{content: b.String(), note: "private backend: " + cmd.ExecLine()}
 }
 
 const localProxyTemplate = `[Unit]
@@ -303,11 +314,11 @@ func (l layout) uninstall(ctx context.Context, n Narration) error {
 	return h.run(ctx, steps)
 }
 
-// Returns the steps of an uninstall from l, in order. The mask is removed before
-// any unit stops, because while it is in place the next call starts the proxy
-// again (ADR 0001).
+// Returns the steps of an uninstall from l, in order. The D-Bus activation mask
+// is removed before any unit stops, because while it is in place the next call
+// starts the proxy again (ADR 0001).
 func (l layout) uninstallSteps() []step {
-	steps := l.files.unmaskSteps()
+	steps := l.files.activationUnmaskSteps()
 	for _, u := range allUnitNames {
 		steps = append(steps, unitStep(opStop, u, ""), unitStep(opDisable, u, ""))
 	}
@@ -351,15 +362,15 @@ func reloadBusConfigStep() step {
 
 // Returns the steps that write the D-Bus activation mask and have the session
 // bus reread its service files.
-func (f takeoverFiles) maskSteps() []step {
-	return append(f.mask.writeSteps(), reloadBusConfigStep())
+func (f takeoverFiles) activationMaskSteps() []step {
+	return append(f.activationMask.writeSteps(), reloadBusConfigStep())
 }
 
 // Returns the steps that take the D-Bus activation mask away and have the session
 // bus reread its service files. A file that the mask replaced comes back. Returns
 // none when the mask is not ours.
-func (f takeoverFiles) unmaskSteps() []step {
-	steps := f.mask.restoreSteps()
+func (f takeoverFiles) activationUnmaskSteps() []step {
+	steps := f.activationMask.restoreSteps()
 	if len(steps) == 0 {
 		return nil
 	}
@@ -369,5 +380,5 @@ func (f takeoverFiles) unmaskSteps() []step {
 // Returns the steps that give org.freedesktop.secrets back to the desktop's own
 // provider (ADR 0009). The steps leave alone what no takeover changed.
 func (f takeoverFiles) leaveSteps() []step {
-	return append(f.unmaskSteps(), f.restoreKeyringSteps()...)
+	return append(f.activationUnmaskSteps(), f.restoreKeyringSteps()...)
 }

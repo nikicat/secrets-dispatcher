@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
@@ -14,8 +15,10 @@ type topology interface {
 	// Returns the unit files to install. Errors when a program that a unit runs
 	// is not installed.
 	units(execStart systemd.Command) (unitFiles, error)
-	// The units to enable and start, in order.
-	activated() []systemd.Unit
+	// Returns the socket units to enable and start before the proxy.
+	sockets() []systemd.Unit
+	// Returns the op that starts the proxy unit after those sockets.
+	proxyStart() unitOp
 	// Prints the detected Secret Service provider when the topology takes
 	// org.freedesktop.secrets over. Prints nothing otherwise.
 	announce()
@@ -37,7 +40,9 @@ func (remote) units(execStart systemd.Command) (unitFiles, error) {
 	return unitFiles{proxyServiceUnit: {content: fmt.Sprintf(unitTemplate, execStart.ExecLine())}}, nil
 }
 
-func (remote) activated() []systemd.Unit { return []systemd.Unit{proxyServiceUnit} }
+func (remote) sockets() []systemd.Unit { return nil }
+
+func (remote) proxyStart() unitOp { return opStart }
 
 func (remote) announce() {}
 
@@ -73,6 +78,8 @@ func (t takeover) displacesGnomeKeyring() bool {
 	return t.provider.is(ProviderGnomeKeyring)
 }
 
+func (t takeover) keyring() sessionKeyring { return t.backend.sessionKeyring(t.provider) }
+
 func (takeover) serve(rd config.RuntimeDir) config.TopologyConfig {
 	return config.TopologyConfig{
 		Upstream:   config.UpstreamConfig{Bus: config.Socket{Path: rd.BackendBusSocket()}},
@@ -85,34 +92,39 @@ func (t takeover) units(execStart systemd.Command) (unitFiles, error) {
 	if err != nil {
 		return nil, err
 	}
-	backendExec, err := t.backend.exec()
+	backend, err := t.backend.unitFiles()
 	if err != nil {
 		return nil, err
 	}
+	files := privateBusUnits(dbusDaemon)
+	files[proxyServiceUnit] = plannedUnit{content: fmt.Sprintf(localProxyTemplate, execStart.ExecLine())}
+	maps.Copy(files, backend)
+	maps.Copy(files, t.keyring().units())
+	return files, nil
+}
+
+// Returns the socket and the service of the private bus that dbusDaemon runs.
+func privateBusUnits(dbusDaemon string) unitFiles {
 	return unitFiles{
 		busSocketUnit:  {content: fmt.Sprintf(busSocketTemplate, backendBus)},
 		busServiceUnit: {content: fmt.Sprintf(busServiceTemplate, systemd.NewCommand(dbusDaemon, "--session", "--nofork", "--nopidfile", "--address=systemd:").ExecLine())},
-		backendServiceUnit: {
-			content: backendServiceContent(backendExec, t.backend.environment()),
-			note:    "private backend: " + backendExec.ExecLine(),
-		},
-		proxyServiceUnit: {content: fmt.Sprintf(localProxyTemplate, execStart.ExecLine())},
-	}, nil
+	}
 }
 
-func (takeover) activated() []systemd.Unit { return []systemd.Unit{busSocketUnit, proxyServiceUnit} }
+func (t takeover) sockets() []systemd.Unit {
+	return append([]systemd.Unit{busSocketUnit}, t.keyring().sockets()...)
+}
+
+func (t takeover) proxyStart() unitOp { return t.keyring().proxyStart() }
 
 func (t takeover) announce() { fmt.Printf("Detected Secret Service provider: %s\n", t.provider) }
 
 func (t takeover) prepare(f takeoverFiles) ([]step, error) {
-	steps := f.maskSteps()
-	if t.displacesGnomeKeyring() {
-		demotion, err := f.demoteSteps()
-		if err != nil {
-			return nil, err
-		}
-		steps = append(steps, demotion...)
+	keyring, err := t.keyring().enterSteps(f)
+	if err != nil {
+		return nil, err
 	}
+	steps := append(f.activationMaskSteps(), keyring...)
 	if o := t.provider.displaced(); o != nil {
 		steps = append(steps, o.stopStep())
 	}

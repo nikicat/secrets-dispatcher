@@ -10,6 +10,7 @@
 #   scp <file...> <path>  copy files into the VM, path relative to the e2e home
 #   qmp-sock       print the QMP socket path (host-side input injection)
 #   screen-size    print the guest screen's width and height in pixels
+#   wait-sshd      wait until sshd answers, without logging in
 #   wait-desktop   wait until the autologin GNOME session is up
 #   stop           kill the running VM (overlay is kept for post-mortem)
 #   destroy        stop + delete the instance work dir
@@ -214,6 +215,11 @@ cmd_boot() {
     echo "VM up (ssh -p $SSH_PORT e2e@127.0.0.1)"
 }
 
+# ssh-keyscan does not log in, so it starts no user session.
+cmd_wait_sshd() {
+    wait_for "sshd" 180 ssh-keyscan -p "$SSH_PORT" 127.0.0.1
+}
+
 cmd_wait_desktop() {
     # The autologin GNOME session is the whole point of Tier 2 — wait for
     # gnome-shell to be running as the e2e user before driving tests.
@@ -261,11 +267,12 @@ scp)
     ;;
 qmp-sock) echo "$QMP_SOCK" ;;
 screen-size) echo "$SCREEN_W $SCREEN_H" ;;
+wait-sshd) cmd_wait_sshd ;;
 wait-desktop) cmd_wait_desktop ;;
 stop) cmd_stop ;;
 destroy) cmd_destroy ;;
 *)
-    echo "usage: $0 provision|boot|ssh [cmd...]|scp <file...> <path>|qmp-sock|screen-size|wait-desktop|stop|destroy" >&2
+    echo "usage: $0 provision|boot|ssh [cmd...]|scp <file...> <path>|qmp-sock|screen-size|wait-sshd|wait-desktop|stop|destroy" >&2
     exit 2
     ;;
 esac

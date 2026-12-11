@@ -72,11 +72,11 @@ func CommitSignInfoForTest(repo RepoName, message string, staged ...RepoPath) *G
 // Returns a record of the request, with its text as WithTextForTest makes it.
 func RequestForTest(info RequestInfo) *Request { return WithTextForTest(&Request{RequestInfo: info}) }
 
-// Returns the request with the text that the default templates make of its
-// payload. A request without a payload gets none.
+// Sets the request's text to TextForTest of its payload, unless it has no
+// payload, and returns the request.
 func WithTextForTest(r *Request) *Request {
 	if r.Payload != nil {
-		r.Text = r.Payload.text(nil)
+		r.Text = TextForTest(r.Payload)
 	}
 	return r
 }

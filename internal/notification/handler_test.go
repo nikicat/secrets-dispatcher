@@ -283,7 +283,7 @@ func TestHandler_AllResolutionTypes(t *testing.T) {
 func TestHandler_ResolveWithoutCreate(t *testing.T) {
 	h, mock, _ := newTestHandler()
 
-	req := approval.WithTextForTest(&approval.Request{ID: "unknown"})
+	req := &approval.Request{ID: "unknown"}
 
 	// Should not panic or call close
 	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})

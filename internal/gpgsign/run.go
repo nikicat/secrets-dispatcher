@@ -163,43 +163,55 @@ func gitRepoName() (approval.RepoName, error) {
 	return approval.RepoName(filepath.Base(strings.TrimSpace(out))), nil
 }
 
-// The change staged in the work tree, as git lists it.
+// Reads the staged change from the git work tree that the process runs in (ADR 0008).
 type gitStaged struct{}
 
 var _ approval.Staged = gitStaged{}
 
 // Errors as runGitCommand does, and when git's output does not parse.
 func (gitStaged) Staged() (approval.StagedChange, error) {
-	out, err := runGitCommand("diff", "--cached", "--numstat", "--no-renames")
+	out, err := runGitCommand("diff", "--cached", "--numstat", "--no-renames", "-z")
 	if err != nil {
 		return approval.StagedChange{}, err
 	}
 	return parseNumstat(out)
 }
 
-// Returns the change that git diff --numstat lists, one "added deleted path"
-// line per file. A binary file has "-" for both counts. Errors on any other
-// line.
+// Returns the change that git diff --numstat -z lists. Errors as
+// parseNumstatRecord does.
 func parseNumstat(out string) (approval.StagedChange, error) {
 	var c approval.StagedChange
-	for line := range strings.Lines(out) {
-		fields := strings.SplitN(strings.TrimSuffix(line, "\n"), "\t", 3)
-		if len(fields) != 3 {
-			return approval.StagedChange{}, fmt.Errorf("git diff --numstat line %q", line)
+	for out != "" {
+		var record string
+		record, out, _ = strings.Cut(out, "\x00")
+		path, stat, err := parseNumstatRecord(record)
+		if err != nil {
+			return approval.StagedChange{}, fmt.Errorf("git diff --numstat record %q: %w", record, err)
 		}
-		ins, errIns := numstatCount(fields[0])
-		del, errDel := numstatCount(fields[1])
-		if err := errors.Join(errIns, errDel); err != nil {
-			return approval.StagedChange{}, fmt.Errorf("git diff --numstat line %q: %w", line, err)
-		}
-		c.Files = append(c.Files, approval.RepoPath(fields[2]))
-		c.Stat.Insertions += ins
-		c.Stat.Deletions += del
+		c.Files = append(c.Files, path)
+		c.Stat.Insertions += stat.Insertions
+		c.Stat.Deletions += stat.Deletions
 	}
 	return c, nil
 }
 
-// Returns a --numstat count, which is "-" for a binary file.
+// Returns the path and counts of one "added<TAB>deleted<TAB>path" record. Errors
+// when the record does not have three fields, or as numstatCount does.
+func parseNumstatRecord(record string) (approval.RepoPath, approval.DiffStat, error) {
+	fields := strings.SplitN(record, "\t", 3)
+	if len(fields) != 3 {
+		return "", approval.DiffStat{}, errors.New("not three tab-separated fields")
+	}
+	ins, errIns := numstatCount(fields[0])
+	del, errDel := numstatCount(fields[1])
+	if err := errors.Join(errIns, errDel); err != nil {
+		return "", approval.DiffStat{}, err
+	}
+	return approval.RepoPath(fields[2]), approval.DiffStat{Insertions: ins, Deletions: del}, nil
+}
+
+// Returns the line count in a --numstat field, 0 for a binary file's "-". Errors
+// when the field is not a number.
 func numstatCount(field string) (int, error) {
 	if field == "-" {
 		return 0, nil

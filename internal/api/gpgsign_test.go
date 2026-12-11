@@ -238,7 +238,7 @@ func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 
 	// A rule for any invoker still needs the invoker's executable.
 	mgr.AddMadeRuleForTest(approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
-		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign")}})
+		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign.*")}})
 
 	// The request must be pending (awaiting a decision), not silently signed.
 	postGPGSignPending(t, mgr, handlers, validGPGSignBody)
@@ -249,7 +249,7 @@ func TestHandleGPGSignRequest_UnverifiableInvokerStaysPending(t *testing.T) {
 func TestGPGSigner_ApproveAndAddRule(t *testing.T) {
 	local := approval.LocalSenderForTest("git", "/usr/bin/git")
 	older := approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
-		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign")}}
+		Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign.*")}}
 	for _, tt := range []struct {
 		name     string
 		res      gpgsign.Result

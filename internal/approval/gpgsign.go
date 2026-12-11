@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 const RequestTypeGPGSign RequestType = "gpg_sign"
@@ -50,11 +52,11 @@ type SignedPayload interface {
 	// push certificate's subject lists the refs that the push updates.
 	Subject() string
 	toWire(*gpgSignInfoWire)
-	// Adds the lines of the request's description that the object's kind
-	// decides.
-	describe(d *Description)
-	// Returns the action of signing the object, such as "Sign commit".
-	action() string
+	// Returns the operation of signing the object, such as gpg.sign.commit
+	// (ADR 0024).
+	operation() OperationName
+	// Returns the values that the operation's templates read.
+	textValues() texttmpl.Values
 	// Returns the object with the change staged in the working tree, which only
 	// a commit keeps. Errors when a commit's staged change cannot be listed.
 	withStaged(staged Staged) (SignedPayload, error)
@@ -91,9 +93,9 @@ func (SignedCommit) Kind() GPGSignKind { return GPGSignCommit }
 func (SignedTag) Kind() GPGSignKind    { return GPGSignTag }
 func (SignedPush) Kind() GPGSignKind   { return GPGSignPush }
 
-func (SignedCommit) action() string { return "Sign commit" }
-func (SignedTag) action() string    { return "Sign tag" }
-func (SignedPush) action() string   { return "Sign push" }
+func (SignedCommit) operation() OperationName { return OperationGPGSignCommit }
+func (SignedTag) operation() OperationName    { return OperationGPGSignTag }
+func (SignedPush) operation() OperationName   { return OperationGPGSignPush }
 
 func (c SignedCommit) Subject() string { return firstLine(c.Message) }
 func (t SignedTag) Subject() string    { return firstLine(t.Message) }
@@ -253,7 +255,7 @@ func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
 
 func (*GPGSignInfo) shown() ShownFields { return nil }
 
-func (*GPGSignInfo) Operation() OperationName { return OperationGPGSign }
+func (i *GPGSignInfo) Operation() OperationName { return i.signed.operation() }
 
 // Returns the repository.
 func (i *GPGSignInfo) Params() Params {

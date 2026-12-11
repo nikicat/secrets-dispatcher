@@ -24,6 +24,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/expiring"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // How a route's requests authenticate (ADR 0014). The client sends its client
@@ -499,7 +500,7 @@ func (r refusal) response(req *http.Request) *http.Response {
 // (ADR 0019). The operations' templates send their lookup calls to l. Errors
 // as the API's protocols do when the body does not decode, or when the HTTP
 // request runs something that is none of the API's operations.
-func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload, error) {
+func (a *API) payloads(r httpRequest, l texttmpl.Lookuper) ([]approval.HTTPRequestPayload, error) {
 	invs, err := a.protocols.invocations(r)
 	if err != nil {
 		return nil, err
@@ -512,7 +513,7 @@ func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload
 }
 
 // Returns the approval payload of the invocation (ADR 0021).
-func (inv invocation) payload(r httpRequest, l lookuper) approval.HTTPRequestPayload {
+func (inv invocation) payload(r httpRequest, l texttmpl.Lookuper) approval.HTTPRequestPayload {
 	p := r.payload()
 	p.Op = inv.op.fullName
 	p.Parameters = inv.params
@@ -527,14 +528,14 @@ func (inv invocation) payload(r httpRequest, l lookuper) approval.HTTPRequestPay
 // Returns the text that t makes of the invocation. When t fails or makes only
 // whitespace, returns the text of fallback instead (ADR 0021). A failure is
 // logged.
-func (inv invocation) render(l lookuper, t, fallback textTemplate) string {
+func (inv invocation) render(l texttmpl.Lookuper, t, fallback texttmpl.Template) string {
 	values := inv.templateValues()
-	text, err := t.render(values, l)
+	text, err := t.Render(values, l)
 	if err != nil {
 		slog.Warn("an operation's template failed; the approval shows the default text", "operation", inv.op.fullName, "error", err)
 	}
 	if err != nil || strings.TrimSpace(text) == "" {
-		text, _ = fallback.render(values, l) // a default reads only declared names
+		text, _ = fallback.Render(values, l) // a default reads only declared names
 	}
 	return text
 }

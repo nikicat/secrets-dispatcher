@@ -1,0 +1,57 @@
+# The text of the dispatcher's own operations (ADR 0024). A config's
+# serve.operations replaces any of these templates. A secret operation names
+# its one item, or how many there are.
+secret.read:
+  action: Read secret
+  target: &secret-target >-
+    {{if eq (len .items) 1}}{{with index .items 0}}{{or .label .path}}{{end}}{{else if .items}}{{len .items}} items{{end}}
+  description: &secret-description |-
+    {{with .collection}}Collection: {{.}}{{end}}
+    {{if eq (len .items) 1}}{{with (index .items 0).attributes}}Attributes: {{$sep := ""}}{{range $k, $v := .}}{{$sep}}{{$k}}={{$v}}{{$sep = ", "}}{{end}}{{end}}{{else}}{{range .items}}
+    {{or .label .path}}{{with .attributes}} ({{$sep := ""}}{{range $k, $v := .}}{{$sep}}{{$k}}={{$v}}{{$sep = ", "}}{{end}}){{end}}{{end}}{{end}}
+secret.unlock:
+  action: Unlock
+  target: *secret-target
+  description: *secret-description
+secret.write:
+  action: Write secret
+  target: *secret-target
+  description: *secret-description
+secret.delete:
+  action: Delete secret
+  target: *secret-target
+  description: *secret-description
+secret.search:
+  action: Search secrets
+  target: '{{$sep := ""}}{{range $k, $v := .attributes}}{{$sep}}{{$k}}={{$v}}{{$sep = ", "}}{{end}}'
+  description: '{{if not .attributes}}Searches every item.{{end}}'
+ssh.sign:
+  action: SSH sign
+  target: '{{or .comment .fingerprint}}'
+  description: |-
+    {{if .comment}}Key: {{.fingerprint}}{{end}}
+    {{with .host}}Host: {{.}}{{end}}
+# The staged change reads as git diff --shortstat writes it.
+gpg.sign.commit:
+  action: Sign commit
+  target: '{{.repo}}'
+  description: |-
+    {{.subject}}
+    {{with .staged}}{{if .files}}{{len .files}} {{plural (len .files) "file" "files"}} changed
+    {{- if or .insertions (not .deletions)}}, {{.insertions}} {{plural .insertions "insertion" "insertions"}}(+){{end}}
+    {{- if or .deletions (not .insertions)}}, {{.deletions}} {{plural .deletions "deletion" "deletions"}}(-){{end}}{{end}}{{end}}
+gpg.sign.tag:
+  action: Sign tag
+  target: '{{.repo}}'
+  description: |-
+    {{.subject}}
+    {{with .tag}}Tag: {{.}}{{end}}
+    {{with .tagger}}Tagger: {{.}}{{end}}
+gpg.sign.push:
+  action: Sign push
+  target: '{{.repo}}'
+  description: |-
+    {{with .pushee}}Pushee: {{.}}{{end}}
+    {{with .pusher}}Pusher: {{.}}{{end}}
+    {{- range .ref_updates}}
+    {{.old}} {{.new}} {{.ref}}{{end}}

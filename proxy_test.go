@@ -762,7 +762,7 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 			done := startCall(call)
 			req := ap.events.pending(t)
 			assert.Equal(t, tc.typ, req.Type())
-			assert.Equal(t, tc.label, req.Payload.Target().String())
+			assert.Equal(t, tc.label, req.Text.Target.String())
 			if assert.NotNil(t, req.SenderInfo.Sender) {
 				assert.Equal(t, ap.client.Names()[0], string(*req.SenderInfo.Sender))
 			}

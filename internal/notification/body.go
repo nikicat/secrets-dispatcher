@@ -26,9 +26,9 @@ func (h *Handler) formatBody(req *approval.Request) string {
 		word = procutil.Process.String
 	}
 	subject := req.SenderInfo.Requester().Subject(word)
-	head := strs.JoinNonEmpty(" · ", escapeMarkup(subject), escapeMarkup(req.Payload.Target().String()))
+	head := strs.JoinNonEmpty(" @ ", escapeMarkup(req.Text.Target.String()), escapeMarkup(subject))
 	body := "<b>" + head + "</b>"
-	if description := req.Payload.Description(); !description.IsZero() {
+	if description := req.Text.Description; !description.IsZero() {
 		body += "\n" + escapeMarkup(description.String())
 	}
 	return body

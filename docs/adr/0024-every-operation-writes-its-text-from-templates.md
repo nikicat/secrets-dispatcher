@@ -1,6 +1,6 @@
 # ADR 0024: every operation writes its text from templates
 
-Date: 2026-12-11 · Status: proposed
+Date: 2026-12-11 · Status: accepted
 
 Amends [ADR 0020](0020-requests-are-operations-and-rules-decide-them.md),
 [ADR 0021](0021-a-request-is-subject-action-target-description.md) and
@@ -25,8 +25,12 @@ from templates, as an HTTP operation does.**
   functions and `missingkey=error` as an HTTP operation's (ADR 0021). Each
   operation documents the values that its templates read. For example,
   `gpg.sign.commit` reads `.repo`, `.subject`, `.message`, `.author`,
-  `.committer` and `.staged`, and `secret.read` reads `.label`, `.collection`
-  and `.attributes`.
+  `.committer` and `.staged`, and `secret.read` reads `.collection` and
+  `.items`.
+- **A value keeps its type, and the template writes every word.** A list stays
+  a list, a count a number and attributes a map, so no text is formatted
+  before the template sees it. A template may call `plural` besides the
+  builtins.
 - **`gpg.sign` splits into `gpg.sign.commit`, `gpg.sign.tag` and
   `gpg.sign.push`.** Each signs one kind of object and has its own values, so no
   template branches on the kind. A rule that names `gpg.sign` exactly is read as
@@ -41,8 +45,8 @@ from templates, as an HTTP operation does.**
   request is.
 - **A template reads only values that the request holds.** A value that the
   client reports, rather than one read from the signed object, is named as
-  such: `.staged.files` and `.staged.stat` of `gpg.sign.commit` come from the
-  client's `git diff --cached`, not from the commit (ADR 0008). The client's copy of a
+  such: `.staged` of `gpg.sign.commit` comes from the client's
+  `git diff --cached`, not from the commit (ADR 0008). The client's copy of a
   value that the signed bytes hold is never offered, so a template cannot show
   a forged author.
 - **A failed template falls back.** A config's template that renders only

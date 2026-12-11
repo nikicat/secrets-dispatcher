@@ -1224,7 +1224,8 @@ func TestPassthrough(t *testing.T) {
 	caller := ClientClaim{Name: "test-client"}.Sender(":1.42")
 	caller.Invoker = &procutil.Invoker{Name: "app.service", PID: 123}
 
-	id, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{Attributes: searchAttrs}, SenderInfo: caller})
+	req, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{Attributes: searchAttrs}, SenderInfo: caller})
+	id := req.ID
 	require.NoError(t, err)
 
 	events := obs.Events()

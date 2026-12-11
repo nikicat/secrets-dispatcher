@@ -126,7 +126,8 @@ func TestRequestResolvedBy(t *testing.T) {
 			return entry.Request.ID
 		}, map[string]any{"resolution": "approved", "by": "burst"}, false},
 		{"no secret", ManagerConfig{}, func(t *testing.T, mgr *Manager) RequestID {
-			id, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{}})
+			req, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{}})
+			id := req.ID
 			require.NoError(t, err)
 			return id
 		}, map[string]any{"resolution": "approved", "by": "no_secret"}, true},

@@ -122,12 +122,12 @@ func goldenValues() []goldenValue {
 	var history []HistoryEntry
 	var first *approval.Request
 	for i, p := range payloads {
-		req := &approval.Request{
+		req := approval.WithTextForTest(&approval.Request{
 			ID:         approval.RequestID(fmt.Sprintf("req-%d", i)),
 			CreatedAt:  at,
 			Payload:    p,
 			SenderInfo: senders[i%len(senders)],
-		}
+		})
 		if first == nil {
 			first = req
 		}
@@ -183,7 +183,7 @@ func goldenValues() []goldenValue {
 		{"clientConnected", "WSMessage", WSMessage{clientConnectedMsg{clients[1]}}},
 		{"clientDisconnected", "WSMessage", WSMessage{clientDisconnectedMsg{clients[1]}}},
 	}
-	refused := &approval.Request{ID: "req-refused", CreatedAt: at, SenderInfo: remote, Payload: approval.HTTPRequestPayload{
+	refused := approval.WithTextForTest(&approval.Request{ID: "req-refused", CreatedAt: at, SenderInfo: remote, Payload: approval.HTTPRequestPayload{
 		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"),
 		Act: approval.NewAction("GET"), Tgt: approval.NewTargetName("https://api.github.com/user"),
 		Draft: &approval.HTTPDraft{
@@ -191,7 +191,7 @@ func goldenValues() []goldenValue {
 			Operation: "- name: TODO\n  request:\n    host: api.github.com\n    method: GET\n    path: /user\n",
 			Rule:      "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n",
 		},
-	}}
+	}})
 	values = append(values, goldenValue{"historyEntryRefused", "WSMessage", WSMessage{historyEntryMsg{
 		convertHistoryEntry(approval.HistoryEntry{Request: refused, Decision: approval.DecisionNoOperationForTest, ResolvedAt: at}),
 	}}})

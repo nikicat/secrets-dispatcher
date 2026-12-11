@@ -50,9 +50,9 @@ func convertRequest(req *approval.Request) RequestRecord {
 		CreatedAt:   req.CreatedAt,
 		Type:        req.Type(),
 		Requester:   req.SenderInfo.Requester(),
-		Action:      req.Payload.Action(),
-		Target:      req.Payload.Target(),
-		Description: req.Payload.Description(),
+		Action:      req.Text.Action,
+		Target:      req.Text.Target,
+		Description: req.Text.Description,
 		Data:        req.Payload,
 		Choices:     req.Choices(),
 	}

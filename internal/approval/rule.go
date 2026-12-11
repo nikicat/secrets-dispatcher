@@ -497,6 +497,20 @@ type ruleKeys struct {
 	SearchAttributes map[string]Glob `yaml:"search_attributes,omitempty"`
 }
 
+// Reads an operation of exactly gpg.sign as gpg.sign.*, since gpg.sign split
+// by the kind of object signed (ADR 0024), and warns that the rule is old.
+func (c *ConfigRule) splitGPGSign() {
+	for i, g := range c.Operation {
+		if g.String() == oldGPGSign {
+			c.Operation[i] = MustGlob(oldGPGSign + ".*")
+			slog.Warn("rule names the operation gpg.sign, which split into gpg.sign.commit, gpg.sign.tag and gpg.sign.push; read as gpg.sign.* (ADR 0024)", "rule", c.Name)
+		}
+	}
+}
+
+// The operation that gpg.sign.commit, gpg.sign.tag and gpg.sign.push replace.
+const oldGPGSign = "gpg.sign"
+
 // A ConfigRule without its YAML methods.
 type plainRule ConfigRule
 
@@ -527,6 +541,7 @@ func (c *ConfigRule) UnmarshalYAML(unmarshal func(any) error) error {
 		return err
 	}
 	*c = ConfigRule(k.plainRule)
+	c.splitGPGSign()
 	if k.RequestTypes == nil && k.Secret == nil && k.SearchAttributes == nil {
 		return nil
 	}

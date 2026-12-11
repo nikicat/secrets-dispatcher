@@ -407,7 +407,7 @@ export const pendingList: PendingListResponse = {
       },
       "action": "Sign commit",
       "target": "repo",
-      "description": "fix: thing\nAuthor: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
+      "description": "fix: thing\n1 file changed, 0 insertions(+), 0 deletions(-)",
       "data": {
         "repo_name": "repo",
         "kind": "commit",
@@ -434,7 +434,7 @@ export const pendingList: PendingListResponse = {
               "invoker": "/usr/bin/gh"
             },
             "operation": [
-              "gpg.sign"
+              "gpg.sign.commit"
             ],
             "params": {
               "repo": [
@@ -505,7 +505,7 @@ export const pendingList: PendingListResponse = {
               "invoker": "/usr/bin/gh"
             },
             "operation": [
-              "gpg.sign"
+              "gpg.sign.tag"
             ],
             "params": {
               "repo": [
@@ -1122,7 +1122,7 @@ export const snapshot: WSMessage = {
       },
       "action": "Sign commit",
       "target": "repo",
-      "description": "fix: thing\nAuthor: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
+      "description": "fix: thing\n1 file changed, 0 insertions(+), 0 deletions(-)",
       "data": {
         "repo_name": "repo",
         "kind": "commit",
@@ -1149,7 +1149,7 @@ export const snapshot: WSMessage = {
               "invoker": "/usr/bin/gh"
             },
             "operation": [
-              "gpg.sign"
+              "gpg.sign.commit"
             ],
             "params": {
               "repo": [
@@ -1220,7 +1220,7 @@ export const snapshot: WSMessage = {
               "invoker": "/usr/bin/gh"
             },
             "operation": [
-              "gpg.sign"
+              "gpg.sign.tag"
             ],
             "params": {
               "repo": [
@@ -1884,7 +1884,7 @@ export const snapshot: WSMessage = {
         },
         "action": "Sign commit",
         "target": "repo",
-        "description": "fix: thing\nAuthor: Alice \u003ca@x\u003e 1700000000 +0000\nCommitter: Bob \u003cb@x\u003e 1700000001 +0000\nFiles (1): a.go",
+        "description": "fix: thing\n1 file changed, 0 insertions(+), 0 deletions(-)",
         "data": {
           "repo_name": "repo",
           "kind": "commit",
@@ -1911,7 +1911,7 @@ export const snapshot: WSMessage = {
                 "invoker": "/usr/bin/gh"
               },
               "operation": [
-                "gpg.sign"
+                "gpg.sign.commit"
               ],
               "params": {
                 "repo": [
@@ -1990,7 +1990,7 @@ export const snapshot: WSMessage = {
                 "invoker": "/usr/bin/gh"
               },
               "operation": [
-                "gpg.sign"
+                "gpg.sign.tag"
               ],
               "params": {
                 "repo": [

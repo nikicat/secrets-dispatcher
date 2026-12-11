@@ -1,0 +1,308 @@
+// Package texttmpl holds Go text templates that are checked, before they run,
+// against the values they may read.
+package texttmpl
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"iter"
+	"maps"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"text/template"
+	"text/template/parse"
+
+	"github.com/jba/templatecheck"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
+)
+
+// A Go text/template, such as "{{.owner}}/{{.repo}}". Reading a value that the
+// data lacks is an error, not "<no value>".
+type Template struct {
+	text string
+	tmpl *template.Template
+}
+
+// The functions a template may call besides the builtins.
+var funcs = template.FuncMap{
+	"cut":       func(n int, s string) string { return strs.Truncate(s, n) },
+	"plural":    plural,
+	OneLineFunc: strs.OneLine,
+	lookupFunc:  NoLookups{}.Lookup,
+}
+
+const (
+	OneLineFunc = "oneLine"
+	lookupFunc  = "lookup"
+)
+
+// What a template's lookup calls go to. lookup is the one function whose
+// meaning the caller supplies.
+type Lookuper interface {
+	// Returns what the named lookup answers for the arguments.
+	Lookup(name string, args ...string) (string, error)
+}
+
+// The Lookuper of a template that may not call lookup.
+type NoLookups struct{}
+
+func (NoLookups) Lookup(name string, _ ...string) (string, error) {
+	return "", fmt.Errorf("lookup %q cannot be called here", name)
+}
+
+func (t Template) String() string               { return t.text }
+func (t Template) IsZero() bool                 { return t.text == "" }
+func (t Template) MarshalText() ([]byte, error) { return []byte(t.text), nil }
+
+func (t *Template) UnmarshalText(text []byte) error {
+	var err error
+	*t, err = Parse(string(text))
+	return err
+}
+
+// Errors when the text does not parse as a template.
+func Parse(text string) (Template, error) {
+	tmpl, err := template.New("").Option("missingkey=error").Funcs(funcs).Parse(text)
+	if err != nil {
+		return Template{}, err
+	}
+	return Template{text, tmpl}, nil
+}
+
+// Returns the text the template makes of data, or "" for the zero template.
+// Its lookup calls go to l.
+func (t Template) Render(data Values, l Lookuper) (string, error) {
+	if t.IsZero() {
+		return "", nil
+	}
+	tmpl, err := t.tmpl.Clone()
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	err = tmpl.Funcs(template.FuncMap{lookupFunc: l.Lookup}).Execute(&b, data)
+	return b.String(), err
+}
+
+// A call of lookup in a template: the lookup's name and how many arguments it
+// passes.
+type LookupCall struct {
+	Name string
+	Args int
+}
+
+// Returns the template's lookup calls. A call piped into lookup passes one
+// argument more. Errors when a call's first argument is not a quoted name.
+func (t Template) LookupCalls() ([]LookupCall, error) {
+	if t.IsZero() {
+		return nil, nil
+	}
+	var calls []LookupCall
+	var err error
+	for _, tt := range t.tmpl.Templates() {
+		for n := range nodes(tt.Root) {
+			pipe, ok := n.(*parse.PipeNode)
+			if !ok {
+				continue
+			}
+			for i, cmd := range pipe.Cmds {
+				if id, ok := cmd.Args[0].(*parse.IdentifierNode); !ok || id.Ident != lookupFunc {
+					continue
+				}
+				name, ok := argAt(cmd, 1).(*parse.StringNode)
+				if !ok {
+					err = errors.Join(err, fmt.Errorf("%s needs a quoted lookup name first", lookupFunc))
+					continue
+				}
+				piped := min(i, 1)
+				calls = append(calls, LookupCall{name.Text, len(cmd.Args) - 2 + piped})
+			}
+		}
+	}
+	return calls, err
+}
+
+// Returns the command's argument at i, or nil.
+func argAt(cmd *parse.CommandNode, i int) parse.Node {
+	if i < len(cmd.Args) {
+		return cmd.Args[i]
+	}
+	return nil
+}
+
+// The values that a text template reads, by name.
+type Values map[string]any
+
+// Sets the value under the name, nesting a dotted name.
+func (d Values) Set(name Name, value string) {
+	names := name.parts()
+	m := d
+	for _, n := range names[:len(names)-1] {
+		next, ok := m[n].(Values)
+		if !ok {
+			next = Values{}
+			m[n] = next
+		}
+		m = next
+	}
+	m[names[len(names)-1]] = value
+}
+
+// A name that a text template reads. A dotted name is nested.
+type Name string
+
+// Returns the names that the name nests in Values.
+func (n Name) parts() []string { return strings.Split(string(n), ".") }
+
+// Returns the name's parts as quoted index keys, such as "input" "body", which
+// read what Values.Set wrote.
+func (n Name) IndexKeys() string {
+	keys := n.parts()
+	for i, k := range keys {
+		keys[i] = strconv.Quote(k)
+	}
+	return strings.Join(keys, " ")
+}
+
+// Errors when the template, run with data, would read a name that data does not
+// have, in any branch, or would call a function or template wrongly. The error
+// calls the template name.
+func (t Template) Check(name string, data Values) error {
+	if t.IsZero() {
+		return nil
+	}
+	// templatecheck checks against a Go type, whose fields are exported, so it
+	// runs on a copy whose names all start with exportPrefix.
+	c := template.New(name).Funcs(funcs)
+	for _, tt := range t.tmpl.Templates() {
+		tree := tt.Tree.Copy()
+		exportNames(tree.Root)
+		if _, err := c.AddParseTree(cmp.Or(tt.Name(), name), tree); err != nil {
+			return err
+		}
+	}
+	if err := templatecheck.CheckText(c, reflect.New(data.structOf()).Elem().Interface()); err != nil {
+		return errors.New(exportedName.ReplaceAllString(err.Error(), "$1"))
+	}
+	return nil
+}
+
+// Starts every name in the copy that templatecheck checks, making it exported.
+const exportPrefix = "X"
+
+// A name in a templatecheck error, as exportNames spelled it.
+var exportedName = regexp.MustCompile(`\b` + regexp.QuoteMeta(exportPrefix) + `(\w)`)
+
+// Returns one when n is 1, and many otherwise.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// Returns a struct type with a field exportPrefix+name for each name. A nested
+// name's field is a struct of its own, and a list of records a slice of its
+// first record's struct, so a checked list needs one. Any other field has its
+// value's type, or string for nil.
+func (d Values) structOf() reflect.Type {
+	var fields []reflect.StructField
+	for _, n := range slices.Sorted(maps.Keys(d)) {
+		fields = append(fields, reflect.StructField{Name: exportPrefix + n, Type: typeOf(d[n])})
+	}
+	return reflect.StructOf(fields)
+}
+
+func typeOf(v any) reflect.Type {
+	switch v := v.(type) {
+	case Values:
+		return v.structOf()
+	case []Values:
+		if len(v) == 0 {
+			return reflect.TypeFor[[]struct{}]()
+		}
+		return reflect.SliceOf(v[0].structOf())
+	case nil:
+		return reflect.TypeFor[string]()
+	}
+	return reflect.TypeOf(v)
+}
+
+// Prefixes every field name the tree reads with exportPrefix.
+func exportNames(root parse.Node) {
+	for n := range nodes(root) {
+		switch n := n.(type) {
+		case *parse.FieldNode:
+			export(n.Ident)
+		case *parse.VariableNode:
+			export(n.Ident[1:])
+		case *parse.ChainNode:
+			export(n.Field)
+		}
+	}
+}
+
+// Prefixes each name with exportPrefix.
+func export(names []string) {
+	for i := range names {
+		names[i] = exportPrefix + names[i]
+	}
+}
+
+// Yields n and every node below it, except a pipeline's declarations.
+func nodes(n parse.Node) iter.Seq[parse.Node] {
+	return func(yield func(parse.Node) bool) { walk(n, yield) }
+}
+
+// Yields n and the nodes below it until yield returns false, and reports
+// whether it got that far.
+func walk(n parse.Node, yield func(parse.Node) bool) bool {
+	if !yield(n) {
+		return false
+	}
+	for _, c := range children(n) {
+		if !walk(c, yield) {
+			return false
+		}
+	}
+	return true
+}
+
+// Returns the nodes right below n, leaving out the absent ones.
+func children(n parse.Node) []parse.Node {
+	var c []parse.Node
+	switch n := n.(type) {
+	case *parse.ListNode:
+		c = append(c, n.Nodes...)
+	case *parse.ActionNode:
+		c = append(c, n.Pipe)
+	case *parse.TemplateNode:
+		if n.Pipe != nil {
+			c = append(c, n.Pipe)
+		}
+	case *parse.IfNode:
+		c = append(c, &n.BranchNode)
+	case *parse.WithNode:
+		c = append(c, &n.BranchNode)
+	case *parse.RangeNode:
+		c = append(c, &n.BranchNode)
+	case *parse.BranchNode:
+		c = append(c, n.Pipe, n.List)
+		if n.ElseList != nil {
+			c = append(c, n.ElseList)
+		}
+	case *parse.PipeNode:
+		for _, cmd := range n.Cmds {
+			c = append(c, cmd)
+		}
+	case *parse.CommandNode:
+		c = append(c, n.Args...)
+	case *parse.ChainNode:
+		c = append(c, n.Node)
+	}
+	return c
+}

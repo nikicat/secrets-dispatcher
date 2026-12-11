@@ -18,12 +18,12 @@ var goldenTime = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 func goldenRequest() *approval.Request {
 	item := approval.ItemInCollectionForTest("default", "1")
 	item.Label = "Token"
-	return &approval.Request{
+	return approval.WithTextForTest(&approval.Request{
 		ID:         "req-1",
 		Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{item}},
 		CreatedAt:  goldenTime,
 		SenderInfo: approval.SenderInfo{Client: "laptop"},
-	}
+	})
 }
 
 // Returns the messages that tell the WebSocket peer the golden request ended

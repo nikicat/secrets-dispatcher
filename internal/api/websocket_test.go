@@ -263,10 +263,10 @@ func TestWSHandler_BroadcastClient(t *testing.T) {
 
 // Returns a request from invoker gh to read one secret in the default collection.
 func ghSecretRequest() *approval.Request {
-	return &approval.Request{
+	return approval.WithTextForTest(&approval.Request{
 		Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{approval.ItemInCollectionForTest("default", "i1")}},
 		SenderInfo: approval.LocalSenderForTest("gh", "/usr/bin/gh"),
-	}
+	})
 }
 
 func TestConvertRequest_EncodesChoices(t *testing.T) {

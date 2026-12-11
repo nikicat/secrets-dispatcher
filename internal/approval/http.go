@@ -162,6 +162,5 @@ func (p HTTPRequestPayload) Params() Params { return p.Parameters }
 
 func (p HTTPRequestPayload) shown() ShownFields { return p.Shown }
 
-func (p HTTPRequestPayload) Action() Action           { return p.Act }
-func (p HTTPRequestPayload) Target() TargetName       { return p.Tgt }
-func (p HTTPRequestPayload) Description() Description { return p.Desc }
+// Returns the text that the proxy rendered, with the API's lookups (ADR 0021).
+func (p HTTPRequestPayload) text(OperationTemplates) Text { return Text{p.Act, p.Tgt, p.Desc} }

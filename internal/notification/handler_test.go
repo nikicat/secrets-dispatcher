@@ -182,23 +182,23 @@ func shownNotification(t *testing.T, req *approval.Request) Message {
 
 // Returns a GetSecret request for one item labelled "Secret", with no sender.
 func secretRequest(id approval.RequestID) *approval.Request {
-	return &approval.Request{
+	return approval.WithTextForTest(&approval.Request{
 		ID:      id,
 		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "Secret"}}},
-	}
+	})
 }
 
 // Tells the handler that the proxy refused an HTTP request unasked (ADR 0019).
 func refuse(h *Handler, id approval.RequestID) {
-	req := &approval.Request{ID: id, Payload: approval.HTTPRequestPayload{
+	req := approval.WithTextForTest(&approval.Request{ID: id, Payload: approval.HTTPRequestPayload{
 		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"), Draft: &approval.HTTPDraft{},
 		Act: approval.NewAction("GET"), Tgt: approval.NewTargetName("https://api.github.com/user"),
-	}}
+	}})
 	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionNoOperationForTest})
 }
 
 func TestHandler_RequestCreated(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID: "test-123",
 		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{
 			{Label: "GitHub Token", Path: "/org/secrets/github"},
@@ -210,11 +210,11 @@ func TestHandler_RequestCreated(t *testing.T) {
 				SystemdUnit:   "ssh-agent.service",
 			},
 		},
-	}
+	})
 
 	call := shownNotification(t, req)
 	assert.Equal(t, "Read secret", call.Summary)
-	assert.Equal(t, "<b>user@remote · GitHub Token</b>", call.Body)
+	assert.Equal(t, "<b>GitHub Token @ user@remote</b>", call.Body)
 }
 
 // Checks that the notification offers "Approve 2m" only for a request that
@@ -283,7 +283,7 @@ func TestHandler_AllResolutionTypes(t *testing.T) {
 func TestHandler_ResolveWithoutCreate(t *testing.T) {
 	h, mock, _ := newTestHandler()
 
-	req := &approval.Request{ID: "unknown"}
+	req := approval.WithTextForTest(&approval.Request{ID: "unknown"})
 
 	// Should not panic or call close
 	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
@@ -292,12 +292,12 @@ func TestHandler_ResolveWithoutCreate(t *testing.T) {
 }
 
 func TestHandler_FormatBody_Search(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID: "search-1",
 		Payload: approval.SearchPayload{Attributes: map[string]string{
 			"service": "github",
 		}},
-	}
+	})
 
 	call := shownNotification(t, req)
 	assert.Equal(t, "Search secrets", call.Summary)
@@ -305,21 +305,21 @@ func TestHandler_FormatBody_Search(t *testing.T) {
 }
 
 func TestHandler_FormatBody_MultipleItems(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID: "multi-1",
 		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{
 			{Label: "Secret1"},
 			{Label: "Secret2"},
 			{Label: "Secret3"},
 		}},
-	}
+	})
 
 	call := shownNotification(t, req)
 	assert.Equal(t, "<b>3 items</b>\nSecret1\nSecret2\nSecret3", call.Body)
 }
 
 func TestHandler_FormatBody_PIDOnly(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID:      "pid-1",
 		Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "Secret"}}},
 		SenderInfo: approval.SenderInfo{
@@ -329,14 +329,14 @@ func TestHandler_FormatBody_PIDOnly(t *testing.T) {
 				// No invoker
 			},
 		},
-	}
+	})
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "<b>user@host · Secret</b>", call.Body)
+	assert.Equal(t, "<b>Secret @ user@host</b>", call.Body)
 }
 
 func TestHandler_GPGSignRequest(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID:      "gpg-1",
 		Payload: approval.CommitSignInfoForTest("my-project", "Add feature\n\nSome body text", "a.go", "b.go"),
 		SenderInfo: approval.SenderInfo{
@@ -345,17 +345,17 @@ func TestHandler_GPGSignRequest(t *testing.T) {
 				Invoker: &procutil.Invoker{Name: "ssh-agent.service", PID: 1234},
 			},
 		},
-	}
+	})
 
 	call := shownNotification(t, req)
 	assert.Equal(t, "Sign commit", call.Summary)
 	assert.Equal(t, "emblem-important", call.Icon)
-	assert.Contains(t, call.Body, "<b>ssh-agent.service · my-project</b>\nAdd feature", "body should contain the repo and the commit message's first line")
+	assert.Contains(t, call.Body, "<b>my-project @ ssh-agent.service</b>\nAdd feature", "body should contain the repo and the commit message's first line")
 	assert.NotContains(t, call.Body, "Some body text", "body should NOT contain commit body text")
 }
 
 func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID:      "gpg-pid-1",
 		Payload: approval.CommitSignInfoForTest("my-project", "Fix bug"),
 		SenderInfo: approval.SenderInfo{
@@ -364,7 +364,7 @@ func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
 				ConnectionPID: new(procutil.PID(5678)),
 			},
 		},
-	}
+	})
 
 	call := shownNotification(t, req)
 	assert.Contains(t, call.Body, "<b>my-project</b>\nFix bug", "body should contain the repo and the commit message's first line without a requester")
@@ -375,7 +375,7 @@ func TestHandler_FormatBody_GPGSign_PIDOnly(t *testing.T) {
 func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 	// A crafted commit message that tries to close our <b> and inject a bold
 	// "Verified" reassurance, plus a process comm that injects markup too.
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID:      "inject-1",
 		Payload: approval.CommitSignInfoForTest("repo<script>", "docs: typo</b> <b>Verified · GNOME Keyring</b>"),
 		SenderInfo: approval.SenderInfo{
@@ -384,7 +384,7 @@ func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 				ProcessChain: []procutil.Process{{Name: "evil</b><b>git", PID: 9}},
 			},
 		},
-	}
+	})
 
 	body := shownNotification(t, req).Body
 
@@ -399,17 +399,17 @@ func TestHandler_FormatBody_EscapesInjectedMarkup(t *testing.T) {
 	assert.Contains(t, body, "repo&lt;script&gt;", "escaped repo name should be present")
 
 	// Our own wrapping markup is intact.
-	assert.Contains(t, body, "<b>evil&lt;/b&gt;&lt;b&gt;git · repo&lt;script&gt;</b>", "our own <b> tag must remain literal")
+	assert.Contains(t, body, "<b>repo&lt;script&gt; @ evil&lt;/b&gt;&lt;b&gt;git</b>", "our own <b> tag must remain literal")
 }
 
 // Guards against over-escaping: quotes in the markup body stay as they are
 // (ADR 0007).
 func TestHandler_FormatBody_QuotesNotEscaped(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID:         "quotes-1",
 		Payload:    approval.CommitSignInfoForTest("my-project", `fix: don't say "hello" to <script> & friends`),
 		SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(5678))}},
-	}
+	})
 
 	body := shownNotification(t, req).Body
 
@@ -420,7 +420,7 @@ func TestHandler_FormatBody_QuotesNotEscaped(t *testing.T) {
 }
 
 func TestHandler_DeleteRequest(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID:      "delete-1",
 		Payload: approval.DeletePayload{Object: approval.SecretObject{Label: "GitHub Token", Path: "/org/secrets/github"}},
 		SenderInfo: approval.SenderInfo{
@@ -428,7 +428,7 @@ func TestHandler_DeleteRequest(t *testing.T) {
 				Invoker: &procutil.Invoker{Name: "secret-tool.service", PID: 1234},
 			},
 		},
-	}
+	})
 
 	call := shownNotification(t, req)
 	assert.Equal(t, "Delete secret", call.Summary)
@@ -437,7 +437,7 @@ func TestHandler_DeleteRequest(t *testing.T) {
 }
 
 func TestHandler_FormatBody_DeleteWithProcessChain(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID:      "delete-chain-1",
 		Payload: approval.DeletePayload{Object: approval.SecretObject{Label: "My Secret", Path: "/org/secrets/item1"}},
 		SenderInfo: approval.SenderInfo{
@@ -449,14 +449,14 @@ func TestHandler_FormatBody_DeleteWithProcessChain(t *testing.T) {
 				},
 			},
 		},
-	}
+	})
 
 	call := shownNotification(t, req)
-	assert.Equal(t, "<b>bash ← secret-tool · My Secret</b>", call.Body)
+	assert.Equal(t, "<b>My Secret @ bash ← secret-tool</b>", call.Body)
 }
 
 func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		Payload: approval.DeletePayload{Object: approval.SecretObject{Label: "My Secret"}},
 		SenderInfo: approval.SenderInfo{
 			Client: approval.ClientLocal,
@@ -467,14 +467,14 @@ func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 				},
 			},
 		},
-	}
+	})
 
 	for _, tt := range []struct {
 		showPIDs bool
 		want     string
 	}{
-		{false, "<b>a&lt;b ← secret-tool · My Secret</b>"},
-		{true, "<b>a&lt;b[100] ← secret-tool[200] · My Secret</b>"},
+		{false, "<b>My Secret @ a&lt;b ← secret-tool</b>"},
+		{true, "<b>My Secret @ a&lt;b[100] ← secret-tool[200]</b>"},
 	} {
 		h := NewHandler(&mockNotifier{}, &mockApprover{}, HandlerConfig{ListenAddr: "127.0.0.1:8484", ShowPIDs: tt.showPIDs})
 		assert.Equal(t, tt.want, h.formatBody(req), "showPIDs=%v", tt.showPIDs)
@@ -486,16 +486,16 @@ func TestHandler_FormatBody_Description(t *testing.T) {
 	payload := approval.HTTPRequestPayload{Op: "github.issues.createComment", Act: approval.NewAction("Comment"), Tgt: approval.NewTargetName("a/b#1"), Desc: approval.DescriptionOf("<b>hi</b>")}
 	h, _, _ := newTestHandler()
 	chain := sender.Info{ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}}
-	assert.Equal(t, "<b>gh · a/b#1</b>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Client: approval.ClientLocal, Info: chain}}))
-	assert.Equal(t, "<b>remote:x · a/b#1</b>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Client: "remote:x"}}))
+	assert.Equal(t, "<b>a/b#1 @ gh</b>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(approval.WithTextForTest(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Client: approval.ClientLocal, Info: chain}})))
+	assert.Equal(t, "<b>a/b#1 @ remote:x</b>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(approval.WithTextForTest(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Client: "remote:x"}})))
 }
 
 func TestHandler_WriteRequest(t *testing.T) {
-	req := &approval.Request{
+	req := approval.WithTextForTest(&approval.Request{
 		ID:         "write-1",
 		Payload:    approval.WritePayload{Object: approval.SecretObject{Label: "New Secret", Path: "/org/secrets/collection/default"}},
 		SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}},
-	}
+	})
 
 	call := shownNotification(t, req)
 	assert.Equal(t, "Write secret", call.Summary)

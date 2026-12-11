@@ -1,6 +1,7 @@
 # ADR 0021: a request says who does what to what, and the rest
 
-Date: 2026-12-10 · Status: accepted
+Date: 2026-12-10 · Status: accepted, amended by
+[ADR 0024](0024-every-operation-writes-its-text-from-templates.md)
 
 Amends [ADR 0016](0016-approval-request-model-for-frontends.md) and
 [ADR 0019](0019-proxied-requests-are-declared-operations.md).

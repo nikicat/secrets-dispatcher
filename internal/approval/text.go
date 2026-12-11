@@ -2,9 +2,11 @@ package approval
 
 import (
 	"fmt"
+	"iter"
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // The most characters of an action and of a target, the most lines of a
@@ -66,13 +68,6 @@ func (d *Description) line(value string) {
 	}
 }
 
-// Adds the value after its label as one line, or nothing when the value is blank.
-func (d *Description) field(label, value string) {
-	if value = strs.OneLine(value); value != "" {
-		d.line(label + ": " + value)
-	}
-}
-
 // Adds the lines of the text as DescriptionOf reads them.
 func (d *Description) addLines(text string) {
 	for line := range strings.SplitSeq(text, "\n") {
@@ -94,111 +89,99 @@ func (d Description) IsZero() bool                     { return len(d.lines) == 
 func (d Description) MarshalText() ([]byte, error)     { return []byte(d.String()), nil }
 func (d *Description) UnmarshalText(text []byte) error { *d = DescriptionOf(string(text)); return nil }
 
-// Returns the label of the one object, or how many there are.
-func (s SecretObjects) targetName() TargetName {
-	if len(s) == 1 {
-		return NewTargetName(s[0].DisplayLabel())
+// Returns the collection of the first object, and a record per object.
+func (s SecretObjects) textValues() texttmpl.Values {
+	v := texttmpl.Values{"collection": ""}
+	if len(s) > 0 && s[0].Collection != nil {
+		v["collection"] = string(*s[0].Collection)
 	}
-	if len(s) == 0 {
-		return TargetName{}
+	items := make([]texttmpl.Values, len(s))
+	for i, o := range s {
+		items[i] = texttmpl.Values{"path": string(o.Path), "label": o.Label, "attributes": map[string]string(o.Attributes)}
 	}
-	return NewTargetName(fmt.Sprintf("%d items", len(s)))
+	v["items"] = items
+	return v
 }
 
-// Returns the collection and the attributes of the one object, or the
-// collection and each object's label and attributes.
-func (s SecretObjects) description() Description {
-	var d Description
-	if len(s) > 0 && s[0].Collection != nil {
-		d.field("Collection", string(*s[0].Collection))
+func (p GetSecretPayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.Objects.textValues())
+}
+
+func (p UnlockPayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.Objects.textValues())
+}
+
+func (p WritePayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.objects().textValues())
+}
+
+func (p DeletePayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.objects().textValues())
+}
+
+func (p SearchPayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.textValues())
+}
+
+func (p SearchPayload) textValues() texttmpl.Values {
+	return texttmpl.Values{"attributes": map[string]string(p.Attributes)}
+}
+
+func (p SSHSignPayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.textValues())
+}
+
+func (p SSHSignPayload) textValues() texttmpl.Values {
+	return texttmpl.Values{"fingerprint": p.Fingerprint, "comment": p.Comment, "host": p.Destination}
+}
+
+func (i *GPGSignInfo) text(ts OperationTemplates) Text {
+	return ts.render(i.Operation(), i.textValues())
+}
+
+// Returns the repository and the values that the signed object's kind has.
+func (i *GPGSignInfo) textValues() texttmpl.Values {
+	v := i.signed.textValues()
+	v["repo"] = string(i.RepoName)
+	return v
+}
+
+// The staged change is the client's report, not a part of the commit
+// (ADR 0008).
+func (c SignedCommit) textValues() texttmpl.Values {
+	v := texttmpl.Values{"subject": c.Subject(), "message": c.Message, "author": c.Author, "committer": c.Committer}
+	v["staged"] = texttmpl.Values{
+		"files": strs.Of(c.Staged.Files), "insertions": c.Staged.Stat.Insertions, "deletions": c.Staged.Stat.Deletions,
 	}
-	if len(s) == 1 {
-		d.field("Attributes", s[0].Attributes.String())
-		return d
-	}
-	for _, o := range s {
-		if len(o.Attributes) == 0 {
-			d.line(o.DisplayLabel())
-		} else {
-			d.line(o.DisplayLabel() + " (" + o.Attributes.String() + ")")
+	return v
+}
+
+func (t SignedTag) textValues() texttmpl.Values {
+	return texttmpl.Values{"subject": t.Subject(), "message": t.Message, "tag": string(t.Name), "tagger": t.Tagger, "object": string(t.Target)}
+}
+
+// Returns a record per ref update: its old and new object, and its ref.
+func (p SignedPush) textValues() texttmpl.Values {
+	updates := []texttmpl.Values{}
+	for line := range strings.Lines(p.RefUpdates) {
+		if f := strings.Fields(line); len(f) == 3 {
+			updates = append(updates, texttmpl.Values{"old": f[0], "new": f[1], "ref": f[2]})
 		}
 	}
-	return d
+	return texttmpl.Values{"pushee": string(p.Pushee), "pusher": p.Pusher, "ref_updates": updates}
 }
 
-func (GetSecretPayload) Action() Action             { return NewAction("Read secret") }
-func (p GetSecretPayload) Target() TargetName       { return p.Objects.targetName() }
-func (p GetSecretPayload) Description() Description { return p.Objects.description() }
-func (UnlockPayload) Action() Action                { return NewAction("Unlock") }
-func (p UnlockPayload) Target() TargetName          { return p.Objects.targetName() }
-func (p UnlockPayload) Description() Description    { return p.Objects.description() }
-func (WritePayload) Action() Action                 { return NewAction("Write secret") }
-func (p WritePayload) Target() TargetName           { return p.objects().targetName() }
-func (p WritePayload) Description() Description     { return p.objects().description() }
-func (DeletePayload) Action() Action                { return NewAction("Delete secret") }
-func (p DeletePayload) Target() TargetName          { return p.objects().targetName() }
-func (p DeletePayload) Description() Description    { return p.objects().description() }
-func (SearchPayload) Action() Action                { return NewAction("Search secrets") }
-func (p SearchPayload) Target() TargetName          { return NewTargetName(p.Attributes.String()) }
+// The templates that write a request's action, target and description
+// (ADR 0021, ADR 0024).
+type TextTemplates struct {
+	Action      texttmpl.Template `yaml:"action,omitempty"`
+	Target      texttmpl.Template `yaml:"target,omitempty"`
+	Description texttmpl.Template `yaml:"description,omitempty"`
+}
 
-// Says that the search reaches every item when it names no attribute.
-func (p SearchPayload) Description() Description {
-	var d Description
-	if len(p.Attributes) == 0 {
-		d.line("Searches every item.")
+// Yields each template with its yaml key.
+func (t TextTemplates) Templates() iter.Seq2[string, texttmpl.Template] {
+	return func(yield func(string, texttmpl.Template) bool) {
+		_ = yield("action", t.Action) && yield("target", t.Target) && yield("description", t.Description)
 	}
-	return d
-}
-
-func (SSHSignPayload) Action() Action { return NewAction("SSH sign") }
-
-// Returns the key's comment, or else its fingerprint.
-func (p SSHSignPayload) Target() TargetName {
-	if p.Comment != "" {
-		return NewTargetName(p.Comment)
-	}
-	return NewTargetName(p.Fingerprint)
-}
-
-// Returns the fingerprint when the target is the comment, and the host.
-func (p SSHSignPayload) Description() Description {
-	var d Description
-	if p.Comment != "" {
-		d.field("Key", p.Fingerprint)
-	}
-	d.field("Host", p.Destination)
-	return d
-}
-
-func (i *GPGSignInfo) Action() Action     { return NewAction(i.signed.action()) }
-func (i *GPGSignInfo) Target() TargetName { return NewTargetName(string(i.RepoName)) }
-
-// Returns the lines that the signed object's kind decides.
-func (i *GPGSignInfo) Description() Description {
-	var d Description
-	i.signed.describe(&d)
-	return d
-}
-
-func (c SignedCommit) describe(d *Description) {
-	d.line(c.Subject())
-	d.field("Author", c.Author)
-	if c.Committer != c.Author {
-		d.field("Committer", c.Committer)
-	}
-	if len(c.Staged.Files) > 0 {
-		d.field(fmt.Sprintf("Files (%d)", len(c.Staged.Files)), strings.Join(strs.Of(c.Staged.Files), ", "))
-	}
-}
-
-func (t SignedTag) describe(d *Description) {
-	d.line(t.Subject())
-	d.field("Tag", string(t.Name))
-	d.field("Tagger", t.Tagger)
-}
-
-func (p SignedPush) describe(d *Description) {
-	d.field("Pushee", string(p.Pushee))
-	d.field("Pusher", p.Pusher)
-	d.addLines(p.RefUpdates)
 }

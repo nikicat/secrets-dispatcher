@@ -69,6 +69,21 @@ func CommitSignInfoForTest(repo RepoName, message string, staged ...RepoPath) *G
 	return SignInfoForTest(repo, object, staged...)
 }
 
+// Returns a record of the request, with its text as WithTextForTest makes it.
+func RequestForTest(info RequestInfo) *Request { return WithTextForTest(&Request{RequestInfo: info}) }
+
+// Returns the request with the text that the default templates make of its
+// payload. A request without a payload gets none.
+func WithTextForTest(r *Request) *Request {
+	if r.Payload != nil {
+		r.Text = r.Payload.text(nil)
+	}
+	return r
+}
+
+// Returns the payload's text as the default templates make it.
+func TextForTest(p Payload) Text { return p.text(nil) }
+
 // Returns a gpg_sign request from the given sender to sign a commit in the
 // given repo, with the given files staged.
 func CommitSignRequestForTest(sender SenderInfo, repo RepoName, staged ...RepoPath) RequestInfo {

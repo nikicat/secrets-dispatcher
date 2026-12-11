@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // The test API's lookups and the operations that call them.
@@ -133,7 +134,7 @@ func (p lookupProxy) target(method approval.HTTPMethod, path, contentType, body 
 	req.Header.Set("Authorization", bearer(string(clientSecret)))
 	status, _ := send(p.t, p.client, req)
 	require.Equal(p.t, http.StatusOK, status)
-	return p.mgr.History()[0].Request.Payload.Target().String()
+	return p.mgr.History()[0].Request.Text.Target.String()
 }
 
 // A template's lookup goes upstream with the upstream secret, names the target,
@@ -181,7 +182,7 @@ func TestLookupConfigIsChecked(t *testing.T) {
 		"lookups.release: its format calls lookup": withLookup("release", func(l *LookupConfig) {
 			l.Format = mustText(t, `{{lookup "repository" .title}}`)
 		}),
-		"lookups.release: no format": withLookup("release", func(l *LookupConfig) { l.Format = textTemplate{} }),
+		"lookups.release: no format": withLookup("release", func(l *LookupConfig) { l.Format = texttmpl.Template{} }),
 		"lookups.release: the request uses tag, which params lacks": withLookup("release", func(l *LookupConfig) {
 			l.Request = lookupRequest(t, `{method: GET, path: "/public/{file}", query: [tag]}`)
 		}),
@@ -255,8 +256,8 @@ func withLookup(name LookupName, edit func(*LookupConfig)) func(*APIConfig) {
 	}
 }
 
-func mustText(t *testing.T, text string) textTemplate {
-	var tt textTemplate
+func mustText(t *testing.T, text string) texttmpl.Template {
+	var tt texttmpl.Template
 	require.NoError(t, tt.UnmarshalText([]byte(text)))
 	return tt
 }

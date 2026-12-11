@@ -1,6 +1,7 @@
 # ADR 0020: every request is an operation, and one kind of rule decides it
 
-Date: 2026-12-07 · Status: proposed
+Date: 2026-12-07 · Status: proposed, amended by
+[ADR 0024](0024-every-operation-writes-its-text-from-templates.md)
 
 Amends [ADR 0004](0004-per-request-approval.md),
 [ADR 0005](0005-trust-rules-on-the-process-chain.md),
@@ -68,7 +69,7 @@ operation with parameters, and only HTTP has it.
   - a secret operation has `item`, `collection`, `label` and the attributes;
   - `secret.search` has the attributes that it names;
   - `ssh.sign` has `key`, the key's fingerprint, and `host`;
-  - `gpg.sign` has `repo`;
+  - `gpg.sign` has `repo` (split by kind in ADR 0024);
   - an HTTP operation has its API's path parameters, and a git push has `ref`.
 - A request that names several secrets, or pushes several refs, has one value
   per secret or ref.

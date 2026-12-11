@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // The name that an API gives one of its operations, such as issues.comment.
@@ -41,31 +42,11 @@ type Operation struct {
 	URL  urlPattern
 	// The body fields that the operation's approval shows.
 	Show []approval.FieldPath
-	approvalText
+	approval.TextTemplates
 	// The key of the request that names the operation's protocol, such as git,
 	// and its value, such as push, which the protocol reads.
 	protocol protocolKey
 	pattern  yaml.Node
-}
-
-// The templates that render to an approval's action, target and description
-// (ADR 0021).
-type approvalText struct {
-	Action      textTemplate `yaml:"action,omitempty"`
-	Target      textTemplate `yaml:"target,omitempty"`
-	Description textTemplate `yaml:"description,omitempty"`
-}
-
-// Yields each template with its yaml key.
-func (t approvalText) templates() iter.Seq2[string, textTemplate] {
-	return func(yield func(string, textTemplate) bool) {
-		v := reflect.ValueOf(t)
-		for i := range v.NumField() {
-			if !yield(yamlKey(v.Type().Field(i)), v.Field(i).Interface().(textTemplate)) {
-				return
-			}
-		}
-	}
 }
 
 // An operation as an API serves it.
@@ -74,7 +55,7 @@ type servedOperation struct {
 	// Such as github.issues.comment (ADR 0020).
 	fullName approval.OperationName
 	// The text its approval shows where its templates make none (ADR 0021).
-	defaults approvalText
+	defaults approval.TextTemplates
 }
 
 type urlPattern struct {
@@ -104,10 +85,10 @@ const (
 // An operation as the config spells it. Its request has a host, a path, and
 // one protocol key. R is yaml.Node when read and any when written.
 type operationWire[R any] struct {
-	Name         OperationName        `yaml:"name"`
-	Request      map[string]R         `yaml:"request"`
-	Show         []approval.FieldPath `yaml:"show,omitempty"`
-	approvalText `yaml:",inline"`
+	Name                   OperationName        `yaml:"name"`
+	Request                map[string]R         `yaml:"request"`
+	Show                   []approval.FieldPath `yaml:"show,omitempty"`
+	approval.TextTemplates `yaml:",inline"`
 }
 
 func (o Operation) MarshalYAML() (any, error) {
@@ -118,7 +99,7 @@ func (o Operation) MarshalYAML() (any, error) {
 	if !o.URL.Path.IsZero() {
 		request[pathKey] = o.URL.Path
 	}
-	return operationWire[any]{o.Name, request, o.Show, o.approvalText}, nil
+	return operationWire[any]{o.Name, request, o.Show, o.TextTemplates}, nil
 }
 
 // Errors when the request names no protocol key or several, when the protocol
@@ -132,7 +113,7 @@ func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode(&w); err != nil {
 		return err
 	}
-	*o = Operation{Name: w.Name, Show: w.Show, approvalText: w.approvalText}
+	*o = Operation{Name: w.Name, Show: w.Show, TextTemplates: w.TextTemplates}
 	if n, ok := w.Request[hostKey]; ok {
 		if err := n.Decode(&o.URL.Host); err != nil {
 			return err
@@ -224,14 +205,14 @@ func (o Operation) shown(body json.RawMessage) approval.ShownFields {
 }
 
 // Errors when a template calls lookup without a quoted name, or as
-// lookupCall.check does.
+// checkLookupCall does.
 func (o Operation) checkLookups(lookups map[LookupName]lookup) error {
 	var errs []error
-	for _, t := range o.templates() {
-		calls, err := t.lookupCalls()
+	for _, t := range o.Templates() {
+		calls, err := t.LookupCalls()
 		errs = append(errs, err)
 		for _, c := range calls {
-			errs = append(errs, c.check(lookups))
+			errs = append(errs, checkLookupCall(c, lookups))
 		}
 	}
 	return errors.Join(errs...)
@@ -241,30 +222,30 @@ func (o Operation) checkLookups(lookups map[LookupName]lookup) error {
 // full name. Errors when a default does not parse.
 func (o Operation) withDefaults(api approval.HTTPAPIName) (servedOperation, error) {
 	served := servedOperation{Operation: o, fullName: o.Name.in(api)}
-	action, actionErr := parseTextTemplate(templateText(string(served.fullName)))
+	action, actionErr := texttmpl.Parse(templateText(string(served.fullName)))
 	target, targetErr := defaultTarget(o.URL.Path.params())
 	description, descriptionErr := defaultDescription(o.Show)
-	served.defaults = approvalText{action, target, description}
+	served.defaults = approval.TextTemplates{Action: action, Target: target, Description: description}
 	return served, errors.Join(actionErr, targetErr, descriptionErr)
 }
 
 // Returns the default target, which joins the parameters by slashes.
-func defaultTarget(params []approval.ParamName) (textTemplate, error) {
+func defaultTarget(params []approval.ParamName) (texttmpl.Template, error) {
 	var target []string
 	for _, p := range params {
-		target = append(target, "{{index . "+valueName(p).indexKeys()+"}}")
+		target = append(target, "{{index . "+texttmpl.Name(p).IndexKeys()+"}}")
 	}
-	return parseTextTemplate(strings.Join(target, "/"))
+	return texttmpl.Parse(strings.Join(target, "/"))
 }
 
 // Returns the default description, which has a line per shown field that the
 // body has.
-func defaultDescription(show []approval.FieldPath) (textTemplate, error) {
+func defaultDescription(show []approval.FieldPath) (texttmpl.Template, error) {
 	var b strings.Builder
 	for _, f := range show {
-		fmt.Fprintf(&b, "{{with (index . %s)}}%s: {{%s .}}\n{{end}}", valueName(f).indexKeys(), templateText(string(f)), oneLineFuncName)
+		fmt.Fprintf(&b, "{{with (index . %s)}}%s: {{%s .}}\n{{end}}", texttmpl.Name(f).IndexKeys(), templateText(string(f)), texttmpl.OneLineFunc)
 	}
-	return parseTextTemplate(b.String())
+	return texttmpl.Parse(b.String())
 }
 
 // Returns a template that renders s as it is.

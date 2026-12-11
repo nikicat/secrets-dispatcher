@@ -81,6 +81,7 @@ type Manager struct {
 	approvalWindow    time.Duration
 	ignoreChromeDummy bool
 	configRules       []ConfigRule
+	templates         OperationTemplates
 }
 
 type ManagerConfig struct {
@@ -96,6 +97,9 @@ type ManagerConfig struct {
 	IgnoreChromeDummy bool
 	// The rules from the config, resolved.
 	Rules []ConfigRule
+	// The templates of the dispatcher's own operations. Where it has none, the
+	// defaults write the text (ADR 0024).
+	Templates OperationTemplates
 }
 
 func NewManager(cfg ManagerConfig) *Manager {
@@ -107,6 +111,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 		approvalWindow:    cfg.ApprovalWindow,
 		ignoreChromeDummy: cfg.IgnoreChromeDummy,
 		configRules:       cfg.Rules,
+		templates:         cfg.Templates,
 	}
 }
 
@@ -260,7 +265,7 @@ func (m *Manager) addPending(info RequestInfo) *pendingRequest {
 
 // Returns a new Request for info, and logs that it was created.
 func (m *Manager) newRequest(info RequestInfo) *Request {
-	req := info.newRecord()
+	req := info.newRecord(m.templates)
 	slog.LogAttrs(context.Background(), slog.LevelInfo, "request created", req.logAttrs()...)
 	return req
 }
@@ -393,15 +398,15 @@ func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 
 // Records a request that is served without a prompt because it reveals no
 // secret (ADR 0018), as a matching rule decides it (ADR 0005). Returns the
-// request's ID. Errors with ErrDeniedByRule or ErrIgnored, wrapped with the
+// request. Errors with ErrDeniedByRule or ErrIgnored, wrapped with the
 // rule's name, when a deny or ignore rule matches.
-func (m *Manager) Passthrough(info RequestInfo) (RequestID, error) {
+func (m *Manager) Passthrough(info RequestInfo) (*Request, error) {
 	d := decisionNoSecret
 	if rule, ok := m.CheckRules(info); ok {
 		d = rule.decide()
 	}
 	entry := m.settle(info, d)
-	return entry.Request.ID, entry.Decision.err()
+	return entry.Request, entry.Decision.err()
 }
 
 // Records the request in History as refused unasked, and tells observers that

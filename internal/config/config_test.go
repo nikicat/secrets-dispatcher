@@ -590,9 +590,12 @@ ssh:
 			require.NoError(t, yaml.Unmarshal([]byte(tc.file), &cfg))
 			settings, err := cfg.WithDefaults()
 			require.NoError(t, err)
+			ops := settings.Serve.Operations
+			settings.Serve.Operations = nil // TestOperationsMerged covers them
 			out, err := yaml.Marshal(settings)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(out))
+			settings.Serve.Operations = ops
 			assertRereads(t, settings)
 		})
 	}
@@ -626,4 +629,24 @@ func TestPresetsAreValidConfigs(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+// The settings hold every built-in operation's templates, with the config's in
+// place of the defaults it replaces (ADR 0024).
+func TestOperationsMerged(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	var cfg Config
+	require.NoError(t, yaml.Unmarshal([]byte(`
+serve:
+  operations:
+    gpg.sign.commit:
+      description: "{{.subject}}"
+`), &cfg))
+	settings, err := cfg.WithDefaults()
+	require.NoError(t, err)
+	commit := settings.Serve.Operations[approval.OperationGPGSignCommit]
+	assert.Equal(t, "{{.subject}}", commit.Description.String())
+	assert.Equal(t, "Sign commit", commit.Action.String())
+	assert.Contains(t, settings.Serve.Operations, approval.OperationSSHSign)
+	assert.Equal(t, settings.Serve.Operations, settings.Serve.ManagerConfig().Templates)
 }

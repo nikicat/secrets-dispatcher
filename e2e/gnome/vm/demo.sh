@@ -62,13 +62,7 @@ EXT_UUID=secrets-demo-locator@secrets-dispatcher.nikicat
 DOCK_UUID=ubuntu-dock@ubuntu.com
 KEYRING_PW=opensesame
 SECRET_VALUE='ghp_super_secret_key_123##@!'
-QMP_SOCK=$("$RUN" qmp-sock)
 read -r SCREEN_W SCREEN_H < <("$RUN" screen-size)
-
-# qmp runs a host-side input script (read on stdin: glide/move/click/type/key/
-# sleep) against the guest via QMP — the demo's only pointer + keyboard path.
-# Coordinates are guest pixels on the screen that run.sh pins.
-qmp() { python3 "$SCRIPT_DIR/qmpinput.py" "$QMP_SOCK" "$SCREEN_W" "$SCREEN_H"; }
 
 # gui_esc leaves the Activities overview (a fresh/SSH-launched session parks
 # there); gui_park moves the cursor clear of the terminal windows so it never

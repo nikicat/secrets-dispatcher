@@ -22,18 +22,34 @@ wait_for() {
     done
 }
 
+# Runs a remote script under set -e. A negated command does not trip set -e,
+# so its negative checks call refute instead.
 vmssh() {
     "$RUN" ssh "
         set -euo pipefail
+        refute() { ! \"\$@\"; }
         export XDG_RUNTIME_DIR=/run/user/\$(id -u)
         export DBUS_SESSION_BUS_ADDRESS=unix:path=\$XDG_RUNTIME_DIR/bus
         $*"
 }
 
-reboot_and_wait() {
-    "$RUN" ssh 'sudo reboot' 2>/dev/null || true
+# Reboots the VM and waits for its sshd, without logging in.
+reboot_vm() {
+    "$RUN" ssh 'sudo systemctl reboot' 2>/dev/null || true
     sleep 15
-    wait_for "SSH after reboot" 180 "$RUN" ssh true
+    "$RUN" wait-sshd
+}
+
+reboot_and_wait() {
+    reboot_vm
     "$RUN" wait-desktop
     sleep 5
+}
+
+# qmp runs a host-side input script (read on stdin: glide/move/click/type/key/
+# sleep) against the guest via QMP, in guest pixels on the screen run.sh pins.
+qmp() {
+    local width height
+    read -r width height < <("$RUN" screen-size)
+    python3 "$(dirname "$RUN")/qmpinput.py" "$("$RUN" qmp-sock)" "$width" "$height"
 }

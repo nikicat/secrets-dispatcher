@@ -15,10 +15,13 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
+// How long a test waits for the relay.
+const timeout = 5 * time.Second
+
 // Listens on a new unix socket at path.
 func listen(t *testing.T, path unixsock.Path) *net.UnixListener {
 	t.Helper()
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: string(path), Net: "unix"})
+	l, err := path.Listen()
 	require.NoError(t, err)
 	t.Cleanup(func() { l.Close() })
 	return l
@@ -28,44 +31,52 @@ func listen(t *testing.T, path unixsock.Path) *net.UnixListener {
 type fixture struct {
 	session unixsock.Path
 	backend *net.UnixListener
+	// Ends the relay and waits for Run to return.
+	stop func()
 }
 
-// Starts a relay of a "control" socket until the test ends.
-func newFixture(t *testing.T) fixture {
+// Starts a relay of the Control socket until the test ends, accepting through
+// wrap around the session listener.
+func newFixture(t *testing.T, wrap func(*net.UnixListener) unixListener) fixture {
 	t.Helper()
 	dir := unixsock.Dir(t.TempDir())
-	f := fixture{session: dir.Sub("session").Path("control"), backend: listen(t, dir.Path("control"))}
-	require.NoError(t, dir.Sub("session").MkdirAll(0o700))
-	r := Relay{routes: []route{{listen(t, f.session), dir.Path("control")}}}
+	sessionDir := dir.Sub("session")
+	require.NoError(t, sessionDir.MkdirAll(0o700))
+	f := fixture{session: Control.In(sessionDir), backend: listen(t, Control.In(dir))}
+	r := Relay{routes: []route{{wrap(listen(t, f.session)), Control.In(dir)}}}
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() { r.Run(ctx) }) //nolint:errcheck // returns nil
-	t.Cleanup(func() { cancel(); wg.Wait() })
+	f.stop = func() { cancel(); wg.Wait() }
+	t.Cleanup(f.stop)
 	return f
 }
 
+// Leaves the session listener as it is.
+func direct(l *net.UnixListener) unixListener { return l }
+
 func (f fixture) dial(t *testing.T) *net.UnixConn {
 	t.Helper()
-	conn, err := f.session.Dial(t.Context())
+	conn, err := f.session.DialUnix(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
-	return conn.(*net.UnixConn)
+	return conn
 }
 
 // Accepts the relayed connection on the backend.
 func (f fixture) accept(t *testing.T) *net.UnixConn {
 	t.Helper()
-	require.NoError(t, f.backend.SetDeadline(time.Now().Add(5*time.Second)))
+	require.NoError(t, f.backend.SetDeadline(time.Now().Add(timeout)))
 	conn, err := f.backend.AcceptUnix()
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
 	return conn
 }
 
-// The client sends a request and half-closes; the backend reads it to EOF, then
-// answers and closes; the client reads the whole answer.
+// A client's half-close reaches the backend as EOF, and the backend's answer
+// still reaches the client.
 func TestRelayRoundTripWithHalfClose(t *testing.T) {
-	f := newFixture(t)
+	f := newFixture(t, direct)
 	client := f.dial(t)
 	request := []byte("\x00\x00\x00\x00\x0cunlock pw\n")
 	_, err := client.Write(request)
@@ -88,7 +99,7 @@ func TestRelayRoundTripWithHalfClose(t *testing.T) {
 
 // The backend half-closes first, and the client can still send to it.
 func TestRelayBackendHalfCloseKeepsClientWriting(t *testing.T) {
-	f := newFixture(t)
+	f := newFixture(t, direct)
 	client := f.dial(t)
 	_, err := client.Write([]byte("hello"))
 	require.NoError(t, err)
@@ -111,7 +122,7 @@ func TestRelayBackendHalfCloseKeepsClientWriting(t *testing.T) {
 
 // Large payloads pass unchanged in both directions at once.
 func TestRelayCopiesBothWaysAtOnce(t *testing.T) {
-	f := newFixture(t)
+	f := newFixture(t, direct)
 	client := f.dial(t)
 	backend := f.accept(t)
 	up := make([]byte, 1<<20)
@@ -133,10 +144,10 @@ func TestRelayCopiesBothWaysAtOnce(t *testing.T) {
 }
 
 func TestRelayClosesClientWhenBackendIsGone(t *testing.T) {
-	f := newFixture(t)
+	f := newFixture(t, direct)
 	require.NoError(t, f.backend.Close())
 	client := f.dial(t)
-	require.NoError(t, client.SetDeadline(time.Now().Add(5*time.Second)))
+	require.NoError(t, client.SetDeadline(time.Now().Add(timeout)))
 
 	got, err := io.ReadAll(client)
 	require.NoError(t, err, "the client sees the connection end, not a timeout")
@@ -144,28 +155,19 @@ func TestRelayClosesClientWhenBackendIsGone(t *testing.T) {
 }
 
 func TestRelayStopsWithContext(t *testing.T) {
-	dir := unixsock.Dir(t.TempDir())
-	backend := listen(t, dir.Path("control"))
-	session := listen(t, dir.Path("session"))
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { Relay{routes: []route{{session, dir.Path("control")}}}.Run(ctx); close(done) }()
-	conn, err := dir.Path("session").Dial(t.Context())
-	require.NoError(t, err)
-	defer conn.Close()
-	require.NoError(t, backend.SetDeadline(time.Now().Add(5*time.Second)))
-	relayed, err := backend.AcceptUnix()
-	require.NoError(t, err)
-	defer relayed.Close()
+	f := newFixture(t, direct)
+	client := f.dial(t)
+	f.accept(t)
 
-	cancel()
+	done := make(chan struct{})
+	go func() { f.stop(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(timeout):
 		t.Fatal("Run did not return after ctx ended")
 	}
-	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
-	_, err = io.ReadAll(conn)
+	require.NoError(t, client.SetDeadline(time.Now().Add(timeout)))
+	_, err := io.ReadAll(client)
 	assert.NoError(t, err, "the relayed connection is closed")
 }
 
@@ -183,22 +185,15 @@ func (l *flakyListener) AcceptUnix() (*net.UnixConn, error) {
 	return l.UnixListener.AcceptUnix()
 }
 
-func TestRelayAcceptsAgainAfterAcceptFails(t *testing.T) {
-	dir := unixsock.Dir(t.TempDir())
-	backend := listen(t, dir.Path("control"))
-	session := &flakyListener{listen(t, dir.Path("session")), 3}
-	ctx, cancel := context.WithCancel(t.Context())
-	var wg sync.WaitGroup
-	wg.Go(func() { Relay{routes: []route{{session, dir.Path("control")}}}.Run(ctx) }) //nolint:errcheck // returns nil
-	t.Cleanup(func() { cancel(); wg.Wait() })
+// Fails that many accepts on the session listener before letting them through.
+func flaky(failures int) func(*net.UnixListener) unixListener {
+	return func(l *net.UnixListener) unixListener { return &flakyListener{l, failures} }
+}
 
-	conn, err := dir.Path("session").Dial(t.Context())
-	require.NoError(t, err)
-	defer conn.Close()
-	require.NoError(t, backend.SetDeadline(time.Now().Add(5*time.Second)))
-	relayed, err := backend.AcceptUnix()
-	require.NoError(t, err, "the connection is relayed once accept recovers")
-	relayed.Close()
+func TestRelayAcceptsAgainAfterAcceptFails(t *testing.T) {
+	f := newFixture(t, flaky(3))
+	f.dial(t)
+	f.accept(t)
 }
 
 func TestInheritedWithoutSocketsRelaysNothing(t *testing.T) {
@@ -211,4 +206,9 @@ func TestInheritedWithoutSocketsRelaysNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r.Run(ctx)
+}
+
+func TestSocketNamedRejectsOtherNames(t *testing.T) {
+	_, err := SocketNamed("ssh")
+	assert.Error(t, err)
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/keyringrelay"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 )
 
@@ -79,7 +80,7 @@ func (gnomeKeyringBackend) String() string { return "gnome-keyring" }
 // backend starts (ADR 0027).
 func (gnomeKeyringBackend) units(cmd systemd.Command) unitFiles {
 	return unitFiles{
-		backendSocketUnit:  {content: fmt.Sprintf(backendSocketTemplate, backendControlDir.Path(keyringControlSocket))},
+		backendSocketUnit:  {content: fmt.Sprintf(backendSocketTemplate, keyringrelay.Control.In(backendControlDir))},
 		backendServiceUnit: backendServiceFile(cmd, backendBusEnv, backendSocketUnit),
 	}
 }

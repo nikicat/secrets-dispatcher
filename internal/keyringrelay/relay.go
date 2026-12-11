@@ -1,5 +1,6 @@
-// Package keyringrelay relays the session's gnome-keyring sockets, which
-// systemd passes to serve, to the gnome-keyring backend's (ADR 0027).
+// Package keyringrelay relays the session's gnome-keyring sockets to the
+// gnome-keyring backend, so that PAM's unlock at login reaches the one keyring
+// that runs (ADR 0027).
 package keyringrelay
 
 import (
@@ -8,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -17,7 +19,27 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
-// A listener whose connections go to one socket of the backend.
+// The file name of a socket in a gnome-keyring control directory. The name is
+// the same in the session's and the backend's control directory, and it is the
+// FileDescriptorName of the listener that systemd passes the relay (ADR 0027).
+type Socket string
+
+const (
+	// The socket that PAM sends the login password to.
+	Control Socket = "control"
+	PKCS11  Socket = "pkcs11"
+)
+
+// Returns the Socket that has the given name. Errors when there is none.
+func SocketNamed(name string) (Socket, error) {
+	if s := Socket(name); slices.Contains([]Socket{Control, PKCS11}, s) {
+		return s, nil
+	}
+	return "", fmt.Errorf("no gnome-keyring socket is named %q", name)
+}
+
+func (s Socket) In(dir unixsock.Dir) unixsock.Path { return dir.Path(string(s)) }
+
 type route struct {
 	listener unixListener
 	target   unixsock.Path
@@ -32,14 +54,20 @@ type unixListener interface {
 
 var _ unixListener = (*net.UnixListener)(nil)
 
-// Relays the connections of its listeners byte for byte. It does not read the
-// gnome-keyring protocols, so it never logs what passes through.
+func (rt route) LogValue() slog.Value {
+	return slog.GroupValue(slog.Any("listen", rt.listener.Addr()), slog.Any("target", rt.target))
+}
+
+var _ slog.LogValuer = route{}
+
+// Relays each connection byte for byte and leaves the gnome-keyring protocols
+// unread (ADR 0027). It never logs what passes through, such as the login
+// password.
 type Relay struct{ routes []route }
 
-// Returns the relay of the listeners that systemd passed this process, each
-// to the socket in dir with its FileDescriptorName. With none passed, the relay
-// has nothing to do. Takes the listeners out of the environment, so children
-// do not inherit them. Errors when a listener is not a unix socket.
+// Returns a relay from each listener that systemd passed this process to the
+// Socket in dir that the listener is named for. Takes the listeners out of the
+// environment. Errors when a listener is not a unix socket or names no Socket.
 func Inherited(dir unixsock.Dir) (Relay, error) {
 	named, err := activation.ListenersWithNames()
 	if err != nil {
@@ -47,12 +75,16 @@ func Inherited(dir unixsock.Dir) (Relay, error) {
 	}
 	var r Relay
 	for name, listeners := range named {
+		socket, err := SocketNamed(name)
+		if err != nil {
+			return Relay{}, err
+		}
 		for _, l := range listeners {
 			ul, ok := l.(*net.UnixListener)
 			if !ok {
 				return Relay{}, fmt.Errorf("inherited socket %s is not a unix socket", name)
 			}
-			r.routes = append(r.routes, route{ul, dir.Path(name)})
+			r.routes = append(r.routes, route{ul, socket.In(dir)})
 		}
 	}
 	return r, nil
@@ -63,7 +95,7 @@ func Inherited(dir unixsock.Dir) (Relay, error) {
 func (r Relay) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	for _, rt := range r.routes {
-		slog.Info("relaying keyring socket", "listen", rt.listener.Addr(), "to", rt.target)
+		slog.Info("relaying keyring socket", "route", rt)
 		wg.Go(func() { rt.serve(ctx) })
 	}
 	<-ctx.Done()
@@ -78,8 +110,9 @@ func (r Relay) Run(ctx context.Context) error {
 // net/http's Server.Serve does.
 var acceptBackoff = poll.Backoff{Min: 5 * time.Millisecond, Max: time.Second}
 
-// Accepts until ctx ends. A failed accept, such as one out of file descriptors,
-// is retried with backoff, so the listener never stays open with nobody accepting.
+// Relays each connection the listener accepts, until ctx ends, and returns when
+// those connections have ended. A failed accept, such as one out of file
+// descriptors, is retried with backoff.
 func (rt route) serve(ctx context.Context) {
 	var conns sync.WaitGroup
 	defer conns.Wait()
@@ -93,27 +126,26 @@ func (rt route) serve(ctx context.Context) {
 			conns.Go(func() { rt.relay(ctx, client) })
 		}
 	}, func(err error, delay time.Duration) {
-		slog.Warn("keyring relay cannot accept, retrying", "listen", rt.listener.Addr(), "error", err, "after", delay)
+		slog.Warn("keyring relay cannot accept, retrying", "route", rt, "error", err, "after", delay)
 	})
 }
 
 // Connects client to the target and copies both ways until both ends close.
 func (rt route) relay(ctx context.Context, client *net.UnixConn) {
 	defer client.Close()
-	conn, err := rt.target.Dial(ctx)
+	backend, err := rt.target.DialUnix(ctx)
 	if err != nil {
-		slog.Warn("keyring relay cannot reach the backend", "target", rt.target, "error", err)
+		slog.Warn("keyring relay cannot reach the backend", "route", rt, "error", err)
 		return
 	}
-	backend := conn.(*net.UnixConn)
 	defer backend.Close()
 	stop := context.AfterFunc(ctx, func() { client.Close(); backend.Close() })
 	defer stop()
 	pipe(client, backend)
 }
 
-// Copies a to b and b to a. The end of one direction is passed on as a
-// half-close; an error in either closes both. Returns when both are done.
+// Copies a to b and b to a, as copyHalf does, and returns when both directions
+// have ended.
 func pipe(a, b *net.UnixConn) {
 	var wg sync.WaitGroup
 	wg.Go(func() { copyHalf(b, a) })
@@ -121,7 +153,8 @@ func pipe(a, b *net.UnixConn) {
 	wg.Wait()
 }
 
-// Copies src to dst until src ends, then closes dst for writing.
+// Copies src to dst until src ends, and then closes dst for writing. An error
+// closes both connections.
 func copyHalf(dst, src *net.UnixConn) {
 	if _, err := io.Copy(dst, src); err != nil {
 		src.Close()

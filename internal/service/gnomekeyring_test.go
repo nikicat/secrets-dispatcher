@@ -1,10 +1,13 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nikicat/secrets-dispatcher/internal/keyringrelay"
 )
 
 type gkFixture struct {
@@ -193,4 +196,15 @@ func TestUntouchedKeyringChangesNothingWithoutMasks(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Empty(t, steps, "an unrelated reinstall keeps the demotion")
+}
+
+// The relay knows the name that each socket unit gives its listener.
+func TestRelayKnowsRelayedSocketNames(t *testing.T) {
+	for _, s := range relayedSockets {
+		_, rest, ok := strings.Cut(s.unitFile().content, "\nFileDescriptorName=")
+		require.True(t, ok, s.unit)
+		name, _, _ := strings.Cut(rest, "\n")
+		_, err := keyringrelay.SocketNamed(name)
+		assert.NoError(t, err, s.unit)
+	}
 }

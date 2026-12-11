@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/keyringrelay"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 	"github.com/nikicat/secrets-dispatcher/internal/textfile"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
@@ -24,10 +25,6 @@ const (
 // The session's own gnome-keyring control directory, where pam_gnome_keyring
 // connects.
 var sessionKeyringDir = config.SystemdRuntimeRoot.Sub("keyring")
-
-// The socket in a gnome-keyring control directory that PAM sends the login
-// password to.
-const keyringControlSocket = "control"
 
 var gkManagedComment = "# Managed by secrets-dispatcher; removed by " + UninstallCommand.hint() + ".\n"
 
@@ -164,9 +161,7 @@ var _ sessionKeyring = keyringRelayed{}
 // dispatcher listens on, and relays to the backend's (ADR 0027).
 type relayedSocket struct {
 	unit systemd.Unit
-	// The socket's file name in both control directories, and the name serve
-	// takes its listener by.
-	name string
+	name keyringrelay.Socket
 }
 
 const (
@@ -175,8 +170,8 @@ const (
 )
 
 var relayedSockets = []relayedSocket{
-	{keyringControlSocketUnit, keyringControlSocket},
-	{keyringPkcs11SocketUnit, "pkcs11"},
+	{keyringControlSocketUnit, keyringrelay.Control},
+	{keyringPkcs11SocketUnit, keyringrelay.PKCS11},
 }
 
 const relaySocketTemplate = `[Unit]
@@ -192,10 +187,12 @@ DirectoryMode=0700
 WantedBy=sockets.target
 `
 
+func (s relayedSocket) path() unixsock.Path { return s.name.In(sessionKeyringDir) }
+
 func (s relayedSocket) unitFile() plannedUnit {
 	return plannedUnit{
-		content: fmt.Sprintf(relaySocketTemplate, s.name, sessionKeyringDir.Path(s.name)),
-		note:    "relay " + string(sessionKeyringDir.Path(s.name)) + " to the backend",
+		content: fmt.Sprintf(relaySocketTemplate, s.name, s.path()),
+		note:    "relay " + string(s.path()) + " to the backend",
 	}
 }
 

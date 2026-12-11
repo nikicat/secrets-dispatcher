@@ -39,7 +39,9 @@ func (p Path) Exists() bool {
 }
 
 // Listens on a new socket at p.
-func (p Path) Listen() (net.Listener, error) { return net.Listen("unix", string(p)) }
+func (p Path) Listen() (*net.UnixListener, error) {
+	return net.ListenUnix("unix", &net.UnixAddr{Name: string(p), Net: "unix"})
+}
 
 // Listens on a new socket at p that only the owner can connect to, replacing a
 // stale one and creating its directory. Closing the listener removes the
@@ -63,6 +65,15 @@ func (p Path) ListenPrivate() (net.Listener, error) {
 // Connects to the socket at p.
 func (p Path) Dial(ctx context.Context) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", string(p))
+}
+
+// Connects to the socket at p, as Dial does.
+func (p Path) DialUnix(ctx context.Context) (*net.UnixConn, error) {
+	conn, err := p.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return conn.(*net.UnixConn), nil
 }
 
 // A directory of unix sockets.

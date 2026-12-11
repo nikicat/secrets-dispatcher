@@ -166,10 +166,10 @@ func gitRepoName() (approval.RepoName, error) {
 // Reads the staged change from the git work tree that the process runs in (ADR 0008).
 type gitStaged struct{}
 
-var _ approval.Staged = gitStaged{}
+var _ approval.StagedReader = gitStaged{}
 
 // Errors as runGitCommand does, and when git's output does not parse.
-func (gitStaged) Staged() (approval.StagedChange, error) {
+func (gitStaged) ReadStaged() (approval.StagedChange, error) {
 	out, err := runGitCommand("diff", "--cached", "--numstat", "--no-renames", "-z")
 	if err != nil {
 		return approval.StagedChange{}, err

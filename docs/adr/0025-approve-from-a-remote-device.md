@@ -1,6 +1,6 @@
 # ADR 0025: approve from a remote device
 
-Date: 2026-12-11 · Status: proposed
+Date: 2026-12-11 · Status: accepted
 
 ## Context
 
@@ -23,7 +23,7 @@ their own access ([ADR 0006](0006-api-auth-cookie-and-login-token.md)). The
 master token must never leave the host, and a browser login today needs a local
 CLI to mint the one-use login token.
 
-## Decision (proposed)
+## Decision
 
 **An approver device opens the dispatcher's web UI on a separate HTTPS
 listener on the user's private network. It is enrolled by a QR code that holds a
@@ -32,9 +32,10 @@ requests and nothing else.**
 
 - **A separate device listener, on the private network, off by default.** The
   dispatcher adds one more listener for devices only when the config enables it,
-  on an address the config names, such as its tailnet address. A user who wants
-  every answer given on the dispatcher's host leaves it off. It never listens on a public address. The listener
-  serves HTTPS itself, with a certificate and key the config names, since Web
+  on an address the config names, such as its tailnet address. A user who
+  wants every answer given on the dispatcher's host leaves it off. It never
+  listens on a public address. The listener serves HTTPS itself, with a
+  certificate and key that the user provides in the config, since Web
   Push and passkeys need a secure context. It serves the web UI and the
   approval endpoints only: list pending requests, show one, approve, deny, the
   WebSocket, and enrolment. A device answers through the same web UI, with the
@@ -95,9 +96,3 @@ requests and nothing else.**
   service. A user who does not want that keeps the page open instead.
 - The dispatcher must be reachable for an approval to arrive. Nothing is
   queued, as in ADR 0003.
-
-## Open questions
-
-- Where does the listener's certificate come from? Tailscale issues one for a
-  tailnet name (`tailscale cert`), but a self-hosted control server may not.
-- Does the client pairing of task Tr1wkt share this enrolment flow?

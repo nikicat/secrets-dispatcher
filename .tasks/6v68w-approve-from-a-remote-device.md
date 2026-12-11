@@ -15,13 +15,12 @@ surface works end to end.
   address; enrolment is a QR code of a one-use login URL; a passkey only logs a
   known device back in; idle sessions expire after a configurable day; the listener is off by default,
   so no `local_only` list; Web Push
-  through a service worker. See ADR 0025.
+  through a service worker. See ADR 0025 (accepted).
 
 ## Next
-- Settle ADR 0025's two open questions: the certificate's source, and sharing
-  enrolment with Tr1wkt.
-- Then the first step: the device listener, QR enrolment and device sessions
+- The first step: the device listener, QR enrolment and device sessions
   (named, listed, revocable).
 
 ## Related
-- Tr1wkt: cryptographic pairing of remote clients; may share the pairing flow.
+- Tr1wkt: pairing of requesting clients; not designed yet, and may share code
+  with enrolment.

@@ -284,7 +284,7 @@ After=secrets-dispatcher-bus.socket secrets-dispatcher-backend.socket
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/gnome-keyring-daemon --foreground --components=secrets,pkcs11 --control-directory=%t/secrets-dispatcher/keyring
+ExecStart=`+gnomeKeyringExecLine(t)+`
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/secrets-dispatcher/backend-bus.sock
 `, readFile(t, l.unitDir.UnitFile(backendServiceUnit).File))
 

@@ -88,7 +88,7 @@ func TestPlanSurfacesResolvedBackend(t *testing.T) {
 
 	idx := changeIndex(changes, changeWrite, string(backendServiceUnit))
 	require.GreaterOrEqual(t, idx, 0)
-	assert.Equal(t, "private backend: /usr/bin/gnome-keyring-daemon --foreground --components=secrets,pkcs11 --control-directory=%t/secrets-dispatcher/keyring", changes[idx].Note)
+	assert.Equal(t, "private backend: "+gnomeKeyringExecLine(t), changes[idx].Note)
 }
 
 func TestPlanRemoteMinimal(t *testing.T) {

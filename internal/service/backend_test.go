@@ -59,3 +59,11 @@ func TestBackendExec(t *testing.T) {
 		})
 	}
 }
+
+// Returns the gnome-keyring backend's command line under the current lookPath mock.
+func gnomeKeyringExecLine(t *testing.T) string {
+	t.Helper()
+	cmd, err := BackendGnomeKeyring.exec()
+	require.NoError(t, err)
+	return cmd.ExecLine()
+}

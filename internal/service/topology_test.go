@@ -224,7 +224,7 @@ func TestTopologyUnitsExecStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[systemd.Unit][]string{
 		busServiceUnit:     {"ExecStart=/usr/bin/dbus-daemon --session --nofork --nopidfile --address=systemd:"},
-		backendServiceUnit: {"ExecStart=/usr/bin/gnome-keyring-daemon --foreground --components=secrets,pkcs11 --control-directory=%t/secrets-dispatcher/keyring"},
+		backendServiceUnit: {"ExecStart=" + gnomeKeyringExecLine(t)},
 		proxyServiceUnit:   {want},
 	}, unitLines(units, "ExecStart="))
 }

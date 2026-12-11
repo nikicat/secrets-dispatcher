@@ -2,11 +2,11 @@
 secret.read:
   action: Read secret
   target: &secret-target >-
-    {{if eq (len .items) 1}}{{with index .items 0}}{{or .label .path}}{{end}}{{else if .items}}{{len .items}} items{{end}}
+    {{if eq (len .items) 1}}{{with index .items 0}}{{or .label .item}}{{end}}{{else if .items}}{{len .items}} items{{end}}
   description: &secret-description |-
     {{with .collection}}Collection: {{.}}{{end}}
     {{if eq (len .items) 1}}{{with (index .items 0).attributes}}Attributes: {{$sep := ""}}{{range $k, $v := .}}{{$sep}}{{$k}}={{$v}}{{$sep = ", "}}{{end}}{{end}}{{else}}{{range .items}}
-    {{or .label .path}}{{with .attributes}} ({{$sep := ""}}{{range $k, $v := .}}{{$sep}}{{$k}}={{$v}}{{$sep = ", "}}{{end}}){{end}}{{end}}{{end}}
+    {{or .label .item}}{{with .attributes}} ({{$sep := ""}}{{range $k, $v := .}}{{$sep}}{{$k}}={{$v}}{{$sep = ", "}}{{end}}){{end}}{{end}}{{end}}
 secret.unlock:
   action: Unlock
   target: *secret-target
@@ -25,9 +25,9 @@ secret.search:
   description: '{{if not .attributes}}Searches every item.{{end}}'
 ssh.sign:
   action: SSH sign
-  target: '{{or .comment .fingerprint}}'
+  target: '{{or .comment .key}}'
   description: |-
-    {{if .comment}}Key: {{.fingerprint}}{{end}}
+    {{if .comment}}Key: {{.key}}{{end}}
     {{with .host}}Host: {{.}}{{end}}
 # The staged change reads as git diff --shortstat writes it (ADR 0024).
 gpg.sign.commit:

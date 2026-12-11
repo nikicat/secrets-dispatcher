@@ -162,9 +162,9 @@ serve:
 
 | Operation | Values |
 |---|---|
-| `secret.read`, `secret.unlock`, `secret.write`, `secret.delete` | `collection`, and `items`, a record per item with `path`, `label` and an `attributes` map |
+| `secret.read`, `secret.unlock`, `secret.write`, `secret.delete` | `collection`, and `items`, a record per item with `item`, `collection`, `label` and an `attributes` map |
 | `secret.search` | `attributes`, a map |
-| `ssh.sign` | `fingerprint`, `comment`, `host` |
+| `ssh.sign` | `key`, `comment`, `host` |
 | `gpg.sign.commit` | `repo`, `subject`, `message`, `author`, `committer`, and `staged` with `files`, `insertions` and `deletions` |
 | `gpg.sign.tag` | `repo`, `subject`, `message`, `tag`, `tagger`, `object` |
 | `gpg.sign.push` | `repo`, `pushee`, `pusher`, and `ref_updates`, a record per ref with `old`, `new` and `ref` |

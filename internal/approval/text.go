@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -87,17 +88,36 @@ func (d Description) IsZero() bool                     { return len(d.lines) == 
 func (d Description) MarshalText() ([]byte, error)     { return []byte(d.String()), nil }
 func (d *Description) UnmarshalText(text []byte) error { *d = DescriptionOf(string(text)); return nil }
 
+// Returns each parameter's values under its name, joined as Param.Text joins
+// them.
+func (ps Params) textValues() texttmpl.Values {
+	v := texttmpl.Values{}
+	for _, p := range ps {
+		v.Set(texttmpl.Name(p.Name), p.Text())
+	}
+	return v
+}
+
 // Returns the collection of the first object, and a record per object.
 func (s SecretObjects) textValues() texttmpl.Values {
-	v := texttmpl.Values{"collection": ""}
-	if len(s) > 0 && s[0].Collection != nil {
-		v["collection"] = string(*s[0].Collection)
+	var first SecretObject
+	if len(s) > 0 {
+		first = s[0]
 	}
+	v := Params{first.collectionParam()}.textValues()
 	items := make(texttmpl.Records, len(s))
 	for i, o := range s {
-		items[i] = texttmpl.Values{"path": string(o.Path), "label": o.Label, "attributes": map[string]string(o.Attributes)}
+		items[i] = o.textValues()
 	}
 	v["items"] = items
+	return v
+}
+
+// Returns the object's parameters other than its attributes, and its
+// attributes as one map.
+func (o SecretObject) textValues() texttmpl.Values {
+	v := o.params(nil).textValues()
+	v["attributes"] = map[string]string(o.Attributes)
 	return v
 }
 
@@ -130,7 +150,9 @@ func (p SSHSignPayload) text(ts OperationTemplates) Text {
 }
 
 func (p SSHSignPayload) textValues() texttmpl.Values {
-	return texttmpl.Values{"fingerprint": p.Fingerprint, "comment": p.Comment, "host": p.Destination}
+	v := p.Params().textValues()
+	v["comment"] = p.Comment
+	return v
 }
 
 func (i *GPGSignInfo) text(ts OperationTemplates) Text {
@@ -139,8 +161,8 @@ func (i *GPGSignInfo) text(ts OperationTemplates) Text {
 
 // Returns the repository and the values that the signed object's kind has.
 func (i *GPGSignInfo) textValues() texttmpl.Values {
-	v := i.signed.textValues()
-	v["repo"] = string(i.RepoName)
+	v := i.Params().textValues()
+	maps.Copy(v, i.signed.textValues())
 	return v
 }
 
@@ -188,10 +210,9 @@ func (t TextTemplates) Templates() iter.Seq2[string, texttmpl.Template] {
 	}
 }
 
-// Returns the text that t makes of the values for operation op. The templates'
-// lookup calls go to l. A template that fails or makes only whitespace gives
-// way to fallback's, and a blank action to op's name (ADR 0021, ADR 0024). A
-// failure is logged.
+// Returns the text that t makes of the values for the operation op. A template
+// that fails or makes only whitespace gives way to fallback's, and a blank
+// action to op's name (ADR 0021, ADR 0024). A failure is logged.
 func (t TextTemplates) Render(op OperationName, values texttmpl.Values, l texttmpl.Lookuper, fallback TextTemplates) Text {
 	text := func(own, def texttmpl.Template) string {
 		// Compact renders a template that is its own fallback once.

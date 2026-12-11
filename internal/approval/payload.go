@@ -67,7 +67,6 @@ func (s SecretObjects) params() Params {
 	if len(s) == 0 {
 		return nil
 	}
-	ps := Params{{Name: ParamItem}, {Name: ParamCollection}, {Name: ParamLabel}}
 	var keys []string
 	for _, o := range s {
 		for k := range o.Attributes {
@@ -77,22 +76,32 @@ func (s SecretObjects) params() Params {
 		}
 	}
 	slices.Sort(keys)
-	for _, k := range keys {
-		ps = append(ps, Param{Name: AttributeParam(k)})
-	}
-	for _, o := range s {
-		var collection string
-		if o.Collection != nil {
-			collection = string(*o.Collection)
-		}
-		ps[0].Values = append(ps[0].Values, string(o.Path))
-		ps[1].Values = append(ps[1].Values, collection)
-		ps[2].Values = append(ps[2].Values, o.Label)
-		for i, k := range keys {
-			ps[3+i].Values = append(ps[3+i].Values, o.Attributes[k])
+	ps := s[0].params(keys)
+	for _, o := range s[1:] {
+		for i, p := range o.params(keys) {
+			ps[i].Values = append(ps[i].Values, p.Values...)
 		}
 	}
 	return ps
+}
+
+// Returns the object's item, collection and label, and its attribute of each
+// key, each with one value.
+func (o SecretObject) params(keys []string) Params {
+	ps := Params{{Name: ParamItem, Values: []string{string(o.Path)}}, o.collectionParam(), {Name: ParamLabel, Values: []string{o.Label}}}
+	for _, k := range keys {
+		ps = append(ps, Param{Name: AttributeParam(k), Values: []string{o.Attributes[k]}})
+	}
+	return ps
+}
+
+// Returns the object's collection, empty outside any collection.
+func (o SecretObject) collectionParam() Param {
+	var collection string
+	if o.Collection != nil {
+		collection = string(*o.Collection)
+	}
+	return Param{Name: ParamCollection, Values: []string{collection}}
 }
 
 var _ Payload = GetSecretPayload{}

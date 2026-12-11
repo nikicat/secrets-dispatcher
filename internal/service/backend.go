@@ -107,14 +107,13 @@ func keyringBehindOtherBackend(provider Provider) sessionKeyring {
 	return keyringUntouched{}
 }
 
-// The private bus that the backend serves on, with %t for systemd to expand.
+// The private bus that the backend serves on.
 var backendBus = config.SystemdRuntimeDir.BackendBusSocket()
 
 // Hands a backend the private bus through its environment.
 var backendBusEnv = []string{"DBUS_SESSION_BUS_ADDRESS=" + backendBus.Address()}
 
-// The gnome-keyring backend's private control directory, with %t for systemd
-// to expand.
+// The gnome-keyring backend's private control directory.
 var backendControlDir = config.SystemdRuntimeDir.KeyringControlDir()
 
 var (

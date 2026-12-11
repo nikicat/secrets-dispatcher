@@ -13,9 +13,11 @@ import (
 // sockets and the other files that must not outlive the login session.
 type RuntimeDir string
 
-// The runtime directory as a systemd user unit writes it, where %t stands for
-// $XDG_RUNTIME_DIR.
-const SystemdRuntimeDir RuntimeDir = "%t/" + appName
+// $XDG_RUNTIME_DIR as a systemd user unit writes it: %t, for systemd to expand.
+const SystemdRuntimeRoot unixsock.Dir = "%t"
+
+// The runtime directory as a systemd user unit writes it.
+var SystemdRuntimeDir = RuntimeDir(SystemdRuntimeRoot.Sub(appName))
 
 // Reports that the current user has no runtime directory for the daemon's
 // sockets.

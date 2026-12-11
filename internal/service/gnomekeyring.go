@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 	"github.com/nikicat/secrets-dispatcher/internal/textfile"
-	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
 const (
@@ -21,8 +21,8 @@ const (
 )
 
 // The session's own gnome-keyring control directory, where pam_gnome_keyring
-// connects, with %t for systemd to expand.
-const sessionKeyringDir unixsock.Dir = "%t/keyring"
+// connects.
+var sessionKeyringDir = config.SystemdRuntimeRoot.Sub("keyring")
 
 // The socket in a gnome-keyring control directory that PAM sends the login
 // password to.

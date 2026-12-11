@@ -186,12 +186,9 @@ func (c caller) called(set pathSet[secretPath], msg dbus.Message) (approval.Secr
 // matches.
 func (c caller) passthrough(info approval.RequestInfo) (UpstreamCallContext, *dbus.Error) {
 	info.SenderInfo = c.sender
-	req, err := c.h.approval.Passthrough(info)
-	c.rec.Request(req.ID)
-	if err != nil {
-		return nil, dbustypes.ErrAccessDenied(err.Error())
-	}
-	return requestCall{info: *req}, nil
+	entry, err := c.h.approval.Passthrough(info)
+	c.rec.Request(entry.Request.ID)
+	return upstreamCallFor(entry, err)
 }
 
 // The caller of a call that opens an approval request. Its context ends when the

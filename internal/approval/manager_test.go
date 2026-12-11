@@ -1224,9 +1224,9 @@ func TestPassthrough(t *testing.T) {
 	caller := ClientClaim{Name: "test-client"}.Sender(":1.42")
 	caller.Invoker = &procutil.Invoker{Name: "app.service", PID: 123}
 
-	req, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{Attributes: searchAttrs}, SenderInfo: caller})
-	id := req.ID
+	entry, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{Attributes: searchAttrs}, SenderInfo: caller})
 	require.NoError(t, err)
+	assert.False(t, entry.Decision.EndsPending(), "a passthrough should not prompt")
 
 	events := obs.Events()
 	require.Len(t, events, 1)
@@ -1235,7 +1235,7 @@ func TestPassthrough(t *testing.T) {
 
 	history := mgr.History()
 	require.Len(t, history, 1)
-	assert.Equal(t, id, history[0].Request.ID)
+	assert.Same(t, entry.Request, history[0].Request)
 	assert.Equal(t, decisionNoSecret, history[0].Decision)
 	assert.Equal(t, ClientName("test-client"), history[0].Request.SenderInfo.Client)
 	assert.Equal(t, caller.Sender, history[0].Request.SenderInfo.Sender)
@@ -1268,8 +1268,9 @@ func TestPassthrough_DenyRule(t *testing.T) {
 	assert.EqualError(t, err, DeniedByRuleForTest("no-unlock"))
 	assert.Equal(t, ResolutionDenied, mgr.History()[0].Decision.Resolution())
 
-	_, err = mgr.Passthrough(RequestInfo{Payload: SearchPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}})
+	entry, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{}, SenderInfo: SenderInfo{Client: ClientLocal}})
 	require.NoError(t, err)
+	assert.False(t, entry.Decision.EndsPending(), "a rule match should not prompt")
 	assert.Equal(t, Decision{ResolutionApproved, ruleDecider("approve-search")}, mgr.History()[0].Decision)
 }
 

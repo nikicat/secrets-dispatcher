@@ -396,17 +396,17 @@ func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 	return ok && m.ignoreChromeDummy && write.Object.Attributes["xdg:schema"] == ChromeDummySchema
 }
 
-// Records a request that is served without a prompt because it reveals no
-// secret (ADR 0018), as a matching rule decides it (ADR 0005). Returns the
-// request. Errors with ErrDeniedByRule or ErrIgnored, wrapped with the
-// rule's name, when a deny or ignore rule matches.
-func (m *Manager) Passthrough(info RequestInfo) (*Request, error) {
+// Records a request that reveals no secret as approved without a prompt
+// (ADR 0018), unless a matching rule decides it otherwise (ADR 0005). Returns
+// its History entry, also when it errors. Errors with ErrDeniedByRule or
+// ErrIgnored, wrapped with the rule's name, when a deny or ignore rule matches.
+func (m *Manager) Passthrough(info RequestInfo) (HistoryEntry, error) {
 	d := decisionNoSecret
 	if rule, ok := m.CheckRules(info); ok {
 		d = rule.decide()
 	}
 	entry := m.settle(info, d)
-	return entry.Request, entry.Decision.err()
+	return entry, entry.Decision.err()
 }
 
 // Records the request in History as refused unasked, and tells observers that

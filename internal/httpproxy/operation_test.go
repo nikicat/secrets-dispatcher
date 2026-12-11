@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // Returns the operations that the YAML list declares, and panics when the
@@ -116,9 +117,9 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 		assert.Equal(t, ops[i].URL, again[i].URL)
 		assert.Equal(t, ops[i].Show, again[i].Show)
 		assert.Equal(t, ops[i].protocol, again[i].protocol)
-		assert.Equal(t, ops[i].Action.text, again[i].Action.text)
-		assert.Equal(t, ops[i].Target.text, again[i].Target.text)
-		assert.Equal(t, ops[i].Description.text, again[i].Description.text)
+		assert.Equal(t, ops[i].Action.String(), again[i].Action.String())
+		assert.Equal(t, ops[i].Target.String(), again[i].Target.String())
+		assert.Equal(t, ops[i].Description.String(), again[i].Description.String())
 	}
 }
 
@@ -205,7 +206,7 @@ func TestOperationRender(t *testing.T) {
 	} {
 		invs, err := run(t, ops, tc.method, "https://api.github.com/repos/alice/app/pulls/7", "application/json", tc.body)
 		require.NoError(t, err)
-		p := invs[0].payload(httpRequest{}, noLookups{})
-		assert.Equal(t, tc.want, rendered{p.Action().String(), p.Target().String(), p.Description().String()}, tc.method)
+		p := invs[0].payload(httpRequest{}, texttmpl.NoLookups{})
+		assert.Equal(t, tc.want, rendered{p.Action.String(), p.Target.String(), p.Description.String()}, tc.method)
 	}
 }

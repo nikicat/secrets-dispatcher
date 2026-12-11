@@ -1,0 +1,56 @@
+# The text of the dispatcher's own operations (ADR 0024). A template may call
+# those that operations.tmpl defines.
+secret.read:
+  action: Read secret
+  target: &secret-target >-
+    {{if eq (len .items) 1}}{{template "item" index .items 0}}{{else if .items}}{{len .items}} items{{end}}
+  description: &secret-description |-
+    {{with .collection}}Collection: {{.}}{{end}}
+    {{if eq (len .items) 1}}{{with (index .items 0).attributes}}Attributes: {{template "attributes" .}}{{end}}{{else}}{{range .items}}
+    {{template "item" .}}{{with .attributes}} ({{template "attributes" .}}){{end}}{{end}}{{end}}
+secret.unlock:
+  action: Unlock
+  target: *secret-target
+  description: *secret-description
+secret.write:
+  action: Write secret
+  target: *secret-target
+  description: *secret-description
+secret.delete:
+  action: Delete secret
+  target: *secret-target
+  description: *secret-description
+secret.search:
+  action: Search secrets
+  target: '{{template "attributes" .attributes}}'
+  description: '{{if not .attributes}}Searches every item.{{end}}'
+ssh.sign:
+  action: SSH sign
+  target: '{{or .comment .key}}'
+  description: |-
+    {{if .comment}}Key: {{.key}}{{end}}
+    {{with .host}}Host: {{.}}{{end}}
+# The staged change reads as git diff --shortstat writes it (ADR 0024).
+gpg.sign.commit:
+  action: Sign commit
+  target: &repo-target '{{.repo}}'
+  description: |-
+    {{.subject}}
+    {{with .staged}}{{if .files}}{{len .files}} {{plural (len .files) "file" "files"}} changed
+    {{- if or .insertions (not .deletions)}}, {{.insertions}} {{plural .insertions "insertion" "insertions"}}(+){{end}}
+    {{- if or .deletions (not .insertions)}}, {{.deletions}} {{plural .deletions "deletion" "deletions"}}(-){{end}}{{end}}{{end}}
+gpg.sign.tag:
+  action: Sign tag
+  target: *repo-target
+  description: |-
+    {{.subject}}
+    {{with .tag}}Tag: {{.}}{{end}}
+    {{with .tagger}}Tagger: {{.}}{{end}}
+gpg.sign.push:
+  action: Sign push
+  target: *repo-target
+  description: |-
+    {{with .pushee}}Pushee: {{.}}{{end}}
+    {{with .pusher}}Pusher: {{.}}{{end}}
+    {{- range .ref_updates}}
+    {{.old}} {{.new}} {{.ref}}{{end}}

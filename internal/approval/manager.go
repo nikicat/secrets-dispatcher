@@ -81,6 +81,7 @@ type Manager struct {
 	approvalWindow    time.Duration
 	ignoreChromeDummy bool
 	configRules       []ConfigRule
+	templates         OperationTemplates
 }
 
 type ManagerConfig struct {
@@ -96,6 +97,9 @@ type ManagerConfig struct {
 	IgnoreChromeDummy bool
 	// The rules from the config, resolved.
 	Rules []ConfigRule
+	// The templates in effect. Each one the config sets replaces the default's
+	// (ADR 0024).
+	Templates OperationTemplates
 }
 
 func NewManager(cfg ManagerConfig) *Manager {
@@ -107,6 +111,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 		approvalWindow:    cfg.ApprovalWindow,
 		ignoreChromeDummy: cfg.IgnoreChromeDummy,
 		configRules:       cfg.Rules,
+		templates:         cfg.Templates,
 	}
 }
 
@@ -260,7 +265,7 @@ func (m *Manager) addPending(info RequestInfo) *pendingRequest {
 
 // Returns a new Request for info, and logs that it was created.
 func (m *Manager) newRequest(info RequestInfo) *Request {
-	req := info.newRecord()
+	req := info.newRecord(m.templates)
 	slog.LogAttrs(context.Background(), slog.LevelInfo, "request created", req.logAttrs()...)
 	return req
 }
@@ -391,17 +396,17 @@ func (m *Manager) dropsChromeDummyWrite(info RequestInfo) bool {
 	return ok && m.ignoreChromeDummy && write.Object.Attributes["xdg:schema"] == ChromeDummySchema
 }
 
-// Records a request that is served without a prompt because it reveals no
-// secret (ADR 0018), as a matching rule decides it (ADR 0005). Returns the
-// request's ID. Errors with ErrDeniedByRule or ErrIgnored, wrapped with the
-// rule's name, when a deny or ignore rule matches.
-func (m *Manager) Passthrough(info RequestInfo) (RequestID, error) {
+// Records a request that reveals no secret as approved without a prompt
+// (ADR 0018), unless a matching rule decides it otherwise (ADR 0005). Returns
+// its History entry, also when it errors. Errors with ErrDeniedByRule or
+// ErrIgnored, wrapped with the rule's name, when a deny or ignore rule matches.
+func (m *Manager) Passthrough(info RequestInfo) (HistoryEntry, error) {
 	d := decisionNoSecret
 	if rule, ok := m.CheckRules(info); ok {
 		d = rule.decide()
 	}
 	entry := m.settle(info, d)
-	return entry.Request.ID, entry.Decision.err()
+	return entry, entry.Decision.err()
 }
 
 // Records the request in History as refused unasked, and tells observers that

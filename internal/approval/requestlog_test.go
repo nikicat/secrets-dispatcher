@@ -61,12 +61,12 @@ func TestRequestLogLines_ShownFieldsAndRemoteRequester(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	body := strings.Repeat("x", 150)
 	payload := HTTPRequestPayload{
-		Op:         "github.issues.comment",
-		Parameters: Params{{Name: "owner", Values: []string{"o"}}},
-		Shown:      ShownFields{{Path: "body", Value: json.RawMessage(`"` + body + `"`)}},
-		Method:     "POST",
-		URL:        HTTPURLForTest("https://api.github.com/repos/o/r/issues/1/comments"),
-		Desc:       DescriptionOf("the full description"),
+		Op:          "github.issues.comment",
+		Parameters:  Params{{Name: "owner", Values: []string{"o"}}},
+		Shown:       ShownFields{{Path: "body", Value: json.RawMessage(`"` + body + `"`)}},
+		Method:      "POST",
+		URL:         HTTPURLForTest("https://api.github.com/repos/o/r/issues/1/comments"),
+		Description: DescriptionOf("the full description"),
 	}
 	id := mgr.CreateForTest(RequestInfo{Payload: payload, SenderInfo: SenderInfo{Client: RemoteName("laptop").Client()}})
 
@@ -126,9 +126,9 @@ func TestRequestResolvedBy(t *testing.T) {
 			return entry.Request.ID
 		}, map[string]any{"resolution": "approved", "by": "burst"}, false},
 		{"no secret", ManagerConfig{}, func(t *testing.T, mgr *Manager) RequestID {
-			id, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{}})
+			entry, err := mgr.Passthrough(RequestInfo{Payload: SearchPayload{}})
 			require.NoError(t, err)
-			return id
+			return entry.Request.ID
 		}, map[string]any{"resolution": "approved", "by": "no_secret"}, true},
 		{"no operation", ManagerConfig{}, func(t *testing.T, mgr *Manager) RequestID {
 			return mgr.Refuse(RequestInfo{Payload: HTTPRequestPayload{Draft: &HTTPDraft{}}})

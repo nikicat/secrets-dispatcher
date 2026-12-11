@@ -1,10 +1,16 @@
 package approval
 
 import (
+	"cmp"
 	"fmt"
+	"iter"
+	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // The most characters of an action and of a target, the most lines of a
@@ -55,7 +61,9 @@ type Description struct{ lines []string }
 // Returns a line per line of the text. Blank lines are left out.
 func DescriptionOf(text string) Description {
 	var d Description
-	d.addLines(text)
+	for line := range strings.SplitSeq(text, "\n") {
+		d.line(line)
+	}
 	return d
 }
 
@@ -63,20 +71,6 @@ func DescriptionOf(text string) Description {
 func (d *Description) line(value string) {
 	if value = strs.OneLine(value); value != "" {
 		d.lines = append(d.lines, strs.Truncate(value, maxLineRunes))
-	}
-}
-
-// Adds the value after its label as one line, or nothing when the value is blank.
-func (d *Description) field(label, value string) {
-	if value = strs.OneLine(value); value != "" {
-		d.line(label + ": " + value)
-	}
-}
-
-// Adds the lines of the text as DescriptionOf reads them.
-func (d *Description) addLines(text string) {
-	for line := range strings.SplitSeq(text, "\n") {
-		d.line(line)
 	}
 }
 
@@ -94,111 +88,153 @@ func (d Description) IsZero() bool                     { return len(d.lines) == 
 func (d Description) MarshalText() ([]byte, error)     { return []byte(d.String()), nil }
 func (d *Description) UnmarshalText(text []byte) error { *d = DescriptionOf(string(text)); return nil }
 
-// Returns the label of the one object, or how many there are.
-func (s SecretObjects) targetName() TargetName {
-	if len(s) == 1 {
-		return NewTargetName(s[0].DisplayLabel())
+// Returns each parameter's values under its name, joined as Param.Text joins
+// them.
+func (ps Params) textValues() texttmpl.Values {
+	v := texttmpl.Values{}
+	for _, p := range ps {
+		v.Set(texttmpl.Name(p.Name), p.Text())
 	}
-	if len(s) == 0 {
-		return TargetName{}
-	}
-	return NewTargetName(fmt.Sprintf("%d items", len(s)))
+	return v
 }
 
-// Returns the collection and the attributes of the one object, or the
-// collection and each object's label and attributes.
-func (s SecretObjects) description() Description {
-	var d Description
-	if len(s) > 0 && s[0].Collection != nil {
-		d.field("Collection", string(*s[0].Collection))
+// Returns the collection of the first object, and a record per object.
+func (s SecretObjects) textValues() texttmpl.Values {
+	var first SecretObject
+	if len(s) > 0 {
+		first = s[0]
 	}
-	if len(s) == 1 {
-		d.field("Attributes", s[0].Attributes.String())
-		return d
+	v := Params{first.collectionParam()}.textValues()
+	items := make(texttmpl.Records, len(s))
+	for i, o := range s {
+		items[i] = o.textValues()
 	}
-	for _, o := range s {
-		if len(o.Attributes) == 0 {
-			d.line(o.DisplayLabel())
-		} else {
-			d.line(o.DisplayLabel() + " (" + o.Attributes.String() + ")")
+	v["items"] = items
+	return v
+}
+
+// Returns the object's parameters other than its attributes, and its
+// attributes as one map.
+func (o SecretObject) textValues() texttmpl.Values {
+	v := o.params(nil).textValues()
+	v["attributes"] = map[string]string(o.Attributes)
+	return v
+}
+
+func (p GetSecretPayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.Objects.textValues())
+}
+
+func (p UnlockPayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.Objects.textValues())
+}
+
+func (p WritePayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.objects().textValues())
+}
+
+func (p DeletePayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.objects().textValues())
+}
+
+func (p SearchPayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.textValues())
+}
+
+func (p SearchPayload) textValues() texttmpl.Values {
+	return texttmpl.Values{"attributes": map[string]string(p.Attributes)}
+}
+
+func (p SSHSignPayload) text(ts OperationTemplates) Text {
+	return ts.render(p.Operation(), p.textValues())
+}
+
+func (p SSHSignPayload) textValues() texttmpl.Values {
+	v := p.Params().textValues()
+	v["comment"] = p.Comment
+	return v
+}
+
+func (i *GPGSignInfo) text(ts OperationTemplates) Text {
+	return ts.render(i.Operation(), i.textValues())
+}
+
+// Returns the repository and the values that the signed object's kind has.
+func (i *GPGSignInfo) textValues() texttmpl.Values {
+	v := i.Params().textValues()
+	maps.Copy(v, i.signed.textValues())
+	return v
+}
+
+// Offers the author and the committer that the signed bytes hold, never the
+// client's copy (ADR 0024).
+func (c SignedCommit) textValues() texttmpl.Values {
+	v := texttmpl.Values{"subject": c.Subject(), "message": c.Message, "author": c.Author, "committer": c.Committer}
+	v["staged"] = texttmpl.Values{
+		"files": strs.Of(c.Staged.Files), "insertions": c.Staged.Stat.Insertions, "deletions": c.Staged.Stat.Deletions,
+	}
+	return v
+}
+
+func (t SignedTag) textValues() texttmpl.Values {
+	return texttmpl.Values{"subject": t.Subject(), "message": t.Message, "tag": string(t.Name), "tagger": t.Tagger, "object": string(t.Target)}
+}
+
+func (p SignedPush) textValues() texttmpl.Values {
+	updates := texttmpl.Records{}
+	for line := range strings.Lines(p.RefUpdates) {
+		if f := strings.Fields(line); len(f) == 3 {
+			updates = append(updates, texttmpl.Values{"old": f[0], "new": f[1], "ref": f[2]})
 		}
 	}
-	return d
+	return texttmpl.Values{"pushee": string(p.Pushee), "pusher": p.Pusher, "ref_updates": updates}
 }
 
-func (GetSecretPayload) Action() Action             { return NewAction("Read secret") }
-func (p GetSecretPayload) Target() TargetName       { return p.Objects.targetName() }
-func (p GetSecretPayload) Description() Description { return p.Objects.description() }
-func (UnlockPayload) Action() Action                { return NewAction("Unlock") }
-func (p UnlockPayload) Target() TargetName          { return p.Objects.targetName() }
-func (p UnlockPayload) Description() Description    { return p.Objects.description() }
-func (WritePayload) Action() Action                 { return NewAction("Write secret") }
-func (p WritePayload) Target() TargetName           { return p.objects().targetName() }
-func (p WritePayload) Description() Description     { return p.objects().description() }
-func (DeletePayload) Action() Action                { return NewAction("Delete secret") }
-func (p DeletePayload) Target() TargetName          { return p.objects().targetName() }
-func (p DeletePayload) Description() Description    { return p.objects().description() }
-func (SearchPayload) Action() Action                { return NewAction("Search secrets") }
-func (p SearchPayload) Target() TargetName          { return NewTargetName(p.Attributes.String()) }
-
-// Says that the search reaches every item when it names no attribute.
-func (p SearchPayload) Description() Description {
-	var d Description
-	if len(p.Attributes) == 0 {
-		d.line("Searches every item.")
-	}
-	return d
+// The templates that write a request's action, target and description
+// (ADR 0021, ADR 0024).
+type TextTemplates struct {
+	Action      texttmpl.Template `yaml:"action,omitempty"`
+	Target      texttmpl.Template `yaml:"target,omitempty"`
+	Description texttmpl.Template `yaml:"description,omitempty"`
 }
 
-func (SSHSignPayload) Action() Action { return NewAction("SSH sign") }
-
-// Returns the key's comment, or else its fingerprint.
-func (p SSHSignPayload) Target() TargetName {
-	if p.Comment != "" {
-		return NewTargetName(p.Comment)
-	}
-	return NewTargetName(p.Fingerprint)
+// Returns t, with each template that t does not set taken from def (ADR 0024).
+func (t TextTemplates) or(def TextTemplates) TextTemplates {
+	return TextTemplates{t.Action.Or(def.Action), t.Target.Or(def.Target), t.Description.Or(def.Description)}
 }
 
-// Returns the fingerprint when the target is the comment, and the host.
-func (p SSHSignPayload) Description() Description {
-	var d Description
-	if p.Comment != "" {
-		d.field("Key", p.Fingerprint)
-	}
-	d.field("Host", p.Destination)
-	return d
+// Returns t with defs' templates in each of its templates, so that each can
+// call them.
+func (t TextTemplates) with(defs texttmpl.Template) TextTemplates {
+	return TextTemplates{t.Action.With(defs), t.Target.With(defs), t.Description.With(defs)}
 }
 
-func (i *GPGSignInfo) Action() Action     { return NewAction(i.signed.action()) }
-func (i *GPGSignInfo) Target() TargetName { return NewTargetName(string(i.RepoName)) }
-
-// Returns the lines that the signed object's kind decides.
-func (i *GPGSignInfo) Description() Description {
-	var d Description
-	i.signed.describe(&d)
-	return d
-}
-
-func (c SignedCommit) describe(d *Description) {
-	d.line(c.Subject())
-	d.field("Author", c.Author)
-	if c.Committer != c.Author {
-		d.field("Committer", c.Committer)
-	}
-	if len(c.Staged.Files) > 0 {
-		d.field(fmt.Sprintf("Files (%d)", len(c.Staged.Files)), strings.Join(strs.Of(c.Staged.Files), ", "))
+// Yields each template with its yaml key.
+func (t TextTemplates) Templates() iter.Seq2[string, texttmpl.Template] {
+	return func(yield func(string, texttmpl.Template) bool) {
+		_ = yield("action", t.Action) && yield("target", t.Target) && yield("description", t.Description)
 	}
 }
 
-func (t SignedTag) describe(d *Description) {
-	d.line(t.Subject())
-	d.field("Tag", string(t.Name))
-	d.field("Tagger", t.Tagger)
-}
-
-func (p SignedPush) describe(d *Description) {
-	d.field("Pushee", string(p.Pushee))
-	d.field("Pusher", p.Pusher)
-	d.addLines(p.RefUpdates)
+// Returns the text that t makes of the values for the operation op. A template
+// that fails or makes only whitespace gives way to fallback's, and a blank
+// action to op's name (ADR 0021, ADR 0024). A failure is logged.
+func (t TextTemplates) Render(op OperationName, values texttmpl.Values, l texttmpl.Lookuper, fallback TextTemplates) Text {
+	text := func(own, def texttmpl.Template) string {
+		// Compact renders a template that is its own fallback once.
+		for _, tmpl := range slices.Compact([]texttmpl.Template{own, def}) {
+			s, err := tmpl.Render(values, l)
+			if err != nil {
+				slog.Warn("an operation's template failed; the approval shows the default text", "operation", op, "error", err)
+			} else if strings.TrimSpace(s) != "" {
+				return s
+			}
+		}
+		return ""
+	}
+	return Text{
+		Action:      NewAction(cmp.Or(text(t.Action, fallback.Action), string(op))),
+		Target:      NewTargetName(text(t.Target, fallback.Target)),
+		Description: DescriptionOf(text(t.Description, fallback.Description)),
+	}
 }

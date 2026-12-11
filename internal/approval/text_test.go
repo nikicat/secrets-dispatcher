@@ -12,13 +12,6 @@ import (
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
-func signInfo(t *testing.T, object string, staged ...RepoPath) *GPGSignInfo {
-	t.Helper()
-	info, err := NewGPGSignInfo(SignedObject(object), "myrepo", "ABCD1234", StagedChange{Files: staged})
-	require.NoError(t, err)
-	return info
-}
-
 func TestText(t *testing.T) {
 	login := dbustypes.CollectionName("login")
 	item := SecretObject{
@@ -76,26 +69,27 @@ func TestText(t *testing.T) {
 		},
 		{
 			name: "a commit, whose committer differs from its author",
-			payload: signInfo(t,
-				"tree 0\nparent deadbeef\nauthor Alice <a@x> 1 +0000\ncommitter Bob <b@x> 1 +0000\n\nfix: correct typo\n\nLonger description here.\n",
-				"main.go", "go.sum"),
-			want: rendered{"Sign commit", "myrepo", "fix: correct typo\nAuthor: Alice <a@x> 1 +0000\nCommitter: Bob <b@x> 1 +0000\nFiles (2): main.go, go.sum"},
+			payload: SignInfoForTest("myrepo",
+				SignedObject("tree 0\nparent deadbeef\nauthor Alice <a@x> 1 +0000\ncommitter Bob <b@x> 1 +0000\n\nfix: correct typo\n\nLonger description here.\n"),
+				StagedChange{Files: []RepoPath{"main.go", "go.sum"}}),
+			want: rendered{"Sign commit", "myrepo", "fix: correct typo\n2 files changed, 0 insertions(+), 0 deletions(-)"},
 		},
 		{
 			name:    "an annotated tag",
-			payload: signInfo(t, "object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"),
+			payload: SignInfoForTest("myrepo", SignedObject("object def\ntype commit\ntag v1.0\ntagger Alice <a@x>\n\nv1\n"), StagedChange{}),
 			want:    rendered{"Sign tag", "myrepo", "v1\nTag: v1.0\nTagger: Alice <a@x>"},
 		},
 		{
 			name: "a push certificate whose ref updates hold whole hashes",
-			payload: signInfo(t, "certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n"+
-				mainUpdate+"\n"+tagUpdate+"\n"),
+			payload: SignInfoForTest("myrepo", SignedObject("certificate version 0.1\npusher Alice <a@x>\npushee https://x/r.git\n\n"+
+				mainUpdate+"\n"+tagUpdate+"\n"), StagedChange{}),
 			want: rendered{"Sign push", "myrepo", "Pushee: https://x/r.git\nPusher: Alice <a@x>\n" + mainUpdate + "\n" + tagUpdate},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, rendered{tt.payload.Action().String(), tt.payload.Target().String(), tt.payload.Description().String()})
+			text := TextForTest(tt.payload)
+			assert.Equal(t, tt.want, rendered{text.Action.String(), text.Target.String(), text.Description.String()})
 		})
 	}
 }
@@ -109,15 +103,10 @@ func TestActionAndTargetBounds(t *testing.T) {
 	assert.Equal(t, "o "+strings.Repeat("b", maxTargetRunes-3)+"…", NewTargetName("o\n"+strings.Repeat("b", 90)).String())
 }
 
-// A value added to a description becomes one line, cut to maxLineRunes at a
-// character with its label. A description travels as text of at most
+// A line added to a description is cut to maxLineRunes at a character. A description travels as text of at most
 // maxDescriptionLines lines, bounded again when read back.
 func TestDescription(t *testing.T) {
 	var d Description
-	d.field("Author", strings.Repeat("x", maxLineRunes))
-	assert.Equal(t, maxLineRunes, utf8.RuneCountInString(d.String()))
-
-	d = Description{}
 	d.line("a" + strings.Repeat("ж", maxLineRunes))
 	require.True(t, utf8.ValidString(d.String()), "line %q is not valid UTF-8", d.String())
 	assert.Equal(t, maxLineRunes, utf8.RuneCountInString(d.String()))
@@ -127,8 +116,8 @@ func TestDescription(t *testing.T) {
 	assert.Equal(t, "label with breaks", d.String())
 
 	d = Description{}
-	d.field("body", " \n")
-	assert.True(t, d.IsZero(), "blank field added %q", d.String())
+	d.line(" \n")
+	assert.True(t, d.IsZero(), "blank line added %q", d.String())
 
 	d = DescriptionOf("a\n\n b \nc\nd\ne\nf")
 	data, err := json.Marshal(d)
@@ -148,4 +137,25 @@ func TestDescription(t *testing.T) {
 func TestHTTPURLEndpoint(t *testing.T) {
 	u := HTTPURLForTest("https://bob:pw@api.example.com:8443/a%2Fb/c?token=secret#frag")
 	assert.Equal(t, "https://api.example.com:8443/a%2Fb/c", u.Endpoint())
+}
+
+// A commit's default description reads its staged change as git diff
+// --shortstat writes it.
+func TestCommitShortstat(t *testing.T) {
+	files := func(n int) []RepoPath { return make([]RepoPath, n) }
+	for _, tc := range []struct {
+		change StagedChange
+		want   string
+	}{
+		{StagedChange{files(3), DiffStat{61, 46}}, "3 files changed, 61 insertions(+), 46 deletions(-)"},
+		{StagedChange{files(1), DiffStat{1, 1}}, "1 file changed, 1 insertion(+), 1 deletion(-)"},
+		{StagedChange{files(2), DiffStat{5, 0}}, "2 files changed, 5 insertions(+)"},
+		{StagedChange{files(1), DiffStat{0, 4}}, "1 file changed, 4 deletions(-)"},
+		{StagedChange{files(1), DiffStat{}}, "1 file changed, 0 insertions(+), 0 deletions(-)"},
+		{StagedChange{}, ""},
+	} {
+		info, err := NewGPGSignInfo(SignedObject("tree 0\nauthor A <a@x> 1 +0000\ncommitter A <a@x> 1 +0000\n\nfix\n"), "repo", "KEY", tc.change)
+		require.NoError(t, err)
+		assert.Equal(t, strings.TrimSpace("fix\n"+tc.want), TextForTest(info).Description.String())
+	}
 }

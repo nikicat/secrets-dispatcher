@@ -47,7 +47,7 @@ func newHTTPRequest(req *http.Request, path requestPath) (httpRequest, error) {
 func (r httpRequest) payload() approval.HTTPRequestPayload {
 	return approval.HTTPRequestPayload{
 		Method: r.method, URL: r.url,
-		Act: approval.NewAction(string(r.method)), Tgt: approval.NewTargetName(r.url.Endpoint()),
+		Action: approval.NewAction(string(r.method)), Target: approval.NewTargetName(r.url.Endpoint()),
 	}
 }
 

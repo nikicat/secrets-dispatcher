@@ -112,7 +112,7 @@ A request performs one operation, with a value for each of its parameters:
 | `secret.delete` | an app deletes an item or collection | as `secret.read` |
 | `secret.search` | an app searches for items | `attributes.<key>`, one per attribute searched for |
 | `ssh.sign` | an SSH key signs | `key` (its fingerprint), `host` (empty when unknown) |
-| `gpg.sign` | git signs a commit or tag | `repo` |
+| `gpg.sign.commit`, `gpg.sign.tag`, `gpg.sign.push` | git signs a commit, a tag or a push certificate | `repo` |
 | `<api>.<operation>` | a proxied HTTP request ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)) | the path parameters its API declares, and `ref` for a git push |
 
 A request without a parameter that the rule names does not match it. A request
@@ -123,7 +123,9 @@ refs: `approve` needs every value to match, `deny` and `ignore` any
 Config files written before ADR 0020 use the keys `request_types`, `secret`
 and `search_attributes`. They still load, with a warning, as the `operation`
 and `params` that they mean. A `trusted_signers` list is ignored, with a
-warning. A `gpg.sign` rule replaces it.
+warning. A `gpg.sign.*` rule replaces it. A rule that names exactly `gpg.sign`
+loads, with a warning, as `gpg.sign.*`
+([ADR 0024](adr/0024-every-operation-writes-its-text-from-templates.md)).
 
 Process matching checks the **full process chain**, not just the immediate D-Bus
 caller — `args` is matched against each individual cmdline argument of each
@@ -139,9 +141,40 @@ Linux truncates to 15 chars — treat it as advisory only and never rely on it t
 block an application. **`args`** is likewise self-reported (a process can rewrite
 its argv after exec) — advisory only. **`unit`** matches the caller's real
 systemd unit (resolved via `GetUnitByPID`), which is authoritative for
-systemd-managed services. `repo` in a `gpg.sign` rule is the name the signing
+systemd-managed services. `repo` in a `gpg.sign.*` rule is the name the signing
 client reports, and any process can report any name. Pair it with `exe`
 ([ADR 0008](adr/0008-gpg-signing-through-gpg-program.md)).
+
+### What an approval says
+
+Each operation writes its approval's action, target and description from Go
+templates, as a proxied HTTP operation does
+([ADR 0024](adr/0024-every-operation-writes-its-text-from-templates.md)).
+`secrets-dispatcher config show --defaults` prints the built-in ones, and
+`serve.operations` replaces any of them:
+
+```yaml
+serve:
+  operations:
+    gpg.sign.commit:
+      description: "{{.subject}}\nAuthor: {{.author}}\n{{len .staged.files}} files"
+```
+
+| Operation | Values |
+|---|---|
+| `secret.read`, `secret.unlock`, `secret.write`, `secret.delete` | `collection`, and `items`, a record per item with `item`, `collection`, `label` and an `attributes` map |
+| `secret.search` | `attributes`, a map |
+| `ssh.sign` | `key`, `comment`, `host` |
+| `gpg.sign.commit` | `repo`, `subject`, `message`, `author`, `committer`, and `staged` with `files`, `insertions` and `deletions` |
+| `gpg.sign.tag` | `repo`, `subject`, `message`, `tag`, `tagger`, `object` |
+| `gpg.sign.push` | `repo`, `pushee`, `pusher`, and `ref_updates`, a record per ref with `old`, `new` and `ref` |
+
+A template may call the same functions as an HTTP operation's
+([REMOTE-PROXY.md](REMOTE-PROXY.md#calling-https-apis-with-a-credential-the-remote-never-holds)).
+`staged` is what the signing client reports from
+`git diff --cached`, not part of the signed commit. A template that names a
+value its operation lacks, or calls `lookup`, stops the config from loading.
+One that fails or renders only whitespace gives way to the built-in one.
 
 ### Forwarded buses
 

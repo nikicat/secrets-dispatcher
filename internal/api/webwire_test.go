@@ -99,13 +99,13 @@ func goldenValues() []goldenValue {
 		approval.DeletePayload{Object: item},
 		approval.SearchPayload{Attributes: dbustypes.Attributes{"service": "github.com"}},
 		approval.SSHSignPayload{Fingerprint: "SHA256:abc", Comment: "alice@laptop", Destination: "github.com"},
-		approval.SignInfoForTest("repo", approval.SignedObject("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice <a@x> 1700000000 +0000\ncommitter Bob <b@x> 1700000001 +0000\n\nfix: thing\n"), "a.go"),
-		approval.SignInfoForTest("repo", approval.SignedObject("object 8754a964a0ce1b6c5f7a88202174955bdcd58a98\ntype commit\ntag v1.0.0\ntagger Alice <a@x> 1700000000 +0000\n\nRelease v1.0.0\n")),
-		approval.SignInfoForTest("repo", approval.SignedObject("certificate version 0.1\npusher Alice <a@x> 1700000000 +0000\npushee https://example.com/repo.git\nnonce 1700000000-abc\n\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\n")),
+		approval.SignInfoForTest("repo", approval.SignedObject("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice <a@x> 1700000000 +0000\ncommitter Bob <b@x> 1700000001 +0000\n\nfix: thing\n"), approval.StagedChange{Files: []approval.RepoPath{"a.go"}, Stat: approval.DiffStat{Insertions: 3, Deletions: 1}}),
+		approval.SignInfoForTest("repo", approval.SignedObject("object 8754a964a0ce1b6c5f7a88202174955bdcd58a98\ntype commit\ntag v1.0.0\ntagger Alice <a@x> 1700000000 +0000\n\nRelease v1.0.0\n"), approval.StagedChange{}),
+		approval.SignInfoForTest("repo", approval.SignedObject("certificate version 0.1\npusher Alice <a@x> 1700000000 +0000\npushee https://example.com/repo.git\nnonce 1700000000-abc\n\n0000000000000000000000000000000000000000 8754a964a0ce1b6c5f7a88202174955bdcd58a98 refs/heads/main\n"), approval.StagedChange{}),
 		approval.HTTPRequestPayload{
 			Op: "slack.chat.postMessage", Shown: approval.ShownFields{{Path: "channel", Value: []byte(`"C1"`)}, {Path: "text", Value: []byte(`"hi"`)}},
 			Method: "POST", URL: approval.HTTPURLForTest("https://slack.com/api/chat.postMessage"),
-			Act: approval.NewAction("Post to Slack"), Tgt: approval.NewTargetName("C1"), Desc: approval.DescriptionOf("hi"),
+			Action: approval.NewAction("Post to Slack"), Target: approval.NewTargetName("C1"), Description: approval.DescriptionOf("hi"),
 		},
 		approval.HTTPRequestPayload{
 			Op: "github.git.push",
@@ -122,12 +122,12 @@ func goldenValues() []goldenValue {
 	var history []HistoryEntry
 	var first *approval.Request
 	for i, p := range payloads {
-		req := &approval.Request{
+		req := approval.WithTextForTest(&approval.Request{
 			ID:         approval.RequestID(fmt.Sprintf("req-%d", i)),
 			CreatedAt:  at,
 			Payload:    p,
 			SenderInfo: senders[i%len(senders)],
-		}
+		})
 		if first == nil {
 			first = req
 		}
@@ -183,15 +183,15 @@ func goldenValues() []goldenValue {
 		{"clientConnected", "WSMessage", WSMessage{clientConnectedMsg{clients[1]}}},
 		{"clientDisconnected", "WSMessage", WSMessage{clientDisconnectedMsg{clients[1]}}},
 	}
-	refused := &approval.Request{ID: "req-refused", CreatedAt: at, SenderInfo: remote, Payload: approval.HTTPRequestPayload{
+	refused := approval.WithTextForTest(&approval.Request{ID: "req-refused", CreatedAt: at, SenderInfo: remote, Payload: approval.HTTPRequestPayload{
 		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"),
-		Act: approval.NewAction("GET"), Tgt: approval.NewTargetName("https://api.github.com/user"),
+		Action: approval.NewAction("GET"), Target: approval.NewTargetName("https://api.github.com/user"),
 		Draft: &approval.HTTPDraft{
 			API:       "github",
 			Operation: "- name: TODO\n  request:\n    host: api.github.com\n    method: GET\n    path: /user\n",
 			Rule:      "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n",
 		},
-	}}
+	}})
 	values = append(values, goldenValue{"historyEntryRefused", "WSMessage", WSMessage{historyEntryMsg{
 		convertHistoryEntry(approval.HistoryEntry{Request: refused, Decision: approval.DecisionNoOperationForTest, ResolvedAt: at}),
 	}}})

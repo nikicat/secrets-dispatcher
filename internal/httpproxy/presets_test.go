@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // Returns the API and the rules of a preset in docs/presets.
@@ -133,8 +134,8 @@ func (p presetProxy) check(t *testing.T, tc presetCase) {
 	entry := p.mgr.History()[0]
 	assert.Equal(t, tc.op, entry.Request.Payload.Operation())
 	if tc.text != (presetText{}) {
-		pl := entry.Request.Payload
-		assert.Equal(t, tc.text, presetText{pl.Action().String(), pl.Target().String()}, tc.op)
+		text := entry.Request.Text
+		assert.Equal(t, tc.text, presetText{text.Action.String(), text.Target.String()}, tc.op)
 	}
 	assert.Equal(t, tc.want.resolution(), entry.Decision.Resolution(), tc.op)
 	assert.Empty(t, p.got, tc.op)
@@ -281,7 +282,7 @@ func TestGitHubLookupFormats(t *testing.T) {
 	} {
 		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))})
 		require.NoError(t, err)
-		text, err := cfg.Lookups[name].Format.render(values, noLookups{})
+		text, err := cfg.Lookups[name].Format.Render(values, texttmpl.NoLookups{})
 		require.NoError(t, err)
 		assert.Equal(t, "alice/app#35", text, name)
 	}

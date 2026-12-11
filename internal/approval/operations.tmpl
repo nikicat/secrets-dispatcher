@@ -1,0 +1,2 @@
+{{define "item"}}{{or .label .item}}{{end}}
+{{define "attributes"}}{{$sep := ""}}{{range $k, $v := .}}{{$sep}}{{$k}}={{$v}}{{$sep = ", "}}{{end}}{{end}}

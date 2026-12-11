@@ -37,6 +37,7 @@ var (
 func TestAPIWire(t *testing.T) {
 	sign, err := approval.NewGPGSignInfo(approval.SignedObject("tree 0\nauthor Alice <a@x>\ncommitter Alice <a@x>\n\nfix: thing\n"), "repo", "KEY", approval.StagedChange{Files: []approval.RepoPath{"a.go"}})
 	require.NoError(t, err)
+	text := approval.TextForTest(sign)
 	data, err := json.Marshal(sign)
 	require.NoError(t, err)
 	info := sender.Info{
@@ -47,18 +48,18 @@ func TestAPIWire(t *testing.T) {
 		SystemdUnit:   "app.service",
 	}
 	rule := approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/git")},
-		Operation: approval.Globs{approval.MustGlob("gpg.sign")}, Params: map[approval.ParamName]approval.Globs{approval.ParamRepo: {approval.MustGlob("repo")}}}
+		Operation: approval.Globs{approval.MustGlob("gpg.sign.commit")}, Params: map[approval.ParamName]approval.Globs{approval.ParamRepo: {approval.MustGlob("repo")}}}
 	choices := []approval.Choice{approval.ApproveChoice(), approval.AddRuleChoice(rule), approval.DenyChoice()}
 
 	for _, client := range []approval.ClientName{approval.ClientLocal, approval.ClientSSHAgent, "remote:laptop"} {
 		requester := approval.SenderInfo{Info: info, Client: client}.Requester()
 		apiRecord := api.RequestRecord{
 			ID: "req-1", CreatedAt: wireCreated, Type: approval.RequestTypeGPGSign, Requester: requester,
-			Action: sign.Action(), Target: sign.Target(), Description: sign.Description(), Data: sign, Choices: choices,
+			Action: text.Action, Target: text.Target, Description: text.Description, Data: sign, Choices: choices,
 		}
 		want := RequestRecord{
 			ID: "req-1", CreatedAt: wireCreated, Type: "gpg_sign", Requester: requester,
-			Action: sign.Action(), Target: sign.Target(), Description: sign.Description(), Data: data, Choices: choices,
+			Action: text.Action, Target: text.Target, Description: text.Description, Data: data, Choices: choices,
 		}
 		t.Run(string(client), func(t *testing.T) {
 			t.Run("pending", func(t *testing.T) {

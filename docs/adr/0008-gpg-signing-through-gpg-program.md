@@ -1,6 +1,7 @@
 # ADR 0008: Gate git signing at `gpg.program`; the daemon runs gpg
 
-Date: 2026-02-24 · Status: accepted
+Date: 2026-02-24 · Status: accepted, amended by
+[ADR 0024](0024-every-operation-writes-its-text-from-templates.md)
 
 ## Context
 
@@ -20,6 +21,9 @@ pinentry, which shows the key, not the commit.
   name via `git rev-parse --show-toplevel`, staged files via
   `git diff --cached --name-only`), and submits it to the daemon over the local
   API socket with the master token ([ADR 0006](0006-api-auth-cookie-and-login-token.md)).
+  (Amended 2026-12-11 by ADR 0024: the client runs
+  `git diff --cached --numstat --no-renames -z`, and its line counts feed the
+  default commit description.)
 - The daemon has the request decided, by a rule or by the user, then **runs
   gpg itself** (`--status-fd=2 -bsau <key>`) and returns the signature, the
   status lines and the exit status, which the thin client passes back to git.
@@ -27,7 +31,9 @@ pinentry, which shows the key, not the commit.
   bytes being signed, so the daemon cannot check them, and any process that
   speaks the socket protocol could forge them. The prompt therefore shows the
   author, committer and message that the daemon reads from the bytes it signs,
-  not the ones the client reported.
+  not the ones the client reported. (Amended 2026-12-11 by ADR 0024: the
+  default description shows the subject and the diff stat. The author and the
+  committer stay in the request's data.)
 - Config rules decide `gpg.sign` as they decide every operation
   ([ADR 0020](0020-requests-are-operations-and-rules-decide-them.md)). No
   allow-list of its own skips the prompt. (Amended 2026-12-10: a

@@ -78,6 +78,7 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		Rules:                   approval.ResolveRules(served.rules),
 		Remotes:                 s.Remotes,
 		HTTPAPIs:                served.apis,
+		Operations:              s.Operations.WithDefaults(),
 	}
 	var rd RuntimeDir
 	if len(s.Downstream) == 0 {
@@ -260,7 +261,10 @@ type ServeConfig struct {
 	Rules              []approval.ConfigRule `yaml:"rules,omitempty"`
 	Remotes            []RemoteConfig        `yaml:"remotes,omitempty"`
 	// The APIs whose requests the HTTP proxy attaches secrets to (ADR 0014).
-	HTTPAPIs    HTTPAPIEntries `yaml:"http_apis,omitempty"`
+	HTTPAPIs HTTPAPIEntries `yaml:"http_apis,omitempty"`
+	// The templates that replace the defaults of the dispatcher's own
+	// operations (ADR 0024).
+	Operations  approval.OperationTemplates `yaml:"operations,omitempty"`
 	ignoredKeys `yaml:",inline"`
 }
 
@@ -301,21 +305,22 @@ type Settings struct {
 // A ServeConfig with every default filled in.
 type ServeSettings struct {
 	TopologyConfig          `yaml:",inline"`
-	LogLevel                LogLevel              `yaml:"log_level"`
-	LogFormat               LogFormat             `yaml:"log_format"`
-	Timeout                 Duration              `yaml:"timeout"`
-	HistoryLimit            int                   `yaml:"history_limit"`
-	Notifications           bool                  `yaml:"notifications"`
-	ShowPIDs                bool                  `yaml:"show_pids"`
-	TrimProcessChain        bool                  `yaml:"trim_process_chain"`
-	ApprovalWindow          Duration              `yaml:"approval_window"`
-	NotificationDelay       Duration              `yaml:"notification_delay"`
-	IgnoreChromeDummySecret bool                  `yaml:"ignore_chrome_dummy_secret"`
-	UpstreamSlowThreshold   Duration              `yaml:"upstream_slow_threshold"`
-	UpstreamSlowAlways      bool                  `yaml:"upstream_slow_always"`
-	Rules                   []approval.ConfigRule `yaml:"rules,omitempty"`
-	Remotes                 []RemoteConfig        `yaml:"remotes,omitempty"`
-	HTTPAPIs                httpproxy.APIConfigs  `yaml:"http_apis,omitempty"`
+	LogLevel                LogLevel                    `yaml:"log_level"`
+	LogFormat               LogFormat                   `yaml:"log_format"`
+	Timeout                 Duration                    `yaml:"timeout"`
+	HistoryLimit            int                         `yaml:"history_limit"`
+	Notifications           bool                        `yaml:"notifications"`
+	ShowPIDs                bool                        `yaml:"show_pids"`
+	TrimProcessChain        bool                        `yaml:"trim_process_chain"`
+	ApprovalWindow          Duration                    `yaml:"approval_window"`
+	NotificationDelay       Duration                    `yaml:"notification_delay"`
+	IgnoreChromeDummySecret bool                        `yaml:"ignore_chrome_dummy_secret"`
+	UpstreamSlowThreshold   Duration                    `yaml:"upstream_slow_threshold"`
+	UpstreamSlowAlways      bool                        `yaml:"upstream_slow_always"`
+	Rules                   []approval.ConfigRule       `yaml:"rules,omitempty"`
+	Remotes                 []RemoteConfig              `yaml:"remotes,omitempty"`
+	HTTPAPIs                httpproxy.APIConfigs        `yaml:"http_apis,omitempty"`
+	Operations              approval.OperationTemplates `yaml:"operations,omitempty"`
 }
 
 // Returns the approval manager's part of the settings.
@@ -326,6 +331,7 @@ func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 		ApprovalWindow:    time.Duration(s.ApprovalWindow),
 		IgnoreChromeDummy: s.IgnoreChromeDummySecret,
 		Rules:             s.Rules,
+		Templates:         s.Operations,
 	}
 }
 

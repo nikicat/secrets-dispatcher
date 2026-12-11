@@ -19,7 +19,7 @@ func NewSlowUpstreamNotifier(notifier Notifier) *SlowUpstreamNotifier {
 	return &SlowUpstreamNotifier{notifier: notifier}
 }
 
-func (s *SlowUpstreamNotifier) NotifySlowUpstream(req approval.RequestInfo) func() {
+func (s *SlowUpstreamNotifier) NotifySlowUpstream(req *approval.Request) func() {
 	id, err := s.notifier.Notify(Message{Summary: slowUpstreamTitle(req.Payload), Body: formatSlowUpstreamBody(req), Icon: "dialog-password"})
 	if err != nil {
 		slog.Debug("failed to send slow upstream notification", "error", err)
@@ -53,14 +53,8 @@ func slowUpstreamTitle(payload approval.Payload) string {
 	}
 }
 
-// Returns the markup body of a slow upstream notification for the given
-// request, which has no payload for a call that serves no request. It names
-// what the request is about and its sender's process chain, with every value
-// escaped (ADR 0007).
-func formatSlowUpstreamBody(req approval.RequestInfo) string {
-	var target string
-	if req.Payload != nil {
-		target = escapeMarkup(req.Payload.Target().String())
-	}
-	return strs.JoinNonEmpty("\n", target, escapeMarkup(procutil.JoinChain(req.SenderInfo.ProcessChain, processName)))
+// Returns the markup body of a slow call's notification. It names the request's
+// target and its sender's process chain, each escaped (ADR 0007).
+func formatSlowUpstreamBody(req *approval.Request) string {
+	return strs.JoinNonEmpty("\n", escapeMarkup(req.Text.Target.String()), escapeMarkup(procutil.JoinChain(req.SenderInfo.ProcessChain, processName)))
 }

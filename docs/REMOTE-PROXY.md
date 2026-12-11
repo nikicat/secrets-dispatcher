@@ -155,10 +155,17 @@ target and description are the operation's `action`, `target` and
 `description` templates (ADR 0021). Without them, the action is the
 operation's full name, `<api>.<operation>`, the target its path parameters'
 values joined by slashes, and the description one line per shown field. A
-template that renders only whitespace, or fails, is replaced by the default. A
-template may call `cut N s` to shorten a text s to N characters, and
-`oneLine s` to join its lines. A text `cut` shortens ends in an ellipsis. A
-template that names a parameter or field the operation does not declare, or
+template that renders only whitespace, or fails, is replaced by the default.
+Besides the Go template builtins, a template may call these functions:
+
+- `cut N s` shortens a text s to N characters, and ends a text it shortens in
+  an ellipsis;
+- `oneLine s` joins the lines of s;
+- `plural n one many` returns one when n is 1, and many otherwise;
+- `lookup name args` returns what the API's named lookup answers, as below.
+  Only an HTTP operation's template may call it.
+
+A template that names a parameter or field the operation does not declare, or
 calls a function or template wrongly, stops the config from loading. The
 template reads a record of those names, not a map, so `index`, `len` and
 `range` do not apply to it. A shown field that the body lacks renders as empty.

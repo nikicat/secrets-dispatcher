@@ -182,20 +182,22 @@ func TestCollectSignInfoOutsideWorkTreeFails(t *testing.T) {
 	assert.ErrorContains(t, err, "find the repository")
 }
 
-// git's numstat lines become the files and their summed counts, with a binary
-// file counting no lines.
+// git's numstat records become the files and their summed counts.
 func TestParseNumstat(t *testing.T) {
-	change, err := parseNumstat("10\t2\tmain.go\n-\t-\tlogo.png\n3\t0\tdocs/a b.md\n")
+	change, err := parseNumstat("10\t2\tmain.go\x00-\t-\tlogo.png\x003\t0\tdocs/a b.md\x001\t0\tcafé.go\x002\t1\tx\ty.go\x00")
 	require.NoError(t, err)
 	assert.Equal(t, approval.StagedChange{
-		Files: []approval.RepoPath{"main.go", "logo.png", "docs/a b.md"},
-		Stat:  approval.DiffStat{Insertions: 13, Deletions: 2},
+		Files: []approval.RepoPath{"main.go", "logo.png", "docs/a b.md", "café.go", "x\ty.go"},
+		Stat:  approval.DiffStat{Insertions: 16, Deletions: 3},
 	}, change)
 
 	empty, err := parseNumstat("")
 	require.NoError(t, err)
 	assert.Zero(t, empty)
 
-	_, err = parseNumstat("x\t1\tmain.go\n")
+	_, err = parseNumstat("x\t1\tmain.go\x00")
+	assert.Error(t, err)
+
+	_, err = parseNumstat("1\tmain.go\x00")
 	assert.Error(t, err)
 }

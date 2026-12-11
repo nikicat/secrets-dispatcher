@@ -18,10 +18,10 @@ import (
 type mockNotifier struct {
 	notifyCalls  int
 	dismissCalls int
-	lastRequest  approval.RequestInfo
+	lastRequest  *approval.Request
 }
 
-func (m *mockNotifier) NotifySlowUpstream(req approval.RequestInfo) func() {
+func (m *mockNotifier) NotifySlowUpstream(req *approval.Request) func() {
 	m.notifyCalls++
 	m.lastRequest = req
 	return func() { m.dismissCalls++ }
@@ -42,7 +42,7 @@ func notifierFor(n *mockNotifier) SlowCallNotifier {
 
 func TestSlowCallNotifierRun_FastCall(t *testing.T) {
 	notifier := &mockNotifier{}
-	ctx := requestCall{info: approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}}}
+	ctx := requestCall{req: approval.RequestForTest(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}})}
 
 	call := notifierFor(notifier).Run(ctx, instantCall)
 
@@ -54,14 +54,14 @@ func TestSlowCallNotifierRun_FastCall(t *testing.T) {
 func TestSlowCallNotifierRun_SlowCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		notifier := &mockNotifier{}
-		ctx := requestCall{info: approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}}}
+		ctx := requestCall{req: approval.RequestForTest(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}})}
 
 		call := notifierFor(notifier).Run(ctx, slowCall)
 
 		require.NotNil(t, call)
 		assert.Equal(t, 1, notifier.notifyCalls, "notify calls for slow call")
 		assert.Equal(t, 1, notifier.dismissCalls, "dismiss calls after slow call completes")
-		assert.Equal(t, "my-password", notifier.lastRequest.Payload.Target().String())
+		assert.Equal(t, "my-password", notifier.lastRequest.Text.Target.String())
 		assert.Equal(t, approval.RequestTypeGetSecret, notifier.lastRequest.Type())
 		assert.Equal(t, new(procutil.PID(1234)), notifier.lastRequest.SenderInfo.ConnectionPID)
 	})

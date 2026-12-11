@@ -19,10 +19,11 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // Names one of an API's lookups, such as repository.
-type LookupName string
+type LookupName = texttmpl.LookupName
 
 // Turns an id into a name, e.g. a repo's node id into owner/repo (ADR 0021).
 // Templates call {{lookup "repository" .input.repositoryId}}.
@@ -32,7 +33,7 @@ type LookupConfig struct {
 	Request LookupRequest        `yaml:"request"`
 	// The template that formats the JSON answer into the text that the call
 	// returns.
-	Format textTemplate `yaml:"format"`
+	Format texttmpl.Template `yaml:"format"`
 }
 
 // Config of the request a lookup sends upstream. Parameter values go only into
@@ -272,13 +273,37 @@ type lookup struct {
 	auth AuthScheme
 }
 
+type lookupSet map[LookupName]lookup
+
+// Errors when the set has no lookup of the name.
+func (s lookupSet) get(name LookupName) (lookup, error) {
+	l, ok := s[name]
+	if !ok {
+		return lookup{}, fmt.Errorf("no lookup %q", name)
+	}
+	return l, nil
+}
+
+// Errors as lookupSet.get does, or when the call passes another number of
+// arguments than that lookup's params.
+func (s lookupSet) checkCall(c texttmpl.LookupCall) error {
+	l, err := s.get(c.Name)
+	if err != nil {
+		return err
+	}
+	if c.ArgCount != len(l.Params) {
+		return fmt.Errorf("lookup %q takes %d arguments, and gets %d", c.Name, len(l.Params), c.ArgCount)
+	}
+	return nil
+}
+
 // Returns the API's lookups, resolved. Errors when a lookup does not fit the
 // API's routes and operations (ADR 0021).
-func (c APIConfig) resolveLookups(protocols protocolSet) (map[LookupName]lookup, error) {
+func (c APIConfig) resolveLookups(protocols protocolSet) (lookupSet, error) {
 	if len(c.Lookups) == 0 {
 		return nil, nil
 	}
-	lookups := map[LookupName]lookup{}
+	lookups := lookupSet{}
 	for name, cfg := range c.Lookups {
 		l, err := cfg.resolve(c, protocols)
 		if err != nil {
@@ -292,11 +317,10 @@ func (c APIConfig) resolveLookups(protocols protocolSet) (map[LookupName]lookup,
 // Returns the lookup checked against the API.
 func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, error) {
 	l := lookup{LookupConfig: c}
-	calls, err := c.Format.lookupCalls()
 	switch {
 	case c.Format.IsZero():
 		return l, errors.New("no format")
-	case err != nil || len(calls) > 0:
+	case c.Format.CallsLookup():
 		return l, errors.New("its format calls lookup")
 	}
 	host, err := api.host(c.Request.Host)
@@ -416,9 +440,9 @@ type apiLookups struct {
 	api *API
 }
 
-var _ lookuper = apiLookups{}
+var _ texttmpl.Lookuper = apiLookups{}
 
-func (l apiLookups) lookup(name LookupName, values ...string) (string, error) {
+func (l apiLookups) Lookup(name LookupName, values ...string) (string, error) {
 	args := lookupArgs(values)
 	if !args.complete() {
 		return args.fallback(), nil
@@ -439,9 +463,9 @@ func (l apiLookups) lookup(name LookupName, values ...string) (string, error) {
 // Sends the lookup upstream with the API's secret, and returns the text its
 // format makes of the answer.
 func (l apiLookups) send(name LookupName, args lookupArgs) (lookupResult, error) {
-	lk, ok := l.api.lookups[name]
-	if !ok {
-		return "", fmt.Errorf("no lookup %q", name)
+	lk, err := l.api.lookups.get(name)
+	if err != nil {
+		return "", err
 	}
 	req, _, err := lk.request(args)
 	if err != nil {
@@ -465,17 +489,17 @@ func (l apiLookups) send(name LookupName, args lookupArgs) (lookupResult, error)
 	if err != nil {
 		return "", err
 	}
-	text, err := lk.Format.render(answer, noLookups{})
+	text, err := lk.Format.Render(answer, texttmpl.NoLookups{})
 	return lookupResult(text), err
 }
 
 // Returns the values of a lookup's answer. Errors when the status is not 2xx
 // or the body is no JSON object.
-func readAnswer(resp *http.Response) (templateValues, error) {
+func readAnswer(resp *http.Response) (texttmpl.Values, error) {
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("upstream answered %s", resp.Status)
 	}
-	var answer templateValues
+	var answer texttmpl.Values
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerSize)).Decode(&answer); err != nil {
 		return nil, fmt.Errorf("the answer is no JSON object: %w", err)
 	}

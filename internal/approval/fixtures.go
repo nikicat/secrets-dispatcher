@@ -52,10 +52,10 @@ func RemoteSenderForTest(comm procutil.ProcessName) SenderInfo {
 	return SenderInfo{Client: "laptop", Invoker: &procutil.Invoker{Name: comm}}
 }
 
-// Returns the sign info of the given object with the given staged files in the
-// given repo, under key ABCD1234.
-func SignInfoForTest(repo RepoName, object SignedObject, staged ...RepoPath) *GPGSignInfo {
-	info, err := NewGPGSignInfo(object, repo, "ABCD1234", StagedChange{Files: staged})
+// Returns the sign info of the given object with the given staged change in
+// the given repo, under key ABCD1234.
+func SignInfoForTest(repo RepoName, object SignedObject, staged StagedChange) *GPGSignInfo {
+	info, err := NewGPGSignInfo(object, repo, "ABCD1234", staged)
 	if err != nil {
 		panic(err)
 	}
@@ -66,8 +66,23 @@ func SignInfoForTest(repo RepoName, object SignedObject, staged ...RepoPath) *GP
 // given message.
 func CommitSignInfoForTest(repo RepoName, message string, staged ...RepoPath) *GPGSignInfo {
 	object := SignedObject("tree 0\nauthor A <a@x> 1 +0000\ncommitter A <a@x> 1 +0000\n\n" + message + "\n")
-	return SignInfoForTest(repo, object, staged...)
+	return SignInfoForTest(repo, object, StagedChange{Files: staged})
 }
+
+// Returns a record of the request, with its text as WithTextForTest makes it.
+func RequestForTest(info RequestInfo) *Request { return WithTextForTest(&Request{RequestInfo: info}) }
+
+// Sets the request's text to TextForTest of its payload, unless it has no
+// payload, and returns the request.
+func WithTextForTest(r *Request) *Request {
+	if r.Payload != nil {
+		r.Text = TextForTest(r.Payload)
+	}
+	return r
+}
+
+// Returns the payload's text as the default templates make it.
+func TextForTest(p Payload) Text { return p.text(nil) }
 
 // Returns a gpg_sign request from the given sender to sign a commit in the
 // given repo, with the given files staged.

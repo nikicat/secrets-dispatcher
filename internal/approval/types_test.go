@@ -142,6 +142,17 @@ func TestRuleYAML_LegacyKeys(t *testing.T) {
 	assert.ErrorContains(t, err, "cannot go with")
 }
 
+// A rule that names exactly gpg.sign reads as gpg.sign.*, which matches each
+// kind of object signed (ADR 0024).
+func TestRuleYAML_OldGPGSign(t *testing.T) {
+	r, err := decodeRule("operation: [gpg.sign, gpg.sign.tag, ssh.sign]\n")
+	require.NoError(t, err)
+	assert.Equal(t, Globs{MustGlob("gpg.sign.*"), MustGlob("gpg.sign.tag"), MustGlob("ssh.sign")}, r.Operation)
+	for _, op := range []OperationName{OperationGPGSignCommit, OperationGPGSignTag, OperationGPGSignPush} {
+		assert.True(t, r.Operation.Matches(string(op)), op)
+	}
+}
+
 func decodeRule(doc string) (ConfigRule, error) {
 	var r ConfigRule
 	dec := yaml.NewDecoder(strings.NewReader(doc))

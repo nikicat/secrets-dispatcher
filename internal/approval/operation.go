@@ -17,13 +17,15 @@ type OperationName string
 // The operations that the dispatcher itself declares (ADR 0020). An API that
 // the HTTP proxy serves declares its own (ADR 0019).
 const (
-	OperationSecretRead   OperationName = "secret.read"
-	OperationSecretUnlock OperationName = "secret.unlock"
-	OperationSecretWrite  OperationName = "secret.write"
-	OperationSecretDelete OperationName = "secret.delete"
-	OperationSecretSearch OperationName = "secret.search"
-	OperationSSHSign      OperationName = "ssh.sign"
-	OperationGPGSign      OperationName = "gpg.sign"
+	OperationSecretRead    OperationName = "secret.read"
+	OperationSecretUnlock  OperationName = "secret.unlock"
+	OperationSecretWrite   OperationName = "secret.write"
+	OperationSecretDelete  OperationName = "secret.delete"
+	OperationSecretSearch  OperationName = "secret.search"
+	OperationSSHSign       OperationName = "ssh.sign"
+	OperationGPGSignCommit OperationName = "gpg.sign.commit"
+	OperationGPGSignTag    OperationName = "gpg.sign.tag"
+	OperationGPGSignPush   OperationName = "gpg.sign.push"
 )
 
 var operationNameFormat = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)

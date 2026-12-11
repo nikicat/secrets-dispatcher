@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 const RequestTypeGPGSign RequestType = "gpg_sign"
@@ -50,14 +52,15 @@ type SignedPayload interface {
 	// push certificate's subject lists the refs that the push updates.
 	Subject() string
 	toWire(*gpgSignInfoWire)
-	// Adds the lines of the request's description that the object's kind
-	// decides.
-	describe(d *Description)
-	// Returns the action of signing the object, such as "Sign commit".
-	action() string
+	// Returns the operation of signing the object, such as gpg.sign.commit
+	// (ADR 0024).
+	operation() OperationName
+	// Returns the values that the operation's templates read.
+	textValues() texttmpl.Values
 	// Returns the object with the change staged in the working tree, which only
-	// a commit keeps. Errors when a commit's staged change cannot be listed.
-	withStaged(staged Staged) (SignedPayload, error)
+	// a commit keeps (ADR 0008). Errors when a commit's staged change cannot be
+	// read.
+	withStaged(staged StagedReader) (SignedPayload, error)
 }
 
 type SignedCommit struct {
@@ -91,9 +94,9 @@ func (SignedCommit) Kind() GPGSignKind { return GPGSignCommit }
 func (SignedTag) Kind() GPGSignKind    { return GPGSignTag }
 func (SignedPush) Kind() GPGSignKind   { return GPGSignPush }
 
-func (SignedCommit) action() string { return "Sign commit" }
-func (SignedTag) action() string    { return "Sign tag" }
-func (SignedPush) action() string   { return "Sign push" }
+func (SignedCommit) operation() OperationName { return OperationGPGSignCommit }
+func (SignedTag) operation() OperationName    { return OperationGPGSignTag }
+func (SignedPush) operation() OperationName   { return OperationGPGSignPush }
 
 func (c SignedCommit) Subject() string { return firstLine(c.Message) }
 func (t SignedTag) Subject() string    { return firstLine(t.Message) }
@@ -117,7 +120,7 @@ func firstLine(text string) string {
 // message or a push's ref updates, and author its tagger or pusher.
 func (c SignedCommit) toWire(w *gpgSignInfoWire) {
 	w.CommitMsg, w.Author, w.Committer, w.ParentHash = c.Message, c.Author, c.Committer, c.ParentHash
-	w.ChangedFiles, w.Insertions, w.Deletions = c.Staged.Files, c.Staged.Stat.Insertions, c.Staged.Stat.Deletions
+	w.ChangedFiles, w.DiffStat = c.Staged.Files, c.Staged.Stat
 }
 
 func (t SignedTag) toWire(w *gpgSignInfoWire) {
@@ -128,17 +131,17 @@ func (p SignedPush) toWire(w *gpgSignInfoWire) {
 	w.CommitMsg, w.Author, w.Pushee = p.RefUpdates, p.Pusher, p.Pushee
 }
 
-func (c SignedCommit) withStaged(staged Staged) (SignedPayload, error) {
-	change, err := staged.Staged()
+func (c SignedCommit) withStaged(staged StagedReader) (SignedPayload, error) {
+	change, err := staged.ReadStaged()
 	if err != nil {
-		return nil, fmt.Errorf("list the staged change: %w", err)
+		return nil, fmt.Errorf("read the staged change: %w", err)
 	}
 	c.Staged = change
 	return c, nil
 }
 
-func (t SignedTag) withStaged(Staged) (SignedPayload, error)  { return t, nil }
-func (p SignedPush) withStaged(Staged) (SignedPayload, error) { return p, nil }
+func (t SignedTag) withStaged(StagedReader) (SignedPayload, error)  { return t, nil }
+func (p SignedPush) withStaged(StagedReader) (SignedPayload, error) { return p, nil }
 
 // The name of a repository's top-level directory, as the gpg thin client
 // reports it (ADR 0008).
@@ -148,22 +151,23 @@ type RepoName string
 type RepoPath string
 
 // Reads the change staged in the working tree.
-type Staged interface {
-	Staged() (StagedChange, error)
+type StagedReader interface {
+	ReadStaged() (StagedChange, error)
 }
 
-// The change staged in a working tree, as git diff --cached --numstat lists it.
+// The change staged in a working tree.
 type StagedChange struct {
-	// Relative to the working tree's top level.
 	Files []RepoPath
 	Stat  DiffStat
 }
 
-// A change that is already read.
-func (c StagedChange) Staged() (StagedChange, error) { return c, nil }
+func (c StagedChange) ReadStaged() (StagedChange, error) { return c, nil }
 
 // The lines that a change adds and removes. A binary file counts none.
-type DiffStat struct{ Insertions, Deletions int }
+type DiffStat struct {
+	Insertions int `json:"insertions,omitempty"`
+	Deletions  int `json:"deletions,omitempty"`
+}
 
 var _ Payload = (*GPGSignInfo)(nil)
 
@@ -182,9 +186,8 @@ func (i *GPGSignInfo) SignedObject() SignedObject { return i.object }
 func (i *GPGSignInfo) Signed() SignedPayload { return i.signed }
 
 // Returns the sign info of the given object, with the display fields read from
-// its bytes. Only a commit gets the staged change. Errors as SignedObject.Parse
-// does, and when a commit's staged change cannot be listed.
-func NewGPGSignInfo(object SignedObject, repo RepoName, key GPGKeyID, staged Staged) (*GPGSignInfo, error) {
+// its bytes. Errors as SignedObject.Parse and SignedPayload.withStaged do.
+func NewGPGSignInfo(object SignedObject, repo RepoName, key GPGKeyID, staged StagedReader) (*GPGSignInfo, error) {
 	signed, err := object.Parse()
 	if err != nil {
 		return nil, err
@@ -205,13 +208,12 @@ type gpgSignInfoWire struct {
 	Committer    string      `json:"committer"`
 	KeyID        GPGKeyID    `json:"key_id"`
 	ChangedFiles []RepoPath  `json:"changed_files,omitempty"`
-	Insertions   int         `json:"insertions,omitempty"`
-	Deletions    int         `json:"deletions,omitempty"`
-	ParentHash   ObjectHash  `json:"parent_hash,omitempty"`
-	TagName      TagName     `json:"tag_name,omitempty"`
-	Target       ObjectHash  `json:"target,omitempty"`
-	Pushee       RemoteURL   `json:"pushee,omitempty"`
-	CommitObject string      `json:"commit_object,omitempty"`
+	DiffStat
+	ParentHash   ObjectHash `json:"parent_hash,omitempty"`
+	TagName      TagName    `json:"tag_name,omitempty"`
+	Target       ObjectHash `json:"target,omitempty"`
+	Pushee       RemoteURL  `json:"pushee,omitempty"`
+	CommitObject string     `json:"commit_object,omitempty"`
 }
 
 // Errors when SignedObject is not valid UTF-8, since commit_object is a JSON
@@ -241,7 +243,7 @@ func (i *GPGSignInfo) UnmarshalJSON(data []byte) error {
 	if w.CommitObject == "" {
 		return errors.New("gpg sign info: commit_object is required")
 	}
-	info, err := NewGPGSignInfo(SignedObject(w.CommitObject), w.RepoName, w.KeyID, StagedChange{w.ChangedFiles, DiffStat{w.Insertions, w.Deletions}})
+	info, err := NewGPGSignInfo(SignedObject(w.CommitObject), w.RepoName, w.KeyID, StagedChange{Files: w.ChangedFiles, Stat: w.DiffStat})
 	if err != nil {
 		return fmt.Errorf("gpg sign info: %w", err)
 	}
@@ -253,7 +255,7 @@ func (*GPGSignInfo) Type() RequestType { return RequestTypeGPGSign }
 
 func (*GPGSignInfo) shown() ShownFields { return nil }
 
-func (*GPGSignInfo) Operation() OperationName { return OperationGPGSign }
+func (i *GPGSignInfo) Operation() OperationName { return i.signed.operation() }
 
 // Returns the repository.
 func (i *GPGSignInfo) Params() Params {

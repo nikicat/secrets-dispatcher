@@ -24,6 +24,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/expiring"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // How a route's requests authenticate (ADR 0014). The client sends its client
@@ -130,18 +131,14 @@ func (c APIConfig) Validate() error {
 
 type resolvedAPI struct {
 	protocols protocolSet
-	lookups   map[LookupName]lookup
+	lookups   lookupSet
 }
 
-// Returns the API resolved. Errors when an operation's default does not parse,
-// or as protocolsOf and resolveLookups do.
+// Returns the API resolved. Errors as protocolsOf and resolveLookups do.
 func (c APIConfig) resolve() (resolvedAPI, error) {
 	ops := make([]servedOperation, len(c.Operations))
 	for i, o := range c.Operations {
-		var err error
-		if ops[i], err = o.withDefaults(c.Name); err != nil {
-			return resolvedAPI{}, fmt.Errorf("%s: %w", o.Name, err)
-		}
+		ops[i] = o.withDefaults(c.Name)
 	}
 	protocols, err := protocolsOf(ops)
 	if err != nil {
@@ -499,7 +496,7 @@ func (r refusal) response(req *http.Request) *http.Response {
 // (ADR 0019). The operations' templates send their lookup calls to l. Errors
 // as the API's protocols do when the body does not decode, or when the HTTP
 // request runs something that is none of the API's operations.
-func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload, error) {
+func (a *API) payloads(r httpRequest, l texttmpl.Lookuper) ([]approval.HTTPRequestPayload, error) {
 	invs, err := a.protocols.invocations(r)
 	if err != nil {
 		return nil, err
@@ -512,31 +509,13 @@ func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload
 }
 
 // Returns the approval payload of the invocation (ADR 0021).
-func (inv invocation) payload(r httpRequest, l lookuper) approval.HTTPRequestPayload {
+func (inv invocation) payload(r httpRequest, l texttmpl.Lookuper) approval.HTTPRequestPayload {
 	p := r.payload()
 	p.Op = inv.op.fullName
 	p.Parameters = inv.params
 	p.Shown = inv.shown
-	d := inv.op.defaults
-	p.Act = approval.NewAction(inv.render(l, inv.op.Action, d.Action))
-	p.Tgt = approval.NewTargetName(inv.render(l, inv.op.Target, d.Target))
-	p.Desc = approval.DescriptionOf(inv.render(l, inv.op.Description, d.Description))
+	p.Text = inv.op.TextTemplates.Render(inv.op.fullName, inv.templateValues(), l, inv.op.defaults)
 	return p
-}
-
-// Returns the text that t makes of the invocation. When t fails or makes only
-// whitespace, returns the text of fallback instead (ADR 0021). A failure is
-// logged.
-func (inv invocation) render(l lookuper, t, fallback textTemplate) string {
-	values := inv.templateValues()
-	text, err := t.render(values, l)
-	if err != nil {
-		slog.Warn("an operation's template failed; the approval shows the default text", "operation", inv.op.fullName, "error", err)
-	}
-	if err != nil || strings.TrimSpace(text) == "" {
-		text, _ = fallback.render(values, l) // a default reads only declared names
-	}
-	return text
 }
 
 // An Authorization value that a client sent, split into its parts.

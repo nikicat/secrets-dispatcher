@@ -10,7 +10,7 @@ import (
 // requestCall or a senderCall.
 type UpstreamCallContext interface {
 	// Returns the request to show. Called only once the notification fires.
-	shown() approval.RequestInfo
+	shown() *approval.Request
 	// Reports whether the user approved the call's request at a prompt just
 	// before it, so that its slowness is no surprise.
 	prompted() bool
@@ -23,27 +23,27 @@ var (
 
 // An upstream call made for an approval request.
 type requestCall struct {
-	info        approval.RequestInfo
+	req         *approval.Request
 	wasPrompted bool
 }
 
-func (c requestCall) shown() approval.RequestInfo { return c.info }
-func (c requestCall) prompted() bool              { return c.wasPrompted }
+func (c requestCall) shown() *approval.Request { return c.req }
+func (c requestCall) prompted() bool           { return c.wasPrompted }
 
 // An upstream call that serves no approval request, shown by its sender.
 type senderCall struct {
 	resolve func() approval.SenderInfo
 }
 
-func (c senderCall) shown() approval.RequestInfo {
-	return approval.RequestInfo{SenderInfo: c.resolve()}
+func (c senderCall) shown() *approval.Request {
+	return &approval.Request{SenderInfo: c.resolve()}
 }
 func (senderCall) prompted() bool { return false }
 
 // Returns the context of the upstream call that the entry's approved request
 // is for. The call is prompted when the user approved the request at a prompt.
 func CallFor(entry approval.HistoryEntry) UpstreamCallContext {
-	return requestCall{info: entry.Request.RequestInfo, wasPrompted: entry.Decision.EndsPending()}
+	return requestCall{req: entry.Request, wasPrompted: entry.Decision.EndsPending()}
 }
 
 // Returns the context of an upstream call that serves no approval request.
@@ -63,7 +63,7 @@ func ResolvedSenderCall(sender approval.SenderInfo) UpstreamCallContext {
 type UpstreamNotifier interface {
 	// Shows a notification about a slow upstream call made for req, and returns a
 	// function that dismisses it.
-	NotifySlowUpstream(req approval.RequestInfo) func()
+	NotifySlowUpstream(req *approval.Request) func()
 }
 
 // Reports a call that outlasts Threshold. The zero value reports nothing.

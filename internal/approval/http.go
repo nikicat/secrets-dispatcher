@@ -135,11 +135,8 @@ type HTTPRequestPayload struct {
 	Method     HTTPMethod  `json:"method"`
 	URL        HTTPURL     `json:"url"`
 	Draft      *HTTPDraft  `json:"draft,omitempty"`
-	// What the request does, to what, and the rest, as the proxy rendered them
-	// from the operation (ADR 0021).
-	Act  Action      `json:"action"`
-	Tgt  TargetName  `json:"target,omitzero"`
-	Desc Description `json:"description,omitzero"`
+	// The text that the proxy rendered from the operation (ADR 0021).
+	Text
 }
 
 // The operation and the rule that the user can add to the config to let
@@ -162,6 +159,4 @@ func (p HTTPRequestPayload) Params() Params { return p.Parameters }
 
 func (p HTTPRequestPayload) shown() ShownFields { return p.Shown }
 
-func (p HTTPRequestPayload) Action() Action           { return p.Act }
-func (p HTTPRequestPayload) Target() TargetName       { return p.Tgt }
-func (p HTTPRequestPayload) Description() Description { return p.Desc }
+func (p HTTPRequestPayload) text(OperationTemplates) Text { return p.Text }

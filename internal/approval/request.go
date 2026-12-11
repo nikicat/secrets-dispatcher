@@ -38,11 +38,12 @@ func (info RequestInfo) Search() (SearchPayload, bool) {
 	return search, ok
 }
 
-// Returns a new record of the request, created now.
-func (info RequestInfo) newRecord() *Request {
+// Returns a new record of the request, created now, with its text made by ts.
+func (info RequestInfo) newRecord(ts OperationTemplates) *Request {
 	return &Request{
 		ID:          RequestID(uuid.New().String()),
 		RequestInfo: info,
+		Text:        info.Payload.text(ts),
 		CreatedAt:   time.Now(),
 	}
 }
@@ -58,6 +59,7 @@ func (id RequestID) LogAttr() slog.Attr { return slog.String("request_id", strin
 type Request struct {
 	ID RequestID
 	RequestInfo
+	Text      Text
 	CreatedAt time.Time
 }
 
@@ -150,8 +152,8 @@ func (r *Request) logAttrs() []slog.Attr {
 		slog.String("type", string(r.Type())),
 		slog.String("operation", string(r.Payload.Operation())),
 		slog.String("params", r.Payload.Params().String()),
-		slog.String("action", r.Payload.Action().String()),
-		slog.String("target", r.Payload.Target().String()),
+		slog.String("action", r.Text.Action.String()),
+		slog.String("target", r.Text.Target.String()),
 		slog.String("requester", r.SenderInfo.Requester().Subject(procutil.Process.String)),
 		slog.Any("shown", r.Payload.shown()),
 	}

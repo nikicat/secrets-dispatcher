@@ -246,7 +246,7 @@ func (h *Handler) RequestEnded(entry approval.HistoryEntry) {
 // 0019). It closes the previous refusal's notification, so only one refusal is
 // on screen.
 func (h *Handler) handleRefused(req *approval.Request) {
-	id, err := h.notifier.Notify(Message{Summary: "Refused: " + req.Payload.Action().String(), Body: h.formatBody(req), Icon: "dialog-error", Buttons: []Button{openAction.Button}})
+	id, err := h.notifier.Notify(Message{Summary: "Refused: " + req.Text.Action.String(), Body: h.formatBody(req), Icon: "dialog-error", Buttons: []Button{openAction.Button}})
 	if err != nil {
 		slog.Error("failed to send the refusal notification", "error", err, req.ID.LogAttr())
 		return
@@ -312,7 +312,7 @@ func followUpMessage(req *approval.Request) Message {
 }
 
 func (h *Handler) sendNotification(req *approval.Request) {
-	id, err := h.notifier.Notify(Message{Summary: req.Payload.Action().String(), Body: h.formatBody(req), Icon: notificationIcon(req.Type()), Buttons: h.approvalButtons(req)})
+	id, err := h.notifier.Notify(Message{Summary: req.Text.Action.String(), Body: h.formatBody(req), Icon: notificationIcon(req.Type()), Buttons: h.approvalButtons(req)})
 	if err != nil {
 		slog.Error("failed to send notification", "error", err, req.ID.LogAttr())
 		return

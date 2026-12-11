@@ -590,10 +590,12 @@ ssh:
 			require.NoError(t, yaml.Unmarshal([]byte(tc.file), &cfg))
 			settings, err := cfg.WithDefaults()
 			require.NoError(t, err)
+			assertRereads(t, settings)
+			// The built-in templates are not pinned here; TestOperationsMerged checks the merge.
+			settings.Serve.Operations = nil
 			out, err := yaml.Marshal(settings)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(out))
-			assertRereads(t, settings)
 		})
 	}
 }
@@ -626,4 +628,22 @@ func TestPresetsAreValidConfigs(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+// The config's templates reach the settings and the manager merged over the
+// defaults (ADR 0024).
+func TestOperationsMerged(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	var cfg Config
+	require.NoError(t, yaml.Unmarshal([]byte(`
+serve:
+  operations:
+    gpg.sign.commit:
+      description: "{{.subject}}"
+`), &cfg))
+	settings, err := cfg.WithDefaults()
+	require.NoError(t, err)
+	want := cfg.Serve.Operations.WithDefaults()
+	assert.Equal(t, want, settings.Serve.Operations)
+	assert.Equal(t, want, settings.Serve.ManagerConfig().Templates)
 }

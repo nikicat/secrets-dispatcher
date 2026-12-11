@@ -11,6 +11,8 @@ The changeset renamed SlowUpstream to SlowCallNotifier because api.GPGSigner rep
 
 Found by unsmell run 20261210-210331 (b6-5, cross-6).
 
+Also: the UpstreamCallContext doc lists its implementers (a requestCall or a senderCall) instead of the decision behind it; it goes with the move (unsmell run 20261211-025306, b8-11).
+
 ## Next
 - move the slow-call reporting (UpstreamCallContext and its constructors, UpstreamNotifier, SlowCallNotifier) into its own package, e.g. internal/slowcall, with names that drop 'upstream' (slowcall.Context, slowcall.Notifier); the notifier method split stays with plan task czf2h
 - One rename pass with b6-5's move: the slow-call types leave proxy (for example internal/slowcall with Context, Notifier, Reporter), notification's SlowUpstreamNotifier and its helpers follow the new names, and the config and main.go docs say "slow calls"; the YAML keys stay.

@@ -18,7 +18,7 @@ func escapeMarkup(s string) string {
 
 func processName(p procutil.Process) string { return string(p.Name) }
 
-// Returns the request's notification body in markup, laid out as ADR 0021 says.
+// Returns the request's notification body in markup, laid out as ADR 0024 says.
 // Every value in it is escaped (ADR 0007).
 func (h *Handler) formatBody(req *approval.Request) string {
 	word := processName
@@ -26,9 +26,9 @@ func (h *Handler) formatBody(req *approval.Request) string {
 		word = procutil.Process.String
 	}
 	subject := req.SenderInfo.Requester().Subject(word)
-	head := strs.JoinNonEmpty(" · ", escapeMarkup(subject), escapeMarkup(req.Payload.Target().String()))
+	head := strs.JoinNonEmpty(" @ ", escapeMarkup(req.Text.Target.String()), escapeMarkup(subject))
 	body := "<b>" + head + "</b>"
-	if description := req.Payload.Description(); !description.IsZero() {
+	if description := req.Text.Description; !description.IsZero() {
 		body += "\n" + escapeMarkup(description.String())
 	}
 	return body

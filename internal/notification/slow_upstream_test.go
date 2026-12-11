@@ -13,7 +13,7 @@ func TestSlowUpstreamNotifier_NotifiesAndDismisses(t *testing.T) {
 	mock := &mockNotifier{}
 	n := NewSlowUpstreamNotifier(mock)
 
-	dismiss := n.NotifySlowUpstream(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-secret", Path: "/test/item"}}}})
+	dismiss := n.NotifySlowUpstream(approval.RequestForTest(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-secret", Path: "/test/item"}}}}))
 
 	assert.Equal(t, Message{Summary: "Waiting for keyring unlock", Body: "my-secret", Icon: "dialog-password"}, mock.onlyNotify(t))
 
@@ -106,7 +106,7 @@ func TestFormatSlowUpstreamBody(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, formatSlowUpstreamBody(tt.req))
+			assert.Equal(t, tt.want, formatSlowUpstreamBody(approval.RequestForTest(tt.req)))
 		})
 	}
 }

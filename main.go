@@ -734,7 +734,7 @@ func (d dispatcher) remoteProxyHandlers(ctx context.Context) (_ map[approval.Rem
 // since the journal adds its own times.
 func setDefaultLogger(level config.LogLevel, format config.LogFormat) {
 	var handler slog.Handler
-	if format.OrDefault() == config.LogJSON {
+	if format == config.LogJSON {
 		handler = slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level.Level()})
 	} else {
 		underSystemd := os.Getenv("INVOCATION_ID") != ""

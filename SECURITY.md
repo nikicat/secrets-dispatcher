@@ -13,9 +13,8 @@ Include:
 ## Scope
 
 The following are in scope:
-- Bypassing approval prompts (accessing secrets without user consent)
+- A request through the dispatcher's own interfaces that uses a secret or a key when neither the user nor a rule approved it, or when a rule denies it
 - Privilege escalation through the D-Bus proxy
-- Trust rule bypass (request approved that should have been denied)
 - Audit log tampering or evasion
 - Information disclosure through the web UI or API
 - Spoofing the identity of a remote requester, that is, of its socket or HTTP session

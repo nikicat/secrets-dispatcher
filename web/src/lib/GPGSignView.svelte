@@ -53,7 +53,7 @@
   </details>
 {/if}
 
-{#if info.changed_files?.length}
+{#if info.kind === "commit" && info.changed_files?.length}
   <div class="changed-files">
     <span class="section-label"
       >Changed files ({info.changed_files.length})</span
@@ -77,7 +77,7 @@
   {#if info.committer && info.committer !== info.author}
     <div>Committer: {info.committer}</div>
   {/if}
-  {#if info.parent_hash}
+  {#if info.kind === "commit" && info.parent_hash}
     <div class="mono">Parent: {info.parent_hash}</div>
   {/if}
 </details>

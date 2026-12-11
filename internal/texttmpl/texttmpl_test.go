@@ -46,3 +46,20 @@ func TestLabelled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "b.c: two lines\n", got)
 }
+
+// A template calls the definitions, its own definition wins, and the check
+// reads into each one it calls.
+func TestWith(t *testing.T) {
+	defs, err := Parse(`{{define "name"}}{{.first}}{{end}}{{define "own"}}theirs{{end}}`)
+	require.NoError(t, err)
+	tmpl, err := Parse(`{{define "own"}}mine{{end}}{{template "name" .user}} {{template "own"}}`)
+	require.NoError(t, err)
+	tmpl = tmpl.With(defs)
+
+	text, err := tmpl.Render(Values{"user": Values{"first": "Alice"}}, NoLookups{})
+	require.NoError(t, err)
+	assert.Equal(t, "Alice mine", text)
+	assert.Equal(t, `{{define "own"}}mine{{end}}{{template "name" .user}} {{template "own"}}`, tmpl.String())
+	assert.NoError(t, tmpl.Check("t", Values{"user": Values{"first": ""}}))
+	assert.ErrorContains(t, tmpl.Check("t", Values{"user": Values{"last": ""}}), "first")
+}

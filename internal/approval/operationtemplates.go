@@ -30,6 +30,18 @@ var defaultTemplatesYAML []byte
 // The templates that ship in the binary (ADR 0024).
 var defaultTemplates OperationTemplates
 
+//go:embed operations.tmpl
+var definitionsText string
+
+// The templates that every built-in operation's template may call.
+var definitions = func() texttmpl.Template {
+	t, err := texttmpl.Parse(definitionsText)
+	if err != nil {
+		panic(fmt.Sprintf("operations.tmpl: %v", err))
+	}
+	return t
+}()
+
 func init() {
 	if err := yaml.Unmarshal(defaultTemplatesYAML, &defaultTemplates); err != nil {
 		panic(fmt.Sprintf("operations.yaml: %v", err))
@@ -57,6 +69,9 @@ func (ts *OperationTemplates) UnmarshalYAML(unmarshal func(any) error) error {
 	var m map[OperationName]TextTemplates
 	if err := unmarshal(&m); err != nil {
 		return err
+	}
+	for op, t := range m {
+		m[op] = t.with(definitions)
 	}
 	var errs []error
 	for _, op := range slices.Sorted(maps.Keys(m)) {

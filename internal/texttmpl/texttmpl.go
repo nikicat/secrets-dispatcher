@@ -24,6 +24,8 @@ import (
 type Template struct {
 	text string
 	tmpl *template.Template
+	// The text of the definitions that With gave it.
+	defs string
 }
 
 // The functions a template may call besides the builtins.
@@ -76,11 +78,48 @@ func (t *Template) UnmarshalText(text []byte) error {
 
 // Errors when the text does not parse as a template.
 func Parse(text string) (Template, error) {
-	tmpl, err := template.New("").Option("missingkey=error").Funcs(funcs).Parse(text)
+	t := Template{text: text}
+	var err error
+	t.tmpl, err = t.parse("")
 	if err != nil {
 		return Template{}, err
 	}
-	return Template{text, tmpl}, nil
+	return t, nil
+}
+
+// Returns the template with each template that defs defines and its own text
+// does not, so that it can call them.
+func (t Template) With(defs Template) Template {
+	if t.IsZero() {
+		return t
+	}
+	t.defs = defs.text
+	var err error
+	if t.tmpl, err = t.parse(""); err != nil {
+		panic(fmt.Sprintf("parsed text no longer parses: %v", err))
+	}
+	return t
+}
+
+// Returns a fresh parse of the template, named name, with each template that
+// defs defines and its own text does not.
+func (t Template) parse(name string) (*template.Template, error) {
+	tmpl, err := template.New(name).Option("missingkey=error").Funcs(funcs).Parse(t.text)
+	if err != nil || t.defs == "" {
+		return tmpl, err
+	}
+	defs, err := template.New("").Funcs(funcs).Parse(t.defs)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range defs.Templates() {
+		if d.Name() != "" && tmpl.Lookup(d.Name()) == nil {
+			if _, err := tmpl.AddParseTree(d.Name(), d.Tree); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return tmpl, nil
 }
 
 // Returns a template that writes each named value, joined by sep.
@@ -264,7 +303,7 @@ func (t Template) Check(templateName string, data Values) error {
 // Returns a fresh parse of the template whose names all start with
 // exportPrefix. Tree.Copy would share a chain's operand with t.
 func (t Template) exportedCopy(templateName string) (*template.Template, error) {
-	c, err := template.New(templateName).Funcs(funcs).Parse(t.text)
+	c, err := t.parse(templateName)
 	if err != nil {
 		return nil, err
 	}

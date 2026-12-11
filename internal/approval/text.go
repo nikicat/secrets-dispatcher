@@ -203,6 +203,12 @@ func (t TextTemplates) or(def TextTemplates) TextTemplates {
 	return TextTemplates{t.Action.Or(def.Action), t.Target.Or(def.Target), t.Description.Or(def.Description)}
 }
 
+// Returns t with defs' templates in each of its templates, so that each can
+// call them.
+func (t TextTemplates) with(defs texttmpl.Template) TextTemplates {
+	return TextTemplates{t.Action.With(defs), t.Target.With(defs), t.Description.With(defs)}
+}
+
 // Yields each template with its yaml key.
 func (t TextTemplates) Templates() iter.Seq2[string, texttmpl.Template] {
 	return func(yield func(string, texttmpl.Template) bool) {

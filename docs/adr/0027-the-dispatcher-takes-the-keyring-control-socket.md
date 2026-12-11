@@ -1,6 +1,6 @@
 # ADR 0027: one gnome-keyring, behind the dispatcher, which takes its control socket
 
-Date: 2026-12-11 · Status: proposed
+Date: 2026-12-11 · Status: accepted
 
 Amends [ADR 0009](0009-gnome-keyring-secrets-only-demotion.md).
 

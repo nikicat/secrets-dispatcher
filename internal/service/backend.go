@@ -13,15 +13,13 @@ import (
 // dispatcher (ADR 0001): one of BackendKeywords or a command line.
 type Backend struct{ backendKind }
 
-// The sealed variants of Backend: *backendKeyword, gnomeKeyringBackend and
-// backendCommand.
 type backendKind interface {
 	// Returns the command that secrets-dispatcher-backend.service runs.
 	// Errors when a keyword's program is not installed.
 	exec() (systemd.Command, error)
-	// Returns the backend's unit files, given the command that its service
-	// runs. The service sets only the variables the backend needs
-	// (docs/ARCHITECTURE.md, Service setup).
+	// Returns the backend's unit files, whose service runs cmd. The service
+	// sets only the variables the backend needs (docs/ARCHITECTURE.md, Service
+	// setup).
 	units(cmd systemd.Command) unitFiles
 	// Returns what a takeover from provider does to the session's own
 	// gnome-keyring.
@@ -29,47 +27,81 @@ type backendKind interface {
 	String() string
 }
 
-// A backend named by a keyword, whose program takes the private bus as a flag
-// and is looked up at install time.
-type backendKeyword struct {
-	name    string
-	program func() (systemd.Command, error)
+// Returns the backend's unit files, whose service runs its own command.
+// Errors when a keyword's program is not installed.
+func (b Backend) unitFiles() (unitFiles, error) {
+	cmd, err := b.exec()
+	if err != nil {
+		return nil, err
+	}
+	return b.units(cmd), nil
 }
 
-func (k *backendKeyword) exec() (systemd.Command, error) { return k.program() }
-func (k *backendKeyword) String() string                 { return k.name }
+// gopass-secret as the backend, which takes the private bus as a flag.
+type gopassBackend struct{}
+
+func (gopassBackend) exec() (systemd.Command, error) {
+	// gopass-secret ignores DBUS_SESSION_BUS_ADDRESS and crash-loops without
+	// --bus-address.
+	path, err := findProgram("gopass-secret")
+	if err != nil {
+		return nil, err
+	}
+	return systemd.NewCommand(path, "service", "--bus-address", backendBus.Address()), nil
+}
+
+func (gopassBackend) String() string { return "gopass" }
 
 // The service keeps the session bus in its environment for the program's
 // children (docs/ARCHITECTURE.md, Service setup).
-func (*backendKeyword) units(cmd systemd.Command) unitFiles { return plainBackendUnits(cmd, nil) }
+func (gopassBackend) units(cmd systemd.Command) unitFiles {
+	return unitFiles{backendServiceUnit: backendServiceFile(cmd, nil)}
+}
 
-func (*backendKeyword) sessionKeyring(provider Provider) sessionKeyring {
+func (gopassBackend) sessionKeyring(provider Provider) sessionKeyring {
 	return keyringBehindOtherBackend(provider)
 }
 
-var _ backendKind = (*backendKeyword)(nil)
+var _ backendKind = gopassBackend{}
 
 // gnome-keyring as the backend: the one gnome-keyring that runs (ADR 0027).
 type gnomeKeyringBackend struct{}
 
-func (gnomeKeyringBackend) exec() (systemd.Command, error) { return gnomeKeyringExec() }
-func (gnomeKeyringBackend) String() string                 { return "gnome-keyring" }
+func (gnomeKeyringBackend) exec() (systemd.Command, error) {
+	// The dispatcher relays the session's control directory to this one
+	// (ADR 0027).
+	return gkDaemonCommand("secrets,pkcs11", backendControlDir)
+}
+
+func (gnomeKeyringBackend) String() string { return "gnome-keyring" }
 
 // systemd holds the control socket, so a relayed connection waits while the
 // backend starts (ADR 0027).
 func (gnomeKeyringBackend) units(cmd systemd.Command) unitFiles {
 	return unitFiles{
-		backendSocketUnit: {content: fmt.Sprintf(backendSocketTemplate, backendControlDir.Path(keyringControlSocket))},
-		backendServiceUnit: {
-			content: backendServiceContent(cmd, backendBusEnv, busSocketUnit, backendSocketUnit),
-			note:    "private backend: " + cmd.ExecLine(),
-		},
+		backendSocketUnit:  {content: fmt.Sprintf(backendSocketTemplate, backendControlDir.Path(keyringControlSocket))},
+		backendServiceUnit: backendServiceFile(cmd, backendBusEnv, backendSocketUnit),
 	}
 }
 
 func (gnomeKeyringBackend) sessionKeyring(Provider) sessionKeyring { return keyringRelayed{} }
 
 var _ backendKind = gnomeKeyringBackend{}
+
+// Mirrors gnome-keyring's own gnome-keyring-daemon.socket.
+const backendSocketTemplate = `[Unit]
+Description=Secrets Dispatcher - control socket of the gnome-keyring backend
+
+[Socket]
+Priority=6
+Backlog=5
+ListenStream=%s
+DirectoryMode=0700
+Service=` + string(backendServiceUnit) + `
+
+[Install]
+WantedBy=sockets.target
+`
 
 // A backend given as a command line, run verbatim.
 type backendCommand string
@@ -81,7 +113,7 @@ func (c backendCommand) String() string { return string(c) }
 // A command line's program is not known to take the private bus as a flag, so
 // it gets the bus in its environment (docs/ARCHITECTURE.md, Service setup).
 func (backendCommand) units(cmd systemd.Command) unitFiles {
-	return plainBackendUnits(cmd, backendBusEnv)
+	return unitFiles{backendServiceUnit: backendServiceFile(cmd, backendBusEnv)}
 }
 
 func (backendCommand) sessionKeyring(provider Provider) sessionKeyring {
@@ -90,16 +122,9 @@ func (backendCommand) sessionKeyring(provider Provider) sessionKeyring {
 
 var _ backendKind = backendCommand("")
 
-// Returns the unit file of a backend that needs only the private bus.
-func plainBackendUnits(cmd systemd.Command, env []string) unitFiles {
-	return unitFiles{backendServiceUnit: {
-		content: backendServiceContent(cmd, env, busSocketUnit),
-		note:    "private backend: " + cmd.ExecLine(),
-	}}
-}
-
 // Returns what a backend other than gnome-keyring does to the session's
-// gnome-keyring: demotes it when it is the provider (ADR 0009).
+// gnome-keyring. It demotes gnome-keyring when gnome-keyring is the provider
+// (ADR 0009).
 func keyringBehindOtherBackend(provider Provider) sessionKeyring {
 	if provider.is(ProviderGnomeKeyring) {
 		return keyringDemoted{}
@@ -117,7 +142,7 @@ var backendBusEnv = []string{"DBUS_SESSION_BUS_ADDRESS=" + backendBus.Address()}
 var backendControlDir = config.SystemdRuntimeDir.KeyringControlDir()
 
 var (
-	BackendGopass       = Backend{&backendKeyword{name: "gopass", program: gopassExec}}
+	BackendGopass       = Backend{gopassBackend{}}
 	BackendGnomeKeyring = Backend{gnomeKeyringBackend{}}
 )
 
@@ -147,25 +172,4 @@ func (b *Backend) UnmarshalText(text []byte) error {
 	}
 	*b = backendKeywords[i]
 	return nil
-}
-
-func gopassExec() (systemd.Command, error) {
-	// gopass-secret ignores DBUS_SESSION_BUS_ADDRESS and crash-loops without
-	// --bus-address.
-	path, err := findProgram("gopass-secret")
-	if err != nil {
-		return nil, err
-	}
-	return systemd.NewCommand(path, "service", "--bus-address", backendBus.Address()), nil
-}
-
-func gnomeKeyringExec() (systemd.Command, error) {
-	path, err := findProgram("gnome-keyring-daemon")
-	if err != nil {
-		return nil, err
-	}
-	return systemd.NewCommand(path, "--foreground", "--components=secrets,pkcs11",
-		// The dispatcher relays the session's control directory to this one
-		// (ADR 0027).
-		"--control-directory="+backendControlDir.String()), nil
 }

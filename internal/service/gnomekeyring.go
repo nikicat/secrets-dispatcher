@@ -8,6 +8,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 	"github.com/nikicat/secrets-dispatcher/internal/textfile"
+	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
 const (
@@ -202,14 +203,24 @@ func (s relayedSocket) unitFile() plannedUnit {
 // restart it when it runs as a unit (ADR 0009). Errors when
 // gnome-keyring-daemon is not installed.
 func (f takeoverFiles) demoteSteps() ([]step, error) {
-	gkDaemon, err := findProgram("gnome-keyring-daemon")
+	demoted, err := gkDaemonCommand("pkcs11", sessionKeyringDir)
 	if err != nil {
 		return nil, err
 	}
-	demoted := systemd.NewCommand(gkDaemon, "--foreground", "--components=pkcs11", "--control-directory="+sessionKeyringDir.String())
 	steps := []step{f.dropIn.writeStep(fmt.Sprintf(gkDropInTemplate, demoted.ExecLine()))}
 	steps = append(steps, f.shadow.writeSteps()...)
 	return append(steps, restartKeyringSteps("restart without the secrets component")...), nil
+}
+
+// Returns the command that runs gnome-keyring-daemon in the foreground with
+// components, on the control directory dir. Errors when gnome-keyring-daemon
+// is not installed.
+func gkDaemonCommand(components string, dir unixsock.Dir) (systemd.Command, error) {
+	path, err := findProgram("gnome-keyring-daemon")
+	if err != nil {
+		return nil, err
+	}
+	return systemd.NewCommand(path, "--foreground", "--components="+components, "--control-directory="+dir.String()), nil
 }
 
 // Returns the steps that take the masks of gnome-keyring's units away, and

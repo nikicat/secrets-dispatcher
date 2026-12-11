@@ -13,10 +13,10 @@ import (
 const fakeRuntimeDir = "/run/user/1000"
 
 // The units only local and full modes install.
-var privateBusUnits = []systemd.Unit{busSocketUnit, busServiceUnit, backendServiceUnit}
+var privateBackendUnits = []systemd.Unit{busSocketUnit, busServiceUnit, backendServiceUnit}
 
 // The units of a takeover with the gopass backend.
-var gopassTakeoverUnits = append(privateBusUnits, proxyServiceUnit)
+var gopassTakeoverUnits = append(privateBackendUnits, proxyServiceUnit)
 
 // The units that only a gnome-keyring backend adds (ADR 0027).
 var gnomeKeyringUnits = []systemd.Unit{keyringControlSocketUnit, keyringPkcs11SocketUnit, backendSocketUnit}

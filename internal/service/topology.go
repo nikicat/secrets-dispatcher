@@ -92,18 +92,23 @@ func (t takeover) units(execStart systemd.Command) (unitFiles, error) {
 	if err != nil {
 		return nil, err
 	}
-	backendExec, err := t.backend.exec()
+	backend, err := t.backend.unitFiles()
 	if err != nil {
 		return nil, err
 	}
-	files := unitFiles{
-		busSocketUnit:    {content: fmt.Sprintf(busSocketTemplate, backendBus)},
-		busServiceUnit:   {content: fmt.Sprintf(busServiceTemplate, systemd.NewCommand(dbusDaemon, "--session", "--nofork", "--nopidfile", "--address=systemd:").ExecLine())},
-		proxyServiceUnit: {content: fmt.Sprintf(localProxyTemplate, execStart.ExecLine())},
-	}
-	maps.Copy(files, t.backend.units(backendExec))
+	files := privateBusUnits(dbusDaemon)
+	files[proxyServiceUnit] = plannedUnit{content: fmt.Sprintf(localProxyTemplate, execStart.ExecLine())}
+	maps.Copy(files, backend)
 	maps.Copy(files, t.keyring().units())
 	return files, nil
+}
+
+// Returns the socket and the service of the private bus that dbusDaemon runs.
+func privateBusUnits(dbusDaemon string) unitFiles {
+	return unitFiles{
+		busSocketUnit:  {content: fmt.Sprintf(busSocketTemplate, backendBus)},
+		busServiceUnit: {content: fmt.Sprintf(busServiceTemplate, systemd.NewCommand(dbusDaemon, "--session", "--nofork", "--nopidfile", "--address=systemd:").ExecLine())},
+	}
 }
 
 func (t takeover) sockets() []systemd.Unit {

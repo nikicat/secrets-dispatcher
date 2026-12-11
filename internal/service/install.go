@@ -87,30 +87,16 @@ ExecStart=%[2]s
 `
 
 // Returns the backend unit that runs cmd with the assignments in env, after
-// the sockets it needs.
-func backendServiceContent(cmd systemd.Command, env []string, sockets ...systemd.Unit) string {
+// the private bus socket and the extra sockets.
+func backendServiceFile(cmd systemd.Command, env []string, extra ...systemd.Unit) plannedUnit {
+	sockets := append([]systemd.Unit{busSocketUnit}, extra...)
 	var b strings.Builder
 	fmt.Fprintf(&b, backendServiceTemplate, strings.Join(strs.Of(sockets), " "), cmd.ExecLine())
 	for _, v := range env {
 		fmt.Fprintf(&b, "Environment=%s\n", v)
 	}
-	return b.String()
+	return plannedUnit{content: b.String(), note: "private backend: " + cmd.ExecLine()}
 }
-
-// Mirrors gnome-keyring's own gnome-keyring-daemon.socket.
-const backendSocketTemplate = `[Unit]
-Description=Secrets Dispatcher - control socket of the gnome-keyring backend
-
-[Socket]
-Priority=6
-Backlog=5
-ListenStream=%s
-DirectoryMode=0700
-Service=` + string(backendServiceUnit) + `
-
-[Install]
-WantedBy=sockets.target
-`
 
 const localProxyTemplate = `[Unit]
 Description=Secrets Dispatcher - D-Bus Secret Service approval proxy

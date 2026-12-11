@@ -44,7 +44,7 @@ func TestInstallRemoteWritesProxyUnit(t *testing.T) {
 	assert.NotContains(t, content, "Requires=", "remote proxy unit should not have Requires=")
 
 	// Private-bus units should NOT exist.
-	for _, name := range privateBusUnits {
+	for _, name := range privateBackendUnits {
 		assert.False(t, dir.UnitFile(name).Exists(), "stale unit %s should not exist in remote mode", name)
 	}
 }
@@ -440,12 +440,12 @@ func TestInstallSwitchLocalToRemoteRemovesStaleUnits(t *testing.T) {
 
 	// Only proxy unit should remain.
 	assert.True(t, dir.UnitFile(proxyServiceUnit).Exists(), "proxy unit should exist")
-	for _, name := range privateBusUnits {
+	for _, name := range privateBackendUnits {
 		assert.False(t, dir.UnitFile(name).Exists(), "stale unit %s should have been removed", name)
 	}
 
 	// Verify stop+disable were called for stale units.
-	for _, name := range privateBusUnits {
+	for _, name := range privateBackendUnits {
 		assert.Contains(t, units.calls, unitCall{opStop, name}, "missing stop call for %s", name)
 		assert.Contains(t, units.calls, unitCall{opDisable, name}, "missing disable call for %s", name)
 	}

@@ -47,6 +47,7 @@ func TestOperationTemplatesErrors(t *testing.T) {
 		"unknown operation":    "gpg.sign:\n  action: x\n",
 		"unknown value":        "ssh.sign:\n  target: '{{.repo}}'\n",
 		"a lookup":             "ssh.sign:\n  target: '{{lookup \"x\" .host}}'\n",
+		"an unquoted lookup":   "ssh.sign:\n  target: '{{lookup .host}}'\n",
 		"unknown key":          "ssh.sign:\n  summary: x\n",
 		"unknown item field":   "secret.read:\n  target: '{{range .items}}{{.nope}}{{end}}'\n",
 		"a string as a number": "gpg.sign.commit:\n  target: '{{plural .repo \"a\" \"b\"}}'\n",

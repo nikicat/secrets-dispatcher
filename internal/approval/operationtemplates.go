@@ -80,7 +80,7 @@ func (t TextTemplates) checkBuiltin(op OperationName) error {
 	var errs []error
 	for name, tmpl := range t.Templates() {
 		errs = append(errs, tmpl.Check(name, values))
-		if calls, _ := tmpl.LookupCalls(); len(calls) > 0 {
+		if tmpl.CallsLookup() {
 			errs = append(errs, fmt.Errorf("%s: a built-in operation has no lookups", name))
 		}
 	}

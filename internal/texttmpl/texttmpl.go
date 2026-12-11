@@ -95,43 +95,83 @@ type LookupCall struct {
 	Args int
 }
 
-// Returns the template's lookup calls. A call piped into lookup passes one
-// argument more. Errors when a call's first argument is not a quoted name.
+// Returns the template's lookup calls. Errors when a call's first argument is
+// not a quoted name.
 func (t Template) LookupCalls() ([]LookupCall, error) {
-	if t.IsZero() {
-		return nil, nil
-	}
 	var calls []LookupCall
-	var err error
-	for _, tt := range t.tmpl.Templates() {
-		for n := range nodes(tt.Root) {
+	var errs []error
+	for call, err := range t.lookupCalls() {
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		calls = append(calls, call)
+	}
+	return calls, errors.Join(errs...)
+}
+
+// Checks whether any command of the template calls lookup, with a quoted name
+// or not.
+func (t Template) CallsLookup() bool {
+	for range t.lookupCalls() {
+		return true
+	}
+	return false
+}
+
+// Yields the lookup call, or its error, of each command of the template that
+// calls lookup.
+func (t Template) lookupCalls() iter.Seq2[LookupCall, error] {
+	return func(yield func(LookupCall, error) bool) {
+		if t.IsZero() {
+			return
+		}
+		for _, tt := range t.tmpl.Templates() {
+			for cmd, piped := range commands(tt.Root) {
+				if call, ok, err := lookupCallOf(cmd, piped); ok && !yield(call, err) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// Returns the lookup call that cmd makes, and whether cmd calls lookup. A value
+// piped into cmd is one argument more. Errors when cmd calls lookup without a
+// quoted name first.
+func lookupCallOf(cmd *parse.CommandNode, piped bool) (LookupCall, bool, error) {
+	if id, ok := cmd.Args[0].(*parse.IdentifierNode); !ok || id.Ident != lookupFunc {
+		return LookupCall{}, false, nil
+	}
+	var name *parse.StringNode
+	if len(cmd.Args) > 1 {
+		name, _ = cmd.Args[1].(*parse.StringNode)
+	}
+	if name == nil {
+		return LookupCall{}, true, fmt.Errorf("%s needs a quoted lookup name first", lookupFunc)
+	}
+	args := len(cmd.Args) - 2
+	if piped {
+		args++
+	}
+	return LookupCall{name.Text, args}, true, nil
+}
+
+// Yields each command below root, and whether a value is piped into it.
+func commands(root parse.Node) iter.Seq2[*parse.CommandNode, bool] {
+	return func(yield func(*parse.CommandNode, bool) bool) {
+		for n := range nodes(root) {
 			pipe, ok := n.(*parse.PipeNode)
 			if !ok {
 				continue
 			}
 			for i, cmd := range pipe.Cmds {
-				if id, ok := cmd.Args[0].(*parse.IdentifierNode); !ok || id.Ident != lookupFunc {
-					continue
+				if !yield(cmd, i > 0) {
+					return
 				}
-				name, ok := argAt(cmd, 1).(*parse.StringNode)
-				if !ok {
-					err = errors.Join(err, fmt.Errorf("%s needs a quoted lookup name first", lookupFunc))
-					continue
-				}
-				piped := min(i, 1)
-				calls = append(calls, LookupCall{name.Text, len(cmd.Args) - 2 + piped})
 			}
 		}
 	}
-	return calls, err
-}
-
-// Returns the command's argument at i, or nil.
-func argAt(cmd *parse.CommandNode, i int) parse.Node {
-	if i < len(cmd.Args) {
-		return cmd.Args[i]
-	}
-	return nil
 }
 
 // The values that a text template reads, by name.

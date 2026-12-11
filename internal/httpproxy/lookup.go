@@ -293,11 +293,10 @@ func (c APIConfig) resolveLookups(protocols protocolSet) (map[LookupName]lookup,
 // Returns the lookup checked against the API.
 func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, error) {
 	l := lookup{LookupConfig: c}
-	calls, err := c.Format.LookupCalls()
 	switch {
 	case c.Format.IsZero():
 		return l, errors.New("no format")
-	case err != nil || len(calls) > 0:
+	case c.Format.CallsLookup():
 		return l, errors.New("its format calls lookup")
 	}
 	host, err := api.host(c.Request.Host)

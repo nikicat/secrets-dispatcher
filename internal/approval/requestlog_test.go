@@ -61,12 +61,12 @@ func TestRequestLogLines_ShownFieldsAndRemoteRequester(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	body := strings.Repeat("x", 150)
 	payload := HTTPRequestPayload{
-		Op:         "github.issues.comment",
-		Parameters: Params{{Name: "owner", Values: []string{"o"}}},
-		Shown:      ShownFields{{Path: "body", Value: json.RawMessage(`"` + body + `"`)}},
-		Method:     "POST",
-		URL:        HTTPURLForTest("https://api.github.com/repos/o/r/issues/1/comments"),
-		Desc:       DescriptionOf("the full description"),
+		Op:          "github.issues.comment",
+		Parameters:  Params{{Name: "owner", Values: []string{"o"}}},
+		Shown:       ShownFields{{Path: "body", Value: json.RawMessage(`"` + body + `"`)}},
+		Method:      "POST",
+		URL:         HTTPURLForTest("https://api.github.com/repos/o/r/issues/1/comments"),
+		Description: DescriptionOf("the full description"),
 	}
 	id := mgr.CreateForTest(RequestInfo{Payload: payload, SenderInfo: SenderInfo{Client: RemoteName("laptop").Client()}})
 

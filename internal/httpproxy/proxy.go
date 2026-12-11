@@ -514,8 +514,7 @@ func (inv invocation) payload(r httpRequest, l texttmpl.Lookuper) approval.HTTPR
 	p.Op = inv.op.fullName
 	p.Parameters = inv.params
 	p.Shown = inv.shown
-	text := inv.op.TextTemplates.Render(inv.op.fullName, inv.templateValues(), l, inv.op.defaults)
-	p.Act, p.Tgt, p.Desc = text.Action, text.Target, text.Description
+	p.Text = inv.op.TextTemplates.Render(inv.op.fullName, inv.templateValues(), l, inv.op.defaults)
 	return p
 }
 

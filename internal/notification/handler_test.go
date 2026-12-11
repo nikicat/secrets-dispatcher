@@ -192,7 +192,7 @@ func secretRequest(id approval.RequestID) *approval.Request {
 func refuse(h *Handler, id approval.RequestID) {
 	req := approval.WithTextForTest(&approval.Request{ID: id, Payload: approval.HTTPRequestPayload{
 		Method: "GET", URL: approval.HTTPURLForTest("https://api.github.com/user"), Draft: &approval.HTTPDraft{},
-		Act: approval.NewAction("GET"), Tgt: approval.NewTargetName("https://api.github.com/user"),
+		Action: approval.NewAction("GET"), Target: approval.NewTargetName("https://api.github.com/user"),
 	}})
 	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionNoOperationForTest})
 }
@@ -483,7 +483,7 @@ func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 
 // The description follows the subject and the target, escaped.
 func TestHandler_FormatBody_Description(t *testing.T) {
-	payload := approval.HTTPRequestPayload{Op: "github.issues.createComment", Act: approval.NewAction("Comment"), Tgt: approval.NewTargetName("a/b#1"), Desc: approval.DescriptionOf("<b>hi</b>")}
+	payload := approval.HTTPRequestPayload{Op: "github.issues.createComment", Action: approval.NewAction("Comment"), Target: approval.NewTargetName("a/b#1"), Description: approval.DescriptionOf("<b>hi</b>")}
 	h, _, _ := newTestHandler()
 	chain := sender.Info{ProcessChain: []procutil.Process{{Name: "gh", PID: 1}}}
 	assert.Equal(t, "<b>a/b#1 @ gh</b>\n&lt;b&gt;hi&lt;/b&gt;", h.formatBody(approval.WithTextForTest(&approval.Request{Payload: payload, SenderInfo: approval.SenderInfo{Client: approval.ClientLocal, Info: chain}})))

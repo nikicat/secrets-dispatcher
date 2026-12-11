@@ -207,6 +207,6 @@ func TestOperationRender(t *testing.T) {
 		invs, err := run(t, ops, tc.method, "https://api.github.com/repos/alice/app/pulls/7", "application/json", tc.body)
 		require.NoError(t, err)
 		p := invs[0].payload(httpRequest{}, texttmpl.NoLookups{})
-		assert.Equal(t, tc.want, rendered{p.Act.String(), p.Tgt.String(), p.Desc.String()}, tc.method)
+		assert.Equal(t, tc.want, rendered{p.Action.String(), p.Target.String(), p.Description.String()}, tc.method)
 	}
 }

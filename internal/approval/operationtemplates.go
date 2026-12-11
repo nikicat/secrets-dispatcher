@@ -15,10 +15,10 @@ import (
 // A request's text besides its subject, which comes only from the sender
 // (ADR 0021).
 type Text struct {
-	Action Action
+	Action Action `json:"action"`
 	// Zero when the request names nothing, such as a search for every item.
-	Target      TargetName
-	Description Description
+	Target      TargetName  `json:"target,omitzero"`
+	Description Description `json:"description,omitzero"`
 }
 
 // The templates of the dispatcher's own operations, by operation (ADR 0024).

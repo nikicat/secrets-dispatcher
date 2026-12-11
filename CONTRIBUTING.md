@@ -73,21 +73,32 @@ come from there).
 ├── main.go                 # CLI entrypoint (kong parser)
 ├── internal/
 │   ├── api/                # HTTP API + embedded frontend + WebSocket
+│   ├── apiclient/          # Client for the daemon's HTTP API
 │   ├── approval/           # Approval engine + rules
 │   ├── cli/                # CLI commands (list, approve, deny, login, ...)
 │   ├── config/             # Configuration loading
-│   ├── dbus/               # D-Bus Secret Service proxy
+│   ├── dbus/               # D-Bus types of the Secret Service API
+│   ├── delaygroup/         # Delayed callbacks, one per key, cancellable
 │   ├── dhcrypto/           # Diffie-Hellman session encryption (Secret Service)
+│   ├── expiring/           # Map and set whose keys expire
 │   ├── gpgsign/            # GPG signing proxy
 │   ├── httpproxy/          # HTTP proxy that attaches credentials after approval (ADR 0014)
 │   ├── logging/            # Structured audit logging
 │   ├── notification/       # Desktop notifications
+│   ├── poll/               # Wait for a condition; retry with backoff
 │   ├── procutil/           # Process chain detection
-│   ├── proxy/              # Proxy core logic
+│   ├── proxy/              # Secret Service proxy on D-Bus
+│   ├── randhex/            # Random IDs and secrets as hex text
 │   ├── secretservice/      # The daemon's own Secret Service client
+│   ├── sender/             # The process behind a request, as API and CLI see it
 │   ├── service/            # systemd service management + keyring takeover
 │   ├── sshagent/           # SSH agent proxy — gates key signing through approval
-│   └── testutil/           # Test helpers
+│   ├── strs/               # Helpers for string types and items keyed by them
+│   ├── systemd/            # Unit names, unit files, drop-ins and ExecStart lines
+│   ├── testutil/           # Test helpers
+│   ├── textfile/           # Small text files the setup code writes into home
+│   ├── texttmpl/           # Go text templates checked against their inputs
+│   └── unixsock/           # The daemon's unix sockets: paths, listening, dialing, peer credentials
 ├── cmd/mock-secret-service/ # Test fixture Secret Service backend
 ├── web/                    # Svelte frontend (pnpm + Vite)
 ├── e2e/                    # Playwright + Tier-2 GNOME VM end-to-end suite

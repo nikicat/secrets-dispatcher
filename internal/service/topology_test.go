@@ -80,25 +80,27 @@ func TestTopologyUnits(t *testing.T) {
 	mockLookPath(t, defaultLookPath)
 	tk := newTakeover(nil, Provider{})
 	gk := newTakeover(new(BackendGnomeKeyring), Provider{})
-	relayed := []systemd.Unit{busSocketUnit, keyringControlSocketUnit, keyringPkcs11SocketUnit, proxyServiceUnit}
+	relayed := []systemd.Unit{busSocketUnit, keyringControlSocketUnit, keyringPkcs11SocketUnit}
 
 	for _, tc := range []struct {
-		name          string
-		topology      topology
-		wantUnits     []systemd.Unit
-		wantActivated []systemd.Unit
+		name           string
+		topology       topology
+		wantUnits      []systemd.Unit
+		wantSockets    []systemd.Unit
+		wantProxyStart unitOp
 	}{
-		{"remote", remote{}, []systemd.Unit{proxyServiceUnit}, []systemd.Unit{proxyServiceUnit}},
-		{"local", tk, gopassTakeoverUnits, []systemd.Unit{busSocketUnit, proxyServiceUnit}},
-		{"full", full{tk}, gopassTakeoverUnits, []systemd.Unit{busSocketUnit, proxyServiceUnit}},
-		{"local gnome-keyring", gk, allUnitNames, relayed},
-		{"full gnome-keyring", full{gk}, allUnitNames, relayed},
+		{"remote", remote{}, []systemd.Unit{proxyServiceUnit}, nil, opStart},
+		{"local", tk, gopassTakeoverUnits, []systemd.Unit{busSocketUnit}, opStart},
+		{"full", full{tk}, gopassTakeoverUnits, []systemd.Unit{busSocketUnit}, opStart},
+		{"local gnome-keyring", gk, allUnitNames, relayed, opRestart},
+		{"full gnome-keyring", full{gk}, allUnitNames, relayed, opRestart},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			units, err := tc.topology.units(systemd.NewCommand("/usr/bin/secrets-dispatcher", "serve"))
 			require.NoError(t, err)
 			assert.ElementsMatch(t, tc.wantUnits, slices.Collect(maps.Keys(units)))
-			assert.Equal(t, tc.wantActivated, tc.topology.activated())
+			assert.Equal(t, tc.wantSockets, tc.topology.sockets())
+			assert.Equal(t, tc.wantProxyStart, tc.topology.proxyStart())
 		})
 	}
 }

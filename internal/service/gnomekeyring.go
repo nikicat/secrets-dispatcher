@@ -83,14 +83,15 @@ func gkMask(dir systemd.UnitDir, u systemd.Unit) managedFile {
 
 // What a takeover does to the session's own gnome-keyring.
 type sessionKeyring interface {
-	// Returns the steps that put it in place and undo what another takeover
-	// did to gnome-keyring. Errors when gnome-keyring-daemon is not installed.
+	// Returns the steps that apply this treatment of gnome-keyring and undo what
+	// another takeover did to it. Errors when gnome-keyring-daemon is not
+	// installed.
 	enterSteps(f takeoverFiles) ([]step, error)
 	// Returns the unit files it adds.
 	units() unitFiles
-	// The socket units it adds, to enable and start before the proxy.
+	// Returns the socket units to enable and start before the proxy.
 	sockets() []systemd.Unit
-	// The op that starts the proxy unit once these are in place.
+	// Returns the op that starts the proxy unit after those sockets.
 	proxyStart() unitOp
 }
 

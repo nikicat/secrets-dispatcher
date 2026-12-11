@@ -15,10 +15,10 @@ type topology interface {
 	// Returns the unit files to install. Errors when a program that a unit runs
 	// is not installed.
 	units(execStart systemd.Command) (unitFiles, error)
-	// The units to enable and start, in order.
-	activated() []systemd.Unit
-	// Returns the steps that start the activated units.
-	startSteps() []step
+	// Returns the socket units to enable and start before the proxy.
+	sockets() []systemd.Unit
+	// Returns the op that starts the proxy unit after those sockets.
+	proxyStart() unitOp
 	// Prints the detected Secret Service provider when the topology takes
 	// org.freedesktop.secrets over. Prints nothing otherwise.
 	announce()
@@ -40,9 +40,9 @@ func (remote) units(execStart systemd.Command) (unitFiles, error) {
 	return unitFiles{proxyServiceUnit: {content: fmt.Sprintf(unitTemplate, execStart.ExecLine())}}, nil
 }
 
-func (remote) activated() []systemd.Unit { return []systemd.Unit{proxyServiceUnit} }
+func (remote) sockets() []systemd.Unit { return nil }
 
-func (r remote) startSteps() []step { return startUnitSteps(r.activated()) }
+func (remote) proxyStart() unitOp { return opStart }
 
 func (remote) announce() {}
 
@@ -110,12 +110,7 @@ func (t takeover) sockets() []systemd.Unit {
 	return append([]systemd.Unit{busSocketUnit}, t.keyring().sockets()...)
 }
 
-func (t takeover) activated() []systemd.Unit { return append(t.sockets(), proxyServiceUnit) }
-
-// The sockets start first, so the proxy takes them as it starts.
-func (t takeover) startSteps() []step {
-	return append(startUnitSteps(t.sockets()), unitStep(t.keyring().proxyStart(), proxyServiceUnit, ""))
-}
+func (t takeover) proxyStart() unitOp { return t.keyring().proxyStart() }
 
 func (t takeover) announce() { fmt.Printf("Detected Secret Service provider: %s\n", t.provider) }
 
@@ -139,13 +134,4 @@ func (f full) serve(rd config.RuntimeDir) config.TopologyConfig {
 	t := f.takeover.serve(rd)
 	t.Downstream = append(t.Downstream, rd.ClientsDownstream())
 	return t
-}
-
-// Returns the steps that start units, in order.
-func startUnitSteps(units []systemd.Unit) []step {
-	steps := make([]step, len(units))
-	for i, u := range units {
-		steps[i] = unitStep(opStart, u, "")
-	}
-	return steps
 }

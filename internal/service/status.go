@@ -105,7 +105,7 @@ func (st remoteInstall) problems() []string {
 	if !slices.Contains(st.installed, proxyServiceUnit) {
 		problems = append(problems, fmt.Sprintf("%s is missing while other units are installed — reinstall or uninstall", proxyServiceUnit))
 	}
-	problems = append(problems, st.states.notActive(remote{}.activated()...)...)
+	problems = append(problems, st.states.notActive(proxyServiceUnit)...)
 	// With no owner upstream, every secret lookup hangs while the proxy unit
 	// still looks active.
 	if st.provider.Owner == nil {

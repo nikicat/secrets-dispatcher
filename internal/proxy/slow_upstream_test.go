@@ -18,10 +18,10 @@ import (
 type mockNotifier struct {
 	notifyCalls  int
 	dismissCalls int
-	lastRequest  approval.Request
+	lastRequest  *approval.Request
 }
 
-func (m *mockNotifier) NotifySlowUpstream(req approval.Request) func() {
+func (m *mockNotifier) NotifySlowUpstream(req *approval.Request) func() {
 	m.notifyCalls++
 	m.lastRequest = req
 	return func() { m.dismissCalls++ }
@@ -42,7 +42,7 @@ func notifierFor(n *mockNotifier) SlowCallNotifier {
 
 func TestSlowCallNotifierRun_FastCall(t *testing.T) {
 	notifier := &mockNotifier{}
-	ctx := requestCall{info: *approval.RequestForTest(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}})}
+	ctx := requestCall{req: approval.RequestForTest(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "test-secret"}}}})}
 
 	call := notifierFor(notifier).Run(ctx, instantCall)
 
@@ -54,7 +54,7 @@ func TestSlowCallNotifierRun_FastCall(t *testing.T) {
 func TestSlowCallNotifierRun_SlowCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		notifier := &mockNotifier{}
-		ctx := requestCall{info: *approval.RequestForTest(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}})}
+		ctx := requestCall{req: approval.RequestForTest(approval.RequestInfo{Payload: approval.GetSecretPayload{Objects: approval.SecretObjects{{Label: "my-password"}}}, SenderInfo: approval.SenderInfo{Info: sender.Info{ConnectionPID: new(procutil.PID(1234))}}})}
 
 		call := notifierFor(notifier).Run(ctx, slowCall)
 

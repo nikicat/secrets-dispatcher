@@ -500,9 +500,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := context.WithCancel(ctx)
-	defer startAll(ctx, []runner{relay.Run})()
-	defer stop()
+	defer startKeyringRelay(ctx, relay)()
 
 	d := dispatcher{settings: settings, approvals: approval.NewManager(settings.Serve.ManagerConfig())}
 	notifier := d.desktopNotifier()
@@ -637,6 +635,16 @@ func (d dispatcher) sshRunner(chains sender.ChainReader) runner {
 	}
 	slog.Info("SSH agent proxy configured", "listen", ssh.Listen, "upstream", ssh.Upstream)
 	return sshagent.NewServer(*ssh, d.approvals, chains, slog.Default()).Run
+}
+
+// Starts relay and returns a func that stops it and waits until it returns.
+func startKeyringRelay(ctx context.Context, relay keyringrelay.Relay) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	wait := startAll(ctx, []runner{relay.Run})
+	return func() {
+		cancel()
+		wait()
+	}
 }
 
 // Returns the relay of the keyring sockets that systemd passed serve (ADR 0027).

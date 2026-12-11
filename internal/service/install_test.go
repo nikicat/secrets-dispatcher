@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -119,7 +120,7 @@ func TestInstallLocalWritesAllUnits(t *testing.T) {
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal)}))
 
 	for _, name := range allUnitNames {
-		assert.True(t, dir.UnitFile(name).Exists(), "unit file %s not found", name)
+		assert.Equal(t, !slices.Contains(gnomeKeyringUnits, name), dir.UnitFile(name).Exists(), "unit file %s", name)
 	}
 
 	// Socket unit.
@@ -239,8 +240,156 @@ func TestInstallFullWritesAllUnits(t *testing.T) {
 	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeFull)}))
 
 	for _, name := range allUnitNames {
-		assert.True(t, dir.UnitFile(name).Exists(), "unit file %s not found", name)
+		assert.Equal(t, !slices.Contains(gnomeKeyringUnits, name), dir.UnitFile(name).Exists(), "unit file %s", name)
 	}
+}
+
+// --- gnome-keyring backend (ADR 0027) ---
+
+// Fakes a desktop where gnome-keyring owns org.freedesktop.secrets.
+func onGnomeKeyring(t *testing.T) {
+	t.Helper()
+	mockLookPath(t, defaultLookPath)
+	mockSession(t, 4242)
+	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+}
+
+func TestInstallGnomeKeyringWritesRelayUnits(t *testing.T) {
+	l := tempLayout(t)
+	mockUnits(t)
+	onGnomeKeyring(t)
+
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal)}))
+
+	for _, name := range allUnitNames {
+		assert.True(t, l.unitDir.UnitFile(name).Exists(), "unit file %s not found", name)
+	}
+	assert.Equal(t, `[Unit]
+Description=Secrets Dispatcher - relay of the session keyring control socket
+
+[Socket]
+ListenStream=%t/keyring/control
+FileDescriptorName=control
+Service=secrets-dispatcher.service
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target
+`, readFile(t, l.unitDir.UnitFile(keyringControlSocketUnit).File))
+	pkcs11 := readFile(t, l.unitDir.UnitFile(keyringPkcs11SocketUnit).File)
+	assert.Contains(t, pkcs11, "ListenStream=%t/keyring/pkcs11\nFileDescriptorName=pkcs11\n")
+
+	assert.Equal(t, `[Unit]
+Description=Secrets Dispatcher - control socket of the gnome-keyring backend
+
+[Socket]
+Priority=6
+Backlog=5
+ListenStream=%t/secrets-dispatcher/keyring/control
+DirectoryMode=0700
+Service=secrets-dispatcher-backend.service
+
+[Install]
+WantedBy=sockets.target
+`, readFile(t, l.unitDir.UnitFile(backendSocketUnit).File))
+	assert.Equal(t, `[Unit]
+Description=Secrets Dispatcher - Secret Service backend
+Requires=secrets-dispatcher-bus.socket secrets-dispatcher-backend.socket
+After=secrets-dispatcher-bus.socket secrets-dispatcher-backend.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/gnome-keyring-daemon --foreground --components=secrets,pkcs11 --control-directory=%t/secrets-dispatcher/keyring
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/secrets-dispatcher/backend-bus.sock
+`, readFile(t, l.unitDir.UnitFile(backendServiceUnit).File))
+
+	for _, mask := range []managedFile{l.files.serviceMask, l.files.socketMask} {
+		assert.Empty(t, readFile(t, mask.file), "an empty unit file masks %s", mask.file)
+		assert.True(t, mask.present())
+	}
+	assert.True(t, l.files.shadow.present())
+	assert.False(t, l.files.dropIn.present(), "no demotion")
+}
+
+func TestInstallGnomeKeyringUnitCalls(t *testing.T) {
+	tempXDG(t)
+	units := mockUnits(t)
+	onGnomeKeyring(t)
+	shortOwnerWait(t)
+
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal), Start: true}))
+
+	assert.Equal(t, []unitCall{
+		{opReload, ""},
+		{opStop, gkSocketUnit},
+		{opStop, gkServiceUnit},
+		{opReload, ""},
+		{opEnable, busSocketUnit},
+		{opEnable, keyringControlSocketUnit},
+		{opEnable, keyringPkcs11SocketUnit},
+		{opEnable, proxyServiceUnit},
+		{opStart, busSocketUnit},
+		{opStart, keyringControlSocketUnit},
+		{opStart, keyringPkcs11SocketUnit},
+		// A proxy that already runs has no keyring sockets until it restarts.
+		{opRestart, proxyServiceUnit},
+	}, units.calls)
+}
+
+// An install over an older takeover of gnome-keyring replaces its demotion
+// with the masks.
+func TestInstallGnomeKeyringUpgradesDemotion(t *testing.T) {
+	files := tempTakeoverFiles(t)
+	mockUnits(t)
+	onGnomeKeyring(t)
+	files.place(t)
+	// The dispatcher owns the name on a reinstall.
+	mockExePath(t, "/usr/bin/secrets-dispatcher")
+
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal), Backend: new(BackendGnomeKeyring)}))
+
+	assert.False(t, files.dropIn.present(), "the old drop-in is gone")
+	assert.NoDirExists(t, files.dropIn.file.Dir().String())
+	assert.True(t, files.serviceMask.present())
+	assert.True(t, files.socketMask.present())
+	assert.True(t, files.shadow.present())
+}
+
+// gopass behind gnome-keyring keeps ADR 0009's demotion.
+func TestInstallGopassOverGnomeKeyringDemotes(t *testing.T) {
+	l := tempLayout(t)
+	mockUnits(t)
+	onGnomeKeyring(t)
+
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal), Backend: new(BackendGopass)}))
+
+	assert.True(t, l.files.dropIn.present())
+	assert.False(t, l.files.serviceMask.file.Exists())
+	assert.False(t, l.files.socketMask.file.Exists())
+	for _, u := range gnomeKeyringUnits {
+		assert.False(t, l.unitDir.UnitFile(u).Exists(), u)
+	}
+}
+
+func TestUninstallGnomeKeyringRestoresStockUnits(t *testing.T) {
+	tempXDG(t)
+	units := mockUnits(t)
+	onGnomeKeyring(t)
+	require.NoError(t, Install(t.Context(), Options{Mode: new(ModeLocal)}))
+	l, err := locateLayout()
+	require.NoError(t, err)
+	units.calls = nil
+
+	require.NoError(t, Uninstall(t.Context(), NarrateMilestones))
+
+	assert.Empty(t, l.installed())
+	l.files.assertAbsent(t)
+	assert.NoFileExists(t, l.files.serviceMask.file.String())
+	assert.NoFileExists(t, l.files.socketMask.file.String())
+	n := len(units.calls)
+	require.GreaterOrEqual(t, n, 3)
+	assert.Equal(t, []unitCall{{opReload, ""}, {opStart, gkSocketUnit}, {opStart, gkServiceUnit}}, units.calls[n-4:n-1],
+		"the stock units start again before the last reload")
 }
 
 // --- config preservation ---

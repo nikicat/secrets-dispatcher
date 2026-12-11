@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -29,6 +30,8 @@ type fakeUnits struct {
 	closed bool
 	// Runs on each call as it is made, when set.
 	observe func(unitCall)
+	// Units whose start fails.
+	failStart []systemd.Unit
 }
 
 func (f *fakeUnits) record(ctx context.Context, op unitOp, u systemd.Unit) error {
@@ -60,7 +63,16 @@ func (u fakeUnit) Disable(ctx context.Context) ([]unitFileChange, error) {
 	return nil, u.f.record(ctx, opDisable, u.name)
 }
 
-func (u fakeUnit) Start(ctx context.Context) error      { return u.f.record(ctx, opStart, u.name) }
+func (u fakeUnit) Start(ctx context.Context) error {
+	if err := u.f.record(ctx, opStart, u.name); err != nil {
+		return err
+	}
+	if slices.Contains(u.f.failStart, u.name) {
+		return errors.New("Unit " + string(u.name) + " not found.")
+	}
+	return nil
+}
+
 func (u fakeUnit) Stop(ctx context.Context) error       { return u.f.record(ctx, opStop, u.name) }
 func (u fakeUnit) TryRestart(ctx context.Context) error { return u.f.record(ctx, opTryRestart, u.name) }
 func (u fakeUnit) Restart(ctx context.Context) error    { return u.f.record(ctx, opRestart, u.name) }
@@ -142,4 +154,16 @@ func TestInstallFailsWithoutUserManager(t *testing.T) {
 
 	require.ErrorContains(t, Install(t.Context(), Options{Mode: new(ModeRemote)}), "user systemd manager")
 	assert.NoDirExists(t, filepath.Join(tmpDir, "systemd"))
+}
+
+// A desktop without gnome-keyring's units still restores the rest.
+func TestStartIfPresentGoesOnWhenStartFails(t *testing.T) {
+	units := &fakeUnits{failStart: []systemd.Unit{gkSocketUnit}}
+
+	out := captureStdout(t, func() {
+		require.NoError(t, host{units: units}.run(t.Context(), startKeyringSteps()))
+	})
+
+	assert.Equal(t, "note: Unit gnome-keyring-daemon.socket not found.\n", out)
+	assert.Equal(t, []unitCall{{opStart, gkSocketUnit}, {opStart, gkServiceUnit}}, units.calls)
 }

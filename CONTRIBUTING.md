@@ -83,6 +83,7 @@ come from there).
 │   ├── expiring/           # Map and set whose keys expire
 │   ├── gpgsign/            # GPG signing proxy
 │   ├── httpproxy/          # HTTP proxy that attaches credentials after approval (ADR 0014)
+│   ├── keyringrelay/       # Relays gnome-keyring's session sockets to the backend (ADR 0027)
 │   ├── logging/            # Structured audit logging
 │   ├── notification/       # Desktop notifications
 │   ├── poll/               # Wait for a condition; retry with backoff

@@ -79,6 +79,8 @@ func TestTopologyServe(t *testing.T) {
 func TestTopologyUnits(t *testing.T) {
 	mockLookPath(t, defaultLookPath)
 	tk := newTakeover(nil, Provider{})
+	gk := newTakeover(new(BackendGnomeKeyring), Provider{})
+	relayed := []systemd.Unit{busSocketUnit, keyringControlSocketUnit, keyringPkcs11SocketUnit, proxyServiceUnit}
 
 	for _, tc := range []struct {
 		name          string
@@ -87,8 +89,10 @@ func TestTopologyUnits(t *testing.T) {
 		wantActivated []systemd.Unit
 	}{
 		{"remote", remote{}, []systemd.Unit{proxyServiceUnit}, []systemd.Unit{proxyServiceUnit}},
-		{"local", tk, allUnitNames, []systemd.Unit{busSocketUnit, proxyServiceUnit}},
-		{"full", full{tk}, allUnitNames, []systemd.Unit{busSocketUnit, proxyServiceUnit}},
+		{"local", tk, gopassTakeoverUnits, []systemd.Unit{busSocketUnit, proxyServiceUnit}},
+		{"full", full{tk}, gopassTakeoverUnits, []systemd.Unit{busSocketUnit, proxyServiceUnit}},
+		{"local gnome-keyring", gk, allUnitNames, relayed},
+		{"full gnome-keyring", full{gk}, allUnitNames, relayed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			units, err := tc.topology.units(systemd.NewCommand("/usr/bin/secrets-dispatcher", "serve"))
@@ -176,7 +180,7 @@ func TestTakeoverProblems(t *testing.T) {
 	assert.Equal(t, []string{
 		"installed for takeover but NOT in front — the owner is " + owner.String() + " (re-grab? try `systemctl --user restart " + string(proxyServiceUnit) + "`)",
 		"D-Bus activation of org.freedesktop.secrets is not masked — the stock provider can be activated back in front",
-		"gnome-keyring demotion is inconsistent (drop-in: true, autostart shadow: false) — reinstall or uninstall to converge",
+		"gnome-keyring takeover is inconsistent (drop-in: true, service mask: false, socket mask: false, autostart shadow: false) — reinstall or uninstall to converge",
 		string(busSocketUnit) + " is failed",
 		string(proxyServiceUnit) + " is inactive",
 	}, takeoverInstall{unitsInstalled{statusState{
@@ -218,7 +222,7 @@ func TestTopologyUnitsExecStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[systemd.Unit][]string{
 		busServiceUnit:     {"ExecStart=/usr/bin/dbus-daemon --session --nofork --nopidfile --address=systemd:"},
-		backendServiceUnit: {"ExecStart=/usr/bin/gnome-keyring-daemon --foreground --components=secrets --control-directory=%t/secrets-dispatcher/keyring"},
+		backendServiceUnit: {"ExecStart=/usr/bin/gnome-keyring-daemon --foreground --components=secrets,pkcs11 --control-directory=%t/secrets-dispatcher/keyring"},
 		proxyServiceUnit:   {want},
 	}, unitLines(units, "ExecStart="))
 }

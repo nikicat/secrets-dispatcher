@@ -23,8 +23,9 @@ type takeoverFile interface {
 
 // The files that entering takeover writes and leaving it removes.
 type takeoverFiles struct {
-	mask, shadow managedFile
-	dropIn       managedDropIn
+	mask, shadow            managedFile
+	dropIn                  managedDropIn
+	serviceMask, socketMask managedFile
 }
 
 // The file operations that a takeover file of either kind narrates.
@@ -81,12 +82,15 @@ const (
 	occupantForeign
 )
 
-// An unreadable file counts as absent.
+// An unreadable file counts as absent. A symlink is never ours: an empty
+// unit mask reads the same as `systemctl mask`'s link to /dev/null.
 func (f managedFile) occupant() occupant {
 	existing, err := f.file.Read()
 	switch {
 	case err != nil:
 		return occupantAbsent
+	case !f.file.IsRegular():
+		return occupantForeign
 	case existing == f.content || slices.Contains(f.former, existing):
 		return occupantOurs
 	default:

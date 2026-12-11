@@ -1,6 +1,7 @@
 package service
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,10 +39,20 @@ func (f takeoverFiles) place(t *testing.T) {
 	applySteps(t, f.shadow.writeSteps())
 }
 
+// Places the takeover files of a gnome-keyring backend as the dispatcher's own
+// (ADR 0027).
+func (f takeoverFiles) placeRelayed(t *testing.T) {
+	t.Helper()
+	applySteps(t, f.mask.writeSteps())
+	applySteps(t, f.serviceMask.writeSteps())
+	applySteps(t, f.socketMask.writeSteps())
+	applySteps(t, f.shadow.writeSteps())
+}
+
 // Asserts that none of the dispatcher's takeover files is in place.
 func (f takeoverFiles) assertAbsent(t *testing.T) {
 	t.Helper()
-	for _, file := range []takeoverFile{f.mask, f.dropIn, f.shadow} {
+	for _, file := range []takeoverFile{f.mask, f.dropIn, f.serviceMask, f.socketMask, f.shadow} {
 		assert.False(t, file.present(), file.label())
 	}
 }
@@ -117,4 +128,23 @@ func TestManagedDropInRoundTrip(t *testing.T) {
 	assert.Equal(t, []Change{{changeRemove, f.file.String(), "gnome-keyring demotion drop-in"}}, changesOf(f.restoreSteps()))
 	applySteps(t, f.restoreSteps())
 	assert.False(t, f.present())
+}
+
+// A user's own `systemctl mask` is a symlink to /dev/null. It reads as empty,
+// like our mask, but it is theirs: it is backed up and comes back (ADR 0009).
+func TestUnitMaskKeepsUsersSystemctlMask(t *testing.T) {
+	f := tempTakeoverFiles(t).socketMask
+	require.NoError(t, f.file.Dir().Create(0o755))
+	require.NoError(t, os.Symlink("/dev/null", f.file.String()))
+
+	assert.False(t, f.present(), "a symlink is never ours")
+	applySteps(t, f.writeSteps())
+	assert.True(t, f.present())
+	assert.True(t, f.file.IsRegular())
+
+	applySteps(t, f.restoreSteps())
+	target, err := os.Readlink(f.file.String())
+	require.NoError(t, err, "the user's symlink is back")
+	assert.Equal(t, "/dev/null", target)
+	assert.False(t, f.backup().Exists())
 }

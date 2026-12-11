@@ -150,9 +150,7 @@ func (l layout) plan(in installInputs) (installPlan, error) {
 		steps = append(steps, unitStep(opEnable, u, ""))
 	}
 	if in.start {
-		for _, u := range in.topology.activated() {
-			steps = append(steps, unitStep(opStart, u, ""))
-		}
+		steps = append(steps, in.topology.startSteps()...)
 	}
 	return installPlan{steps: steps, topology: in.topology, start: in.start}, nil
 }

@@ -70,7 +70,7 @@ func TestTryInstallsThenRestoresEverything(t *testing.T) {
 	l, err := locateLayout()
 	require.NoError(t, err)
 	mockLookPath(t, defaultLookPath)
-	mockUnits(t)
+	units := mockUnits(t)
 	mockOwnerByInstallState(t, l.unitDir)
 
 	// A base config whose settings the trial must inherit without modifying it.
@@ -97,10 +97,14 @@ func TestTryInstallsThenRestoresEverything(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(trialData), "127.0.0.1:9999")
 	testutil.AssertPerm(t, trialConfig, 0600)
+	// gnome-keyring is the backend, so the session's is masked (ADR 0027).
+	assert.True(t, l.files.serviceMask.present())
+	assert.True(t, l.files.socketMask.present())
 
 	// Ctrl-C.
 	cancel()
 	require.NoError(t, <-done)
+	assert.Contains(t, units.calls, unitCall{opStart, gkSocketUnit}, "the stock socket listens again")
 
 	// Everything reverted: units, mask, demotion, trial config.
 	assert.Empty(t, l.installed())

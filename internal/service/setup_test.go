@@ -15,6 +15,12 @@ const fakeRuntimeDir = "/run/user/1000"
 // The units only local and full modes install.
 var privateBusUnits = []systemd.Unit{busSocketUnit, busServiceUnit, backendServiceUnit}
 
+// The units of a takeover with the gopass backend.
+var gopassTakeoverUnits = append(privateBusUnits, proxyServiceUnit)
+
+// The units that only a gnome-keyring backend adds (ADR 0027).
+var gnomeKeyringUnits = []systemd.Unit{keyringControlSocketUnit, keyringPkcs11SocketUnit, backendSocketUnit}
+
 // Points the XDG config and data homes at a new temp dir, and XDG_RUNTIME_DIR
 // at fakeRuntimeDir. Returns the temp dir.
 func tempXDG(t *testing.T) string {

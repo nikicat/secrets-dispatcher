@@ -76,7 +76,50 @@ func TestStatusWarnsOnInconsistentDemotion(t *testing.T) {
 	applySteps(t, f.layout.files.mask.writeSteps())
 	applySteps(t, []step{f.layout.files.dropIn.writeStep("x")}) // drop-in without the autostart shadow
 
-	assert.Equal(t, []string{"gnome-keyring demotion is inconsistent (drop-in: true, autostart shadow: false) — reinstall or uninstall to converge"}, f.problems(t))
+	assert.Equal(t, []string{"gnome-keyring takeover is inconsistent (drop-in: true, service mask: false, socket mask: false, autostart shadow: false) — reinstall or uninstall to converge"}, f.problems(t))
+}
+
+func TestStatusHealthyRelayedTakeover(t *testing.T) {
+	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
+	f.writeUnits(t, allUnitNames...)
+	f.layout.files.placeRelayed(t)
+
+	var err error
+	out := captureStdout(t, func() { err = Status(t.Context()) })
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "D-Bus activation masked: true, gnome-keyring demoted: false, gnome-keyring masked: true\n")
+	assert.Contains(t, out, "  "+string(keyringControlSocketUnit))
+}
+
+func TestStatusWarnsOnHalfMaskedKeyring(t *testing.T) {
+	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
+	f.writeUnits(t, allUnitNames...)
+	f.layout.files.placeRelayed(t)
+	require.NoError(t, f.layout.files.socketMask.file.Remove())
+
+	assert.Equal(t, []string{"gnome-keyring takeover is inconsistent (drop-in: false, service mask: true, socket mask: false, autostart shadow: true) — reinstall or uninstall to converge"}, f.problems(t))
+}
+
+func TestStatusNamesInactiveKeyringSocket(t *testing.T) {
+	f := newStatusFixture(t, "/usr/bin/secrets-dispatcher")
+	f.writeUnits(t, allUnitNames...)
+	f.layout.files.placeRelayed(t)
+	f.units.states[keyringPkcs11SocketUnit] = "failed"
+
+	assert.Equal(t, []string{"secrets-dispatcher-keyring-pkcs11.socket is failed"}, f.problems(t))
+}
+
+func TestStatusWarnsOnLeftoverKeyringMasks(t *testing.T) {
+	f := newStatusFixture(t, "/usr/bin/gnome-keyring-daemon")
+	f.layout.files.placeRelayed(t)
+
+	assert.Equal(t, []string{
+		"leftover D-Bus activation mask but no units installed — run `secrets-dispatcher service uninstall` to restore",
+		"leftover mask of gnome-keyring-daemon.service but no units installed — run `secrets-dispatcher service uninstall` to restore",
+		"leftover mask of gnome-keyring-daemon.socket but no units installed — run `secrets-dispatcher service uninstall` to restore",
+		"leftover gnome-keyring autostart shadow but no units installed — run `secrets-dispatcher service uninstall` to restore",
+	}, f.problems(t))
 }
 
 func TestStatusWarnsOnDeadBackend(t *testing.T) {

@@ -45,6 +45,12 @@ func (f File) Exists() bool {
 	return err == nil
 }
 
+// Reports whether f is a regular file, and not a symlink.
+func (f File) IsRegular() bool {
+	info, err := os.Lstat(f.path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // Returns f's content. Errors when f cannot be read.
 func (f File) Read() (string, error) {
 	data, err := os.ReadFile(f.path)

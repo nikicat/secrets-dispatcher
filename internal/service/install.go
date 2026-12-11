@@ -11,6 +11,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/poll"
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 	"github.com/nikicat/secrets-dispatcher/internal/textfile"
 )
@@ -19,6 +20,7 @@ const (
 	proxyServiceUnit   systemd.Unit = "secrets-dispatcher.service"
 	busSocketUnit      systemd.Unit = "secrets-dispatcher-bus.socket"
 	busServiceUnit     systemd.Unit = "secrets-dispatcher-bus.service"
+	backendSocketUnit  systemd.Unit = "secrets-dispatcher-backend.socket"
 	backendServiceUnit systemd.Unit = "secrets-dispatcher-backend.service"
 )
 
@@ -28,10 +30,14 @@ type plannedUnit struct{ content, note string }
 // The unit files to install, by unit.
 type unitFiles map[systemd.Unit]plannedUnit
 
-// Every unit file the package may install.
+// Every unit file the package may install. An uninstall stops them in this
+// order, so the keyring sockets go first and start nothing again.
 var allUnitNames = []systemd.Unit{
+	keyringControlSocketUnit,
+	keyringPkcs11SocketUnit,
 	busSocketUnit,
 	busServiceUnit,
+	backendSocketUnit,
 	backendServiceUnit,
 	proxyServiceUnit,
 }
@@ -71,23 +77,39 @@ ExecStart=%s
 
 const backendServiceTemplate = `[Unit]
 Description=Secrets Dispatcher - Secret Service backend
-Requires=` + string(busSocketUnit) + `
-After=` + string(busSocketUnit) + `
+Requires=%[1]s
+After=%[1]s
 
 [Service]
 Type=simple
-ExecStart=%s
+ExecStart=%[2]s
 `
 
-// Returns the backend unit that runs cmd with the assignments in env.
-func backendServiceContent(cmd systemd.Command, env []string) string {
+// Returns the backend unit that runs cmd with the assignments in env, after
+// the sockets it needs.
+func backendServiceContent(cmd systemd.Command, env []string, sockets ...systemd.Unit) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, backendServiceTemplate, cmd.ExecLine())
+	fmt.Fprintf(&b, backendServiceTemplate, strings.Join(strs.Of(sockets), " "), cmd.ExecLine())
 	for _, v := range env {
 		fmt.Fprintf(&b, "Environment=%s\n", v)
 	}
 	return b.String()
 }
+
+// Mirrors gnome-keyring's own gnome-keyring-daemon.socket.
+const backendSocketTemplate = `[Unit]
+Description=Secrets Dispatcher - control socket of the gnome-keyring backend
+
+[Socket]
+Priority=6
+Backlog=5
+ListenStream=%s
+DirectoryMode=0700
+Service=` + string(backendServiceUnit) + `
+
+[Install]
+WantedBy=sockets.target
+`
 
 const localProxyTemplate = `[Unit]
 Description=Secrets Dispatcher - D-Bus Secret Service approval proxy

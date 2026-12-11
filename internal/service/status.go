@@ -35,12 +35,14 @@ func Status(ctx context.Context) error {
 func (l layout) readStatus(ctx context.Context) statusState {
 	installed := l.installed()
 	return statusState{
-		provider:  DetectProvider(ctx),
-		mask:      place(l.files.mask),
-		dropIn:    place(l.files.dropIn),
-		shadow:    place(l.files.shadow),
-		installed: installed,
-		states:    activeStates(ctx, installed),
+		provider:    DetectProvider(ctx),
+		mask:        place(l.files.mask),
+		dropIn:      place(l.files.dropIn),
+		shadow:      place(l.files.shadow),
+		serviceMask: place(l.files.serviceMask),
+		socketMask:  place(l.files.socketMask),
+		installed:   installed,
+		states:      activeStates(ctx, installed),
 	}
 }
 
@@ -88,7 +90,7 @@ type unitsInstalled struct{ statusState }
 func (st unitsInstalled) report() {
 	fmt.Println("Installed units:")
 	st.states.report(st.installed)
-	fmt.Printf("D-Bus activation masked: %v, gnome-keyring demoted: %v\n", st.mask.placed, st.dropIn.placed)
+	fmt.Printf("D-Bus activation masked: %v, gnome-keyring demoted: %v, gnome-keyring masked: %v\n", st.mask.placed, st.dropIn.placed, st.keyringMasked())
 }
 
 // The remote topology is installed. The dispatcher fronts a remote bus and
@@ -123,12 +125,13 @@ func (st takeoverInstall) problems() []string {
 	if !st.mask.placed {
 		problems = append(problems, "D-Bus activation of org.freedesktop.secrets is not masked — the stock provider can be activated back in front")
 	}
-	if st.dropIn.placed != st.shadow.placed {
-		problems = append(problems, fmt.Sprintf("gnome-keyring demotion is inconsistent (drop-in: %v, autostart shadow: %v) — reinstall or uninstall to converge", st.dropIn.placed, st.shadow.placed))
+	if !st.keyringConsistent() {
+		problems = append(problems, fmt.Sprintf("gnome-keyring takeover is inconsistent (drop-in: %v, service mask: %v, socket mask: %v, autostart shadow: %v) — reinstall or uninstall to converge",
+			st.dropIn.placed, st.serviceMask.placed, st.socketMask.placed, st.shadow.placed))
 	}
 	// The proxy pulls in the backend through Requires=; the bus service is
 	// socket-activated and may sit idle.
-	return append(problems, st.states.notActive(busSocketUnit, backendServiceUnit, proxyServiceUnit)...)
+	return append(problems, st.states.notActive(keyringControlSocketUnit, keyringPkcs11SocketUnit, busSocketUnit, backendSocketUnit, backendServiceUnit, proxyServiceUnit)...)
 }
 
 // What Status observed on this desktop, for an installation to judge.
@@ -136,7 +139,7 @@ type statusState struct {
 	// The owner of org.freedesktop.secrets.
 	provider Provider
 	// The takeover files, each with whether it is in place.
-	mask, dropIn, shadow placedFile
+	mask, dropIn, shadow, serviceMask, socketMask placedFile
 	// The installed units, as layout.installed returns them.
 	installed []systemd.Unit
 	// The installed units' states.
@@ -154,12 +157,22 @@ func place(f takeoverFile) placedFile { return placedFile{f, f.present()} }
 // Returns the takeover residue in place, in the order status reports it.
 func (st statusState) residue() []string {
 	var residue []string
-	for _, f := range []placedFile{st.mask, st.dropIn, st.shadow} {
+	for _, f := range []placedFile{st.mask, st.dropIn, st.serviceMask, st.socketMask, st.shadow} {
 		if f.placed {
 			residue = append(residue, f.file.label())
 		}
 	}
 	return residue
+}
+
+func (st statusState) keyringMasked() bool { return st.serviceMask.placed && st.socketMask.placed }
+
+// Reports whether the gnome-keyring files are none, or one whole takeover of
+// it: a demotion (ADR 0009) or masks (ADR 0027), each with the autostart shadow.
+func (st statusState) keyringConsistent() bool {
+	bothMasks := st.serviceMask.placed == st.socketMask.placed
+	notBoth := !(st.dropIn.placed && st.serviceMask.placed)
+	return bothMasks && notBoth && st.shadow.placed == (st.dropIn.placed || st.serviceMask.placed)
 }
 
 // The states of the installed units: either what the user's systemd manager

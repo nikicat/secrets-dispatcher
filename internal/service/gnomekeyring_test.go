@@ -115,3 +115,84 @@ func TestRestoreGnomeKeyringLeavesForeignShadowAlone(t *testing.T) {
 	assert.Equal(t, foreign, readFile(t, f.files.shadow.file), "a user-authored shadow must not be touched")
 	assert.Empty(t, f.units.calls)
 }
+
+// Makes the masking's changes (ADR 0027), and fails the test when one fails.
+func (f gkFixture) relay(t *testing.T) {
+	t.Helper()
+	steps, err := keyringRelayed{}.enterSteps(f.files)
+	require.NoError(t, err)
+	require.NoError(t, f.host.run(t.Context(), steps))
+}
+
+func TestRelayedKeyringMasksAndStopsStockUnits(t *testing.T) {
+	f := newGKFixture(t)
+
+	f.relay(t)
+
+	assert.Empty(t, readFile(t, f.files.serviceMask.file))
+	assert.Empty(t, readFile(t, f.files.socketMask.file))
+	assert.True(t, f.files.shadow.present())
+	assert.Equal(t, []unitCall{{opReload, ""}, {opStop, gkSocketUnit}, {opStop, gkServiceUnit}}, f.units.calls)
+}
+
+func TestRelayedKeyringReplacesDemotion(t *testing.T) {
+	f := newGKFixture(t)
+	mockLookPath(t, defaultLookPath)
+	f.demote(t)
+
+	f.relay(t)
+
+	assert.False(t, f.files.dropIn.present())
+	assert.True(t, f.files.serviceMask.present())
+}
+
+func TestRestoreRelayedKeyringStartsStockUnits(t *testing.T) {
+	f := newGKFixture(t)
+	f.relay(t)
+	f.units.calls = nil
+
+	f.restore(t)
+
+	f.files.assertAbsent(t)
+	assert.Equal(t, []unitCall{{opReload, ""}, {opStart, gkSocketUnit}, {opStart, gkServiceUnit}}, f.units.calls)
+}
+
+// A user's own masks of gnome-keyring are theirs: the round trip keeps them.
+func TestRelayedKeyringKeepsUserUnitOverride(t *testing.T) {
+	f := newGKFixture(t)
+	userUnit := "[Service]\nExecStart=/opt/my-keyring\n"
+	require.NoError(t, f.files.serviceMask.file.Write(userUnit))
+
+	f.relay(t)
+	assert.Empty(t, readFile(t, f.files.serviceMask.file))
+	f.restore(t)
+
+	assert.Equal(t, userUnit, readFile(t, f.files.serviceMask.file))
+}
+
+// Another backend over gnome-keyring takes the masks of a gnome-keyring backend
+// away, so the session daemon runs again.
+func TestDemotedKeyringUnmasks(t *testing.T) {
+	f := newGKFixture(t)
+	mockLookPath(t, defaultLookPath)
+	f.relay(t)
+
+	steps, err := keyringDemoted{}.enterSteps(f.files)
+	require.NoError(t, err)
+	require.NoError(t, f.host.run(t.Context(), steps))
+
+	assert.False(t, f.files.serviceMask.file.Exists())
+	assert.False(t, f.files.socketMask.file.Exists())
+	assert.True(t, f.files.dropIn.present())
+}
+
+func TestUntouchedKeyringChangesNothingWithoutMasks(t *testing.T) {
+	f := newGKFixture(t)
+	mockLookPath(t, defaultLookPath)
+	f.demote(t)
+
+	steps, err := keyringUntouched{}.enterSteps(f.files)
+	require.NoError(t, err)
+
+	assert.Empty(t, steps, "an unrelated reinstall keeps the demotion")
+}

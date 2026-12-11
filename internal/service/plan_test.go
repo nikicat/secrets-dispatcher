@@ -43,25 +43,35 @@ func TestPlanLocalGnomeKeyringTakeoverOrder(t *testing.T) {
 
 	config := changeIndex(changes, changeWrite, "config.yaml")
 	mask := changeIndex(changes, changeWrite, dbusServiceFile)
-	dropIn := changeIndex(changes, changeWrite, gkDropInName)
+	serviceMask := changeIndex(changes, changeWrite, string(gkServiceUnit))
+	socketMask := changeIndex(changes, changeWrite, string(gkSocketUnit))
 	shadow := changeIndex(changes, changeWrite, gkAutostartName)
+	stopSocket := changeIndex(changes, changeRun, opStop.commandFor(gkSocketUnit))
 	sigterm := changeIndex(changes, changeSignal, "pid 4242")
+	relayUnit := changeIndex(changes, changeWrite, string(keyringControlSocketUnit))
 	proxyUnit := changeIndex(changes, changeWrite, string(proxyServiceUnit))
-	start := changeIndex(changes, changeRun, opStart.commandFor(proxyServiceUnit))
+	startRelay := changeIndex(changes, changeRun, opStart.commandFor(keyringControlSocketUnit))
+	start := changeIndex(changes, changeRun, opRestart.commandFor(proxyServiceUnit))
 
 	for name, idx := range map[string]int{
-		"config": config, "mask": mask, "drop-in": dropIn, "shadow": shadow,
-		"sigterm": sigterm, "proxy unit": proxyUnit, "start": start,
+		"config": config, "mask": mask, "service mask": serviceMask, "socket mask": socketMask,
+		"shadow": shadow, "stop socket": stopSocket, "sigterm": sigterm, "relay unit": relayUnit,
+		"proxy unit": proxyUnit, "start relay": startRelay, "start": start,
 	} {
 		require.GreaterOrEqual(t, idx, 0, "missing %s change in plan: %v", name, changes)
 	}
 
 	assert.Less(t, config, mask)
-	assert.Less(t, mask, dropIn)
-	assert.Less(t, dropIn, shadow)
-	assert.Less(t, shadow, sigterm)
-	assert.Less(t, sigterm, proxyUnit)
-	assert.Less(t, proxyUnit, start)
+	assert.Less(t, mask, serviceMask)
+	assert.Less(t, serviceMask, socketMask)
+	assert.Less(t, socketMask, shadow)
+	assert.Less(t, shadow, stopSocket)
+	assert.Less(t, stopSocket, sigterm)
+	assert.Less(t, sigterm, relayUnit)
+	assert.Less(t, relayUnit, proxyUnit)
+	assert.Less(t, proxyUnit, startRelay)
+	assert.Less(t, startRelay, start)
+	assert.Equal(t, -1, changeIndex(changes, changeWrite, gkDropInName), "no demotion")
 
 	// A plan must not touch the filesystem.
 	entries, err := os.ReadDir(tmpDir)
@@ -81,7 +91,7 @@ func TestPlanSurfacesResolvedBackend(t *testing.T) {
 
 	idx := changeIndex(changes, changeWrite, string(backendServiceUnit))
 	require.GreaterOrEqual(t, idx, 0)
-	assert.Equal(t, "private backend: /usr/bin/gnome-keyring-daemon --foreground --components=secrets --control-directory=%t/secrets-dispatcher/keyring", changes[idx].Note)
+	assert.Equal(t, "private backend: /usr/bin/gnome-keyring-daemon --foreground --components=secrets,pkcs11 --control-directory=%t/secrets-dispatcher/keyring", changes[idx].Note)
 }
 
 func TestPlanRemoteMinimal(t *testing.T) {
@@ -142,7 +152,7 @@ func TestPlannedWritesLandOnDisk(t *testing.T) {
 	}
 }
 
-// The dry run lists the takeover files' changes, in Install's order.
+// The dry run lists the demotion's changes, in Install's order (ADR 0009).
 func TestPlanTakeoverFileChanges(t *testing.T) {
 	files := tempTakeoverFiles(t)
 	mockLookPath(t, defaultLookPath)
@@ -153,7 +163,7 @@ func TestPlanTakeoverFileChanges(t *testing.T) {
 	maskBackup, shadowBackup := files.mask.backup().String(), files.shadow.backup().String()
 	require.NoError(t, files.mask.file.Write("foreign"))
 	require.NoError(t, files.shadow.file.Write("foreign"))
-	changes, err := Plan(t.Context(), Options{Mode: new(ModeLocal)})
+	changes, err := Plan(t.Context(), Options{Mode: new(ModeLocal), Backend: new(BackendGopass)})
 	require.NoError(t, err)
 	sigterm := changeIndex(changes, changeSignal, "pid 4242")
 	require.Positive(t, sigterm, "missing sigterm in plan: %v", changes)
@@ -185,6 +195,55 @@ func TestPlanTakeoverFileChanges(t *testing.T) {
 		"run|systemctl --user daemon-reload|",
 		"run|systemctl --user try-restart gnome-keyring-daemon.service|restart with all components",
 	}, changeRows(changes)[1:restart+1])
+}
+
+// The dry run lists the masks' changes, in Install's order (ADR 0027). An
+// older takeover's drop-in goes, and uninstall brings the stock units back.
+func TestPlanRelayedTakeoverFileChanges(t *testing.T) {
+	files := tempTakeoverFiles(t)
+	mockLookPath(t, defaultLookPath)
+	mockSession(t, 4242)
+	mockExePath(t, "/usr/bin/gnome-keyring-daemon")
+
+	mask, dropIn, shadow := files.mask.file.String(), files.dropIn.file.String(), files.shadow.file.String()
+	serviceMask, socketMask := files.serviceMask.file.String(), files.socketMask.file.String()
+	applySteps(t, []step{files.dropIn.writeStep("x")})
+	changes, err := Plan(t.Context(), Options{Mode: new(ModeLocal)})
+	require.NoError(t, err)
+	sigterm := changeIndex(changes, changeSignal, "pid 4242")
+	require.Positive(t, sigterm, "missing sigterm in plan: %v", changes)
+	assert.Equal(t, []string{
+		"write|" + mask + "|mask D-Bus activation of org.freedesktop.secrets",
+		"run|" + reloadConfigCommand + "|reread the D-Bus activation files",
+		"remove|" + dropIn + "|gnome-keyring demotion drop-in",
+		"write|" + serviceMask + "|mask the session gnome-keyring (the backend takes its place)",
+		"write|" + socketMask + "|mask the session gnome-keyring (the backend takes its place)",
+		"write|" + shadow + "|hide the gnome-keyring secrets autostart kicker (Hidden=true)",
+		"run|systemctl --user daemon-reload|",
+		"run|systemctl --user stop gnome-keyring-daemon.socket|the dispatcher takes its control socket",
+		"run|systemctl --user stop gnome-keyring-daemon.service|the backend takes its place",
+		"signal|SIGTERM -> pid 4242 (gnome-keyring)|current owner of org.freedesktop.secrets",
+	}, changeRows(changes)[1:sigterm+1])
+	relay := changeIndex(changes, changeWrite, string(keyringControlSocketUnit))
+	require.Positive(t, relay)
+	assert.Equal(t, "relay %t/keyring/control to the backend", changes[relay].Note)
+
+	require.NoError(t, files.dropIn.file.Remove())
+	files.placeRelayed(t)
+	changes, err = Plan(t.Context(), Options{Mode: new(ModeRemote)})
+	require.NoError(t, err)
+	start := changeIndex(changes, changeRun, opStart.commandFor(gkServiceUnit))
+	require.Positive(t, start, "missing start in plan: %v", changes)
+	assert.Equal(t, []string{
+		"remove|" + mask + "|D-Bus activation mask",
+		"run|" + reloadConfigCommand + "|reread the D-Bus activation files",
+		"remove|" + serviceMask + "|mask of gnome-keyring-daemon.service",
+		"remove|" + socketMask + "|mask of gnome-keyring-daemon.socket",
+		"remove|" + shadow + "|gnome-keyring autostart shadow",
+		"run|systemctl --user daemon-reload|",
+		"run|systemctl --user start gnome-keyring-daemon.socket|the session gnome-keyring is back",
+		"run|systemctl --user start gnome-keyring-daemon.service|",
+	}, changeRows(changes)[1:start+1])
 }
 
 func TestInstallStopsDisplacedOwner(t *testing.T) {

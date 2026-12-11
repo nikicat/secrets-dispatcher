@@ -52,6 +52,10 @@ from templates, as an HTTP operation does.**
   client's `git diff --cached`, not from the commit (ADR 0008). The client's
   copy of a value that the signed bytes hold is never offered, so a template
   cannot show a forged author.
+- **Shared fragments are named once.** The built-in templates call named
+  templates, such as `item` (an item's label, or its path when it has none) and
+  `attributes`, so every secret operation shows an item the same way and a
+  change to that is made in one place. A config's template may call them too.
 - **A failed template falls back.** A config's template that renders only
   whitespace or fails is replaced by the default's. An action that is still
   blank is replaced by the operation's name, so an approval always has an
@@ -72,7 +76,7 @@ from templates, as an HTTP operation does.**
 - The client sends the staged change's line counts (`--numstat`), since no
   template can show a value that the request does not hold.
 - `config show --defaults` prints the built-in templates, so a user can copy
-  one before changing it.
+  one before changing it. It does not yet print the shared fragments.
 - The text stays in the daemon's language (ADR 0017). A frontend that
   translates a request renders it from the request's data, not from this text.
 - A rule, a history entry or a log line now names the kind of object signed.

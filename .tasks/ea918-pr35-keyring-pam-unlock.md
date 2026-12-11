@@ -2,44 +2,48 @@
 status: todo
 tags: [external-pr, service, gnome, bug]
 ---
-# PAM unlocks the backend keyring at login (port of PR #35)
+# PAM unlocks the backend keyring at login (PR #35, ADR 0027)
 
 ## Goal
-Decide on [#35](https://github.com/nikicat/secrets-dispatcher/pull/35) by
-timrichardson, a bug fix. At every GNOME login the user gets an "Authentication
-required" dialog for the login keyring:
-- `pam_gnome_keyring` only delivers the password to a daemon on the standard
-  `$XDG_RUNTIME_DIR/keyring/control` socket.
-- The backend unit used `--control-directory=%t/secrets-dispatcher/keyring`, so
-  PAM unlocked its own daemon instead. The dispatcher's takeover then killed
-  that daemon.
+At a password login on GNOME, the backend's login keyring stays locked, and
+the first secret request asks for the password again.
+[#35](https://github.com/nikicat/secrets-dispatcher/pull/35) by timrichardson
+found why: `pam_gnome_keyring` sends the password only to
+`%t/keyring/control`, where the demoted session daemon listens.
 
-The fix moves the backend to `%t/keyring`, adds `WantedBy=default.target` so
-the backend runs from boot under linger, and enables it on install.
+Done when the takeover follows ADR 0027 and two new VM legs pass on noble and
+resolute. Then close #35 with thanks, and credit the author with a
+`Co-authored-by` trailer.
 
-## S## State (2026-12-10)
-- Not fixed on `master`: the backend still uses the private control dir
-  (`internal/service/backend.go:105`), the demoted daemon sits on `%t/keyring`
-  (`gnomekeyring.go:64`), and the backend unit has no `[Install]`.
-- The PR's own commits are 46a3bf8 (backend on `%t/keyring`, `WantedBy`,
-  enable on install) and 93b52ca (demoted daemon on `%t/keyring-session`).
-  Every file conflicts with `master` (typed systemd commands, `RuntimeDir`,
-  kong). None of the 18 stacked commits under them may come along.
-- CI fails for reasons of the stack: `fast` on the #33 commit (prompt bound to
-  its sender), the VM jobs because `e2e/gnome/vm/scenario.sh:245` still looks
-  for the old control paths.
+## Decisions
+- ADR 0027 (proposed) replaces the PR's approach:
+  - one gnome-keyring, the backend, runs secrets and pkcs11;
+  - the session daemon is masked, its socket unit included;
+  - a socket unit of the dispatcher's on `%t/keyring/control` and
+    `%t/keyring/pkcs11` relays byte for byte to the backend;
+  - a socket unit holds the backend's own control socket, so the relay needs
+    no retry.
+- No linger, and no `WantedBy=default.target` on the backend.
+- gnome-keyring's ssh agent (24.04 only) is not carried over.
+
+## State (2026-12-11)
+- A spike on noble and resolute, with `systemd-socket-proxyd` as the relay,
+  passed every check. Before the backend's socket was held by systemd, it
+  lost one login. Report and helpers: the session's job tmp
+  (`vm-spike-report.md`, `spike/`); copy what the legs need.
+- `e2e/gnome/vm/scenario.sh:147` seeds the keyring with `printf '%s\n'`, so
+  its password ends in a newline. Use `printf '%s'`.
 
 ## Next
-Port the two commits onto `master` with the author's credit
-(`Co-authored-by`), or ask the author to resubmit them alone. Before it lands:
-- Handle Ubuntu's `gnome-keyring-daemon.socket`, which also listens on
-  `%t/keyring/control`; the demotion must stop or mask it, or the backend and
-  socket activation race for the path.
-- Update `scenario.sh` and run the VM gate.
-- Amend ADR 0009, which says PAM unlocks the session daemon.
-- Decide on linger. Without it the backend can still start after the PAM
-  session on the first login after boot. With it the unlocked backend outlives
-  logout; record that trade-off in the ADR.
+- The dispatcher relays the two sockets, socket-activated, in place of the
+  demotion's drop-in (`internal/service/gnomekeyring.go`), with
+  `internal/service/backend.go` gaining the backend's socket unit and
+  `--components=secrets,pkcs11`. `service uninstall` and `try` restore the
+  stock daemon.
+- Add `leg_password_login` (gdm password login over QMP; keyring unlocked,
+  one gnome-keyring, no dialog) and a leg for the first login after boot with
+  linger off. Both fail on today's code.
+- Accept ADR 0027 once the legs pass.
 
-elated
-- Tdd5kv (PR #36) is stacked on this PR.
+## Related
+- Tdd5kv (PR #36) was stacked on this PR.

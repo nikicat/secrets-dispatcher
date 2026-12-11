@@ -1,6 +1,6 @@
 # ADR 0009: Take over from gnome-keyring by demoting only its secrets component
 
-Date: 2026-07-18 · Status: accepted
+Date: 2026-07-18 · Status: accepted, amended by [ADR 0027](0027-the-dispatcher-takes-the-keyring-control-socket.md)
 
 ## Context
 

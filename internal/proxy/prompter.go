@@ -21,11 +21,12 @@ const (
 )
 
 // Carries the backend gnome-keyring's unlock prompts from its private bus to
-// the session's prompter on the session bus (ADR 0009). Each prompt stays with
-// the prompter that accepted it, even when another prompter takes the name.
+// the session's prompter on the session bus (ADR 0009).
 type prompterBridge struct {
-	frontConn   *dbus.Conn // session bus: gnome-shell owns the real prompter
-	backendConn *dbus.Conn // private bus: backend gnome-keyring lives here
+	// The session bus, where the session's prompter runs.
+	frontConn *dbus.Conn
+	// The backend gnome-keyring's private bus.
+	backendConn *dbus.Conn
 	logger      *logging.Logger
 
 	departures *departureRouter
@@ -76,10 +77,10 @@ func claimPrompterBridge(frontConn, backendConn *dbus.Conn, logger *logging.Logg
 
 // --- Prompter interface (received from gnome-keyring on the backend bus) ---
 
-// Opens a prompt with the session's prompter, which calls back a stand-in for
-// gnome-keyring's callback object on the front connection, and relays the
-// prompt between them. Errors when a prompt is already open at the callback,
-// or no prompter takes the prompt.
+// Opens a prompt with the session's prompter, and relays it between
+// gnome-keyring and that prompter until it ends. Errors when the bridge is
+// closed, a prompt is already open at the given callback, or no prompter takes
+// the prompt.
 func (b *prompterBridge) BeginPrompting(msg dbus.Message, callback dbus.ObjectPath) *dbus.Error {
 	ctx, end := context.WithCancel(b.ctx)
 	begin := newRequest(noArgs{})
@@ -96,10 +97,10 @@ func (b *prompterBridge) BeginPrompting(msg dbus.Message, callback dbus.ObjectPa
 	return asReply(begin.awaitReply())
 }
 
-// Opens the prompt at the callback for the given gnome-keyring, which opened it
-// with the given BeginPrompting, until the given context ends. Errors when a
-// prompt is already open at the callback, or its callback object cannot be
-// served; nothing of the prompt stays open then.
+// Opens the prompt at the given callback for the given gnome-keyring, which sent
+// the given BeginPrompting. The prompt is over when the given context ends.
+// Errors, leaving nothing open, when the bridge is closed, a prompt is already
+// open at the callback, or the callback object cannot be served.
 func (b *prompterBridge) openPrompt(ctx context.Context, opener busPeer, callback dbus.ObjectPath, begin request[noArgs]) (*backendKeyring, *sessionPrompters, error) {
 	prompt := keyringPrompt{callback: callback, logger: b.logger, ended: ctx.Done(), departures: b.departures}
 	keyring := newBackendKeyring(prompt, opener, begin)
@@ -120,9 +121,9 @@ func (b *prompterBridge) closePrompt(prompters *sessionPrompters) {
 	b.prompts.done(prompters.callback)
 }
 
-// Relays one round of the prompt to its prompter, which shows the dialog and
-// collects the reply. Errors when no prompt is open for the callback, or
-// another caller opened it.
+// Relays one round of the prompt to its prompter. Errors when no prompt is open
+// at the given callback, another caller opened the prompt, the prompt ends
+// before the round is relayed, or the prompter fails the round.
 func (b *prompterBridge) PerformPrompt(msg dbus.Message, callback dbus.ObjectPath, promptType string, properties map[string]dbus.Variant, exchange string) *dbus.Error {
 	k, ok := b.prompts.find(callback)
 	if !ok {
@@ -131,8 +132,9 @@ func (b *prompterBridge) PerformPrompt(msg dbus.Message, callback dbus.ObjectPat
 	return k.performQueue.hand(senderOf(msg), performArgs(msg.Body))
 }
 
-// Relays the end of the prompt to its prompter. A prompt that is already over
-// has nothing to stop. Errors when another caller opened it.
+// Ends the prompt on its prompter. Succeeds when no prompt is open at the given
+// callback. Errors when another caller opened the prompt, or the prompter fails
+// the call.
 func (b *prompterBridge) StopPrompting(msg dbus.Message, callback dbus.ObjectPath) *dbus.Error {
 	k, ok := b.prompts.find(callback)
 	if !ok {
@@ -151,8 +153,6 @@ func (b *prompterBridge) close(ctx context.Context) {
 	busDaemon{b.backendConn}.releaseName(ctx, systemPrompterName)
 }
 
-// gnome-keyring as each open prompt reaches it, by the prompt's callback path.
-// Its lock covers only adding, finding and removing a prompt.
 type promptTable struct {
 	mu     sync.Mutex
 	open   map[dbus.ObjectPath]*backendKeyring
@@ -184,7 +184,7 @@ func (t *promptTable) find(callback dbus.ObjectPath) (*backendKeyring, bool) {
 	return k, ok
 }
 
-// Forgets the prompt at the given callback path once its goroutine has ended.
+// Forgets the prompt at the given callback path when its goroutine has ended.
 func (t *promptTable) done(callback dbus.ObjectPath) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

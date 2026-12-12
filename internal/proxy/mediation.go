@@ -5,15 +5,15 @@ import (
 	"errors"
 )
 
-// gnome-keyring, which opened the prompt, as the prompt reaches it.
+// gnome-keyring, which opened the prompt.
 type keyringPeer interface {
-	// Returns the BeginPrompting that opened the prompt.
+	// Returns the BeginPrompting call that opened the prompt.
 	begun() request[noArgs]
-	// Returns the PerformPrompt calls, each one round of the dialog.
+	// Returns the PerformPrompt calls. Each one starts one round of the dialog.
 	performs() <-chan request[performArgs]
-	// Returns the StopPrompting calls, each one closing the prompt.
+	// Returns the StopPrompting calls. Each one closes the prompt.
 	stops() <-chan request[noArgs]
-	// Returns a channel that closes once gnome-keyring leaves.
+	// Returns a channel that closes when gnome-keyring leaves the backend bus.
 	gone() <-chan struct{}
 	// Relays the prompter's answer to gnome-keyring. Errors when gnome-keyring
 	// fails it.
@@ -22,26 +22,28 @@ type keyringPeer interface {
 	done(ctx context.Context) error
 }
 
-// Whoever owns the prompter's name on the session bus, before the prompt is
-// pinned to one prompter.
+// The owner of the prompter's name on the session bus when the prompt opens
+// (ADR 0009).
 type prompterName interface {
-	// Opens the prompt with the owner of the name, starting a prompter when
-	// nobody owns it. Errors when no prompter takes it.
+	// Opens the prompt with the owner of the name, and starts a prompter when
+	// nobody owns the name. Errors when no prompter takes the prompt.
 	begin(ctx context.Context) error
-	// Returns a channel that yields the prompter whose callback came first.
+	// Returns a channel that yields the prompter that the prompt is pinned to.
+	// It yields only one.
 	pinned() <-chan prompterPeer
-	// Closes the prompt on the owner of the name, starting none. Errors as
-	// begin does.
+	// Closes the prompt on the owner of the name. Unlike begin, it starts no
+	// prompter, and errors when nobody owns the name.
 	stop(ctx context.Context) error
 }
 
 // The prompter that the prompt is pinned to.
 type prompterPeer interface {
-	// Returns the PromptReady calls, each the user's answer to one round.
+	// Returns the PromptReady calls. Each one carries the user's answer to one
+	// round.
 	readies() <-chan request[readyArgs]
-	// Returns the PromptDone calls, each the prompter ending the prompt.
+	// Returns the PromptDone calls. With each one, the prompter ends the prompt.
 	dones() <-chan request[noArgs]
-	// Returns a channel that closes once the prompter leaves.
+	// Returns a channel that closes when the prompter leaves the session bus.
 	gone() <-chan struct{}
 	// Relays one round of the dialog to the prompter. Errors when the prompter
 	// fails it.
@@ -50,14 +52,14 @@ type prompterPeer interface {
 	stop(ctx context.Context) error
 }
 
-// The arguments of a PerformPrompt, relayed unread: the exchange in them
-// carries the encrypted password (ADR 0009).
+// The arguments of a PerformPrompt. They are relayed verbatim, so the
+// dispatcher never sees the password that their exchange carries (ADR 0009).
 type performArgs []any
 
-// The arguments of a PromptReady, relayed unread as performArgs are (ADR 0009).
+// The arguments of a PromptReady. They are relayed verbatim, as performArgs
+// are (ADR 0009).
 type readyArgs []any
 
-// The arguments of a call that the prompt relays without any.
 type noArgs struct{}
 
 // A call that waits for the prompt's answer.
@@ -80,7 +82,7 @@ func (r request[A]) awaitReply() error { return <-r.answers }
 var errEndedFirst = errors.New("the prompt ended before it took the call")
 
 // Sends the call on the given channel and returns its answer. Errors with
-// errEndedFirst when the given ended closes first.
+// errEndedFirst when ended closes before the call is taken.
 func (r request[A]) handTo(calls chan<- request[A], ended <-chan struct{}) error {
 	select {
 	case calls <- r:
@@ -90,10 +92,8 @@ func (r request[A]) handTo(calls chan<- request[A], ended <-chan struct{}) error
 	}
 }
 
-// Relays one prompt between gnome-keyring and the session's prompter until one
-// of them ends it, one leaves, or the given context ends with the bridge. The
-// prompt stays with the prompter whose callback comes first, so a prompter that
-// takes the name later changes nothing for it.
+// Relays one prompt between gnome-keyring and the session's prompter. Returns
+// when either of them ends the prompt or leaves, or when the given context ends.
 func mediate(ctx context.Context, keyring keyringPeer, prompters prompterName) {
 	// Farewells go out even as the bridge closes.
 	farewell := context.WithoutCancel(ctx)

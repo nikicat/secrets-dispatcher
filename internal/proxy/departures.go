@@ -55,7 +55,7 @@ func (r *departureRouter) depart(peer busPeer) {
 	}
 }
 
-// Returns a channel that closes once the peer leaves its bus, or soon when it
+// Returns a channel that closes when the peer leaves its bus, or soon if it
 // has already gone.
 func (r *departureRouter) watch(peer busPeer) <-chan struct{} {
 	left, _ := r.departures.LoadOrStore(peer, make(chan struct{}))

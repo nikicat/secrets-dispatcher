@@ -37,7 +37,9 @@ gnome-shell owns on a real GNOME desktop.
   to unlock, and inside the graphical session that fallback draws its own GTK
   dialog. Each prompt is forwarded to gnome-shell's prompter, found by name when
   the prompt opens, so a relogin or a gnome-shell restart needs nothing
-  re-armed. The prompt's exchange, which carries the DH-encrypted password, is
+  re-armed. Each prompt stays with the prompter that accepted it, even when
+  another prompter takes the name, and ends for gnome-keyring if that prompter
+  leaves. The prompt's exchange, which carries the DH-encrypted password, is
   forwarded verbatim between gnome-keyring and gnome-shell, so the dispatcher
   never sees the plaintext.
 - **The provider is detected, not configured:** the current name owner's exe

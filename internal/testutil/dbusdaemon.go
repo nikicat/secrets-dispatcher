@@ -1,7 +1,10 @@
 package testutil
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -26,8 +29,42 @@ func StartDBusDaemon(t testing.TB) string {
 // Works as StartDBusDaemon does, for a test that kills the bus itself before its cleanup runs.
 func StartKillableDBusDaemon(t testing.TB) (addr string, kill func()) {
 	t.Helper()
-	socket := unixsock.Dir(t.TempDir()).Socket("bus")
-	cmd := exec.Command("dbus-daemon", "--nofork", "--session", "--address="+socket.Address())
+	return startDBusDaemon(t, t.TempDir())
+}
+
+// Works as StartDBusDaemon does, with a bus that D-Bus-activates the services
+// that the .service files in the given directory describe.
+func StartActivatingDBusDaemon(t testing.TB, services string) string {
+	t.Helper()
+	addr, _ := startDBusDaemon(t, services)
+	return addr
+}
+
+// The bus's configuration: a session bus that activates only the services in
+// its one service directory, never the host's, which could open windows on the
+// desktop that runs the tests.
+const busConfig = `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>%s</listen>
+  <auth>EXTERNAL</auth>
+  <servicedir>%s</servicedir>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+`
+
+func startDBusDaemon(t testing.TB, services string) (addr string, kill func()) {
+	t.Helper()
+	dir := unixsock.Dir(t.TempDir())
+	socket := dir.Socket("bus")
+	config := filepath.Join(dir.String(), "bus.conf")
+	require.NoError(t, os.WriteFile(config, fmt.Appendf(nil, busConfig, socket.Address(), services), 0o600))
+	cmd := exec.Command("dbus-daemon", "--nofork", "--config-file="+config)
 	require.NoError(t, cmd.Start(), "start dbus-daemon")
 	kill = sync.OnceFunc(func() {
 		cmd.Process.Kill()

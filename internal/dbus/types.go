@@ -33,6 +33,11 @@ const (
 	BusDaemonPath dbus.ObjectPath = "/org/freedesktop/DBus"
 )
 
+// A bus name, which messages are addressed to: a well-known name such as
+// org.freedesktop.secrets, owned by one connection at a time, or the unique
+// name that the bus daemon gives one connection, such as :1.42.
+type Name string
+
 // Qualifies a method, signal or property with the interface, as godbus Call,
 // Emit and GetProperty take it.
 func (i Interface) Member(name string) string {

@@ -150,7 +150,7 @@ func (t *clientTracker) contextForSender(parent context.Context, sender sender.U
 	}
 
 	// Its NameOwnerChanged may have come before the sender was tracked.
-	if _, err := (busDaemon{t.conn}).nameOwner(string(sender)); err != nil {
+	if _, err := (busDaemon{t.conn}).nameOwner(sender.BusName()); err != nil {
 		release()
 	}
 

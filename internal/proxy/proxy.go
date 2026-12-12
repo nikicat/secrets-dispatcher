@@ -161,11 +161,11 @@ func (p *Proxy) connect(frontConn, backendConn *dbus.Conn) (*connection, error) 
 		tracker.close()
 		return nil, fmt.Errorf("start signal forwarder: %w", err)
 	}
-	prompter := newPrompterBridge(frontConn, backendConn, p.base.logger)
 	// The bridge carries prompts to gnome-shell on the session bus (ADR 0009). A
 	// forwarded bus's backend may be the session bus itself.
+	var prompter *prompterBridge
 	if p.servesSessionBus() {
-		if err := prompter.claim(); err != nil {
+		if prompter, err = claimPrompterBridge(frontConn, backendConn, p.base.logger); err != nil {
 			signals.close()
 			tracker.close()
 			return nil, fmt.Errorf("start prompter bridge: %w", err)
@@ -296,7 +296,9 @@ func (c *connection) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
 	busDaemon{c.frontConn}.releaseName(ctx, dbustypes.BusName)
-	c.prompter.close(ctx)
+	if c.prompter != nil {
+		c.prompter.close(ctx)
+	}
 	c.signals.close()
 	c.h.close(ctx)
 	c.frontConn.Close()

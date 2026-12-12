@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 )
@@ -20,6 +21,10 @@ type UniqueName string
 func ParseUniqueName(name string) (UniqueName, bool) {
 	return UniqueName(name), strings.HasPrefix(name, ":")
 }
+
+// Returns the unique name as a bus name, to address messages to its
+// connection.
+func (u UniqueName) BusName() dbustypes.Name { return dbustypes.Name(u) }
 
 // The process behind a request.
 type Info struct {

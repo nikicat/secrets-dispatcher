@@ -3,16 +3,15 @@ package proxy
 import (
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
-func uniqueName(conn *dbus.Conn) sender.UniqueName {
+func uniqueName(conn dbus.Conn) sender.UniqueName {
 	return sender.UniqueName(conn.Names()[0])
 }
 
@@ -44,7 +43,7 @@ func startTestProxyWith(t *testing.T, frontAddr, backendAddr string, cfg Config)
 // on a private front bus, as in production: client, front bus, proxy, backend
 // bus, real service.
 type mockServiceEnv struct {
-	client    *dbus.Conn
+	client    dbus.Conn
 	mock      *testutil.MockSecretService
 	proxy     *Proxy
 	frontAddr string
@@ -74,7 +73,7 @@ func newMockServiceEnvFor(t *testing.T, mock *testutil.MockSecretService) *mockS
 	return &mockServiceEnv{client: client, mock: mock, proxy: proxy, frontAddr: frontAddr}
 }
 
-func claimTestName(t *testing.T, conn *dbus.Conn, name string) {
+func claimTestName(t *testing.T, conn dbus.Conn, name dbus.Name) {
 	t.Helper()
 	reply, err := conn.RequestName(name, dbus.NameFlagDoNotQueue)
 	require.NoError(t, err)
@@ -82,12 +81,12 @@ func claimTestName(t *testing.T, conn *dbus.Conn, name string) {
 }
 
 // Returns the client's path of a plain session opened through the proxy.
-func openPlainSession(t *testing.T, client *dbus.Conn) dbus.ObjectPath {
+func openPlainSession(t *testing.T, client dbus.Conn) dbus.ObjectPath {
 	t.Helper()
 	var output dbus.Variant
 	var path dbus.ObjectPath
-	require.NoError(t, client.Object(dbustypes.BusName, dbustypes.ServicePath).
-		Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, dbustypes.AlgorithmPlain, dbus.MakeVariant("")).
+	require.NoError(t, client.Object(dbus.ServiceName, dbus.ServicePath).
+		Call(dbus.ServiceInterface.Member("OpenSession"), 0, dbus.AlgorithmPlain, dbus.MakeVariant("")).
 		Store(&output, &path), "OpenSession via proxy")
 	return path
 }

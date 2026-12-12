@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
 
@@ -108,7 +108,7 @@ func (o Owner) stopStep() step {
 		if pid, err := session.secretsOwner(ctx); err != nil || pid != o.PID {
 			return nil
 		}
-		h.narration.printf("Stopping the owner of %s (pid %d)\n", dbustypes.BusName, o.PID)
+		h.narration.printf("Stopping the owner of %s (pid %d)\n", dbus.ServiceName, o.PID)
 		_ = terminate(o.PID)
 		return nil
 	}}

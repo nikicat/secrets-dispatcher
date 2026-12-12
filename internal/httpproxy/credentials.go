@@ -9,7 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/randhex"
 	"github.com/nikicat/secrets-dispatcher/internal/secretservice"
 )
@@ -18,14 +18,14 @@ import (
 type Reader interface {
 	// Returns the secret of an item with the attributes. Errors with
 	// secretservice.ErrNoItem when no item has them.
-	Read(ctx context.Context, attrs dbustypes.Attributes) ([]byte, error)
+	Read(ctx context.Context, attrs dbus.Attributes) ([]byte, error)
 }
 
 type Keeper interface {
 	Reader
 	// Stores value in an item with props. An item with the same attributes is
 	// replaced.
-	Store(ctx context.Context, props dbustypes.ItemProperties, value []byte, contentType string) error
+	Store(ctx context.Context, props dbus.ItemProperties, value []byte, contentType string) error
 }
 
 func (p *Proxy) loadAPIs(ctx context.Context, cfgs []APIConfig) (apis, error) {
@@ -100,7 +100,7 @@ func (p *Proxy) clientSecrets(ctx context.Context, remote approval.RemoteName) (
 	return secrets, nil
 }
 
-func (p *Proxy) makeClientSecret(ctx context.Context, item dbustypes.ItemProperties) ([]byte, error) {
+func (p *Proxy) makeClientSecret(ctx context.Context, item dbus.ItemProperties) ([]byte, error) {
 	random, err := randhex.String(32)
 	if err != nil {
 		return nil, err
@@ -120,12 +120,12 @@ const labelPrefix = application + " HTTP proxy"
 // Returns the attributes of the dispatcher's own item for the API and the
 // purpose (ADR 0014). Users type them into secret-tool, as
 // docs/REMOTE-PROXY.md shows, so they must not change.
-func itemAttributes(api approval.HTTPAPIName, purpose string) dbustypes.Attributes {
-	return dbustypes.Attributes{"application": application, "purpose": purpose, "api": string(api)}
+func itemAttributes(api approval.HTTPAPIName, purpose string) dbus.Attributes {
+	return dbus.Attributes{"application": application, "purpose": purpose, "api": string(api)}
 }
 
-func caItem(api approval.HTTPAPIName) dbustypes.ItemProperties {
-	return dbustypes.ItemProperties{
+func caItem(api approval.HTTPAPIName) dbus.ItemProperties {
+	return dbus.ItemProperties{
 		Label:      labelPrefix + " CA: " + string(api),
 		Attributes: itemAttributes(api, "http-proxy-ca"),
 	}
@@ -133,14 +133,14 @@ func caItem(api approval.HTTPAPIName) dbustypes.ItemProperties {
 
 // Returns the attributes of the dispatcher's own item for the API's upstream
 // secret. The user stores that item (ADR 0014).
-func upstreamAttributes(api approval.HTTPAPIName) dbustypes.Attributes {
+func upstreamAttributes(api approval.HTTPAPIName) dbus.Attributes {
 	return itemAttributes(api, "http-proxy-upstream")
 }
 
-func clientSecretItem(remote approval.RemoteName, api approval.HTTPAPIName) dbustypes.ItemProperties {
+func clientSecretItem(remote approval.RemoteName, api approval.HTTPAPIName) dbus.ItemProperties {
 	attrs := itemAttributes(api, "http-proxy-client")
 	attrs["remote"] = string(remote)
-	return dbustypes.ItemProperties{
+	return dbus.ItemProperties{
 		Label:      labelPrefix + " client secret: " + string(remote) + ", " + string(api),
 		Attributes: attrs,
 	}

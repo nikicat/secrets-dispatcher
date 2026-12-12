@@ -4,12 +4,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
@@ -34,7 +33,7 @@ func newTrackerEnv(t *testing.T) *trackerEnv {
 	return &trackerEnv{t: t, addr: addr, tracker: tracker}
 }
 
-func (e *trackerEnv) connect() *dbus.Conn {
+func (e *trackerEnv) connect() dbus.Conn {
 	e.t.Helper()
 	conn, err := dbus.Connect(e.addr)
 	require.NoError(e.t, err, "connect client")
@@ -44,7 +43,7 @@ func (e *trackerEnv) connect() *dbus.Conn {
 // Closes the given client and returns once the tracker has seen it leave the
 // bus. The bus delivers these signals in order, so the tracker sees a marker
 // client closed afterwards leave only after it.
-func (e *trackerEnv) disconnectHandled(client *dbus.Conn) {
+func (e *trackerEnv) disconnectHandled(client dbus.Conn) {
 	e.t.Helper()
 	marker := e.connect()
 	markerCtx, release := e.tracker.contextForSender(context.Background(), uniqueName(marker))
@@ -159,9 +158,9 @@ func TestTrackerConcurrentRequestsFromSameSender(t *testing.T) {
 }
 
 // Only a unique name that lost its owner is a disconnected client.
-func TestNameOwnerChangeDisconnected(t *testing.T) {
+func TestDisconnectedBy(t *testing.T) {
 	signal := func(body ...any) *dbus.Signal {
-		return &dbus.Signal{Name: dbustypes.BusDaemonInterface.Member(nameOwnerChanged), Body: body}
+		return &dbus.Signal{Name: string(dbus.NameOwnerChangedSignal.Qualified()), Body: body}
 	}
 	tests := map[string]struct {
 		signal *dbus.Signal
@@ -176,9 +175,8 @@ func TestNameOwnerChangeDisconnected(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			change, ok := parseNameOwnerChange(tt.signal)
-			client, disconnected := change.disconnected()
-			assert.Equal(t, tt.ok, ok && disconnected)
+			client, ok := disconnectedBy(tt.signal)
+			assert.Equal(t, tt.ok, ok)
 			if tt.ok {
 				assert.Equal(t, tt.want, client)
 			}

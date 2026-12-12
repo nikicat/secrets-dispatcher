@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 // Every built-in operation has default templates.
@@ -34,7 +34,7 @@ secret.search:
 	ssh := SSHSignPayload{Fingerprint: "SHA256:x", Comment: "laptop", Destination: "host"}
 	assert.Equal(t, Text{NewAction("Sign with laptop"), NewTargetName("laptop"), DescriptionOf("Key: SHA256:x\nHost: host")}, ssh.text(ts))
 
-	search := SearchPayload{Attributes: dbustypes.Attributes{"a": "1", "b": "2"}}
+	search := SearchPayload{Attributes: dbus.Attributes{"a": "1", "b": "2"}}
 	assert.Equal(t, DescriptionOf("Matching a=1, b=2"), search.text(ts).Description, "an override calls a definition")
 
 	empty := SSHSignPayload{Fingerprint: "SHA256:x"}

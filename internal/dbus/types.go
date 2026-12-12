@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/godbus/dbus/v5"
+	godbus "github.com/godbus/dbus/v5"
 )
 
 // A D-Bus interface name, such as org.freedesktop.Secret.Item.
@@ -27,20 +27,53 @@ const (
 	BusDaemonInterface      Interface = "org.freedesktop.DBus"
 )
 
+// A method or signal qualified with its interface, such as
+// org.freedesktop.Secret.Service.OpenSession.
+type Member string
+
+// A bus name, which messages are addressed to: a well-known name such as
+// org.freedesktop.secrets, owned by one connection at a time, or the unique
+// name that the bus daemon gives one connection, such as :1.42.
+type Name string
+
 // The bus daemon's name and object path.
 const (
-	BusDaemonName                 = "org.freedesktop.DBus"
-	BusDaemonPath dbus.ObjectPath = "/org/freedesktop/DBus"
+	BusDaemonName Name       = "org.freedesktop.DBus"
+	BusDaemonPath ObjectPath = "/org/freedesktop/DBus"
 )
 
-// Qualifies a method, signal or property with the interface, as godbus Call,
-// Emit and GetProperty take it.
-func (i Interface) Member(name string) string {
+// A method or signal of the bus daemon, unqualified as busctl and match rules
+// take it.
+type BusDaemonMember string
+
+const (
+	NameHasOwnerMethod     BusDaemonMember = "NameHasOwner"
+	GetNameOwnerMethod     BusDaemonMember = "GetNameOwner"
+	ReleaseNameMethod      BusDaemonMember = "ReleaseName"
+	ConnectionPIDMethod    BusDaemonMember = "GetConnectionUnixProcessID"
+	ConnectionUserMethod   BusDaemonMember = "GetConnectionUnixUser"
+	ReloadConfigMethod     BusDaemonMember = "ReloadConfig"
+	NameOwnerChangedSignal BusDaemonMember = "NameOwnerChanged"
+)
+
+// Qualifies the member with BusDaemonInterface.
+func (m BusDaemonMember) Qualified() Member {
+	return BusDaemonInterface.Member(string(m))
+}
+
+// Qualifies a method or signal with the interface.
+func (i Interface) Member(name string) Member {
+	return Member(string(i) + "." + name)
+}
+
+// Qualifies a property with the interface, as GetProperty and property dicts
+// spell it.
+func (i Interface) Property(name string) string {
 	return string(i) + "." + name
 }
 
 // Qualified property names, as Properties.Get and CreateItem take them. They
-// stay strings: godbus passes property dicts as map[string]dbus.Variant, so a
+// stay strings: godbus passes property dicts as map[string]Variant, so a
 // type of their own would be converted back at every lookup.
 const (
 	CollectionLabel = string(CollectionInterface) + ".Label"
@@ -90,18 +123,18 @@ type ItemProperties struct {
 }
 
 // Returns the property dict that CreateItem takes.
-func (p ItemProperties) Variants() map[string]dbus.Variant {
-	return map[string]dbus.Variant{
-		ItemLabel: dbus.MakeVariant(p.Label),
+func (p ItemProperties) Variants() map[string]Variant {
+	return map[string]Variant{
+		ItemLabel: MakeVariant(p.Label),
 		// The plain map type, which ParseItemProperties reads back.
-		ItemAttributes: dbus.MakeVariant(map[string]string(p.Attributes)),
+		ItemAttributes: MakeVariant(map[string]string(p.Attributes)),
 	}
 }
 
 // Reads the label and attributes from the given property dict. Errors with
 // InvalidArgs when the label is not a string or the attributes are not a
 // string-to-string dict.
-func ParseItemProperties(props map[string]dbus.Variant) (ItemProperties, error) {
+func ParseItemProperties(props map[string]Variant) (ItemProperties, error) {
 	label, err := propertyValue[string](props, ItemLabel)
 	if err != nil {
 		return ItemProperties{}, err
@@ -115,33 +148,33 @@ func ParseItemProperties(props map[string]dbus.Variant) (ItemProperties, error) 
 
 // Returns the value of the named property in the given dict. Errors with
 // InvalidArgs when the value is not a T.
-func propertyValue[T any](props map[string]dbus.Variant, name string) (T, error) {
+func propertyValue[T any](props map[string]Variant, name string) (T, error) {
 	var value T
 	v, ok := props[name]
 	if !ok {
 		return value, nil
 	}
 	if value, ok = v.Value().(T); !ok {
-		return value, InvalidArgs.WithMessage(fmt.Sprintf("property %s has type %s, not %s", name, v.Signature(), dbus.SignatureOf(value)))
+		return value, InvalidArgs.WithMessage(fmt.Sprintf("property %s has type %s, not %s", name, v.Signature(), godbus.SignatureOf(value)))
 	}
 	return value, nil
 }
 
 // Returns the value of the given header field of an incoming message.
-func Header[T any](msg dbus.Message, field dbus.HeaderField) T {
+func Header[T any](msg Message, field HeaderField) T {
 	v, _ := msg.Headers[field].Value().(T)
 	return v
 }
 
 // Returns the object path an incoming message is addressed to.
-func PathOf(msg dbus.Message) dbus.ObjectPath {
-	return Header[dbus.ObjectPath](msg, dbus.FieldPath)
+func PathOf(msg Message) ObjectPath {
+	return Header[ObjectPath](msg, FieldPath)
 }
 
 // Object paths, bus name and session algorithms of the Secret Service.
 const (
-	ServicePath = "/org/freedesktop/secrets"
-	BusName     = "org.freedesktop.secrets"
+	ServicePath      = "/org/freedesktop/secrets"
+	ServiceName Name = "org.freedesktop.secrets"
 
 	// Roots of the collection and item paths. A collection lies under
 	// CollectionsPath by its name and under AliasesPath by its alias.
@@ -162,13 +195,13 @@ const (
 )
 
 // The path that the Secret Service returns for no object or for no prompt.
-const NoObject dbus.ObjectPath = "/"
+const NoObject ObjectPath = "/"
 
 // A secret value as the Secret Service carries it, with the D-Bus signature
 // (oayays).
 type Secret struct {
 	// The session whose algorithm encodes Value.
-	Session dbus.ObjectPath
+	Session ObjectPath
 	// The algorithm's parameters, empty for plain.
 	Parameters []byte
 	// The secret, encrypted when the session's algorithm encrypts.
@@ -196,43 +229,43 @@ const (
 )
 
 // Returns the error of this name with the given message.
-func (n ErrorName) WithMessage(message string) *dbus.Error {
-	return &dbus.Error{Name: string(n), Body: []any{message}}
+func (n ErrorName) WithMessage(message string) *Error {
+	return &Error{Name: string(n), Body: []any{message}}
 }
 
-func ErrLocked(path dbus.ObjectPath) *dbus.Error {
+func ErrLocked(path ObjectPath) *Error {
 	return IsLocked.WithMessage("Object " + string(path) + " is locked")
 }
 
-func ErrSessionNotFound(path dbus.ObjectPath) *dbus.Error {
+func ErrSessionNotFound(path ObjectPath) *Error {
 	return NoSession.WithMessage("Session " + string(path) + " does not exist")
 }
 
-func ErrObjectNotFound(path dbus.ObjectPath) *dbus.Error {
+func ErrObjectNotFound(path ObjectPath) *Error {
 	return NoSuchObject.WithMessage("Object " + string(path) + " does not exist")
 }
 
 // Returns an UnknownInterface error that names the interface.
-func ErrInterfaceNotFound(iface Interface) *dbus.Error {
+func ErrInterfaceNotFound(iface Interface) *Error {
 	return UnknownInterface.WithMessage(string(iface))
 }
 
-func ErrUnsupportedAlgorithm(algo Algorithm) *dbus.Error {
+func ErrUnsupportedAlgorithm(algo Algorithm) *Error {
 	return NotSupported.WithMessage("Algorithm " + string(algo) + " is not supported")
 }
 
-func ErrAccessDenied(message string) *dbus.Error {
+func ErrAccessDenied(message string) *Error {
 	return AccessDenied.WithMessage(message)
 }
 
 // Returns a Failed error with err's message.
-func ErrFailed(err error) *dbus.Error {
+func ErrFailed(err error) *Error {
 	return Failed.WithMessage(err.Error())
 }
 
 // Returns the D-Bus error that the given error holds, by value or by pointer,
 // or else a Failed error with its message.
-func AsDBusError(err error) *dbus.Error {
+func AsDBusError(err error) *Error {
 	if derr, ok := heldDBusError(err); ok {
 		return derr
 	}
@@ -247,11 +280,11 @@ func (n ErrorName) Is(err error) bool {
 }
 
 // Returns the D-Bus error that err holds, by value or by pointer.
-func heldDBusError(err error) (*dbus.Error, bool) {
-	if derr, ok := errors.AsType[*dbus.Error](err); ok {
+func heldDBusError(err error) (*Error, bool) {
+	if derr, ok := errors.AsType[*Error](err); ok {
 		return derr, true
 	}
-	if derr, ok := errors.AsType[dbus.Error](err); ok {
+	if derr, ok := errors.AsType[Error](err); ok {
 		return &derr, true
 	}
 	return nil, false
@@ -271,23 +304,23 @@ type CollectionRef struct {
 }
 
 // Returns the collection's path, which ParseCollectionPath reads back.
-func (r CollectionRef) Path() dbus.ObjectPath {
+func (r CollectionRef) Path() ObjectPath {
 	root := CollectionsPath
 	if r.Alias {
 		root = AliasesPath
 	}
-	return dbus.ObjectPath(root + "/" + string(r.Name))
+	return ObjectPath(root + "/" + string(r.Name))
 }
 
 // Returns the path of the given item in the collection, which ParseItemPath
 // reads back.
-func (r CollectionRef) ItemPath(item string) dbus.ObjectPath {
-	return r.Path() + dbus.ObjectPath("/"+item)
+func (r CollectionRef) ItemPath(item string) ObjectPath {
+	return r.Path() + ObjectPath("/"+item)
 }
 
 // Returns the collection that a collection path names. A collection path is
 // CollectionsPath/C or AliasesPath/C.
-func ParseCollectionPath(path dbus.ObjectPath) (CollectionRef, bool) {
+func ParseCollectionPath(path ObjectPath) (CollectionRef, bool) {
 	if ref, after, ok := cutCollection(path); ok && after == "" {
 		return ref, true
 	}
@@ -296,7 +329,7 @@ func ParseCollectionPath(path dbus.ObjectPath) (CollectionRef, bool) {
 
 // Returns the collection that an item path lies in. An item path is a
 // collection path followed by /I.
-func ParseItemPath(path dbus.ObjectPath) (CollectionRef, bool) {
+func ParseItemPath(path ObjectPath) (CollectionRef, bool) {
 	ref, after, ok := cutCollection(path)
 	if !ok {
 		return CollectionRef{}, false
@@ -311,7 +344,7 @@ func ParseItemPath(path dbus.ObjectPath) (CollectionRef, bool) {
 // Returns the collection segment of a path under CollectionsPath or
 // AliasesPath, and the rest of the path after that segment. Reports false when
 // the path lies under neither or the segment is empty.
-func cutCollection(path dbus.ObjectPath) (ref CollectionRef, after string, ok bool) {
+func cutCollection(path ObjectPath) (ref CollectionRef, after string, ok bool) {
 	p := string(path)
 	rest, ok := strings.CutPrefix(p, CollectionsPath+"/")
 	if !ok {
@@ -332,17 +365,17 @@ func cutCollection(path dbus.ObjectPath) (ref CollectionRef, after string, ok bo
 }
 
 // Returns the object path of the session with the given id.
-func SessionPath(id uint64) dbus.ObjectPath {
-	return dbus.ObjectPath(SessionsPath + "/" + strconv.FormatUint(id, 10))
+func SessionPath(id uint64) ObjectPath {
+	return ObjectPath(SessionsPath + "/" + strconv.FormatUint(id, 10))
 }
 
 // Returns the object path of the prompt with the given name.
-func PromptPath(name string) dbus.ObjectPath {
-	return dbus.ObjectPath(PromptsPath + "/" + name)
+func PromptPath(name string) ObjectPath {
+	return ObjectPath(PromptsPath + "/" + name)
 }
 
 // Checks whether the given path names an object under PromptsPath.
-func IsPromptPath(path dbus.ObjectPath) bool {
+func IsPromptPath(path ObjectPath) bool {
 	name, ok := strings.CutPrefix(string(path), PromptsPath+"/")
 	return ok && name != ""
 }

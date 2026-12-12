@@ -7,10 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/godbus/dbus/v5/introspect"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -26,7 +25,7 @@ type Proxy struct {
 
 // What a connected proxy serves, and the buses it serves it on.
 type connection struct {
-	frontConn *dbus.Conn
+	frontConn dbus.Conn
 	h         *handler
 	signals   *signalForwarder
 	prompter  *prompterBridge
@@ -53,7 +52,7 @@ func New(claim approval.ClientClaim, approvalMgr *approval.Manager, cfg Config) 
 }
 
 // Opens a connection to one bus.
-type Connector func() (*dbus.Conn, error)
+type Connector func() (dbus.Conn, error)
 
 // Makes the proxies that serve one upstream to the downstream buses, one proxy
 // per client name.
@@ -130,7 +129,7 @@ func (p *Proxy) Dial(front, backend Connector) error {
 // Serves the Secret Service from the given backend connection to the clients
 // on the given front connection, closing both when it errors. On a forwarded
 // bus it may return while the bus name is still queued (ADR 0001).
-func (p *Proxy) ConnectWith(frontConn, backendConn *dbus.Conn) error {
+func (p *Proxy) ConnectWith(frontConn, backendConn dbus.Conn) error {
 	c, err := p.connect(frontConn, backendConn)
 	if err != nil {
 		frontConn.Close()
@@ -151,7 +150,7 @@ func (p *Proxy) ConnectWith(frontConn, backendConn *dbus.Conn) error {
 
 // Returns the connection between the given buses, with its background work
 // started. Errors when any part cannot start, and leaves nothing running.
-func (p *Proxy) connect(frontConn, backendConn *dbus.Conn) (*connection, error) {
+func (p *Proxy) connect(frontConn, backendConn dbus.Conn) (*connection, error) {
 	tracker, err := newClientTracker(frontConn)
 	if err != nil {
 		return nil, fmt.Errorf("create client tracker: %w", err)
@@ -161,11 +160,11 @@ func (p *Proxy) connect(frontConn, backendConn *dbus.Conn) (*connection, error) 
 		tracker.close()
 		return nil, fmt.Errorf("start signal forwarder: %w", err)
 	}
-	prompter := newPrompterBridge(frontConn, backendConn, p.base.logger)
 	// The bridge carries prompts to gnome-shell on the session bus (ADR 0009). A
 	// forwarded bus's backend may be the session bus itself.
+	var prompter *prompterBridge
 	if p.servesSessionBus() {
-		if err := prompter.claim(); err != nil {
+		if prompter, err = claimPrompterBridge(frontConn, backendConn, p.base.logger); err != nil {
 			signals.close()
 			tracker.close()
 			return nil, fmt.Errorf("start prompter bridge: %w", err)
@@ -194,42 +193,42 @@ func (c *connection) export() error {
 	prompt := NewPromptHandler(h.backendConn, h.logger)
 	treeProperties := properties{h, collectionTree{}}
 
-	if err := c.frontConn.Export(service, dbustypes.ServicePath, string(dbustypes.ServiceInterface)); err != nil {
+	if err := c.frontConn.Export(service, dbus.ServicePath, dbus.ServiceInterface); err != nil {
 		return fmt.Errorf("export Service interface: %w", err)
 	}
 
-	if err := c.frontConn.Export(service, dbustypes.ServicePath, string(dbustypes.PropertiesInterface)); err != nil {
+	if err := c.frontConn.Export(service, dbus.ServicePath, dbus.PropertiesInterface); err != nil {
 		return fmt.Errorf("export Properties interface for Service: %w", err)
 	}
 
-	if err := c.frontConn.Export(introspect.Introspectable(serviceIntrospection), dbustypes.ServicePath, string(dbustypes.IntrospectableInterface)); err != nil {
+	if err := c.frontConn.Export(introspect.Introspectable(serviceIntrospection), dbus.ServicePath, dbus.IntrospectableInterface); err != nil {
 		return fmt.Errorf("export Introspectable interface: %w", err)
 	}
 
 	// libsecret (secret-tool) calls methods on alias paths such as
 	// /org/freedesktop/secrets/aliases/default directly.
-	for _, prefix := range []dbus.ObjectPath{dbustypes.CollectionsPath, dbustypes.AliasesPath} {
-		if err := c.frontConn.ExportSubtree(collection, prefix, string(dbustypes.CollectionInterface)); err != nil {
+	for _, prefix := range []dbus.ObjectPath{dbus.CollectionsPath, dbus.AliasesPath} {
+		if err := c.frontConn.ExportSubtree(collection, prefix, dbus.CollectionInterface); err != nil {
 			return fmt.Errorf("export Collection subtree at %s: %w", prefix, err)
 		}
 
-		if err := c.frontConn.ExportSubtree(treeProperties, prefix, string(dbustypes.PropertiesInterface)); err != nil {
+		if err := c.frontConn.ExportSubtree(treeProperties, prefix, dbus.PropertiesInterface); err != nil {
 			return fmt.Errorf("export Properties subtree at %s: %w", prefix, err)
 		}
 
-		if err := c.frontConn.ExportSubtree(item, prefix, string(dbustypes.ItemInterface)); err != nil {
+		if err := c.frontConn.ExportSubtree(item, prefix, dbus.ItemInterface); err != nil {
 			return fmt.Errorf("export Item subtree at %s: %w", prefix, err)
 		}
 	}
 
-	if err := c.frontConn.ExportSubtree(sessionHandler{h.sessions}, dbustypes.SessionsPath, string(dbustypes.SessionInterface)); err != nil {
+	if err := c.frontConn.ExportSubtree(sessionHandler{h.sessions}, dbus.SessionsPath, dbus.SessionInterface); err != nil {
 		return fmt.Errorf("export Session subtree: %w", err)
 	}
 
 	// Unlock, Lock, CreateCollection, CreateItem and Delete return prompt paths.
 	// Without this export a client cannot act on them, and a locked collection
 	// is a dead end.
-	if err := c.frontConn.ExportSubtree(prompt, dbustypes.PromptsPath, string(dbustypes.PromptInterface)); err != nil {
+	if err := c.frontConn.ExportSubtree(prompt, dbus.PromptsPath, dbus.PromptInterface); err != nil {
 		return fmt.Errorf("export Prompt subtree: %w", err)
 	}
 
@@ -238,8 +237,8 @@ func (c *connection) export() error {
 
 // Claims org.freedesktop.secrets on the front bus, or queues for it on a forwarded bus (ADR 0001).
 // Errors with errBusNameTaken when another connection holds it on the session bus.
-func (p *Proxy) claimBusName(frontConn *dbus.Conn) error {
-	reply, err := frontConn.RequestName(dbustypes.BusName, dbus.NameFlagReplaceExisting)
+func (p *Proxy) claimBusName(frontConn dbus.Conn) error {
+	reply, err := frontConn.RequestName(dbus.ServiceName, dbus.NameFlagReplaceExisting)
 	if err != nil {
 		return fmt.Errorf("request bus name: %w", err)
 	}
@@ -248,11 +247,11 @@ func (p *Proxy) claimBusName(frontConn *dbus.Conn) error {
 		return nil
 	case dbus.RequestNameReplyInQueue:
 		if !p.servesSessionBus() {
-			p.base.logger.Warn("bus name taken, queued until its owner leaves", "name", dbustypes.BusName)
+			p.base.logger.Warn("bus name taken, queued until its owner leaves", "name", dbus.ServiceName)
 			return nil
 		}
 	}
-	return fmt.Errorf("%w of %s (reply=%d)", errBusNameTaken, dbustypes.BusName, reply)
+	return fmt.Errorf("%w of %s (reply=%d)", errBusNameTaken, dbus.ServiceName, reply)
 }
 
 var errBusNameTaken = errors.New("failed to become primary owner")
@@ -295,8 +294,10 @@ const closeTimeout = 5 * time.Second
 func (c *connection) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
-	busDaemon{c.frontConn}.releaseName(ctx, dbustypes.BusName)
-	c.prompter.close(ctx)
+	busDaemon{c.frontConn}.releaseName(ctx, dbus.ServiceName)
+	if c.prompter != nil {
+		c.prompter.close(ctx)
+	}
 	c.signals.close()
 	c.h.close(ctx)
 	c.frontConn.Close()

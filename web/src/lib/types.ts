@@ -1,7 +1,7 @@
 // Names for the strings and numbers of the API, after the Go types they carry.
 // They document a field; TypeScript does not tell them apart.
 
-// The name of a Secret Service collection (dbustypes.CollectionName).
+// The name of a Secret Service collection (dbus.CollectionName).
 export type CollectionName = string;
 
 // A shell pattern, as Go path.Match reads it (approval.Glob).

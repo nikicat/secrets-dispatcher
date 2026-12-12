@@ -8,13 +8,13 @@ import (
 	"cmp"
 	"time"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
 
 // Returns the named item in the named collection.
 func ItemInCollectionForTest(collection, name string) SecretObject {
-	ref := dbustypes.CollectionRef{Name: dbustypes.CollectionName(collection)}
+	ref := dbus.CollectionRef{Name: dbus.CollectionName(collection)}
 	return SecretObject{Path: ref.ItemPath(name), Collection: &ref.Name}
 }
 

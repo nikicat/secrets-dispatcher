@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
 
@@ -34,42 +32,40 @@ const pokeTimeout = 10 * time.Second
 
 func (godbusSession) secretsOwner(ctx context.Context) (procutil.PID, error) {
 	var pid procutil.PID
-	err := callSession(ctx, busDaemon, dbustypes.BusDaemonInterface.Member("GetConnectionUnixProcessID"), []any{secretsService.dest}, &pid)
+	err := callSession(ctx, busDaemon, dbus.ConnectionPIDMethod.Qualified(), []any{secretsService.dest}, &pid)
 	return pid, err
 }
 
 func (godbusSession) reloadConfig(ctx context.Context) error {
-	return callSession(ctx, busDaemon, dbustypes.BusDaemonInterface.Member(reloadConfigMethod), nil)
+	return callSession(ctx, busDaemon, dbus.ReloadConfigMethod.Qualified(), nil)
 }
-
-const reloadConfigMethod = "ReloadConfig"
 
 // The busctl command line that the dry run prints for reloadConfig
 // (ARCHITECTURE.md, "Service setup").
-var reloadConfigCommand = fmt.Sprintf("busctl --user call %s %s %s %s", busDaemon.dest, busDaemon.path, dbustypes.BusDaemonInterface, reloadConfigMethod)
+var reloadConfigCommand = fmt.Sprintf("busctl --user call %s %s %s %s", busDaemon.dest, busDaemon.path, dbus.BusDaemonInterface, dbus.ReloadConfigMethod)
 
 func (godbusSession) pokeSecrets(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, pokeTimeout)
 	defer cancel()
 	var collections dbus.Variant
-	return callSession(ctx, secretsService, dbustypes.PropertiesInterface.Member("Get"),
-		[]any{string(dbustypes.ServiceInterface), "Collections"}, &collections)
+	return callSession(ctx, secretsService, dbus.PropertiesInterface.Member("Get"),
+		[]any{dbus.ServiceInterface, "Collections"}, &collections)
 }
 
 // An object on the session bus.
 type busObject struct {
-	dest string
+	dest dbus.Name
 	path dbus.ObjectPath
 }
 
 var (
-	busDaemon      = busObject{dbustypes.BusDaemonName, dbustypes.BusDaemonPath}
-	secretsService = busObject{dbustypes.BusName, dbustypes.ServicePath}
+	busDaemon      = busObject{dbus.BusDaemonName, dbus.BusDaemonPath}
+	secretsService = busObject{dbus.ServiceName, dbus.ServicePath}
 )
 
 // Calls method on obj over a new session bus connection and stores the reply
 // in reply. Errors when the bus is unreachable or the call fails.
-func callSession(ctx context.Context, obj busObject, method string, args []any, reply ...any) error {
+func callSession(ctx context.Context, obj busObject, method dbus.Member, args []any, reply ...any) error {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return err

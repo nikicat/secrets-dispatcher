@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
 )
@@ -17,9 +18,11 @@ type UniqueName string
 
 // Returns the given bus name as a unique name. Reports false for a well-known
 // name, which does not start with a colon.
-func ParseUniqueName(name string) (UniqueName, bool) {
-	return UniqueName(name), strings.HasPrefix(name, ":")
+func ParseUniqueName(name dbus.Name) (UniqueName, bool) {
+	return UniqueName(name), strings.HasPrefix(string(name), ":")
 }
+
+func (u UniqueName) BusName() dbus.Name { return dbus.Name(u) }
 
 // The process behind a request.
 type Info struct {

@@ -1,8 +1,7 @@
 package proxy
 
 import (
-	"github.com/godbus/dbus/v5"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 )
 
@@ -13,9 +12,9 @@ type PromptHandler struct {
 	logger    *logging.Logger
 }
 
-func NewPromptHandler(backendConn *dbus.Conn, logger *logging.Logger) *PromptHandler {
+func NewPromptHandler(backendConn dbus.Conn, logger *logging.Logger) *PromptHandler {
 	return &PromptHandler{
-		toBackend: callForwarder{dst: backendConn, dstName: dbustypes.BusName},
+		toBackend: callForwarder{dst: backendConn, dstName: dbus.ServiceName},
 		logger:    logger,
 	}
 }
@@ -24,7 +23,7 @@ func NewPromptHandler(backendConn *dbus.Conn, logger *logging.Logger) *PromptHan
 type promptObjects struct{}
 
 func (promptObjects) parse(path dbus.ObjectPath) (dbus.ObjectPath, bool) {
-	return path, dbustypes.IsPromptPath(path)
+	return path, dbus.IsPromptPath(path)
 }
 
 // Performs the prompt. Its result arrives in the Completed signal.

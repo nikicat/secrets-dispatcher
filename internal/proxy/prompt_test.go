@@ -3,8 +3,7 @@ package proxy
 import (
 	"testing"
 
-	"github.com/godbus/dbus/v5"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,8 +17,8 @@ const testCollectionPath = dbus.ObjectPath("/org/freedesktop/secrets/collection/
 func (e *mockServiceEnv) subscribeCompleted(t *testing.T) chan *dbus.Signal {
 	t.Helper()
 	require.NoError(t, e.client.AddMatchSignal(
-		dbus.WithMatchInterface(string(dbustypes.PromptInterface)),
-		dbus.WithMatchMember("Completed"),
+		dbus.MatchInterface(dbus.PromptInterface),
+		dbus.MatchMember("Completed"),
 	))
 	ch := make(chan *dbus.Signal, 8)
 	e.client.Signal(ch)
@@ -32,19 +31,19 @@ func (e *mockServiceEnv) startUnlock(t *testing.T) dbus.ObjectPath {
 	t.Helper()
 	var unlocked []dbus.ObjectPath
 	var promptPath dbus.ObjectPath
-	err := e.client.Object(dbustypes.BusName, dbustypes.ServicePath).
-		Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testCollectionPath}).
+	err := e.client.Object(dbus.ServiceName, dbus.ServicePath).
+		Call(dbus.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testCollectionPath}).
 		Store(&unlocked, &promptPath)
 	require.NoError(t, err, "Unlock via proxy")
 	require.Empty(t, unlocked, "locked collection must not unlock without a prompt")
-	require.True(t, dbustypes.IsPromptPath(promptPath), "Unlock should return a prompt path, got %q", promptPath)
+	require.True(t, dbus.IsPromptPath(promptPath), "Unlock should return a prompt path, got %q", promptPath)
 	return promptPath
 }
 
 func waitCompleted(t *testing.T, ch chan *dbus.Signal, promptPath dbus.ObjectPath) *dbus.Signal {
 	t.Helper()
 	return testutil.RecvMatching(t, ch, testutil.BusWait, func(sig *dbus.Signal) bool {
-		return sig.Path == promptPath && sig.Name == dbustypes.PromptInterface.Member("Completed")
+		return sig.Path == promptPath && dbus.Member(sig.Name) == dbus.PromptInterface.Member("Completed")
 	}, "no Prompt.Completed signal on the front bus")
 }
 
@@ -58,8 +57,8 @@ func TestPromptForwardingUnlockFlow(t *testing.T) {
 	completed := env.subscribeCompleted(t)
 	promptPath := env.startUnlock(t)
 
-	err := env.client.Object(dbustypes.BusName, promptPath).
-		Call(dbustypes.PromptInterface.Member("Prompt"), 0, "window-42").Err
+	err := env.client.Object(dbus.ServiceName, promptPath).
+		Call(dbus.PromptInterface.Member("Prompt"), 0, "window-42").Err
 	require.NoError(t, err, "Prompt call must be forwarded to the backend")
 
 	sig := waitCompleted(t, completed, promptPath)
@@ -75,9 +74,9 @@ func TestPromptForwardingUnlockFlow(t *testing.T) {
 	// The point of prompt forwarding: after the prompt flow the secret is actually reachable.
 	sessionPath := openPlainSession(t, env.client)
 
-	var secrets map[dbus.ObjectPath]dbustypes.Secret
-	err = env.client.Object(dbustypes.BusName, dbustypes.ServicePath).
-		Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{itemPath}, sessionPath).
+	var secrets map[dbus.ObjectPath]dbus.Secret
+	err = env.client.Object(dbus.ServiceName, dbus.ServicePath).
+		Call(dbus.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{itemPath}, sessionPath).
 		Store(&secrets)
 	require.NoError(t, err, "GetSecrets after unlock")
 	require.Contains(t, secrets, itemPath)
@@ -93,8 +92,8 @@ func TestPromptDismiss(t *testing.T) {
 	completed := env.subscribeCompleted(t)
 	promptPath := env.startUnlock(t)
 
-	err := env.client.Object(dbustypes.BusName, promptPath).
-		Call(dbustypes.PromptInterface.Member("Dismiss"), 0).Err
+	err := env.client.Object(dbus.ServiceName, promptPath).
+		Call(dbus.PromptInterface.Member("Dismiss"), 0).Err
 	require.NoError(t, err, "Dismiss call must be forwarded to the backend")
 
 	sig := waitCompleted(t, completed, promptPath)
@@ -109,10 +108,10 @@ func TestPromptDismiss(t *testing.T) {
 func TestPromptOnNonPromptPath(t *testing.T) {
 	env := newMockServiceEnv(t)
 
-	err := env.client.Object(dbustypes.BusName, dbustypes.PromptsPath).
-		Call(dbustypes.PromptInterface.Member("Prompt"), 0, "").Err
+	err := env.client.Object(dbus.ServiceName, dbus.PromptsPath).
+		Call(dbus.PromptInterface.Member("Prompt"), 0, "").Err
 	require.Error(t, err)
 	var dbusErr dbus.Error
 	require.ErrorAs(t, err, &dbusErr)
-	assert.Equal(t, string(dbustypes.NoSuchObject), dbusErr.Name)
+	assert.Equal(t, string(dbus.NoSuchObject), dbusErr.Name)
 }

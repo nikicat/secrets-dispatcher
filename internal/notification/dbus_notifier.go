@@ -7,15 +7,13 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/godbus/dbus/v5"
-
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 const (
-	notifyDest                          = "org.freedesktop.Notifications"
-	notifyPath                          = "/org/freedesktop/Notifications"
-	notifyInterface dbustypes.Interface = "org.freedesktop.Notifications"
+	notifyDest      dbus.Name      = "org.freedesktop.Notifications"
+	notifyPath                     = "/org/freedesktop/Notifications"
+	notifyInterface dbus.Interface = "org.freedesktop.Notifications"
 
 	signalActionInvoked      = "ActionInvoked"
 	signalNotificationClosed = "NotificationClosed"
@@ -83,7 +81,7 @@ const (
 // connection dropped reconnects and retries once.
 type DBusNotifier struct {
 	mu      sync.Mutex
-	conn    *dbus.Conn
+	conn    dbus.Conn
 	signals chan *dbus.Signal
 	actions chan Action
 	closed  chan Closed
@@ -119,8 +117,8 @@ func (n *DBusNotifier) connect() error {
 
 	for _, member := range []string{signalActionInvoked, signalNotificationClosed} {
 		if err := conn.AddMatchSignal(
-			dbus.WithMatchInterface(string(notifyInterface)),
-			dbus.WithMatchMember(member),
+			dbus.MatchInterface(notifyInterface),
+			dbus.MatchMember(member),
 		); err != nil {
 			conn.Close()
 			return fmt.Errorf("subscribe to %s: %w", member, err)
@@ -134,9 +132,7 @@ func (n *DBusNotifier) connect() error {
 
 // Replaces the connection with a new one. The caller holds n.mu.
 func (n *DBusNotifier) reconnect() error {
-	if n.conn != nil {
-		n.conn.Close()
-	}
+	n.conn.Close()
 	n.signals = make(chan *dbus.Signal, signalBuffer)
 	if err := n.connect(); err != nil {
 		return fmt.Errorf("reconnect: %w", err)
@@ -163,9 +159,7 @@ func (n *DBusNotifier) Stop() {
 	close(n.done)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.conn != nil {
-		n.conn.Close()
-	}
+	n.conn.Close()
 }
 
 func (n *DBusNotifier) processSignals(ch <-chan *dbus.Signal) {
@@ -177,7 +171,7 @@ func (n *DBusNotifier) processSignals(ch <-chan *dbus.Signal) {
 			if !ok {
 				return // channel closed (connection died)
 			}
-			switch sig.Name {
+			switch dbus.Member(sig.Name) {
 			case notifyInterface.Member(signalActionInvoked):
 				var a Action
 				if dbus.Store(sig.Body, &a.NotificationID, &a.ActionKey) != nil {

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -45,7 +45,7 @@ func TestValidateRejectsEmptyParamGlob(t *testing.T) {
 
 func TestRequestInfo_TypeFromPayload(t *testing.T) {
 	sign := CommitSignInfoForTest("repo", "fix")
-	attrs := dbustypes.Attributes{"service": "gh"}
+	attrs := dbus.Attributes{"service": "gh"}
 
 	signReq := RequestInfo{Payload: sign}
 	assert.Equal(t, RequestTypeGPGSign, signReq.Type())
@@ -66,10 +66,10 @@ func TestRuleMatchesOperationAndParams(t *testing.T) {
 	local := SenderInfo{Client: ClientLocal}
 	r := ConfigRule{Action: RuleDeny, Operation: Globs{MustGlob("secret.*")}, Params: map[ParamName]Globs{"attributes.service": {MustGlob("*")}}}.Resolve()
 	item := ItemInCollectionForTest("login", "1")
-	item.Attributes = dbustypes.Attributes{"service": "gh"}
+	item.Attributes = dbus.Attributes{"service": "gh"}
 
 	assert.True(t, r.matches(RequestInfo{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: local}))
-	assert.True(t, r.matches(RequestInfo{Payload: SearchPayload{dbustypes.Attributes{"service": "gh"}}, SenderInfo: local}))
+	assert.True(t, r.matches(RequestInfo{Payload: SearchPayload{dbus.Attributes{"service": "gh"}}, SenderInfo: local}))
 	assert.False(t, r.matches(RequestInfo{Payload: SearchPayload{}, SenderInfo: local}), "no such parameter")
 	assert.False(t, r.matches(RequestInfo{Payload: SSHSignPayload{Fingerprint: "SHA256:abc"}, SenderInfo: local}), "another operation")
 	assert.True(t, ConfigRule{Action: RuleDeny}.Resolve().matches(RequestInfo{Payload: SSHSignPayload{Fingerprint: "SHA256:abc"}, SenderInfo: local}), "a rule without an operation matches every operation")

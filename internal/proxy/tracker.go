@@ -4,34 +4,34 @@ import (
 	"context"
 	"sync"
 
-	"github.com/godbus/dbus/v5"
-
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
-// The bus daemon's signal that a name changed owner.
-const nameOwnerChanged = "NameOwnerChanged"
-
 // The body of a NameOwnerChanged signal.
 type nameOwnerChange struct {
-	name, oldOwner, newOwner string
+	name               dbus.Name
+	oldOwner, newOwner string
 }
 
 // Parses the given signal as NameOwnerChanged. Reports false for any other
 // signal.
 func parseNameOwnerChange(signal *dbus.Signal) (nameOwnerChange, bool) {
 	var c nameOwnerChange
-	if signal.Name != dbustypes.BusDaemonInterface.Member(nameOwnerChanged) ||
+	if dbus.Member(signal.Name) != dbus.NameOwnerChangedSignal.Qualified() ||
 		dbus.Store(signal.Body, &c.name, &c.oldOwner, &c.newOwner) != nil {
 		return nameOwnerChange{}, false
 	}
 	return c, true
 }
 
-// Returns the client that disconnected: a unique name that lost its owner.
-// Reports false for any other change.
-func (c nameOwnerChange) disconnected() (sender.UniqueName, bool) {
+// Returns the peer that the given signal reports disconnected: a unique name
+// that lost its owner. Reports false for any other signal or change.
+func disconnectedBy(signal *dbus.Signal) (sender.UniqueName, bool) {
+	c, ok := parseNameOwnerChange(signal)
+	if !ok {
+		return "", false
+	}
 	name, ok := sender.ParseUniqueName(c.name)
 	return name, ok && c.oldOwner != "" && c.newOwner == ""
 }
@@ -40,7 +40,7 @@ func (c nameOwnerChange) disconnected() (sender.UniqueName, bool) {
 type requestID uint64
 
 type clientTracker struct {
-	conn      *dbus.Conn
+	conn      dbus.Conn
 	signals   chan *dbus.Signal
 	done      chan struct{}
 	closeOnce sync.Once
@@ -54,7 +54,7 @@ type clientTracker struct {
 }
 
 // Returns a tracker that watches the given connection for NameOwnerChanged.
-func newClientTracker(conn *dbus.Conn) (*clientTracker, error) {
+func newClientTracker(conn dbus.Conn) (*clientTracker, error) {
 	t := &clientTracker{
 		conn:    conn,
 		clients: make(map[sender.UniqueName]map[requestID]context.CancelFunc),
@@ -63,11 +63,7 @@ func newClientTracker(conn *dbus.Conn) (*clientTracker, error) {
 	}
 
 	// NameOwnerChanged tells when a client disconnects.
-	if err := conn.AddMatchSignal(
-		dbus.WithMatchInterface(string(dbustypes.BusDaemonInterface)),
-		dbus.WithMatchMember(nameOwnerChanged),
-		dbus.WithMatchSender(dbustypes.BusDaemonName),
-	); err != nil {
+	if err := conn.AddMatchSignal(dbus.NameOwnerChangedSignal.SignalMatch()...); err != nil {
 		return nil, err
 	}
 
@@ -89,10 +85,8 @@ func (t *clientTracker) processSignals() {
 				return
 			}
 
-			if change, ok := parseNameOwnerChange(signal); ok {
-				if client, ok := change.disconnected(); ok {
-					t.clientDisconnected(client)
-				}
+			if client, ok := disconnectedBy(signal); ok {
+				t.clientDisconnected(client)
 			}
 		}
 	}
@@ -150,7 +144,7 @@ func (t *clientTracker) contextForSender(parent context.Context, sender sender.U
 	}
 
 	// Its NameOwnerChanged may have come before the sender was tracked.
-	if _, err := (busDaemon{t.conn}).nameOwner(string(sender)); err != nil {
+	if !(busPeer{t.conn, sender}).connected() {
 		release()
 	}
 

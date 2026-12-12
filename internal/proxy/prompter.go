@@ -2,156 +2,211 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
-	"github.com/godbus/dbus/v5"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
-	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
 // The names of the prompter that gnome-keyring calls on its own bus to show an
 // unlock dialog (ADR 0009).
 const (
-	systemPrompterName                            = "org.gnome.keyring.SystemPrompter"
-	systemPrompterPath                            = "/org/gnome/keyring/Prompter"
-	prompterInterface         dbustypes.Interface = "org.gnome.keyring.internal.Prompter"
-	prompterCallbackInterface dbustypes.Interface = "org.gnome.keyring.internal.Prompter.Callback"
+	systemPrompterName        dbus.Name       = "org.gnome.keyring.SystemPrompter"
+	systemPrompterPath        dbus.ObjectPath = "/org/gnome/keyring/Prompter"
+	prompterInterface         dbus.Interface  = "org.gnome.keyring.internal.Prompter"
+	prompterCallbackInterface dbus.Interface  = "org.gnome.keyring.internal.Prompter.Callback"
 )
 
 // Carries the backend gnome-keyring's unlock prompts from its private bus to
-// gnome-shell's prompter on the session bus (ADR 0009).
+// the session's prompter on the session bus (ADR 0009).
 type prompterBridge struct {
-	frontConn   *dbus.Conn    // session bus: gnome-shell owns the real prompter
-	backendConn *dbus.Conn    // private bus: backend gnome-keyring lives here
-	toShell     callForwarder // forwards Prompter calls to gnome-shell
+	// The session bus, where the session's prompter runs.
+	frontConn dbus.Conn
+	// The backend gnome-keyring's private bus.
+	backendConn dbus.Conn
 	logger      *logging.Logger
 
-	// True if the bridge holds the prompter's name on the backend bus. False
-	// otherwise.
-	active bool
-
-	mu        sync.Mutex
-	callbacks map[dbus.ObjectPath]bool // callback proxies exported on frontConn
+	departures *departureRouter
+	prompts    promptTable
+	// Ends when the bridge closes, which ends every prompt.
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
-// Returns a bridge between the given buses that holds no name yet.
-func newPrompterBridge(frontConn, backendConn *dbus.Conn, logger *logging.Logger) *prompterBridge {
-	return &prompterBridge{
-		frontConn:   frontConn,
-		backendConn: backendConn,
-		toShell:     callForwarder{dst: frontConn, dstName: systemPrompterName},
-		logger:      logger,
-		callbacks:   make(map[dbus.ObjectPath]bool),
+// Returns a bridge that holds the system prompter's name on the backend bus
+// and serves it there (ADR 0009). Nil when another owner holds the name.
+// Errors when the name cannot be claimed, departures cannot be watched, or the
+// bridge cannot be exported.
+func claimPrompterBridge(frontConn, backendConn dbus.Conn, logger *logging.Logger) (*prompterBridge, error) {
+	if (busDaemon{backendConn}).nameHasOwner(systemPrompterName) {
+		return nil, nil
 	}
-}
-
-// Claims the system prompter's name on the backend bus and serves it there
-// (ADR 0009). Does nothing when another owner holds the name. Errors when the
-// name cannot be claimed or the bridge exported.
-func (b *prompterBridge) claim() error {
-	if (busDaemon{b.backendConn}).nameHasOwner(systemPrompterName) {
-		return nil
-	}
-	reply, err := b.backendConn.RequestName(systemPrompterName, dbus.NameFlagDoNotQueue)
+	reply, err := backendConn.RequestName(systemPrompterName, dbus.NameFlagDoNotQueue)
 	if err != nil {
-		return fmt.Errorf("claim %s on backend bus: %w", systemPrompterName, err)
+		return nil, fmt.Errorf("claim %s on backend bus: %w", systemPrompterName, err)
 	}
 	if reply != dbus.RequestNameReplyPrimaryOwner {
-		b.logger.Info("could not claim system prompter on backend bus; unlock dialogs use the fallback", "reply", reply)
-		return nil
+		logger.Info("could not claim system prompter on backend bus; unlock dialogs use the fallback", "reply", reply)
+		return nil, nil
 	}
-	if err := b.backendConn.Export(b, dbus.ObjectPath(systemPrompterPath), string(prompterInterface)); err != nil {
-		busDaemon{b.backendConn}.releaseName(context.Background(), systemPrompterName)
-		return fmt.Errorf("export prompter bridge: %w", err)
+	departures, err := newDepartureRouter(frontConn, backendConn)
+	if err != nil {
+		busDaemon{backendConn}.releaseName(context.Background(), systemPrompterName)
+		return nil, err
 	}
-	b.active = true
-	b.logger.Info("prompter bridge active: keyring unlock prompts forwarded to the session prompter")
-	return nil
+	ctx, cancel := context.WithCancel(context.Background())
+	b := &prompterBridge{
+		frontConn:   frontConn,
+		backendConn: backendConn,
+		logger:      logger,
+		departures:  departures,
+		prompts:     promptTable{open: make(map[dbus.ObjectPath]*backendKeyring)},
+		ctx:         ctx,
+		cancel:      cancel,
+	}
+	if err := backendConn.Export(b, systemPrompterPath, prompterInterface); err != nil {
+		b.close(context.Background())
+		return nil, fmt.Errorf("export prompter bridge: %w", err)
+	}
+	logger.Info("prompter bridge active: keyring unlock prompts forwarded to the session prompter")
+	return b, nil
 }
 
 // --- Prompter interface (received from gnome-keyring on the backend bus) ---
 
-// Starts the prompt on gnome-shell. gnome-shell calls back the connection that
-// called it, so a proxy of gnome-keyring's callback object is exported on the
-// front connection first.
+// Opens a prompt with the session's prompter, and relays it between
+// gnome-keyring and that prompter until it ends. Errors when the bridge is
+// closed, a prompt is already open at the given callback, or no prompter takes
+// the prompt.
 func (b *prompterBridge) BeginPrompting(msg dbus.Message, callback dbus.ObjectPath) *dbus.Error {
-	if err := b.exportCallback(callback, senderOf(msg)); err != nil {
-		return dbustypes.ErrFailed(err)
+	ctx, end := context.WithCancel(b.ctx)
+	begin := newRequest(noArgs{})
+	keyring, prompters, err := b.openPrompt(ctx, busPeer{b.backendConn, senderOf(msg)}, callback, begin)
+	if err != nil {
+		end()
+		return dbus.ErrFailed(err)
 	}
-	b.logger.Info("forwarding keyring unlock prompt to the session prompter", "callback", callback)
-	return b.toShell.forwardVoid(msg)
+	go func() {
+		defer b.closePrompt(prompters)
+		defer end()
+		mediate(ctx, keyring, prompters)
+	}()
+	return asReply(begin.awaitReply())
 }
 
-// Forwards one round of the prompt to gnome-shell, which shows the dialog and
-// collects the reply. The exchange payload passes through unread.
+// Opens the prompt at the given callback for the given gnome-keyring, which sent
+// the given BeginPrompting. The prompt is over when the given context ends.
+// Errors, leaving nothing open, when the bridge is closed, a prompt is already
+// open at the callback, or the callback object cannot be served.
+func (b *prompterBridge) openPrompt(ctx context.Context, opener busPeer, callback dbus.ObjectPath, begin request[noArgs]) (*backendKeyring, *sessionPrompters, error) {
+	prompt := keyringPrompt{callback: callback, logger: b.logger, ended: ctx.Done(), departures: b.departures}
+	keyring := newBackendKeyring(prompt, opener, begin)
+	if err := b.prompts.add(callback, keyring); err != nil {
+		return nil, nil, err
+	}
+	prompters := newSessionPrompters(prompt, b.frontConn)
+	if err := prompters.export(); err != nil {
+		b.prompts.done(callback)
+		return nil, nil, err
+	}
+	return keyring, prompters, nil
+}
+
+// Takes down the prompt's callback object and forgets the prompt.
+func (b *prompterBridge) closePrompt(prompters *sessionPrompters) {
+	prompters.unexport()
+	b.prompts.done(prompters.callback)
+}
+
+// Relays one round of the prompt to its prompter. Errors when no prompt is open
+// at the given callback, another caller opened the prompt, the prompt ends
+// before the round is relayed, or the prompter fails the round.
 func (b *prompterBridge) PerformPrompt(msg dbus.Message, callback dbus.ObjectPath, promptType string, properties map[string]dbus.Variant, exchange string) *dbus.Error {
-	return b.toShell.forwardVoid(msg)
+	k, ok := b.prompts.find(callback)
+	if !ok {
+		return errUnknownCallback
+	}
+	return k.performQueue.hand(senderOf(msg), performArgs(msg.Body))
 }
 
-// Forwards the end of the prompt, then unexports its callback proxy.
+// Ends the prompt on its prompter. Succeeds when no prompt is open at the given
+// callback. Errors when another caller opened the prompt, or the prompter fails
+// the call.
 func (b *prompterBridge) StopPrompting(msg dbus.Message, callback dbus.ObjectPath) *dbus.Error {
-	err := b.toShell.forwardVoid(msg)
-	b.unexportCallback(callback)
-	return err
-}
-
-func (b *prompterBridge) exportCallback(path dbus.ObjectPath, keyring sender.UniqueName) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.callbacks[path] {
+	k, ok := b.prompts.find(callback)
+	if !ok {
 		return nil
 	}
-	cb := &prompterCallback{
-		toKeyring: callForwarder{dst: b.backendConn, dstName: string(keyring)},
+	return k.stopQueue.hand(senderOf(msg), noArgs{})
+}
+
+// Ends every prompt, telling its prompter, and gives the name back. Waits for
+// the prompts until the given context ends.
+func (b *prompterBridge) close(ctx context.Context) {
+	b.prompts.close()
+	b.cancel()
+	b.prompts.wait(ctx)
+	b.departures.close()
+	busDaemon{b.backendConn}.releaseName(ctx, systemPrompterName)
+}
+
+type promptTable struct {
+	mu     sync.Mutex
+	open   map[dbus.ObjectPath]*backendKeyring
+	closed bool
+	// The goroutines of the prompts that were added.
+	running sync.WaitGroup
+}
+
+// Adds the prompt and counts its goroutine as running. Errors when the table is
+// closed or a prompt is already open at the same callback path.
+func (t *promptTable) add(callback dbus.ObjectPath, k *backendKeyring) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return errors.New("the prompter bridge is closed")
 	}
-	if err := b.frontConn.Export(cb, path, string(prompterCallbackInterface)); err != nil {
-		return err
+	if _, ok := t.open[callback]; ok {
+		return fmt.Errorf("a prompt is already open at %s", callback)
 	}
-	b.callbacks[path] = true
+	t.open[callback] = k
+	t.running.Add(1)
 	return nil
 }
 
-func (b *prompterBridge) unexportCallback(path dbus.ObjectPath) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.callbacks[path] {
-		b.unexportLocked(path)
+func (t *promptTable) find(callback dbus.ObjectPath) (*backendKeyring, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	k, ok := t.open[callback]
+	return k, ok
+}
+
+// Forgets the prompt at the given callback path when its goroutine has ended.
+func (t *promptTable) done(callback dbus.ObjectPath) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.open, callback)
+	t.running.Done()
+}
+
+// Waits for the goroutines of the added prompts until the given context ends.
+func (t *promptTable) wait(ctx context.Context) {
+	ended := make(chan struct{})
+	go func() {
+		t.running.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-ctx.Done():
 	}
 }
 
-// Unexports the given callback with b.mu held. Teardown is best-effort, so an
-// error is ignored.
-func (b *prompterBridge) unexportLocked(path dbus.ObjectPath) {
-	_ = b.frontConn.Export(nil, path, string(prompterCallbackInterface))
-	delete(b.callbacks, path)
-}
-
-func (b *prompterBridge) close(ctx context.Context) {
-	b.mu.Lock()
-	for path := range b.callbacks {
-		b.unexportLocked(path)
-	}
-	b.mu.Unlock()
-	if b.active {
-		busDaemon{b.backendConn}.releaseName(ctx, systemPrompterName)
-	}
-}
-
-// Stands in on the front bus for a gnome-keyring callback object, relaying
-// gnome-shell's calls to the real callback on the backend bus.
-type prompterCallback struct {
-	toKeyring callForwarder
-}
-
-// Relays the prompter's reply, with the exchange payload that carries the
-// encrypted password, to gnome-keyring unchanged.
-func (c *prompterCallback) PromptReady(msg dbus.Message, reply string, properties map[string]dbus.Variant, exchange string) *dbus.Error {
-	return c.toKeyring.forwardVoid(msg)
-}
-
-// Relays to gnome-keyring that the prompt finished.
-func (c *prompterCallback) PromptDone(msg dbus.Message) *dbus.Error {
-	return c.toKeyring.forwardVoid(msg)
+// Refuses every prompt added from now on.
+func (t *promptTable) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.closed = true
 }

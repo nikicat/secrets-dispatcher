@@ -5,7 +5,7 @@ tags: [proxy, refactor]
 # proxy_test.go spells the session algorithms
 
 ## Goal
-`openPlainSession` and `openDHSession` in `proxy_test.go` spell "plain" and the DH algorithm name, while `dbustypes.AlgorithmPlain` and `AlgorithmDH` exist.
+`openPlainSession` and `openDHSession` in `proxy_test.go` spell "plain" and the DH algorithm name, while `dbus.AlgorithmPlain` and `AlgorithmDH` exist.
 
 Done when both use the constants.
 

@@ -7,10 +7,8 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 // Writes one audit record per D-Bus call or HTTP request, through the default
@@ -70,7 +68,7 @@ func (c *Call) Ignore() { c.ignored = true }
 func (c *Call) End(reply *dbus.Error) {
 	res := resultOK
 	switch {
-	case dbustypes.AccessDenied.Is(reply):
+	case dbus.AccessDenied.Is(reply):
 		res = resultDenied
 	case reply != nil:
 		res = resultError

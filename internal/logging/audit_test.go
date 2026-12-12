@@ -7,12 +7,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
@@ -51,10 +50,10 @@ func TestCallEnd(t *testing.T) {
 	c.End(nil)
 	assert.Equal(t, want("ignored", nil), record("dbus_call"))
 
-	start().End(dbustypes.ErrAccessDenied("no"))
+	start().End(dbus.ErrAccessDenied("no"))
 	assert.Equal(t, want("denied", map[string]any{"error": "no"}), record("dbus_call"))
 
-	start().End(dbustypes.ErrFailed(dbus.ErrClosed))
+	start().End(dbus.ErrFailed(dbus.ErrClosed))
 	assert.Equal(t, want("error", map[string]any{"error": dbus.ErrClosed.Error()}), record("dbus_call"))
 }
 

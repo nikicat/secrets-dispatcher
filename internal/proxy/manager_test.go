@@ -6,17 +6,17 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
-func connectSessionBus() (*dbus.Conn, error) { return dbus.ConnectSessionBus() }
+func connectSessionBus() (dbus.Conn, error) { return dbus.ConnectSessionBus() }
 
 func newTestManager(t *testing.T, dir unixsock.Dir, connect Connector) (*Manager, *approval.Manager) {
 	t.Helper()

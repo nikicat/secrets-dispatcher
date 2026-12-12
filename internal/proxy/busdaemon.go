@@ -4,66 +4,63 @@ import (
 	"context"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
 // The bus daemon that one connection is attached to.
 type busDaemon struct {
-	conn *dbus.Conn
+	conn dbus.Conn
 }
 
-func (d busDaemon) call(ctx context.Context, method string, arg string) *dbus.Call {
-	return d.conn.BusObject().CallWithContext(ctx, dbustypes.BusDaemonInterface.Member(method), 0, arg)
+// Calls the given bus daemon method, which takes a bus name.
+func (d busDaemon) call(ctx context.Context, method dbus.BusDaemonMember, name dbus.Name) *dbus.Call {
+	return d.conn.BusObject().CallWithContext(ctx, method.Qualified(), 0, name)
 }
 
-// How long a query waits for the bus daemon's reply. No caller has a context
-// to bound it: they serve D-Bus calls, and godbus gives a method none.
-const busQueryTimeout = 5 * time.Second
+// How long a call on a bus waits for its reply, so that a stalled peer cannot
+// hang its caller.
+const busCallTimeout = 5 * time.Second
+
+// Returns a context that also ends once busCallTimeout passes.
+func withBusTimeout(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, busCallTimeout)
+}
 
 // Asks the bus daemon and stores its reply in out. Errors when the call fails
-// or busQueryTimeout passes.
-func (d busDaemon) query(method, arg string, out any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), busQueryTimeout)
+// or busCallTimeout passes.
+func (d busDaemon) query(method dbus.BusDaemonMember, name dbus.Name, out any) error {
+	ctx, cancel := withBusTimeout(context.Background())
 	defer cancel()
-	return d.call(ctx, method, arg).Store(out)
+	return d.call(ctx, method, name).Store(out)
 }
 
 // Checks whether the given name has an owner on the bus. An activatable name
 // that is not running has none, and asking does not start it. False when the
 // bus cannot be asked.
-func (d busDaemon) nameHasOwner(name string) bool {
+func (d busDaemon) nameHasOwner(name dbus.Name) bool {
 	var has bool
-	if err := d.query("NameHasOwner", name, &has); err != nil {
+	if err := d.query(dbus.NameHasOwnerMethod, name, &has); err != nil {
 		return false
 	}
 	return has
 }
 
-// Returns the unique name that owns the given name. Errors when the name has no
-// owner.
-func (d busDaemon) nameOwner(name string) (sender.UniqueName, error) {
-	var owner sender.UniqueName
-	err := d.query("GetNameOwner", name, &owner)
-	return owner, err
-}
-
 // Releases the given name the connection owns, giving up when the given context
 // ends.
-func (d busDaemon) releaseName(ctx context.Context, name string) {
-	d.call(ctx, "ReleaseName", name)
+func (d busDaemon) releaseName(ctx context.Context, name dbus.Name) {
+	d.call(ctx, dbus.ReleaseNameMethod, name)
 }
 
 func (d busDaemon) connectionPID(name sender.UniqueName) (procutil.PID, error) {
 	var pid procutil.PID
-	err := d.query("GetConnectionUnixProcessID", string(name), &pid)
+	err := d.query(dbus.ConnectionPIDMethod, name.BusName(), &pid)
 	return pid, err
 }
 
 func (d busDaemon) connectionUser(name sender.UniqueName) (procutil.UID, error) {
 	var uid procutil.UID
-	err := d.query("GetConnectionUnixUser", string(name), &uid)
+	err := d.query(dbus.ConnectionUserMethod, name.BusName(), &uid)
 	return uid, err
 }

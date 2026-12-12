@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/stretchr/testify/assert"
@@ -432,14 +432,14 @@ func TestEarnedRule_JSONAndLog(t *testing.T) {
 // A rule made from a search covers later searches for at least its attributes.
 func TestEarnedRule_SearchCoversSameAttributes(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
-	search := func(attrs dbustypes.Attributes) RequestInfo {
+	search := func(attrs dbus.Attributes) RequestInfo {
 		return RequestInfo{Payload: SearchPayload{Attributes: attrs}, SenderInfo: ghSender}
 	}
-	mgr.AddRuleForTest(&Request{RequestInfo: search(dbustypes.Attributes{"service": "gh"})})
+	mgr.AddRuleForTest(&Request{RequestInfo: search(dbus.Attributes{"service": "gh"})})
 
-	_, ok := mgr.CheckApprovalRules(search(dbustypes.Attributes{"service": "gh"}))
+	_, ok := mgr.CheckApprovalRules(search(dbus.Attributes{"service": "gh"}))
 	assert.True(t, ok, "the same search")
-	_, ok = mgr.CheckApprovalRules(search(dbustypes.Attributes{"service": "gh", "user": "me"}))
+	_, ok = mgr.CheckApprovalRules(search(dbus.Attributes{"service": "gh", "user": "me"}))
 	assert.True(t, ok, "a narrower search")
 	_, ok = mgr.CheckApprovalRules(search(nil))
 	assert.False(t, ok, "a search for everything")

@@ -5,11 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
@@ -19,20 +18,20 @@ func TestProxyTakesBusNameWhenHolderLeaves(t *testing.T) {
 
 	holder, err := dbus.Connect(frontAddr)
 	require.NoError(t, err)
-	claimTestName(t, holder, dbustypes.BusName)
+	claimTestName(t, holder, dbus.ServiceName)
 
 	p := startTestProxy(t, frontAddr, backendAddr)
 
 	observer, err := dbus.Connect(frontAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { observer.Close() })
-	got, err := busDaemon{observer}.nameOwner(dbustypes.BusName)
+	got, err := busDaemon{observer}.nameOwner(dbus.ServiceName)
 	require.NoError(t, err)
 	require.Equal(t, uniqueName(holder), got)
 
 	holder.Close()
 	require.Eventually(t, func() bool {
-		got, err := busDaemon{observer}.nameOwner(dbustypes.BusName)
+		got, err := busDaemon{observer}.nameOwner(dbus.ServiceName)
 		return err == nil && got == uniqueName(p.conn.frontConn)
 	}, testutil.BusWait, 50*time.Millisecond)
 }
@@ -43,7 +42,7 @@ func TestProxyFailsWhenSessionBusNameIsHeld(t *testing.T) {
 	holder, err := dbus.Connect(frontAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { holder.Close() })
-	claimTestName(t, holder, dbustypes.BusName)
+	claimTestName(t, holder, dbus.ServiceName)
 
 	backendConn, err := dbus.Connect(backendAddr)
 	require.NoError(t, err)
@@ -64,7 +63,7 @@ func TestProxyReleasesBusNameBeforeClosingBackend(t *testing.T) {
 	successor, err := dbus.Connect(env.frontAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { successor.Close() })
-	reply, err := successor.RequestName(dbustypes.BusName, 0)
+	reply, err := successor.RequestName(dbus.ServiceName, 0)
 	require.NoError(t, err)
 	require.Equal(t, dbus.RequestNameReplyInQueue, reply)
 
@@ -74,9 +73,17 @@ func TestProxyReleasesBusNameBeforeClosingBackend(t *testing.T) {
 	closed := make(chan struct{})
 	go func() { env.proxy.Close(); close(closed) }()
 	testutil.Recv(t, closing, testutil.BusWait, "backend Session.Close not reached")
-	got, err := busDaemon{successor}.nameOwner(dbustypes.BusName)
+	got, err := busDaemon{successor}.nameOwner(dbus.ServiceName)
 	release()
 	testutil.Recv(t, closed, testutil.BusWait, "proxy Close did not return")
 	require.NoError(t, err)
 	require.Equal(t, uniqueName(successor), got, "the name has moved on while the backend is still closing")
+}
+
+// Returns the unique name that owns the given name. Errors when the name has no
+// owner.
+func (d busDaemon) nameOwner(name dbus.Name) (sender.UniqueName, error) {
+	var owner sender.UniqueName
+	err := d.query(dbus.GetNameOwnerMethod, name, &owner)
+	return owner, err
 }

@@ -14,7 +14,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
@@ -74,7 +74,7 @@ func goldenValues() []goldenValue {
 	at := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	item := approval.ItemInCollectionForTest("login", "1")
 	item.Label = "Token"
-	item.Attributes = dbustypes.Attributes{"service": "github.com"}
+	item.Attributes = dbus.Attributes{"service": "github.com"}
 
 	local := approval.SenderInfo{
 		Client:        approval.ClientLocal,
@@ -97,7 +97,7 @@ func goldenValues() []goldenValue {
 		approval.UnlockPayload{Objects: approval.SecretObjects{item}},
 		approval.WritePayload{Object: item},
 		approval.DeletePayload{Object: item},
-		approval.SearchPayload{Attributes: dbustypes.Attributes{"service": "github.com"}},
+		approval.SearchPayload{Attributes: dbus.Attributes{"service": "github.com"}},
 		approval.SSHSignPayload{Fingerprint: "SHA256:abc", Comment: "alice@laptop", Destination: "github.com"},
 		approval.SignInfoForTest("repo", approval.SignedObject("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nparent 8754a964a0ce1b6c5f7a88202174955bdcd58a98\nauthor Alice <a@x> 1700000000 +0000\ncommitter Bob <b@x> 1700000001 +0000\n\nfix: thing\n"), approval.StagedChange{Files: []approval.RepoPath{"a.go"}, Stat: approval.DiffStat{Insertions: 3, Deletions: 1}}),
 		approval.SignInfoForTest("repo", approval.SignedObject("object 8754a964a0ce1b6c5f7a88202174955bdcd58a98\ntype commit\ntag v1.0.0\ntagger Alice <a@x> 1700000000 +0000\n\nRelease v1.0.0\n"), approval.StagedChange{}),

@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/godbus/dbus/v5"
-
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 var (
@@ -20,15 +18,15 @@ var (
 	ErrLocked = errors.New("locked")
 )
 
-type Client struct{ conn dbustypes.Conn }
+type Client struct{ conn dbus.Conn }
 
-func NewClient(conn dbustypes.Conn) Client { return Client{conn} }
+func NewClient(conn dbus.Conn) Client { return Client{conn} }
 
 // Returns the secret of an unlocked item with the attributes. Errors with
 // ErrNoItem when no item has them, and ErrLocked when only locked ones do.
-func (c Client) Read(ctx context.Context, attrs dbustypes.Attributes) ([]byte, error) {
+func (c Client) Read(ctx context.Context, attrs dbus.Attributes) ([]byte, error) {
 	var unlocked, locked []dbus.ObjectPath
-	if err := c.object(dbustypes.ServicePath).CallWithContext(ctx, dbustypes.ServiceInterface.Member("SearchItems"), 0, attrs).Store(&unlocked, &locked); err != nil {
+	if err := c.object(dbus.ServicePath).CallWithContext(ctx, dbus.ServiceInterface.Member("SearchItems"), 0, attrs).Store(&unlocked, &locked); err != nil {
 		return nil, err
 	}
 	if len(unlocked) == 0 {
@@ -42,19 +40,19 @@ func (c Client) Read(ctx context.Context, attrs dbustypes.Attributes) ([]byte, e
 		return nil, err
 	}
 	defer c.closeSession(session)
-	var secret dbustypes.Secret
-	err = c.object(unlocked[0]).CallWithContext(ctx, dbustypes.ItemInterface.Member("GetSecret"), 0, session).Store(&secret)
+	var secret dbus.Secret
+	err = c.object(unlocked[0]).CallWithContext(ctx, dbus.ItemInterface.Member("GetSecret"), 0, session).Store(&secret)
 	return secret.Value, lockedAs(err, unlocked[0])
 }
 
 // Stores value in the default collection, replacing the item with the same
 // attributes. Errors with ErrLocked when the collection is locked.
-func (c Client) Store(ctx context.Context, props dbustypes.ItemProperties, value []byte, contentType string) error {
+func (c Client) Store(ctx context.Context, props dbus.ItemProperties, value []byte, contentType string) error {
 	var collection dbus.ObjectPath
-	if err := c.object(dbustypes.ServicePath).CallWithContext(ctx, dbustypes.ServiceInterface.Member("ReadAlias"), 0, dbustypes.DefaultAlias).Store(&collection); err != nil {
+	if err := c.object(dbus.ServicePath).CallWithContext(ctx, dbus.ServiceInterface.Member("ReadAlias"), 0, dbus.DefaultAlias).Store(&collection); err != nil {
 		return err
 	}
-	if collection == dbustypes.NoObject {
+	if collection == dbus.NoObject {
 		return errors.New("the Secret Service has no default collection")
 	}
 	session, err := c.openSession(ctx)
@@ -62,12 +60,12 @@ func (c Client) Store(ctx context.Context, props dbustypes.ItemProperties, value
 		return err
 	}
 	defer c.closeSession(session)
-	secret := dbustypes.Secret{Session: session, Value: value, ContentType: contentType}
+	secret := dbus.Secret{Session: session, Value: value, ContentType: contentType}
 	var item, prompt dbus.ObjectPath
-	if err := c.object(collection).CallWithContext(ctx, dbustypes.CollectionInterface.Member("CreateItem"), 0, props.Variants(), secret, true).Store(&item, &prompt); err != nil {
+	if err := c.object(collection).CallWithContext(ctx, dbus.CollectionInterface.Member("CreateItem"), 0, props.Variants(), secret, true).Store(&item, &prompt); err != nil {
 		return lockedAs(err, collection)
 	}
-	if prompt != dbustypes.NoObject {
+	if prompt != dbus.NoObject {
 		return lockedErr(collection)
 	}
 	return nil
@@ -77,7 +75,7 @@ func (c Client) Store(ctx context.Context, props dbustypes.ItemProperties, value
 // backend may reply IsLocked instead of returning a prompt. Returns other
 // errors unchanged.
 func lockedAs(err error, object dbus.ObjectPath) error {
-	if dbustypes.IsLocked.Is(err) {
+	if dbus.IsLocked.Is(err) {
 		return lockedErr(object)
 	}
 	return err
@@ -88,14 +86,14 @@ func lockedErr(what any) error { return fmt.Errorf("%v: %w", what, ErrLocked) }
 func (c Client) openSession(ctx context.Context) (dbus.ObjectPath, error) {
 	var output dbus.Variant
 	var session dbus.ObjectPath
-	err := c.object(dbustypes.ServicePath).CallWithContext(ctx, dbustypes.ServiceInterface.Member("OpenSession"), 0, dbustypes.AlgorithmPlain, dbus.MakeVariant("")).Store(&output, &session)
+	err := c.object(dbus.ServicePath).CallWithContext(ctx, dbus.ServiceInterface.Member("OpenSession"), 0, dbus.AlgorithmPlain, dbus.MakeVariant("")).Store(&output, &session)
 	return session, err
 }
 
 func (c Client) closeSession(session dbus.ObjectPath) {
-	c.object(session).Call(dbustypes.SessionInterface.Member("Close"), 0) //nolint:errcheck // the backend drops it with the connection anyway
+	c.object(session).Call(dbus.SessionInterface.Member("Close"), 0) //nolint:errcheck // the backend drops it with the connection anyway
 }
 
-func (c Client) object(path dbus.ObjectPath) dbustypes.Object {
-	return c.conn.Object(dbustypes.ServiceName, path)
+func (c Client) object(path dbus.ObjectPath) dbus.Object {
+	return c.conn.Object(dbus.ServiceName, path)
 }

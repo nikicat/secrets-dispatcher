@@ -4,9 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/godbus/dbus/v5"
-
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 // The data that only one kind of request carries, and what the shared code
@@ -31,15 +29,15 @@ type SecretObject struct {
 	Path dbus.ObjectPath `json:"path"`
 	// The collection that the object is or lies in, never an alias. Nil when a
 	// path that a client passed names no collection.
-	Collection *dbustypes.CollectionName `json:"collection,omitempty"`
-	Label      string                    `json:"label"`
-	Attributes dbustypes.Attributes      `json:"attributes,omitempty"`
+	Collection *dbus.CollectionName `json:"collection,omitempty"`
+	Label      string               `json:"label"`
+	Attributes dbus.Attributes      `json:"attributes,omitempty"`
 }
 
 // Returns the object with the label and attributes that the given item
 // property dict holds. Errors when a property has the wrong type.
 func (o SecretObject) WithProperties(props map[string]dbus.Variant) (SecretObject, error) {
-	p, err := dbustypes.ParseItemProperties(props)
+	p, err := dbus.ParseItemProperties(props)
 	if err != nil {
 		return SecretObject{}, err
 	}
@@ -160,7 +158,7 @@ var _ Payload = SearchPayload{}
 
 // What a search request searches for.
 type SearchPayload struct {
-	Attributes dbustypes.Attributes `json:"attributes,omitempty"`
+	Attributes dbus.Attributes `json:"attributes,omitempty"`
 }
 
 func (SearchPayload) Type() RequestType  { return RequestTypeSearch }

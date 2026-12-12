@@ -7,7 +7,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -35,7 +35,7 @@ type BusVisitor interface {
 type Upstream interface {
 	Bus
 	// Opens a connection to the bus.
-	Connect() (dbustypes.Conn, error)
+	Connect() (dbus.Conn, error)
 	// Why a session_bus downstream cannot go with this upstream, or nil.
 	sessionBusDownstream() error
 }
@@ -88,8 +88,8 @@ func (SessionBus) path() string { return "" }
 func (s Socket) path() string   { return string(s.Path) }
 func (s Sockets) path() string  { return string(s.Dir) }
 
-func (SessionBus) Connect() (dbustypes.Conn, error) { return dbustypes.ConnectSessionBus() }
-func (s Socket) Connect() (dbustypes.Conn, error)   { return s.Path.ConnectDBus() }
+func (SessionBus) Connect() (dbus.Conn, error) { return dbus.ConnectSessionBus() }
+func (s Socket) Connect() (dbus.Conn, error)   { return s.Path.ConnectDBus() }
 
 func (SessionBus) sessionBusDownstream() error {
 	return errors.New("upstream and downstream cannot both be session_bus (same bus)")

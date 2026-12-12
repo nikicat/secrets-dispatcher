@@ -3,10 +3,10 @@ package systemd
 import (
 	"testing"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 func TestUnitFromObjectPath(t *testing.T) {

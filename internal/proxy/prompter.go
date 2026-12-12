@@ -6,27 +6,26 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/godbus/dbus/v5"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 )
 
 // The names of the prompter that gnome-keyring calls on its own bus to show an
 // unlock dialog (ADR 0009).
 const (
-	systemPrompterName        dbustypes.Name      = "org.gnome.keyring.SystemPrompter"
-	systemPrompterPath        dbus.ObjectPath     = "/org/gnome/keyring/Prompter"
-	prompterInterface         dbustypes.Interface = "org.gnome.keyring.internal.Prompter"
-	prompterCallbackInterface dbustypes.Interface = "org.gnome.keyring.internal.Prompter.Callback"
+	systemPrompterName        dbus.Name       = "org.gnome.keyring.SystemPrompter"
+	systemPrompterPath        dbus.ObjectPath = "/org/gnome/keyring/Prompter"
+	prompterInterface         dbus.Interface  = "org.gnome.keyring.internal.Prompter"
+	prompterCallbackInterface dbus.Interface  = "org.gnome.keyring.internal.Prompter.Callback"
 )
 
 // Carries the backend gnome-keyring's unlock prompts from its private bus to
 // the session's prompter on the session bus (ADR 0009).
 type prompterBridge struct {
 	// The session bus, where the session's prompter runs.
-	frontConn dbustypes.Conn
+	frontConn dbus.Conn
 	// The backend gnome-keyring's private bus.
-	backendConn dbustypes.Conn
+	backendConn dbus.Conn
 	logger      *logging.Logger
 
 	departures *departureRouter
@@ -40,7 +39,7 @@ type prompterBridge struct {
 // and serves it there (ADR 0009). Nil when another owner holds the name.
 // Errors when the name cannot be claimed, departures cannot be watched, or the
 // bridge cannot be exported.
-func claimPrompterBridge(frontConn, backendConn dbustypes.Conn, logger *logging.Logger) (*prompterBridge, error) {
+func claimPrompterBridge(frontConn, backendConn dbus.Conn, logger *logging.Logger) (*prompterBridge, error) {
 	if (busDaemon{backendConn}).nameHasOwner(systemPrompterName) {
 		return nil, nil
 	}
@@ -87,7 +86,7 @@ func (b *prompterBridge) BeginPrompting(msg dbus.Message, callback dbus.ObjectPa
 	keyring, prompters, err := b.openPrompt(ctx, busPeer{b.backendConn, senderOf(msg)}, callback, begin)
 	if err != nil {
 		end()
-		return dbustypes.ErrFailed(err)
+		return dbus.ErrFailed(err)
 	}
 	go func() {
 		defer b.closePrompt(prompters)

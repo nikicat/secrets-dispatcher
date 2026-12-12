@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -36,7 +36,7 @@ func StartKillableDBusDaemon(t testing.TB) (addr string, kill func()) {
 
 // Works as StartDBusDaemon does, with a bus that starts the given command line
 // when a client calls the given name and nobody owns it.
-func StartActivatingDBusDaemon(t testing.TB, name dbustypes.Name, exec ...string) string {
+func StartActivatingDBusDaemon(t testing.TB, name dbus.Name, exec ...string) string {
 	t.Helper()
 	services := t.TempDir()
 	service := fmt.Sprintf("[D-BUS Service]\nName=%s\nExec=%s\n", name, strings.Join(exec, " "))

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/secretservice"
 )
 
@@ -18,7 +18,7 @@ type fakeBackend struct {
 	locked bool
 }
 
-func (b *fakeBackend) Read(_ context.Context, attrs dbustypes.Attributes) ([]byte, error) {
+func (b *fakeBackend) Read(_ context.Context, attrs dbus.Attributes) ([]byte, error) {
 	if b.locked {
 		return nil, secretservice.ErrLocked
 	}
@@ -29,7 +29,7 @@ func (b *fakeBackend) Read(_ context.Context, attrs dbustypes.Attributes) ([]byt
 	return value, nil
 }
 
-func (b *fakeBackend) Store(_ context.Context, props dbustypes.ItemProperties, value []byte, _ string) error {
+func (b *fakeBackend) Store(_ context.Context, props dbus.ItemProperties, value []byte, _ string) error {
 	b.items[props.Attributes.String()] = value
 	return nil
 }
@@ -111,14 +111,14 @@ func TestEmptyClientSecretIsRemade(t *testing.T) {
 // The upstream secret is the dispatcher's own item unless the config names one.
 func TestUpstreamSecretAttributes(t *testing.T) {
 	api := APIConfig{Name: "github"}
-	assert.Equal(t, dbustypes.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-upstream", "api": "github"}, api.secretAttributes())
-	api.Secret = dbustypes.Attributes{"service": "gh:github.com"}
+	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-upstream", "api": "github"}, api.secretAttributes())
+	api.Secret = dbus.Attributes{"service": "gh:github.com"}
 	assert.Equal(t, api.Secret, api.secretAttributes())
 }
 
 // Users find the items by these attributes. docs/REMOTE-PROXY.md shows the
 // secret-tool command for the client secret.
 func TestItemAttributes(t *testing.T) {
-	assert.Equal(t, dbustypes.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "remote": "alice-laptop", "api": "github"}, clientSecretItem("alice-laptop", "github").Attributes)
-	assert.Equal(t, dbustypes.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-ca", "api": "github"}, caItem("github").Attributes)
+	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "remote": "alice-laptop", "api": "github"}, clientSecretItem("alice-laptop", "github").Attributes)
+	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-ca", "api": "github"}, caItem("github").Attributes)
 }

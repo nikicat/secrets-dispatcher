@@ -4,12 +4,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
@@ -24,7 +23,7 @@ type trackerEnv struct {
 func newTrackerEnv(t *testing.T) *trackerEnv {
 	t.Helper()
 	addr := testutil.StartDBusDaemon(t)
-	conn, err := dbustypes.Connect(addr)
+	conn, err := dbus.Connect(addr)
 	require.NoError(t, err, "connect tracker")
 	t.Cleanup(func() { conn.Close() })
 
@@ -34,9 +33,9 @@ func newTrackerEnv(t *testing.T) *trackerEnv {
 	return &trackerEnv{t: t, addr: addr, tracker: tracker}
 }
 
-func (e *trackerEnv) connect() dbustypes.Conn {
+func (e *trackerEnv) connect() dbus.Conn {
 	e.t.Helper()
-	conn, err := dbustypes.Connect(e.addr)
+	conn, err := dbus.Connect(e.addr)
 	require.NoError(e.t, err, "connect client")
 	return conn
 }
@@ -44,7 +43,7 @@ func (e *trackerEnv) connect() dbustypes.Conn {
 // Closes the given client and returns once the tracker has seen it leave the
 // bus. The bus delivers these signals in order, so the tracker sees a marker
 // client closed afterwards leave only after it.
-func (e *trackerEnv) disconnectHandled(client dbustypes.Conn) {
+func (e *trackerEnv) disconnectHandled(client dbus.Conn) {
 	e.t.Helper()
 	marker := e.connect()
 	markerCtx, release := e.tracker.contextForSender(context.Background(), uniqueName(marker))
@@ -161,7 +160,7 @@ func TestTrackerConcurrentRequestsFromSameSender(t *testing.T) {
 // Only a unique name that lost its owner is a disconnected client.
 func TestDisconnectedBy(t *testing.T) {
 	signal := func(body ...any) *dbus.Signal {
-		return &dbus.Signal{Name: string(dbustypes.NameOwnerChangedSignal.Qualified()), Body: body}
+		return &dbus.Signal{Name: string(dbus.NameOwnerChangedSignal.Qualified()), Body: body}
 	}
 	tests := map[string]struct {
 		signal *dbus.Signal

@@ -9,7 +9,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/docs/presets"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 )
 
@@ -42,7 +42,7 @@ type presetEntry struct {
 	Preset     PresetName                                      `yaml:"preset"`
 	Hosts      []approval.HTTPHost                             `yaml:"hosts,omitempty"`
 	Routes     []httpproxy.Route                               `yaml:"routes,omitempty"`
-	Secret     dbustypes.Attributes                            `yaml:"secret,omitempty"`
+	Secret     dbus.Attributes                                 `yaml:"secret,omitempty"`
 	Operations []httpproxy.Operation                           `yaml:"operations,omitempty"`
 	Lookups    map[httpproxy.LookupName]httpproxy.LookupConfig `yaml:"lookups,omitempty"`
 }

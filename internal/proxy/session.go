@@ -5,8 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/godbus/dbus/v5"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
@@ -15,7 +14,7 @@ import (
 // the backend encoded them (ADR 0001). Only the client that opened a session
 // may use or close it.
 type SessionManager struct {
-	backendConn dbustypes.Conn
+	backendConn dbus.Conn
 	mu          sync.RWMutex
 	sessions    map[dbus.ObjectPath]clientSession
 	counter     atomic.Uint64
@@ -28,7 +27,7 @@ type clientSession struct {
 	owner    sender.UniqueName
 }
 
-func NewSessionManager(backendConn dbustypes.Conn) *SessionManager {
+func NewSessionManager(backendConn dbus.Conn) *SessionManager {
 	return &SessionManager{
 		backendConn: backendConn,
 		sessions:    make(map[dbus.ObjectPath]clientSession),
@@ -51,13 +50,13 @@ func (m *SessionManager) Of(owner sender.UniqueName) ClientSessions {
 // backend's error, such as NotSupported for an algorithm it lacks, which the
 // client then gets as it is.
 func (c ClientSessions) Create(algorithm string, input dbus.Variant) (output dbus.Variant, clientPath dbus.ObjectPath, err error) {
-	obj := c.m.backendConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+	obj := c.m.backendConn.Object(dbus.ServiceName, dbus.ServicePath)
 	var upstreamPath dbus.ObjectPath
-	if err := obj.Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, algorithm, input).Store(&output, &upstreamPath); err != nil {
+	if err := obj.Call(dbus.ServiceInterface.Member("OpenSession"), 0, algorithm, input).Store(&output, &upstreamPath); err != nil {
 		return dbus.Variant{}, "", err
 	}
 
-	clientPath = dbustypes.SessionPath(c.m.counter.Add(1))
+	clientPath = dbus.SessionPath(c.m.counter.Add(1))
 	c.m.mu.Lock()
 	c.m.sessions[clientPath] = clientSession{upstream: upstreamPath, owner: c.owner}
 	c.m.mu.Unlock()
@@ -77,18 +76,18 @@ func (c ClientSessions) upstreamLocked(clientPath dbus.ObjectPath) (dbus.ObjectP
 	session, ok := c.m.sessions[clientPath]
 	switch {
 	case !ok:
-		return "", dbustypes.ErrSessionNotFound(clientPath)
+		return "", dbus.ErrSessionNotFound(clientPath)
 	case session.owner != c.owner:
-		return "", dbustypes.ErrAccessDenied("Session " + string(clientPath) + " belongs to another client")
+		return "", dbus.ErrAccessDenied("Session " + string(clientPath) + " belongs to another client")
 	}
 	return session.upstream, nil
 }
 
 // Returns the backend's secret as the given client session carries it, which
 // is as the backend encoded it. Errors as Upstream does.
-func (c ClientSessions) ForClient(clientPath dbus.ObjectPath, secret dbustypes.Secret) (dbustypes.Secret, *dbus.Error) {
+func (c ClientSessions) ForClient(clientPath dbus.ObjectPath, secret dbus.Secret) (dbus.Secret, *dbus.Error) {
 	if _, dbusErr := c.Upstream(clientPath); dbusErr != nil {
-		return dbustypes.Secret{}, dbusErr
+		return dbus.Secret{}, dbusErr
 	}
 	secret.Session = clientPath
 	return secret, nil
@@ -96,10 +95,10 @@ func (c ClientSessions) ForClient(clientPath dbus.ObjectPath, secret dbustypes.S
 
 // Returns the client's secret as the backend session behind the secret's
 // session takes it, which is as the client encoded it. Errors as Upstream does.
-func (c ClientSessions) ForUpstream(secret dbustypes.Secret) (dbustypes.Secret, *dbus.Error) {
+func (c ClientSessions) ForUpstream(secret dbus.Secret) (dbus.Secret, *dbus.Error) {
 	upstream, dbusErr := c.Upstream(secret.Session)
 	if dbusErr != nil {
-		return dbustypes.Secret{}, dbusErr
+		return dbus.Secret{}, dbusErr
 	}
 	secret.Session = upstream
 	return secret, nil
@@ -118,9 +117,9 @@ func (c ClientSessions) Close(clientPath dbus.ObjectPath) *dbus.Error {
 		return dbusErr
 	}
 
-	obj := c.m.backendConn.Object(dbustypes.ServiceName, upstream)
-	if err := obj.Call(dbustypes.SessionInterface.Member("Close"), 0).Err; err != nil {
-		return dbustypes.AsDBusError(err)
+	obj := c.m.backendConn.Object(dbus.ServiceName, upstream)
+	if err := obj.Call(dbus.SessionInterface.Member("Close"), 0).Err; err != nil {
+		return dbus.AsDBusError(err)
 	}
 	return nil
 }
@@ -134,8 +133,8 @@ func (m *SessionManager) CloseAll(ctx context.Context) {
 	m.mu.Unlock()
 
 	for _, session := range sessions {
-		obj := m.backendConn.Object(dbustypes.ServiceName, session.upstream)
-		obj.CallWithContext(ctx, dbustypes.SessionInterface.Member("Close"), 0)
+		obj := m.backendConn.Object(dbus.ServiceName, session.upstream)
+		obj.CallWithContext(ctx, dbus.SessionInterface.Member("Close"), 0)
 	}
 }
 
@@ -145,5 +144,5 @@ type sessionHandler struct {
 }
 
 func (h sessionHandler) Close(msg dbus.Message) *dbus.Error {
-	return h.sessions.Of(senderOf(msg)).Close(dbustypes.PathOf(msg))
+	return h.sessions.Of(senderOf(msg)).Close(dbus.PathOf(msg))
 }

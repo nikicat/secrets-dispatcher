@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -31,7 +30,7 @@ func TestParseCollectionAndItemPath(t *testing.T) {
 		{"/org/freedesktop/secrets/session/s1", parsed{}, parsed{}},
 	}
 	for _, tt := range tests {
-		path := dbus.ObjectPath(tt.path)
+		path := ObjectPath(tt.path)
 		ref, ok := ParseCollectionPath(path)
 		assert.Equal(t, tt.collection, parsed{ref, ok}, "ParseCollectionPath(%q)", tt.path)
 		ref, ok = ParseItemPath(path)
@@ -48,8 +47,8 @@ func TestCollectionAndItemPathRoundTrip(t *testing.T) {
 		assert.True(t, ok, "ParseItemPath(%q)", ref.ItemPath("42"))
 		assert.Equal(t, ref, got)
 	}
-	assert.Equal(t, dbus.ObjectPath("/org/freedesktop/secrets/collection/login/42"), CollectionRef{Name: "login"}.ItemPath("42"))
-	assert.Equal(t, dbus.ObjectPath("/org/freedesktop/secrets/aliases/default"), CollectionRef{Name: "default", Alias: true}.Path())
+	assert.Equal(t, ObjectPath("/org/freedesktop/secrets/collection/login/42"), CollectionRef{Name: "login"}.ItemPath("42"))
+	assert.Equal(t, ObjectPath("/org/freedesktop/secrets/aliases/default"), CollectionRef{Name: "default", Alias: true}.Path())
 }
 
 func TestIsPromptPath(t *testing.T) {
@@ -73,14 +72,14 @@ func TestIsPromptPath(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.path, func(t *testing.T) {
-			assert.Equal(t, tc.want, IsPromptPath(dbus.ObjectPath(tc.path)))
+			assert.Equal(t, tc.want, IsPromptPath(ObjectPath(tc.path)))
 		})
 	}
 }
 
 func TestSessionAndPromptPaths(t *testing.T) {
-	assert.Equal(t, dbus.ObjectPath("/org/freedesktop/secrets/session/7"), SessionPath(7))
-	assert.Equal(t, dbus.ObjectPath("/org/freedesktop/secrets/prompt/p1"), PromptPath("p1"))
+	assert.Equal(t, ObjectPath("/org/freedesktop/secrets/session/7"), SessionPath(7))
+	assert.Equal(t, ObjectPath("/org/freedesktop/secrets/prompt/p1"), PromptPath("p1"))
 	assert.True(t, IsPromptPath(PromptPath("p1")))
 }
 
@@ -90,7 +89,7 @@ func TestAsDBusError(t *testing.T) {
 	tests := []struct {
 		name string
 		err  error
-		want *dbus.Error
+		want *Error
 	}{
 		{"pointer", byPointer, byPointer},
 		{"value", byValue, IsLocked.WithMessage("locked")},
@@ -105,7 +104,7 @@ func TestAsDBusError(t *testing.T) {
 }
 
 func TestErrorName_Is(t *testing.T) {
-	var nilPointer *dbus.Error
+	var nilPointer *Error
 	assert.False(t, IsLocked.Is(nil))
 	assert.False(t, IsLocked.Is(nilPointer))
 	assert.True(t, IsLocked.Is(IsLocked.WithMessage("locked")))
@@ -135,7 +134,7 @@ func TestItemPropertiesRoundTrip(t *testing.T) {
 }
 
 func TestParseItemPropertiesReadsMissingAsEmpty(t *testing.T) {
-	got, err := ParseItemProperties(map[string]dbus.Variant{"Label": dbus.MakeVariant("unqualified")})
+	got, err := ParseItemProperties(map[string]Variant{"Label": MakeVariant("unqualified")})
 	assert.NoError(t, err)
 	assert.Equal(t, ItemProperties{}, got)
 }
@@ -143,11 +142,11 @@ func TestParseItemPropertiesReadsMissingAsEmpty(t *testing.T) {
 func TestParseItemPropertiesRejectsMistypedValues(t *testing.T) {
 	tests := []struct {
 		name  string
-		props map[string]dbus.Variant
+		props map[string]Variant
 		want  string
 	}{
-		{"label", map[string]dbus.Variant{ItemLabel: dbus.MakeVariant(42)}, "property org.freedesktop.Secret.Item.Label has type i, not s"},
-		{"attributes", map[string]dbus.Variant{ItemAttributes: dbus.MakeVariant("not a dict")}, "property org.freedesktop.Secret.Item.Attributes has type s, not a{ss}"},
+		{"label", map[string]Variant{ItemLabel: MakeVariant(42)}, "property org.freedesktop.Secret.Item.Label has type i, not s"},
+		{"attributes", map[string]Variant{ItemAttributes: MakeVariant("not a dict")}, "property org.freedesktop.Secret.Item.Attributes has type s, not a{ss}"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

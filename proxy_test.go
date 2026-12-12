@@ -6,9 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/dhcrypto"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
@@ -32,14 +31,14 @@ func newTestEnv(t *testing.T) *testEnv {
 	return env
 }
 
-func (e *testEnv) localConn() dbustypes.Conn {
-	conn, err := dbustypes.Connect(e.localAddr)
+func (e *testEnv) localConn() dbus.Conn {
+	conn, err := dbus.Connect(e.localAddr)
 	require.NoError(e.t, err, "connect to local dbus")
 	return conn
 }
 
-func (e *testEnv) remoteConn() dbustypes.Conn {
-	conn, err := dbustypes.Connect(e.remoteAddr)
+func (e *testEnv) remoteConn() dbus.Conn {
+	conn, err := dbus.Connect(e.remoteAddr)
 	require.NoError(e.t, err, "connect to remote dbus")
 	return conn
 }
@@ -47,12 +46,12 @@ func (e *testEnv) remoteConn() dbustypes.Conn {
 // Connects the given proxy to the remote bus as its front and the local bus as
 // its backend.
 func (e *testEnv) connectProxy(p *proxy.Proxy) error {
-	backendConn, err := dbustypes.Connect(e.localAddr)
+	backendConn, err := dbus.Connect(e.localAddr)
 	if err != nil {
 		return fmt.Errorf("connect to backend dbus: %w", err)
 	}
 
-	frontConn, err := dbustypes.Connect(e.remoteAddr)
+	frontConn, err := dbus.Connect(e.remoteAddr)
 	if err != nil {
 		backendConn.Close()
 		return fmt.Errorf("connect to front socket: %w", err)
@@ -89,7 +88,7 @@ func (e *testEnv) newProxy(mgr *approval.Manager) *proxy.Proxy {
 // Registers a mock backend, puts a proxy deciding through the given manager in
 // front of it, and returns the mock and a client connection on the remote bus.
 // All three are closed when the test ends.
-func (e *testEnv) startProxy(mgr *approval.Manager) (mock *testutil.MockSecretService, client dbustypes.Conn) {
+func (e *testEnv) startProxy(mgr *approval.Manager) (mock *testutil.MockSecretService, client dbus.Conn) {
 	e.t.Helper()
 
 	mock = e.registerMock()
@@ -105,7 +104,7 @@ type approvalProxy struct {
 	mgr    *approval.Manager
 	events *requestEvents
 	mock   *testutil.MockSecretService
-	client dbustypes.Conn
+	client dbus.Conn
 }
 
 // Starts a proxy as startProxy does, deciding through a test manager with the
@@ -120,10 +119,10 @@ func (e *testEnv) startApprovalProxy(cfg approval.ManagerConfig) approvalProxy {
 
 // Opens a plain (unencrypted) session through the given service object and
 // returns its path.
-func openPlainSession(t *testing.T, serviceObj dbustypes.Object) dbus.ObjectPath {
+func openPlainSession(t *testing.T, serviceObj dbus.Object) dbus.ObjectPath {
 	t.Helper()
 
-	call := serviceObj.Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, "plain", dbus.MakeVariant(""))
+	call := serviceObj.Call(dbus.ServiceInterface.Member("OpenSession"), 0, "plain", dbus.MakeVariant(""))
 	require.NoError(t, call.Err, "OpenSession")
 
 	var output dbus.Variant
@@ -133,12 +132,12 @@ func openPlainSession(t *testing.T, serviceObj dbustypes.Object) dbus.ObjectPath
 }
 
 // Returns value as an unencrypted secret, which only a plain session carries.
-func plainSecret(session dbus.ObjectPath, value string) dbustypes.Secret {
-	return dbustypes.Secret{Session: session, Value: []byte(value), ContentType: "text/plain"}
+func plainSecret(session dbus.ObjectPath, value string) dbus.Secret {
+	return dbus.Secret{Session: session, Value: []byte(value), ContentType: "text/plain"}
 }
 
-func createItem(obj dbustypes.Object, props map[string]dbus.Variant, secret dbustypes.Secret, replace bool) *dbus.Call {
-	return obj.Call(dbustypes.CollectionInterface.Member("CreateItem"), 0, props, secret, replace)
+func createItem(obj dbus.Object, props map[string]dbus.Variant, secret dbus.Secret, replace bool) *dbus.Call {
+	return obj.Call(dbus.CollectionInterface.Member("CreateItem"), 0, props, secret, replace)
 }
 
 // Fails the test unless the CreateItem call created an item, and returns the
@@ -149,13 +148,13 @@ func requireCreatedItem(t *testing.T, call *dbus.Call) dbus.ObjectPath {
 
 	var item, prompt dbus.ObjectPath
 	require.NoError(t, call.Store(&item, &prompt), "store CreateItem result")
-	require.NotContains(t, []dbus.ObjectPath{dbustypes.NoObject, ""}, item, "expected a valid item path")
+	require.NotContains(t, []dbus.ObjectPath{dbus.NoObject, ""}, item, "expected a valid item path")
 	return item
 }
 
 // Fails the test unless the error is a D-Bus error with the given name, and
 // returns it.
-func requireDBusError(t *testing.T, err error, name dbustypes.ErrorName) dbus.Error {
+func requireDBusError(t *testing.T, err error, name dbus.ErrorName) dbus.Error {
 	t.Helper()
 	var dbusErr dbus.Error
 	require.ErrorAs(t, err, &dbusErr)
@@ -220,8 +219,8 @@ func TestProxyBasicOperations(t *testing.T) {
 	mock.AddItem("Test Secret", map[string]string{"test-attr": "test-value"}, []byte("test-secret"))
 
 	t.Run("GetCollections", func(t *testing.T) {
-		obj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
-		variant, err := obj.GetProperty(dbustypes.ServiceInterface.Property("Collections"))
+		obj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
+		variant, err := obj.GetProperty(dbus.ServiceInterface.Property("Collections"))
 		require.NoError(t, err, "get Collections")
 
 		require.IsType(t, []dbus.ObjectPath{}, variant.Value())
@@ -231,19 +230,19 @@ func TestProxyBasicOperations(t *testing.T) {
 	})
 
 	t.Run("ReadAlias", func(t *testing.T) {
-		obj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
-		call := obj.Call(dbustypes.ServiceInterface.Member("ReadAlias"), 0, "default")
+		obj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
+		call := obj.Call(dbus.ServiceInterface.Member("ReadAlias"), 0, "default")
 		require.NoError(t, call.Err, "ReadAlias")
 
 		var collection dbus.ObjectPath
 		require.NoError(t, call.Store(&collection), "store result")
-		assert.NotContains(t, []dbus.ObjectPath{dbustypes.NoObject, ""}, collection, "expected non-empty collection path")
+		assert.NotContains(t, []dbus.ObjectPath{dbus.NoObject, ""}, collection, "expected non-empty collection path")
 		t.Logf("Default collection: %s", collection)
 	})
 
 	t.Run("SearchItems", func(t *testing.T) {
-		obj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
-		call := obj.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"test-attr": "test-value"})
+		obj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
+		call := obj.Call(dbus.ServiceInterface.Member("SearchItems"), 0, map[string]string{"test-attr": "test-value"})
 		require.NoError(t, call.Err, "SearchItems")
 
 		var unlocked, locked []dbus.ObjectPath
@@ -253,13 +252,13 @@ func TestProxyBasicOperations(t *testing.T) {
 	})
 
 	t.Run("OpenSessionAndGetSecrets", func(t *testing.T) {
-		obj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+		obj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
 
 		sessionPath := openPlainSession(t, obj)
 		t.Logf("Session: %s", sessionPath)
 
 		// Search for items
-		call := obj.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"test-attr": "test-value"})
+		call := obj.Call(dbus.ServiceInterface.Member("SearchItems"), 0, map[string]string{"test-attr": "test-value"})
 		require.NoError(t, call.Err, "SearchItems")
 
 		var unlocked, locked []dbus.ObjectPath
@@ -268,10 +267,10 @@ func TestProxyBasicOperations(t *testing.T) {
 		require.NotEmpty(t, unlocked, "no items found")
 
 		// Get secrets
-		call = obj.Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, unlocked, sessionPath)
+		call = obj.Call(dbus.ServiceInterface.Member("GetSecrets"), 0, unlocked, sessionPath)
 		require.NoError(t, call.Err, "GetSecrets")
 
-		var secrets map[dbus.ObjectPath]dbustypes.Secret
+		var secrets map[dbus.ObjectPath]dbus.Secret
 		require.NoError(t, call.Store(&secrets), "store result")
 
 		assert.Len(t, secrets, 1)
@@ -283,8 +282,8 @@ func TestProxyBasicOperations(t *testing.T) {
 	})
 
 	t.Run("Unlock", func(t *testing.T) {
-		obj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
-		call := obj.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath})
+		obj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
+		call := obj.Call(dbus.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath})
 		require.NoError(t, call.Err, "Unlock")
 
 		var unlocked []dbus.ObjectPath
@@ -302,15 +301,15 @@ func TestProxyItemOperations(t *testing.T) {
 	itemPath := mock.AddItem("My Secret", map[string]string{"app": "test-app"}, []byte("secret-value"))
 
 	t.Run("ItemGetSecret", func(t *testing.T) {
-		serviceObj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+		serviceObj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
 		sessionPath := openPlainSession(t, serviceObj)
 
 		// Get secret from item
-		itemObj := remoteConn.Object(dbustypes.ServiceName, itemPath)
-		call := itemObj.Call(dbustypes.ItemInterface.Member("GetSecret"), 0, sessionPath)
+		itemObj := remoteConn.Object(dbus.ServiceName, itemPath)
+		call := itemObj.Call(dbus.ItemInterface.Member("GetSecret"), 0, sessionPath)
 		require.NoError(t, call.Err, "Item.GetSecret")
 
-		var secret dbustypes.Secret
+		var secret dbus.Secret
 		require.NoError(t, call.Store(&secret), "store result")
 
 		assert.Equal(t, "secret-value", string(secret.Value))
@@ -318,13 +317,13 @@ func TestProxyItemOperations(t *testing.T) {
 	})
 
 	t.Run("ItemProperties", func(t *testing.T) {
-		itemObj := remoteConn.Object(dbustypes.ServiceName, itemPath)
+		itemObj := remoteConn.Object(dbus.ServiceName, itemPath)
 
-		label, err := itemObj.GetProperty(dbustypes.ItemLabel)
+		label, err := itemObj.GetProperty(dbus.ItemLabel)
 		require.NoError(t, err, "get Label")
 		assert.Equal(t, "My Secret", label.Value())
 
-		attrs, err := itemObj.GetProperty(dbustypes.ItemAttributes)
+		attrs, err := itemObj.GetProperty(dbus.ItemAttributes)
 		require.NoError(t, err, "get Attributes")
 		t.Logf("Item attributes: %v", attrs.Value())
 	})
@@ -336,12 +335,12 @@ func TestProxyCollectionOperations(t *testing.T) {
 	_, remoteConn := env.startProxy(approval.NewDisabledManager())
 
 	t.Run("CollectionCreateItem", func(t *testing.T) {
-		serviceObj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+		serviceObj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
 		sessionPath := openPlainSession(t, serviceObj)
 
 		// Create item
-		collObj := remoteConn.Object(dbustypes.ServiceName, testutil.DefaultCollectionPath)
-		properties := dbustypes.ItemProperties{
+		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultCollectionPath)
+		properties := dbus.ItemProperties{
 			Label:      "New Item",
 			Attributes: map[string]string{"new-attr": "new-value"},
 		}.Variants()
@@ -351,19 +350,19 @@ func TestProxyCollectionOperations(t *testing.T) {
 		t.Logf("Created item: %s", itemPath)
 
 		// Verify we can get the secret back
-		itemObj := remoteConn.Object(dbustypes.ServiceName, itemPath)
-		call := itemObj.Call(dbustypes.ItemInterface.Member("GetSecret"), 0, sessionPath)
+		itemObj := remoteConn.Object(dbus.ServiceName, itemPath)
+		call := itemObj.Call(dbus.ItemInterface.Member("GetSecret"), 0, sessionPath)
 		require.NoError(t, call.Err, "GetSecret")
 
-		var retrievedSecret dbustypes.Secret
+		var retrievedSecret dbus.Secret
 		require.NoError(t, call.Store(&retrievedSecret), "store result")
 
 		assert.Equal(t, "new-secret", string(retrievedSecret.Value))
 	})
 
 	t.Run("CollectionSearchItems", func(t *testing.T) {
-		collObj := remoteConn.Object(dbustypes.ServiceName, testutil.DefaultCollectionPath)
-		call := collObj.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, map[string]string{"new-attr": "new-value"})
+		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultCollectionPath)
+		call := collObj.Call(dbus.CollectionInterface.Member("SearchItems"), 0, map[string]string{"new-attr": "new-value"})
 		require.NoError(t, call.Err, "SearchItems")
 
 		var results []dbus.ObjectPath
@@ -385,12 +384,12 @@ func TestProxyAliasPathOperations(t *testing.T) {
 
 	// secret-tool store creates its item through the alias path.
 	t.Run("CreateItemViaAlias", func(t *testing.T) {
-		serviceObj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+		serviceObj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
 		sessionPath := openPlainSession(t, serviceObj)
 
 		// Create item via alias path
-		collObj := remoteConn.Object(dbustypes.ServiceName, testutil.DefaultAliasPath)
-		properties := dbustypes.ItemProperties{
+		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultAliasPath)
+		properties := dbus.ItemProperties{
 			Label:      "Alias Item",
 			Attributes: map[string]string{"alias-attr": "alias-value"},
 		}.Variants()
@@ -401,8 +400,8 @@ func TestProxyAliasPathOperations(t *testing.T) {
 	})
 
 	t.Run("SearchItemsViaAlias", func(t *testing.T) {
-		collObj := remoteConn.Object(dbustypes.ServiceName, testutil.DefaultAliasPath)
-		call := collObj.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, map[string]string{"app": "test"})
+		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultAliasPath)
+		call := collObj.Call(dbus.CollectionInterface.Member("SearchItems"), 0, map[string]string{"app": "test"})
 		require.NoError(t, call.Err, "SearchItems via alias")
 
 		var results []dbus.ObjectPath
@@ -413,13 +412,13 @@ func TestProxyAliasPathOperations(t *testing.T) {
 	})
 
 	t.Run("GetPropertiesViaAlias", func(t *testing.T) {
-		collObj := remoteConn.Object(dbustypes.ServiceName, testutil.DefaultAliasPath)
+		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultAliasPath)
 
-		label, err := collObj.GetProperty(dbustypes.CollectionLabel)
+		label, err := collObj.GetProperty(dbus.CollectionLabel)
 		require.NoError(t, err, "get Label via alias")
 		assert.Equal(t, "Default", label.Value())
 
-		locked, err := collObj.GetProperty(dbustypes.CollectionInterface.Property("Locked"))
+		locked, err := collObj.GetProperty(dbus.CollectionInterface.Property("Locked"))
 		require.NoError(t, err, "get Locked via alias")
 		assert.Equal(t, false, locked.Value(), "expected collection to be unlocked")
 	})
@@ -436,12 +435,12 @@ func TestProxyItemDeleteNotCoveredByBurstRule(t *testing.T) {
 	itemPath := ap.mock.AddItem("Cached Secret", map[string]string{"app": "test"}, []byte("secret"))
 
 	// First: open session and GetSecret
-	serviceObj := ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+	serviceObj := ap.client.Object(dbus.ServiceName, dbus.ServicePath)
 	sessionPath := openPlainSession(t, serviceObj)
 
 	// GetSecret blocks on approval
 	gotSecret := startCall(func() *dbus.Call {
-		return ap.client.Object(dbustypes.ServiceName, itemPath).Call(dbustypes.ItemInterface.Member("GetSecret"), 0, sessionPath)
+		return ap.client.Object(dbus.ServiceName, itemPath).Call(dbus.ItemInterface.Member("GetSecret"), 0, sessionPath)
 	})
 
 	require.NoError(t, ap.mgr.Decide(ap.events.pending(t).ID, approval.Approval(approval.SurfaceCLI)), "approve GetSecret")
@@ -449,7 +448,7 @@ func TestProxyItemDeleteNotCoveredByBurstRule(t *testing.T) {
 
 	// Now try Delete — the burst rule does not cover it, so it still requires approval
 	deleted := startCall(func() *dbus.Call {
-		return ap.client.Object(dbustypes.ServiceName, itemPath).Call(dbustypes.ItemInterface.Member("Delete"), 0)
+		return ap.client.Object(dbus.ServiceName, itemPath).Call(dbus.ItemInterface.Member("Delete"), 0)
 	})
 
 	// Should see a new pending request
@@ -467,12 +466,12 @@ func TestProxyCreateItemRejectsMistypedLabel(t *testing.T) {
 	ap := env.startApprovalProxy(approval.ManagerConfig{})
 	initialItemCount := ap.mock.ItemCount()
 
-	sessionPath := openPlainSession(t, ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath))
-	properties := map[string]dbus.Variant{dbustypes.ItemLabel: dbus.MakeVariant(42)}
+	sessionPath := openPlainSession(t, ap.client.Object(dbus.ServiceName, dbus.ServicePath))
+	properties := map[string]dbus.Variant{dbus.ItemLabel: dbus.MakeVariant(42)}
 	secret := plainSecret(sessionPath, "secret-value")
-	call := createItem(ap.client.Object(dbustypes.ServiceName, testutil.DefaultCollectionPath), properties, secret, true)
+	call := createItem(ap.client.Object(dbus.ServiceName, testutil.DefaultCollectionPath), properties, secret, true)
 
-	requireDBusError(t, call.Err, dbustypes.InvalidArgs)
+	requireDBusError(t, call.Err, dbus.InvalidArgs)
 	assert.Zero(t, ap.mgr.PendingCount())
 	assert.Empty(t, ap.mgr.History())
 	assert.Equal(t, initialItemCount, ap.mock.ItemCount())
@@ -487,12 +486,12 @@ func TestProxyCreateItemIgnoresChromeDummy(t *testing.T) {
 
 	initialItemCount := ap.mock.ItemCount()
 
-	serviceObj := ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+	serviceObj := ap.client.Object(dbus.ServiceName, dbus.ServicePath)
 	sessionPath := openPlainSession(t, serviceObj)
 
 	// CreateItem with Chrome's dummy schema — should return immediately without blocking
-	collObj := ap.client.Object(dbustypes.ServiceName, testutil.DefaultCollectionPath)
-	properties := dbustypes.ItemProperties{
+	collObj := ap.client.Object(dbus.ServiceName, testutil.DefaultCollectionPath)
+	properties := dbus.ItemProperties{
 		Label: "Chrome Safe Storage",
 		Attributes: map[string]string{
 			"xdg:schema": approval.ChromeDummySchema,
@@ -507,7 +506,7 @@ func TestProxyCreateItemIgnoresChromeDummy(t *testing.T) {
 	require.NoError(t, call.Store(&itemPath, &promptPath), "store result")
 
 	// Ignored CreateItem returns ("/", "/")
-	assert.Equal(t, dbustypes.NoObject, itemPath)
+	assert.Equal(t, dbus.NoObject, itemPath)
 
 	// No pending requests should have been created
 	assert.Zero(t, ap.mgr.PendingCount())
@@ -529,11 +528,11 @@ func TestProxySetSecretIgnoresChromeDummy(t *testing.T) {
 	ap := env.startApprovalProxy(approval.ManagerConfig{IgnoreChromeDummy: true})
 	itemPath := ap.mock.AddItem("Chrome Safe Storage", map[string]string{"xdg:schema": approval.ChromeDummySchema}, []byte("old"))
 
-	serviceObj := ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+	serviceObj := ap.client.Object(dbus.ServiceName, dbus.ServicePath)
 	sessionPath := openPlainSession(t, serviceObj)
 
 	secret := plainSecret(sessionPath, "dummy")
-	require.NoError(t, ap.client.Object(dbustypes.ServiceName, itemPath).Call(dbustypes.ItemInterface.Member("SetSecret"), 0, secret).Err, "SetSecret returned error")
+	require.NoError(t, ap.client.Object(dbus.ServiceName, itemPath).Call(dbus.ItemInterface.Member("SetSecret"), 0, secret).Err, "SetSecret returned error")
 
 	assert.Zero(t, ap.mgr.PendingCount())
 	history := ap.mgr.History()
@@ -542,10 +541,10 @@ func TestProxySetSecretIgnoresChromeDummy(t *testing.T) {
 
 	// The backend still holds the old value.
 	got := startCall(func() *dbus.Call {
-		return serviceObj.Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{itemPath}, sessionPath)
+		return serviceObj.Call(dbus.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{itemPath}, sessionPath)
 	})
 	require.NoError(t, ap.mgr.Decide(ap.events.pending(t).ID, approval.Approval(approval.SurfaceCLI)), "approve")
-	var secrets map[dbus.ObjectPath]dbustypes.Secret
+	var secrets map[dbus.ObjectPath]dbus.Secret
 	require.NoError(t, awaitCall(t, got).Store(&secrets), "GetSecrets")
 	assert.Equal(t, "old", string(secrets[itemPath].Value), "backend value")
 }
@@ -556,7 +555,7 @@ func TestProxyDHSessionReachesBackend(t *testing.T) {
 	env := newTestEnv(t)
 	mock, remoteConn := env.startProxy(approval.NewDisabledManager())
 
-	openDHSession(t, remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath))
+	openDHSession(t, remoteConn.Object(dbus.ServiceName, dbus.ServicePath))
 	assert.Equal(t, 1, mock.EncryptedSessions())
 }
 
@@ -569,10 +568,10 @@ func TestProxyPassesDHRefusalThrough(t *testing.T) {
 
 	kp, err := dhcrypto.GenerateKeyPair()
 	require.NoError(t, err)
-	call := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath).Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, dbustypes.AlgorithmDH, dbus.MakeVariant(kp.Public))
+	call := remoteConn.Object(dbus.ServiceName, dbus.ServicePath).Call(dbus.ServiceInterface.Member("OpenSession"), 0, dbus.AlgorithmDH, dbus.MakeVariant(kp.Public))
 	var dbusErr dbus.Error
 	require.ErrorAs(t, call.Err, &dbusErr)
-	assert.Equal(t, string(dbustypes.NotSupported), dbusErr.Name)
+	assert.Equal(t, string(dbus.NotSupported), dbusErr.Name)
 }
 
 // Any algorithm the backend lacks is rejected, as the backend rejects it.
@@ -581,21 +580,21 @@ func TestProxyRejectsUnsupportedAlgorithm(t *testing.T) {
 
 	_, remoteConn := env.startProxy(approval.NewDisabledManager())
 
-	obj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
-	call := obj.Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, "dh-ietf2048-sha512-aes256-cbc-pkcs7", dbus.MakeVariant(""))
+	obj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
+	call := obj.Call(dbus.ServiceInterface.Member("OpenSession"), 0, "dh-ietf2048-sha512-aes256-cbc-pkcs7", dbus.MakeVariant(""))
 
 	assert.ErrorContains(t, call.Err, "not supported")
 }
 
 // Performs the client side of the dh-ietf1024 handshake against the proxy and
 // returns the negotiated session and the remote session path.
-func openDHSession(t *testing.T, serviceObj dbustypes.Object) (*dhcrypto.Session, dbus.ObjectPath) {
+func openDHSession(t *testing.T, serviceObj dbus.Object) (*dhcrypto.Session, dbus.ObjectPath) {
 	t.Helper()
 
 	kp, err := dhcrypto.GenerateKeyPair()
 	require.NoError(t, err, "GenerateKeyPair")
 
-	call := serviceObj.Call(dbustypes.ServiceInterface.Member("OpenSession"), 0,
+	call := serviceObj.Call(dbus.ServiceInterface.Member("OpenSession"), 0,
 		"dh-ietf1024-sha256-aes128-cbc-pkcs7", dbus.MakeVariant(kp.Public))
 	require.NoError(t, call.Err, "OpenSession(dh)")
 
@@ -620,17 +619,17 @@ func TestProxyDHSession(t *testing.T) {
 
 	itemPath := mock.AddItem("DH Secret", map[string]string{"app": "dh-app"}, []byte("dh-secret-value"))
 
-	serviceObj := remoteConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+	serviceObj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
 
 	// Item.GetSecret over a DH session returns ciphertext that decrypts to the
 	// stored plaintext.
 	t.Run("ItemGetSecretEncrypted", func(t *testing.T) {
 		session, sessionPath := openDHSession(t, serviceObj)
 
-		itemObj := remoteConn.Object(dbustypes.ServiceName, itemPath)
-		call := itemObj.Call(dbustypes.ItemInterface.Member("GetSecret"), 0, sessionPath)
+		itemObj := remoteConn.Object(dbus.ServiceName, itemPath)
+		call := itemObj.Call(dbus.ItemInterface.Member("GetSecret"), 0, sessionPath)
 		require.NoError(t, call.Err, "Item.GetSecret")
-		var secret dbustypes.Secret
+		var secret dbus.Secret
 		require.NoError(t, call.Store(&secret), "store secret")
 
 		require.NotEqual(t, "dh-secret-value", string(secret.Value), "secret value was returned in plaintext over a DH session")
@@ -644,15 +643,15 @@ func TestProxyDHSession(t *testing.T) {
 	t.Run("ServiceGetSecretsEncrypted", func(t *testing.T) {
 		session, sessionPath := openDHSession(t, serviceObj)
 
-		call := serviceObj.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"app": "dh-app"})
+		call := serviceObj.Call(dbus.ServiceInterface.Member("SearchItems"), 0, map[string]string{"app": "dh-app"})
 		require.NoError(t, call.Err, "SearchItems")
 		var unlocked, locked []dbus.ObjectPath
 		require.NoError(t, call.Store(&unlocked, &locked), "store search result")
 		require.NotEmpty(t, unlocked, "no items found")
 
-		call = serviceObj.Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, unlocked, sessionPath)
+		call = serviceObj.Call(dbus.ServiceInterface.Member("GetSecrets"), 0, unlocked, sessionPath)
 		require.NoError(t, call.Err, "GetSecrets")
-		var secrets map[dbus.ObjectPath]dbustypes.Secret
+		var secrets map[dbus.ObjectPath]dbus.Secret
 		require.NoError(t, call.Store(&secrets), "store secrets")
 		require.NotEmpty(t, secrets, "expected at least one secret")
 		for path, secret := range secrets {
@@ -671,12 +670,12 @@ func TestProxyDHSession(t *testing.T) {
 		ciphertext, iv, err := session.Encrypt([]byte("written-over-dh"))
 		require.NoError(t, err, "encrypt")
 
-		collObj := remoteConn.Object(dbustypes.ServiceName, testutil.DefaultCollectionPath)
-		properties := dbustypes.ItemProperties{
+		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultCollectionPath)
+		properties := dbus.ItemProperties{
 			Label:      "DH Written",
 			Attributes: map[string]string{"dh-written": "yes"},
 		}.Variants()
-		secret := dbustypes.Secret{
+		secret := dbus.Secret{
 			Session:     sessionPath,
 			Parameters:  iv,
 			Value:       ciphertext,
@@ -687,10 +686,10 @@ func TestProxyDHSession(t *testing.T) {
 		// Read it back over a *plain* session: the backend must hold plaintext.
 		plainSession := openPlainSession(t, serviceObj)
 
-		itemObj := remoteConn.Object(dbustypes.ServiceName, newItem)
-		call := itemObj.Call(dbustypes.ItemInterface.Member("GetSecret"), 0, plainSession)
+		itemObj := remoteConn.Object(dbus.ServiceName, newItem)
+		call := itemObj.Call(dbus.ItemInterface.Member("GetSecret"), 0, plainSession)
 		require.NoError(t, call.Err, "GetSecret(plain)")
-		var got dbustypes.Secret
+		var got dbus.Secret
 		require.NoError(t, call.Store(&got), "store secret")
 		assert.Equal(t, "written-over-dh", string(got.Value))
 	})
@@ -727,27 +726,27 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 		name  string
 		typ   approval.RequestType
 		label string
-		call  func(client dbustypes.Conn, item, session dbus.ObjectPath) *dbus.Call
+		call  func(client dbus.Conn, item, session dbus.ObjectPath) *dbus.Call
 	}
 	calls := []approvalCall{
-		{"CollectionDelete", approval.RequestTypeDelete, "Default", func(c dbustypes.Conn, _, _ dbus.ObjectPath) *dbus.Call {
-			return c.Object(dbustypes.ServiceName, testutil.DefaultCollectionPath).Call(dbustypes.CollectionInterface.Member("Delete"), 0)
+		{"CollectionDelete", approval.RequestTypeDelete, "Default", func(c dbus.Conn, _, _ dbus.ObjectPath) *dbus.Call {
+			return c.Object(dbus.ServiceName, testutil.DefaultCollectionPath).Call(dbus.CollectionInterface.Member("Delete"), 0)
 		}},
-		{"CreateItem", approval.RequestTypeWrite, "New Item", func(c dbustypes.Conn, _, session dbus.ObjectPath) *dbus.Call {
-			props := dbustypes.ItemProperties{Label: "New Item"}.Variants()
-			return createItem(c.Object(dbustypes.ServiceName, testutil.DefaultCollectionPath), props, plainSecret(session, "v"), true)
+		{"CreateItem", approval.RequestTypeWrite, "New Item", func(c dbus.Conn, _, session dbus.ObjectPath) *dbus.Call {
+			props := dbus.ItemProperties{Label: "New Item"}.Variants()
+			return createItem(c.Object(dbus.ServiceName, testutil.DefaultCollectionPath), props, plainSecret(session, "v"), true)
 		}},
-		{"ItemDelete", approval.RequestTypeDelete, "My Secret", func(c dbustypes.Conn, item, _ dbus.ObjectPath) *dbus.Call {
-			return c.Object(dbustypes.ServiceName, item).Call(dbustypes.ItemInterface.Member("Delete"), 0)
+		{"ItemDelete", approval.RequestTypeDelete, "My Secret", func(c dbus.Conn, item, _ dbus.ObjectPath) *dbus.Call {
+			return c.Object(dbus.ServiceName, item).Call(dbus.ItemInterface.Member("Delete"), 0)
 		}},
-		{"GetSecret", approval.RequestTypeGetSecret, "My Secret", func(c dbustypes.Conn, item, session dbus.ObjectPath) *dbus.Call {
-			return c.Object(dbustypes.ServiceName, item).Call(dbustypes.ItemInterface.Member("GetSecret"), 0, session)
+		{"GetSecret", approval.RequestTypeGetSecret, "My Secret", func(c dbus.Conn, item, session dbus.ObjectPath) *dbus.Call {
+			return c.Object(dbus.ServiceName, item).Call(dbus.ItemInterface.Member("GetSecret"), 0, session)
 		}},
-		{"SetSecret", approval.RequestTypeWrite, "My Secret", func(c dbustypes.Conn, item, session dbus.ObjectPath) *dbus.Call {
-			return c.Object(dbustypes.ServiceName, item).Call(dbustypes.ItemInterface.Member("SetSecret"), 0, plainSecret(session, "v"))
+		{"SetSecret", approval.RequestTypeWrite, "My Secret", func(c dbus.Conn, item, session dbus.ObjectPath) *dbus.Call {
+			return c.Object(dbus.ServiceName, item).Call(dbus.ItemInterface.Member("SetSecret"), 0, plainSecret(session, "v"))
 		}},
-		{"GetSecrets", approval.RequestTypeGetSecret, "My Secret", func(c dbustypes.Conn, item, session dbus.ObjectPath) *dbus.Call {
-			return c.Object(dbustypes.ServiceName, dbustypes.ServicePath).Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{item}, session)
+		{"GetSecrets", approval.RequestTypeGetSecret, "My Secret", func(c dbus.Conn, item, session dbus.ObjectPath) *dbus.Call {
+			return c.Object(dbus.ServiceName, dbus.ServicePath).Call(dbus.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{item}, session)
 		}},
 	}
 
@@ -756,7 +755,7 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 			env := newTestEnv(t)
 			ap := env.startApprovalProxy(approval.ManagerConfig{})
 			item := ap.mock.AddItem("My Secret", map[string]string{"app": "test"}, []byte("value"))
-			session := openPlainSession(t, ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath))
+			session := openPlainSession(t, ap.client.Object(dbus.ServiceName, dbus.ServicePath))
 
 			call := func() *dbus.Call { return tc.call(ap.client, item, session) }
 			done := startCall(call)
@@ -768,7 +767,7 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 			}
 			assert.Equal(t, testClient, req.SenderInfo.Client)
 			require.NoError(t, ap.mgr.Decide(req.ID, approval.Denial(approval.SurfaceCLI)), "deny")
-			requireDBusError(t, awaitCall(t, done).Err, dbustypes.AccessDenied)
+			requireDBusError(t, awaitCall(t, done).Err, dbus.AccessDenied)
 
 			// A second request ends cancelled when its client disconnects.
 			cancelled := startCall(call)
@@ -780,7 +779,7 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 			// A third request, from a new client, succeeds once approved.
 			client := env.remoteConn()
 			t.Cleanup(func() { client.Close() })
-			session = openPlainSession(t, client.Object(dbustypes.ServiceName, dbustypes.ServicePath))
+			session = openPlainSession(t, client.Object(dbus.ServiceName, dbus.ServicePath))
 			approved := startCall(func() *dbus.Call { return tc.call(client, item, session) })
 			require.NoError(t, ap.mgr.Decide(ap.events.pending(t).ID, approval.Approval(approval.SurfaceCLI)), "approve")
 			assert.NoError(t, awaitCall(t, approved).Err)
@@ -810,12 +809,12 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 			},
 		}),
 	})
-	service := ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath)
-	coll := ap.client.Object(dbustypes.ServiceName, testutil.DefaultCollectionPath)
+	service := ap.client.Object(dbus.ServiceName, dbus.ServicePath)
+	coll := ap.client.Object(dbus.ServiceName, testutil.DefaultCollectionPath)
 
 	requireDenied := func(t *testing.T, call *dbus.Call, message string) {
 		t.Helper()
-		require.Equal(t, []any{message}, requireDBusError(t, call.Err, dbustypes.AccessDenied).Body)
+		require.Equal(t, []any{message}, requireDBusError(t, call.Err, dbus.AccessDenied).Body)
 	}
 	requireLatest := func(t *testing.T, typ approval.RequestType, res approval.Resolution) {
 		t.Helper()
@@ -828,19 +827,19 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 
 	denied := map[string]string{"xdg:schema": deniedSchema}
 	t.Run("ServiceSearchDenied", func(t *testing.T) {
-		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
+		requireDenied(t, service.Call(dbus.ServiceInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
 		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
 	})
 	t.Run("CollectionSearchDenied", func(t *testing.T) {
-		requireDenied(t, coll.Call(dbustypes.CollectionInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
+		requireDenied(t, coll.Call(dbus.CollectionInterface.Member("SearchItems"), 0, denied), approval.DeniedByRuleForTest("deny-search"))
 		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionDenied)
 	})
 	t.Run("UnlockDenied", func(t *testing.T) {
-		requireDenied(t, service.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath}), approval.DeniedByRuleForTest("deny-unlock"))
+		requireDenied(t, service.Call(dbus.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultCollectionPath}), approval.DeniedByRuleForTest("deny-unlock"))
 		requireLatest(t, approval.RequestTypeUnlock, approval.ResolutionDenied)
 	})
 	t.Run("SearchAllowed", func(t *testing.T) {
-		call := service.Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"xdg:schema": "org.gnome.keyring.Note"})
+		call := service.Call(dbus.ServiceInterface.Member("SearchItems"), 0, map[string]string{"xdg:schema": "org.gnome.keyring.Note"})
 		require.NoError(t, call.Err, "SearchItems")
 		requireLatest(t, approval.RequestTypeSearch, approval.ResolutionApproved)
 	})
@@ -860,34 +859,34 @@ func TestTrustRulesSeeAliasedCollection(t *testing.T) {
 			{Name: "approve-default", Action: approval.RuleApprove, Operation: ops, Client: approval.MustGlob(string(testClient)), Params: in("default")},
 		}),
 	})
-	ap.mock.SetAlias("default", dbustypes.CollectionRef{Name: "login"}.Path())
-	service := ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+	ap.mock.SetAlias("default", dbus.CollectionRef{Name: "login"}.Path())
+	service := ap.client.Object(dbus.ServiceName, dbus.ServicePath)
 	session := openPlainSession(t, service)
 
 	t.Run("CreateItemOnAlias", func(t *testing.T) {
-		props := dbustypes.ItemProperties{Label: "token"}.Variants()
+		props := dbus.ItemProperties{Label: "token"}.Variants()
 		secret := plainSecret(session, "s")
-		call := createItem(ap.client.Object(dbustypes.ServiceName, testutil.DefaultAliasPath), props, secret, false)
-		require.Equal(t, []any{approval.DeniedByRuleForTest("deny-login")}, requireDBusError(t, call.Err, dbustypes.AccessDenied).Body)
+		call := createItem(ap.client.Object(dbus.ServiceName, testutil.DefaultAliasPath), props, secret, false)
+		require.Equal(t, []any{approval.DeniedByRuleForTest("deny-login")}, requireDBusError(t, call.Err, dbus.AccessDenied).Body)
 	})
 	t.Run("GetSecretsWithAliasItem", func(t *testing.T) {
 		item := ap.mock.AddItem("token", nil, []byte("s"))
 		aliasItem := testutil.DefaultAliasPath + item[len(testutil.DefaultCollectionPath):]
-		call := service.Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{aliasItem}, session)
-		requireDBusError(t, call.Err, dbustypes.NoSuchObject)
+		call := service.Call(dbus.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{aliasItem}, session)
+		requireDBusError(t, call.Err, dbus.NoSuchObject)
 	})
 	t.Run("UnlockOnAlias", func(t *testing.T) {
-		call := service.Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultAliasPath})
+		call := service.Call(dbus.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testutil.DefaultAliasPath})
 		require.NoError(t, call.Err, "Unlock")
 		var unlocked []dbus.ObjectPath
 		var prompt dbus.ObjectPath
 		require.NoError(t, call.Store(&unlocked, &prompt), "store Unlock result")
-		assert.Equal(t, []dbus.ObjectPath{dbustypes.CollectionRef{Name: "login"}.Path()}, unlocked)
+		assert.Equal(t, []dbus.ObjectPath{dbus.CollectionRef{Name: "login"}.Path()}, unlocked)
 	})
 	t.Run("DeleteOnAliasToNowhere", func(t *testing.T) {
-		ap.mock.SetAlias("default", dbustypes.NoObject)
-		call := ap.client.Object(dbustypes.ServiceName, testutil.DefaultAliasPath).Call(dbustypes.CollectionInterface.Member("Delete"), 0)
-		requireDBusError(t, call.Err, dbustypes.NoSuchObject)
+		ap.mock.SetAlias("default", dbus.NoObject)
+		call := ap.client.Object(dbus.ServiceName, testutil.DefaultAliasPath).Call(dbus.CollectionInterface.Member("Delete"), 0)
+		requireDBusError(t, call.Err, dbus.NoSuchObject)
 	})
 }
 
@@ -896,25 +895,25 @@ func TestTrustRulesSeeAliasedCollection(t *testing.T) {
 func TestAliasMovedDuringPrompt(t *testing.T) {
 	env := newTestEnv(t)
 	ap := env.startApprovalProxy(approval.ManagerConfig{})
-	service := ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath)
+	service := ap.client.Object(dbus.ServiceName, dbus.ServicePath)
 	session := openPlainSession(t, service)
 
-	props := dbustypes.ItemProperties{Label: "token"}.Variants()
+	props := dbus.ItemProperties{Label: "token"}.Variants()
 	secret := plainSecret(session, "s")
 	done := startCall(func() *dbus.Call {
-		return createItem(ap.client.Object(dbustypes.ServiceName, testutil.DefaultAliasPath), props, secret, false)
+		return createItem(ap.client.Object(dbus.ServiceName, testutil.DefaultAliasPath), props, secret, false)
 	})
 	req := ap.events.pending(t)
-	require.Equal(t, dbustypes.CollectionName("default"), *req.Payload.(approval.WritePayload).Object.Collection)
+	require.Equal(t, dbus.CollectionName("default"), *req.Payload.(approval.WritePayload).Object.Collection)
 
-	moved := service.Call(dbustypes.ServiceInterface.Member("SetAlias"), 0, "default", dbustypes.CollectionRef{Name: "login"}.Path())
+	moved := service.Call(dbus.ServiceInterface.Member("SetAlias"), 0, "default", dbus.CollectionRef{Name: "login"}.Path())
 	require.NoError(t, moved.Err, "SetAlias")
 	require.NoError(t, ap.mgr.Decide(req.ID, approval.Approval(approval.SurfaceCLI)), "approve")
 
 	item := requireCreatedItem(t, awaitCall(t, done))
-	ref, ok := dbustypes.ParseItemPath(item)
+	ref, ok := dbus.ParseItemPath(item)
 	require.True(t, ok, "item path %s", item)
-	assert.Equal(t, dbustypes.CollectionRef{Name: "default"}, ref)
+	assert.Equal(t, dbus.CollectionRef{Name: "default"}, ref)
 }
 
 // A call's dbus_call record names the approval requests that the call made,
@@ -924,15 +923,15 @@ func TestDBusCallRecordNamesItsRequests(t *testing.T) {
 	env := newTestEnv(t)
 	ap := env.startApprovalProxy(approval.ManagerConfig{})
 	itemPath := ap.mock.AddItem("Secret", map[string]string{"app": "test"}, []byte("secret"))
-	sessionPath := openPlainSession(t, ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath))
+	sessionPath := openPlainSession(t, ap.client.Object(dbus.ServiceName, dbus.ServicePath))
 
 	gotSecret := startCall(func() *dbus.Call {
-		return ap.client.Object(dbustypes.ServiceName, itemPath).Call(dbustypes.ItemInterface.Member("GetSecret"), 0, sessionPath)
+		return ap.client.Object(dbus.ServiceName, itemPath).Call(dbus.ItemInterface.Member("GetSecret"), 0, sessionPath)
 	})
 	read := ap.events.pending(t)
 	require.NoError(t, ap.mgr.Decide(read.ID, approval.Approval(approval.SurfaceCLI)))
 	require.NoError(t, awaitCall(t, gotSecret).Err, "GetSecret")
-	search := ap.client.Object(dbustypes.ServiceName, dbustypes.ServicePath).Call(dbustypes.ServiceInterface.Member("SearchItems"), 0, map[string]string{"app": "test"})
+	search := ap.client.Object(dbus.ServiceName, dbus.ServicePath).Call(dbus.ServiceInterface.Member("SearchItems"), 0, map[string]string{"app": "test"})
 	require.NoError(t, search.Err, "SearchItems")
 
 	call := func(method string) map[string]any {

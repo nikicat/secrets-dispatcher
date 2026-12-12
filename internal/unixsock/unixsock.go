@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
 
@@ -21,7 +21,7 @@ type Path string
 func (p Path) Address() string { return "unix:path=" + string(p) }
 
 // Opens a D-Bus connection to the bus that listens at p.
-func (p Path) ConnectDBus() (dbustypes.Conn, error) { return dbustypes.Connect(p.Address()) }
+func (p Path) ConnectDBus() (dbus.Conn, error) { return dbus.Connect(p.Address()) }
 
 // The extension of a socket file in a Dir.
 const extension = ".sock"

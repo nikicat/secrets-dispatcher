@@ -5,8 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/godbus/dbus/v5"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -14,18 +13,18 @@ import (
 // The methods of the prompt protocol. gnome-keyring calls the prompter's
 // methods, and the prompter calls back on gnome-keyring's callback object.
 const (
-	beginPrompting = dbustypes.Member(prompterInterface + ".BeginPrompting")
-	performPrompt  = dbustypes.Member(prompterInterface + ".PerformPrompt")
-	stopPrompting  = dbustypes.Member(prompterInterface + ".StopPrompting")
-	promptReady    = dbustypes.Member(prompterCallbackInterface + ".PromptReady")
-	promptDone     = dbustypes.Member(prompterCallbackInterface + ".PromptDone")
+	beginPrompting = dbus.Member(prompterInterface + ".BeginPrompting")
+	performPrompt  = dbus.Member(prompterInterface + ".PerformPrompt")
+	stopPrompting  = dbus.Member(prompterInterface + ".StopPrompting")
+	promptReady    = dbus.Member(prompterCallbackInterface + ".PromptReady")
+	promptDone     = dbus.Member(prompterCallbackInterface + ".PromptDone")
 )
 
 // The errors that a prompt answers a call with on its own.
 var (
-	errWrongSender     = dbustypes.AccessDenied.WithMessage("the prompt waits for this call from another caller")
-	errPromptOver      = dbustypes.Failed.WithMessage("the prompt is over")
-	errUnknownCallback = dbustypes.Failed.WithMessage("no prompt is open for this callback")
+	errWrongSender     = dbus.AccessDenied.WithMessage("the prompt waits for this call from another caller")
+	errPromptOver      = dbus.Failed.WithMessage("the prompt is over")
+	errUnknownCallback = dbus.Failed.WithMessage("no prompt is open for this callback")
 )
 
 // Where one kind of incoming call waits until the prompt takes it.
@@ -58,8 +57,8 @@ func (q callQueue[A]) hand(caller sender.UniqueName, args A) *dbus.Error {
 
 // An object of a peer on a bus that the prompt calls.
 type callTarget struct {
-	conn  dbustypes.Conn
-	name  dbustypes.Name
+	conn  dbus.Conn
+	name  dbus.Name
 	path  dbus.ObjectPath
 	flags dbus.Flags
 }
@@ -77,7 +76,7 @@ func (p busPeer) object(path dbus.ObjectPath) callTarget {
 
 // Calls the given method and waits for its reply for at most busCallTimeout.
 // Errors when the call fails, its reply is late, or the given context ends.
-func (t callTarget) call(ctx context.Context, method dbustypes.Member, args ...any) error {
+func (t callTarget) call(ctx context.Context, method dbus.Member, args ...any) error {
 	ctx, cancel := withBusTimeout(ctx)
 	defer cancel()
 	return t.conn.Object(t.name, t.path).CallWithContext(ctx, method, t.flags, args...).Err
@@ -159,7 +158,7 @@ func (p prompterObject) stop(ctx context.Context) error {
 // prompter that calls back first (ADR 0009).
 type sessionPrompters struct {
 	prompterObject
-	conn dbustypes.Conn
+	conn dbus.Conn
 	// The prompter's name with auto-start: unlike any other call, begin may
 	// start a prompter.
 	starter callTarget
@@ -171,7 +170,7 @@ type sessionPrompters struct {
 }
 
 // Returns the prompters on the given session bus connection, for one prompt.
-func newSessionPrompters(prompt keyringPrompt, conn dbustypes.Conn) *sessionPrompters {
+func newSessionPrompters(prompt keyringPrompt, conn dbus.Conn) *sessionPrompters {
 	prompter := callTarget{conn: conn, name: systemPrompterName, path: systemPrompterPath}
 	return &sessionPrompters{
 		keyringPrompt: prompt,

@@ -20,7 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/expiring"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
@@ -87,8 +87,8 @@ type APIConfig struct {
 	// The attributes of the backend item that holds the upstream secret, when
 	// it is not the dispatcher's own item for the API, such as the item that
 	// gh keeps.
-	Secret     dbustypes.Attributes `yaml:"secret,omitempty"`
-	Operations []Operation          `yaml:"operations,omitempty"`
+	Secret     dbus.Attributes `yaml:"secret,omitempty"`
+	Operations []Operation     `yaml:"operations,omitempty"`
 	// The requests that the operations' templates may call (ADR 0021).
 	Lookups map[LookupName]LookupConfig `yaml:"lookups,omitempty"`
 }
@@ -176,7 +176,7 @@ func (c APIConfig) route(host approval.HTTPHost, path requestPath) (Route, bool)
 }
 
 // Returns the attributes of the backend item that holds the upstream secret.
-func (c APIConfig) secretAttributes() dbustypes.Attributes {
+func (c APIConfig) secretAttributes() dbus.Attributes {
 	if c.Secret != nil {
 		return c.Secret
 	}

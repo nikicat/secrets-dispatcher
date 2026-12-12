@@ -5,9 +5,8 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/logging"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
@@ -22,7 +21,7 @@ type handlerBase struct {
 type handler struct {
 	handlerBase
 	// Reaches the real Secret Service, on the session bus or a private bus.
-	backendConn dbustypes.Conn
+	backendConn dbus.Conn
 	sessions    *SessionManager
 	tracker     *clientTracker
 	resolver    *SenderInfoResolver
@@ -45,15 +44,15 @@ func (h *handler) callContext(msg dbus.Message) UpstreamCallContext {
 
 // Calls the given method, qualified by its interface, on the upstream object
 // at the given path, and reports a slow call as SlowCallNotifier.Run does.
-func (h *handler) callUpstream(ctx UpstreamCallContext, path dbus.ObjectPath, method dbustypes.Member, args ...any) *dbus.Call {
-	obj := h.backendConn.Object(dbustypes.ServiceName, path)
+func (h *handler) callUpstream(ctx UpstreamCallContext, path dbus.ObjectPath, method dbus.Member, args ...any) *dbus.Call {
+	obj := h.backendConn.Object(dbus.ServiceName, path)
 	return h.slowCalls.Run(ctx, func() *dbus.Call { return obj.Call(method, 0, args...) })
 }
 
 // Returns the given property, qualified by its interface, of the upstream
 // object at the given path, and reports a slow call as callUpstream does.
 func (h *handler) getProperty(ctx UpstreamCallContext, path dbus.ObjectPath, property string) (dbus.Variant, error) {
-	obj := h.backendConn.Object(dbustypes.ServiceName, path)
+	obj := h.backendConn.Object(dbus.ServiceName, path)
 	type propResult struct {
 		v   dbus.Variant
 		err error
@@ -90,7 +89,7 @@ func (c caller) sessions() ClientSessions { return c.h.sessions.Of(c.name) }
 // when the backend gives either with the wrong type, which is logged.
 func (c caller) itemInfo(obj approval.SecretObject) approval.SecretObject {
 	props := make(map[string]dbus.Variant, 2)
-	for _, property := range []string{dbustypes.ItemLabel, dbustypes.ItemAttributes} {
+	for _, property := range []string{dbus.ItemLabel, dbus.ItemAttributes} {
 		if v, err := c.h.getProperty(ResolvedSenderCall(c.sender), obj.Path, property); err == nil {
 			props[property] = v
 		}
@@ -105,7 +104,7 @@ func (c caller) itemInfo(obj approval.SecretObject) approval.SecretObject {
 
 // Returns the given upstream collection with its label.
 func (c caller) collectionInfo(obj approval.SecretObject) approval.SecretObject {
-	if v, err := c.h.getProperty(ResolvedSenderCall(c.sender), obj.Path, dbustypes.CollectionLabel); err == nil {
+	if v, err := c.h.getProperty(ResolvedSenderCall(c.sender), obj.Path, dbus.CollectionLabel); err == nil {
 		obj.Label, _ = v.Value().(string)
 	}
 	return obj
@@ -118,8 +117,8 @@ func (c caller) objectInfo(path dbus.ObjectPath) (approval.SecretObject, *dbus.E
 	describe := c.itemInfo
 	p, ok := itemObjects{}.parse(path)
 	if !ok {
-		if _, item := dbustypes.ParseItemPath(path); item {
-			return approval.SecretObject{}, dbustypes.ErrObjectNotFound(path)
+		if _, item := dbus.ParseItemPath(path); item {
+			return approval.SecretObject{}, dbus.ErrObjectNotFound(path)
 		}
 		if p, ok = (collectionObjects{}).parse(path); !ok {
 			return c.collectionInfo(approval.SecretObject{Path: path}), nil
@@ -156,15 +155,15 @@ func (c caller) resolve(p secretPath) (approval.SecretObject, *dbus.Error) {
 	if !p.collection.Alias {
 		return approval.SecretObject{Path: p.path, Collection: &p.collection.Name}, nil
 	}
-	call := c.h.callUpstream(ResolvedSenderCall(c.sender), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("ReadAlias"), p.collection.Name)
+	call := c.h.callUpstream(ResolvedSenderCall(c.sender), dbus.ServicePath, dbus.ServiceInterface.Member("ReadAlias"), p.collection.Name)
 	var target dbus.ObjectPath
 	if err := call.Store(&target); err != nil {
-		return approval.SecretObject{}, dbustypes.ErrFailed(err)
+		return approval.SecretObject{}, dbus.ErrFailed(err)
 	}
 	// ReadAlias gives NoObject for an alias that names no collection.
-	ref, ok := dbustypes.ParseCollectionPath(target)
+	ref, ok := dbus.ParseCollectionPath(target)
 	if !ok || ref.Alias {
-		return approval.SecretObject{}, dbustypes.ErrObjectNotFound(p.path)
+		return approval.SecretObject{}, dbus.ErrObjectNotFound(p.path)
 	}
 	return approval.SecretObject{Path: target, Collection: &ref.Name}, nil
 }
@@ -248,7 +247,7 @@ func (c approvalCaller) approve(info approval.RequestInfo) (approval.HistoryEntr
 // AccessDenied when err refused the request.
 func upstreamCallFor(entry approval.HistoryEntry, err error) (UpstreamCallContext, *dbus.Error) {
 	if err != nil {
-		return nil, dbustypes.ErrAccessDenied(err.Error())
+		return nil, dbus.ErrAccessDenied(err.Error())
 	}
 	return CallFor(entry), nil
 }
@@ -256,7 +255,7 @@ func upstreamCallFor(entry approval.HistoryEntry, err error) (UpstreamCallContex
 // An upstream collection or item as the client's path names it.
 type secretPath struct {
 	path       dbus.ObjectPath
-	collection dbustypes.CollectionRef
+	collection dbus.CollectionRef
 }
 
 // Serves org.freedesktop.DBus.Properties by forwarding each call upstream, to
@@ -271,7 +270,7 @@ type servedObjects interface {
 	// Returns the path of the upstream object that a call on the given
 	// interface addresses. Errors with the D-Bus error to reply with when the
 	// handler does not serve that object.
-	object(msg dbus.Message, iface dbustypes.Interface) (dbus.ObjectPath, *dbus.Error)
+	object(msg dbus.Message, iface dbus.Interface) (dbus.ObjectPath, *dbus.Error)
 }
 
 // Upstream objects that their path alone picks out, whatever the interface.
@@ -284,49 +283,49 @@ type pathSet[T any] interface {
 // Returns the called object. Errors with NoSuchObject when the given set does
 // not hold it.
 func calledIn[T any](set pathSet[T], msg dbus.Message) (T, *dbus.Error) {
-	path := dbustypes.PathOf(msg)
+	path := dbus.PathOf(msg)
 	obj, ok := set.parse(path)
 	if !ok {
 		var none T
-		return none, dbustypes.ErrObjectNotFound(path)
+		return none, dbus.ErrObjectNotFound(path)
 	}
 	return obj, nil
 }
 
 func (p properties) Get(msg dbus.Message, iface, property string) (dbus.Variant, *dbus.Error) {
-	called := dbustypes.Interface(iface)
+	called := dbus.Interface(iface)
 	path, dbusErr := p.object(msg, called)
 	if dbusErr != nil {
 		return dbus.Variant{}, dbusErr
 	}
 	v, err := p.getProperty(p.callContext(msg), path, called.Property(property))
 	if err != nil {
-		return dbus.Variant{}, dbustypes.ErrFailed(err)
+		return dbus.Variant{}, dbus.ErrFailed(err)
 	}
 	return v, nil
 }
 
 func (p properties) GetAll(msg dbus.Message, iface string) (map[string]dbus.Variant, *dbus.Error) {
-	path, dbusErr := p.object(msg, dbustypes.Interface(iface))
+	path, dbusErr := p.object(msg, dbus.Interface(iface))
 	if dbusErr != nil {
 		return nil, dbusErr
 	}
-	call := p.callUpstream(p.callContext(msg), path, dbustypes.PropertiesInterface.Member("GetAll"), iface)
+	call := p.callUpstream(p.callContext(msg), path, dbus.PropertiesInterface.Member("GetAll"), iface)
 	var props map[string]dbus.Variant
 	if err := call.Store(&props); err != nil {
-		return nil, dbustypes.ErrFailed(err)
+		return nil, dbus.ErrFailed(err)
 	}
 	return props, nil
 }
 
 func (p properties) Set(msg dbus.Message, iface, property string, value dbus.Variant) *dbus.Error {
-	path, dbusErr := p.object(msg, dbustypes.Interface(iface))
+	path, dbusErr := p.object(msg, dbus.Interface(iface))
 	if dbusErr != nil {
 		return dbusErr
 	}
-	call := p.callUpstream(p.callContext(msg), path, dbustypes.PropertiesInterface.Member("Set"), iface, property, value)
+	call := p.callUpstream(p.callContext(msg), path, dbus.PropertiesInterface.Member("Set"), iface, property, value)
 	if call.Err != nil {
-		return dbustypes.ErrFailed(call.Err)
+		return dbus.ErrFailed(call.Err)
 	}
 	return nil
 }

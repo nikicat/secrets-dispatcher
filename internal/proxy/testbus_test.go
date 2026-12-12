@@ -3,16 +3,15 @@ package proxy
 import (
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
-func uniqueName(conn dbustypes.Conn) sender.UniqueName {
+func uniqueName(conn dbus.Conn) sender.UniqueName {
 	return sender.UniqueName(conn.Names()[0])
 }
 
@@ -30,9 +29,9 @@ func startSessionBusTestProxy(t *testing.T, frontAddr, backendAddr string) *Prox
 
 func startTestProxyWith(t *testing.T, frontAddr, backendAddr string, cfg Config) *Proxy {
 	t.Helper()
-	backendConn, err := dbustypes.Connect(backendAddr)
+	backendConn, err := dbus.Connect(backendAddr)
 	require.NoError(t, err, "connect proxy to backend bus")
-	frontConn, err := dbustypes.Connect(frontAddr)
+	frontConn, err := dbus.Connect(frontAddr)
 	require.NoError(t, err, "connect proxy to front bus")
 	p := New(approval.ClientClaim{Name: approval.ClientName(t.Name())}, approval.NewDisabledManager(), cfg)
 	require.NoError(t, p.ConnectWith(frontConn, backendConn), "connect proxy")
@@ -44,7 +43,7 @@ func startTestProxyWith(t *testing.T, frontAddr, backendAddr string, cfg Config)
 // on a private front bus, as in production: client, front bus, proxy, backend
 // bus, real service.
 type mockServiceEnv struct {
-	client    dbustypes.Conn
+	client    dbus.Conn
 	mock      *testutil.MockSecretService
 	proxy     *Proxy
 	frontAddr string
@@ -60,21 +59,21 @@ func newMockServiceEnvFor(t *testing.T, mock *testutil.MockSecretService) *mockS
 	t.Helper()
 	frontAddr, backendAddr := testutil.StartDBusDaemon(t), testutil.StartDBusDaemon(t)
 
-	mockConn, err := dbustypes.Connect(backendAddr)
+	mockConn, err := dbus.Connect(backendAddr)
 	require.NoError(t, err, "connect mock to backend bus")
 	t.Cleanup(func() { mockConn.Close() })
 	require.NoError(t, mock.Register(mockConn), "register mock service")
 
 	proxy := startTestProxy(t, frontAddr, backendAddr)
 
-	client, err := dbustypes.Connect(frontAddr)
+	client, err := dbus.Connect(frontAddr)
 	require.NoError(t, err, "connect client to front bus")
 	t.Cleanup(func() { client.Close() })
 
 	return &mockServiceEnv{client: client, mock: mock, proxy: proxy, frontAddr: frontAddr}
 }
 
-func claimTestName(t *testing.T, conn dbustypes.Conn, name dbustypes.Name) {
+func claimTestName(t *testing.T, conn dbus.Conn, name dbus.Name) {
 	t.Helper()
 	reply, err := conn.RequestName(name, dbus.NameFlagDoNotQueue)
 	require.NoError(t, err)
@@ -82,12 +81,12 @@ func claimTestName(t *testing.T, conn dbustypes.Conn, name dbustypes.Name) {
 }
 
 // Returns the client's path of a plain session opened through the proxy.
-func openPlainSession(t *testing.T, client dbustypes.Conn) dbus.ObjectPath {
+func openPlainSession(t *testing.T, client dbus.Conn) dbus.ObjectPath {
 	t.Helper()
 	var output dbus.Variant
 	var path dbus.ObjectPath
-	require.NoError(t, client.Object(dbustypes.ServiceName, dbustypes.ServicePath).
-		Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, dbustypes.AlgorithmPlain, dbus.MakeVariant("")).
+	require.NoError(t, client.Object(dbus.ServiceName, dbus.ServicePath).
+		Call(dbus.ServiceInterface.Member("OpenSession"), 0, dbus.AlgorithmPlain, dbus.MakeVariant("")).
 		Store(&output, &path), "OpenSession via proxy")
 	return path
 }

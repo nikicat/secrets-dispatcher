@@ -9,14 +9,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 func TestText(t *testing.T) {
-	login := dbustypes.CollectionName("login")
+	login := dbus.CollectionName("login")
 	item := SecretObject{
 		Path: "/org/freedesktop/secrets/collection/login/42", Collection: &login, Label: "MySecret",
-		Attributes: dbustypes.Attributes{"user": "alice", "service": "ssh"},
+		Attributes: dbus.Attributes{"user": "alice", "service": "ssh"},
 	}
 	other := SecretObject{Path: "/org/freedesktop/secrets/collection/login/43", Collection: &login, Label: "Other"}
 	mainUpdate := strings.Repeat("0", 40) + " " + strings.Repeat("a", 40) + " refs/heads/main"
@@ -49,7 +49,7 @@ func TestText(t *testing.T) {
 		},
 		{
 			name:    "a search for attributes",
-			payload: SearchPayload{Attributes: dbustypes.Attributes{"service": "gh"}},
+			payload: SearchPayload{Attributes: dbus.Attributes{"service": "gh"}},
 			want:    rendered{"Search secrets", "service=gh", ""},
 		},
 		{

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/config"
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/poll"
 	"github.com/nikicat/secrets-dispatcher/internal/strs"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
@@ -117,11 +117,11 @@ WantedBy=graphical-session.target
 `
 
 const (
-	dbusServiceFile    = string(dbustypes.ServiceName) + ".service"
-	dbusActivationMask = "[D-BUS Service]\nName=" + string(dbustypes.ServiceName) + "\nExec=/bin/false\nSystemdService=" + string(proxyServiceUnit) + "\n"
+	dbusServiceFile    = string(dbus.ServiceName) + ".service"
+	dbusActivationMask = "[D-BUS Service]\nName=" + string(dbus.ServiceName) + "\nExec=/bin/false\nSystemdService=" + string(proxyServiceUnit) + "\n"
 	// The mask that earlier versions of the dispatcher installed. It has no
 	// SystemdService line.
-	formerDBusActivationMask = "[D-BUS Service]\nName=" + string(dbustypes.ServiceName) + "\nExec=/bin/false\n"
+	formerDBusActivationMask = "[D-BUS Service]\nName=" + string(dbus.ServiceName) + "\nExec=/bin/false\n"
 )
 
 type ConfigSource interface {

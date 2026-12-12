@@ -7,15 +7,13 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/godbus/dbus/v5"
-
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 const (
-	notifyDest      dbustypes.Name      = "org.freedesktop.Notifications"
-	notifyPath                          = "/org/freedesktop/Notifications"
-	notifyInterface dbustypes.Interface = "org.freedesktop.Notifications"
+	notifyDest      dbus.Name      = "org.freedesktop.Notifications"
+	notifyPath                     = "/org/freedesktop/Notifications"
+	notifyInterface dbus.Interface = "org.freedesktop.Notifications"
 
 	signalActionInvoked      = "ActionInvoked"
 	signalNotificationClosed = "NotificationClosed"
@@ -83,7 +81,7 @@ const (
 // connection dropped reconnects and retries once.
 type DBusNotifier struct {
 	mu      sync.Mutex
-	conn    dbustypes.Conn
+	conn    dbus.Conn
 	signals chan *dbus.Signal
 	actions chan Action
 	closed  chan Closed
@@ -112,15 +110,15 @@ func NewDBusNotifier() (*DBusNotifier, error) {
 // Opens a private session-bus connection that delivers ActionInvoked and
 // NotificationClosed signals. The caller holds n.mu.
 func (n *DBusNotifier) connect() error {
-	conn, err := dbustypes.ConnectSessionBus()
+	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return fmt.Errorf("connect to session bus: %w", err)
 	}
 
 	for _, member := range []string{signalActionInvoked, signalNotificationClosed} {
 		if err := conn.AddMatchSignal(
-			dbustypes.MatchInterface(notifyInterface),
-			dbus.WithMatchMember(member),
+			dbus.MatchInterface(notifyInterface),
+			dbus.MatchMember(member),
 		); err != nil {
 			conn.Close()
 			return fmt.Errorf("subscribe to %s: %w", member, err)
@@ -173,7 +171,7 @@ func (n *DBusNotifier) processSignals(ch <-chan *dbus.Signal) {
 			if !ok {
 				return // channel closed (connection died)
 			}
-			switch dbustypes.Member(sig.Name) {
+			switch dbus.Member(sig.Name) {
 			case notifyInterface.Member(signalActionInvoked):
 				var a Action
 				if dbus.Store(sig.Body, &a.NotificationID, &a.ActionKey) != nil {

@@ -4,17 +4,15 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"github.com/godbus/dbus/v5"
-
-	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 // The systemd manager on D-Bus.
 const (
-	BusName             dbustypes.Name   = "org.freedesktop.systemd1"
-	ManagerPath         dbus.ObjectPath  = "/org/freedesktop/systemd1"
-	ManagerGetUnitByPID dbustypes.Member = "org.freedesktop.systemd1.Manager.GetUnitByPID"
-	unitPathPrefix                       = "/org/freedesktop/systemd1/unit/"
+	BusName             dbus.Name       = "org.freedesktop.systemd1"
+	ManagerPath         dbus.ObjectPath = "/org/freedesktop/systemd1"
+	ManagerGetUnitByPID dbus.Member     = "org.freedesktop.systemd1.Manager.GetUnitByPID"
+	unitPathPrefix                      = "/org/freedesktop/systemd1/unit/"
 )
 
 // The length of one escaped byte in a path element, such as "_2e".

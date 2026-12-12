@@ -223,7 +223,7 @@ func (s *sessionPrompters) pinTo(caller sender.UniqueName) (*pinnedPrompter, *db
 		s.pin = &pinnedPrompter{
 			promptOnBus: s.promptOnBus,
 			name:        caller,
-			left:        s.departures.watch(s.ctx, busPeer{s.conn, caller}),
+			left:        s.departures.watch(busPeer{s.conn, caller}),
 			readyQueue:  newCallQueue[readyArgs](s.ctx.Done(), errPromptOver),
 			doneQueue:   newCallQueue[noArgs](s.ctx.Done(), errPromptOver),
 		}

@@ -38,7 +38,8 @@ type prompterBridge struct {
 
 // Returns a bridge that holds the system prompter's name on the backend bus
 // and serves it there (ADR 0009). Nil when another owner holds the name.
-// Errors when the name cannot be claimed or the bridge exported.
+// Errors when the name cannot be claimed, departures cannot be watched, or the
+// bridge cannot be exported.
 func claimPrompterBridge(frontConn, backendConn *dbus.Conn, logger *logging.Logger) (*prompterBridge, error) {
 	if (busDaemon{backendConn}).nameHasOwner(systemPrompterName) {
 		return nil, nil
@@ -51,12 +52,17 @@ func claimPrompterBridge(frontConn, backendConn *dbus.Conn, logger *logging.Logg
 		logger.Info("could not claim system prompter on backend bus; unlock dialogs use the fallback", "reply", reply)
 		return nil, nil
 	}
+	departures, err := newDepartureRouter(frontConn, backendConn)
+	if err != nil {
+		busDaemon{backendConn}.releaseName(context.Background(), systemPrompterName)
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	b := &prompterBridge{
 		frontConn:   frontConn,
 		backendConn: backendConn,
 		logger:      logger,
-		departures:  newDepartureRouter(frontConn, backendConn),
+		departures:  departures,
 		prompts:     promptTable{open: make(map[dbus.ObjectPath]*backendKeyring)},
 		ctx:         ctx,
 		cancel:      cancel,
@@ -109,7 +115,7 @@ func (b *prompterBridge) backendKeyring(ctx context.Context, keyring sender.Uniq
 		logger:       b.logger,
 		name:         keyring,
 		opening:      begin,
-		left:         b.departures.watch(ctx, busPeer{b.backendConn, keyring}),
+		left:         b.departures.watch(busPeer{b.backendConn, keyring}),
 		performQueue: newCallQueue[performArgs](ctx.Done(), errPromptOver),
 		stopQueue:    newCallQueue[noArgs](ctx.Done(), nil),
 	}

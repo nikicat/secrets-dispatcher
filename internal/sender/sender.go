@@ -18,12 +18,10 @@ type UniqueName string
 
 // Returns the given bus name as a unique name. Reports false for a well-known
 // name, which does not start with a colon.
-func ParseUniqueName(name string) (UniqueName, bool) {
-	return UniqueName(name), strings.HasPrefix(name, ":")
+func ParseUniqueName(name dbustypes.Name) (UniqueName, bool) {
+	return UniqueName(name), strings.HasPrefix(string(name), ":")
 }
 
-// Returns the unique name as a bus name, to address messages to its
-// connection.
 func (u UniqueName) BusName() dbustypes.Name { return dbustypes.Name(u) }
 
 // The process behind a request.

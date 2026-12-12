@@ -159,7 +159,7 @@ func TestTrackerConcurrentRequestsFromSameSender(t *testing.T) {
 }
 
 // Only a unique name that lost its owner is a disconnected client.
-func TestNameOwnerChangeDisconnected(t *testing.T) {
+func TestDisconnectedBy(t *testing.T) {
 	signal := func(body ...any) *dbus.Signal {
 		return &dbus.Signal{Name: dbustypes.BusDaemonInterface.Member(nameOwnerChanged), Body: body}
 	}
@@ -176,9 +176,8 @@ func TestNameOwnerChangeDisconnected(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			change, ok := parseNameOwnerChange(tt.signal)
-			client, disconnected := change.disconnected()
-			assert.Equal(t, tt.ok, ok && disconnected)
+			client, ok := disconnectedBy(tt.signal)
+			assert.Equal(t, tt.ok, ok)
 			if tt.ok {
 				assert.Equal(t, tt.want, client)
 			}

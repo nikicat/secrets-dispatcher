@@ -53,14 +53,6 @@ func (d busDaemon) nameHasOwner(name dbustypes.Name) bool {
 	return has
 }
 
-// Returns the unique name that owns the given name. Errors when the name has no
-// owner.
-func (d busDaemon) nameOwner(name dbustypes.Name) (sender.UniqueName, error) {
-	var owner sender.UniqueName
-	err := d.query(getNameOwnerMethod, name, &owner)
-	return owner, err
-}
-
 // Releases the given name the connection owns, giving up when the given context
 // ends.
 func (d busDaemon) releaseName(ctx context.Context, name dbustypes.Name) {

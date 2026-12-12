@@ -80,3 +80,11 @@ func TestProxyReleasesBusNameBeforeClosingBackend(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uniqueName(successor), got, "the name has moved on while the backend is still closing")
 }
+
+// Returns the unique name that owns the given name. Errors when the name has no
+// owner.
+func (d busDaemon) nameOwner(name dbustypes.Name) (sender.UniqueName, error) {
+	var owner sender.UniqueName
+	err := d.query(getNameOwnerMethod, name, &owner)
+	return owner, err
+}

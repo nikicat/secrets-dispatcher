@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Names a call in these tests, carried as the only argument it relays.
+// Names a call in these tests. The call carries it as its only argument.
 type callID int
 
 const (
@@ -29,7 +29,6 @@ const (
 
 var errPeer = errors.New("the peer failed the call")
 
-// What an effect is.
 type effectKind string
 
 const (
@@ -105,8 +104,7 @@ type fakePeers struct {
 	log []effect
 	// Takes the reply to the RPC that mediate waits on. Nil when none waits.
 	inflight chan error
-	// True once a prompter called back and so pinned the prompt.
-	published bool
+	pinned   bool
 	// The prompter's PromptDone calls.
 	doneIDs map[callID]bool
 
@@ -237,8 +235,9 @@ func startMediation(t *testing.T) *mediation {
 	return m
 }
 
-// Returns what came since the last call, once the bubble is idle, sorted
-// since calls that one event releases answer in any order.
+// Returns the effects logged since the previous effects(), without markers,
+// once the bubble is idle. They come sorted, because the calls that one event
+// releases answer in any order.
 func (m *mediation) effects() []effect {
 	synctest.Wait()
 	m.peers.mu.Lock()
@@ -314,21 +313,25 @@ func prompterReadies(id callID) event {
 func prompterDones(id callID) event {
 	return func(m *mediation) {
 		m.peers.pin()
-		m.peers.mu.Lock()
-		m.peers.doneIDs[id] = true
-		m.peers.mu.Unlock()
+		m.peers.markDone(id)
 		go handTo(m.peers, id, m.peers.doneCalls, noArgs{})
 	}
 }
 
-// Hands mediate the pinned prompter unless it has it.
+// Hands mediate the pinned prompter, once per prompt.
 func (f *fakePeers) pin() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !f.published {
-		f.published = true
+	if !f.pinned {
+		f.pinned = true
 		f.pins <- fakePin{f}
 	}
+}
+
+func (f *fakePeers) markDone(id callID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.doneIDs[id] = true
 }
 
 // Closes the channel and logs the marker unless it is closed already.
@@ -375,65 +378,73 @@ var (
 	prompterTurn = then(performing, step{replies(nil), []effect{answers(callB, nil)}})
 )
 
-// Ends the prompt from the given stage by a departure or the bridge closing,
-// and checks that mediate waits for the farewell's reply.
+// Returns the cases that end the prompt at the given stage by a departure or
+// the bridge closing. Each waits for the farewell's reply.
 func farewellCases(stage string, from []step) []mediationCase {
 	return []mediationCase{
 		{stage + ": gnome-keyring leaves", then(from,
 			step{keyringLeaves, []effect{stopPin}},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 		{stage + ": the bridge closes", then(from,
 			step{bridgeCloses, []effect{stopPin}},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 		{stage + ": the prompter leaves", then(from,
 			step{prompterLeaves, []effect{doneToKeyring}},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 	}
 }
 
 // A scenario that drives mediate from its start.
 type mediationCase struct {
-	name  string
-	steps []step
-	ended bool
+	name    string
+	steps   []step
+	outcome outcome
 }
+
+// Whether mediate returned after the last step.
+type outcome bool
+
+const (
+	returns   outcome = true
+	continues outcome = false
+)
 
 // Checks each branch of mediate, stage by stage, from its start to its end.
 func TestMediate(t *testing.T) {
 	tests := []mediationCase{
-		{"begin fails", []step{{replies(errPeer), []effect{answers(beginID, errPeer)}}}, true},
-		{"the bridge closes during begin", []step{{bridgeCloses, []effect{answers(beginID, context.Canceled)}}}, true},
+		{"begin fails", []step{{replies(errPeer), []effect{answers(beginID, errPeer)}}}, returns},
+		{"the bridge closes during begin", []step{{bridgeCloses, []effect{answers(beginID, context.Canceled)}}}, returns},
 
 		// Before the pin.
 		{"stop before the pin goes to the name", then(begun,
 			step{keyringStops(callB), []effect{stopByName}},
 			step{replies(errPeer), []effect{answers(callB, nil)}},
-		), true},
+		), returns},
 		{"gnome-keyring leaves before the pin", then(begun,
 			step{keyringLeaves, []effect{stopByName}},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 		{"the bridge closes before the pin", then(begun,
 			step{bridgeCloses, []effect{stopByName}},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 		{"a prompter leaving before the pin is not watched", then(begun,
 			step{prompterLeaves, nil},
 			step{keyringStops(callB), []effect{stopByName}},
-		), false},
+		), continues},
 		{"the first callback is PromptDone", then(begun,
 			step{prompterDones(callA), []effect{doneToKeyring}},
 			step{replies(errPeer), []effect{answers(callA, errPeer)}},
-		), true},
+		), returns},
 		{"a PerformPrompt before the pin waits for its turn", then(begun,
 			step{keyringPerforms(callB), nil},
 			step{prompterReadies(callA), []effect{readyToKeyring(callA)}},
 			step{replies(nil), []effect{answers(callA, nil), performOnPin(callB)}},
 			step{replies(nil), []effect{answers(callB, nil)}},
-		), false},
+		), continues},
 
 		// The prompter's turn.
 		{"two rounds", then(prompterTurn,
@@ -441,65 +452,65 @@ func TestMediate(t *testing.T) {
 			step{replies(nil), []effect{answers(callC, nil)}},
 			step{keyringPerforms(callD), []effect{performOnPin(callD)}},
 			step{replies(nil), []effect{answers(callD, nil)}},
-		), false},
-		{"a failed relay keeps the turn", then(relayingFirstReady,
+		), continues},
+		{"a failed PromptReady still passes the turn", then(relayingFirstReady,
 			step{replies(errPeer), []effect{answers(callA, errPeer)}},
 			step{keyringPerforms(callB), []effect{performOnPin(callB)}},
-		), false},
+		), continues},
 		{"PromptDone in the prompter's turn", then(prompterTurn,
 			step{prompterDones(callC), []effect{doneToKeyring}},
 			step{replies(errPeer), []effect{answers(callC, errPeer)}},
-		), true},
+		), returns},
 		{"StopPrompting in the prompter's turn", then(prompterTurn,
 			step{keyringStops(callC), []effect{stopPin}},
 			step{replies(errPeer), []effect{answers(callC, errPeer)}},
-		), true},
+		), returns},
 		{"a PerformPrompt in the prompter's turn waits, and the end answers it", then(prompterTurn,
 			step{keyringPerforms(callC), nil},
 			step{prompterDones(callD), []effect{doneToKeyring}},
 			step{replies(nil), []effect{answers(callD, nil), answeredOver(callC)}},
-		), true},
+		), returns},
 
 		// gnome-keyring's turn.
-		{"a failed PerformPrompt keeps the turn", then(performing,
+		{"a failed PerformPrompt still passes the turn", then(performing,
 			step{replies(errPeer), []effect{answers(callB, errPeer)}},
 			step{prompterReadies(callC), []effect{readyToKeyring(callC)}},
-		), false},
+		), continues},
 		{"PromptDone in gnome-keyring's turn", then(keyringTurn,
 			step{prompterDones(callB), []effect{doneToKeyring}},
 			step{replies(nil), []effect{answers(callB, nil)}},
-		), true},
+		), returns},
 		{"StopPrompting in gnome-keyring's turn", then(keyringTurn,
 			step{keyringStops(callB), []effect{stopPin}},
 			step{replies(nil), []effect{answers(callB, nil)}},
-		), true},
+		), returns},
 		{"a PromptReady in gnome-keyring's turn waits for its turn", then(keyringTurn,
 			step{prompterReadies(callB), nil},
 			step{keyringPerforms(callC), []effect{performOnPin(callC)}},
 			step{replies(nil), []effect{answers(callC, nil), readyToKeyring(callB)}},
 			step{replies(nil), []effect{answers(callB, nil)}},
-		), false},
+		), continues},
 
 		// Relays in flight.
 		{"the bridge closes during a relay", then(performing,
 			step{bridgeCloses, []effect{answers(callB, context.Canceled), stopPin}},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 		{"gnome-keyring leaves during a relay, which still finishes", then(performing,
 			step{keyringLeaves, nil},
 			step{replies(nil), []effect{answers(callB, nil), stopPin}},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 		{"the prompter leaves during a relay, which still finishes", then(relayingFirstReady,
 			step{prompterLeaves, nil},
 			step{replies(nil), []effect{answers(callA, nil), doneToKeyring}},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 		{"a farewell outlives the bridge", then(keyringTurn,
 			step{keyringLeaves, []effect{stopPin}},
 			step{bridgeCloses, nil},
 			step{replies(nil), nil},
-		), true},
+		), returns},
 
 		// After the end.
 		{"calls after the end", then(keyringTurn,
@@ -508,7 +519,7 @@ func TestMediate(t *testing.T) {
 			step{keyringPerforms(callC), []effect{answeredOver(callC)}},
 			step{keyringStops(callD), []effect{answeredOver(callD)}},
 			step{prompterReadies(callE), []effect{answeredOver(callE)}},
-		), true},
+		), returns},
 	}
 	tests = append(tests, farewellCases("gnome-keyring's turn", keyringTurn)...)
 	tests = append(tests, farewellCases("the prompter's turn", prompterTurn)...)
@@ -521,7 +532,7 @@ func TestMediate(t *testing.T) {
 					s.event(m)
 					assert.Equal(t, sortedEffects(s.want), m.effects(), "step %d", i)
 				}
-				assert.Equal(t, tt.ended, m.ended(), "whether mediate returned")
+				assert.Equal(t, tt.outcome, outcome(m.ended()), "whether mediate returned")
 				m.finish()
 			})
 		})
@@ -562,28 +573,32 @@ func randomEvent(m *mediation, rng *rand.Rand, newID func() callID) {
 		reply <- []error{nil, errPeer}[rng.IntN(2)]
 		return
 	}
-	events := []event{
-		keyringPerforms(newID()), keyringStops(newID()),
-		prompterReadies(newID()), prompterReadies(newID()), prompterDones(newID()),
-		keyringLeaves, prompterLeaves, bridgeCloses,
+	total := 0
+	for _, e := range randomEvents {
+		total += e.weight
 	}
-	weights := []int{6, 1, 6, 6, 1, 1, 1, 1}
-	pick := rng.IntN(sum(weights))
-	for i, w := range weights {
-		if pick < w {
-			events[i](m)
+	pick := rng.IntN(total)
+	for _, e := range randomEvents {
+		if pick < e.weight {
+			e.event(newID())(m)
 			return
 		}
-		pick -= w
+		pick -= e.weight
 	}
 }
 
-func sum(ns []int) int {
-	total := 0
-	for _, n := range ns {
-		total += n
-	}
-	return total
+// The events of a random prompt, each with how often it comes.
+var randomEvents = []struct {
+	weight int
+	event  func(id callID) event
+}{
+	{6, keyringPerforms},
+	{1, keyringStops},
+	{12, prompterReadies},
+	{1, prompterDones},
+	{1, func(callID) event { return keyringLeaves }},
+	{1, func(callID) event { return prompterLeaves }},
+	{1, func(callID) event { return bridgeCloses }},
 }
 
 func (f *fakePeers) snapshot() []effect {
@@ -597,11 +612,10 @@ func (f *fakePeers) snapshot() []effect {
 func (f *fakePeers) mustEnd() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	left := map[effectKind]bool{}
-	for _, e := range f.log {
-		left[e.kind] = true
+	seen := func(k effectKind) bool {
+		return slices.ContainsFunc(f.log, func(e effect) bool { return e.kind == k })
 	}
-	return left[keyringLeftAt] || left[bridgeClosedAt] || left[prompterLeftAt] && f.published
+	return seen(keyringLeftAt) || seen(bridgeClosedAt) || seen(prompterLeftAt) && f.pinned
 }
 
 // Checks the invariants of a prompt that ended on what it did.

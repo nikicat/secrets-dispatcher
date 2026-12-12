@@ -9,14 +9,14 @@ import (
 // Re-emits the backend Secret Service's signals on the front bus, so clients
 // see items and collections change live.
 type signalForwarder struct {
-	backendConn *dbus.Conn
-	frontConn   *dbus.Conn
+	backendConn dbustypes.Conn
+	frontConn   dbustypes.Conn
 	logger      *logging.Logger
 	ch          chan *dbus.Signal
 	done        chan struct{}
 }
 
-func newSignalForwarder(backendConn, frontConn *dbus.Conn, logger *logging.Logger) (*signalForwarder, error) {
+func newSignalForwarder(backendConn, frontConn dbustypes.Conn, logger *logging.Logger) (*signalForwarder, error) {
 	f := &signalForwarder{
 		backendConn: backendConn,
 		frontConn:   frontConn,
@@ -26,7 +26,7 @@ func newSignalForwarder(backendConn, frontConn *dbus.Conn, logger *logging.Logge
 	}
 
 	if err := backendConn.AddMatchSignal(
-		dbus.WithMatchSender(string(dbustypes.ServiceName)),
+		dbustypes.MatchSender(dbustypes.ServiceName),
 	); err != nil {
 		return nil, err
 	}
@@ -45,10 +45,10 @@ func (f *signalForwarder) run() {
 			}
 			// The bus daemon sends NameAcquired and NameLost to every connection
 			// without a match rule.
-			if sig.Sender == string(dbustypes.BusDaemonName) {
+			if dbustypes.Name(sig.Sender) == dbustypes.BusDaemonName {
 				continue
 			}
-			if err := f.frontConn.Emit(sig.Path, sig.Name, sig.Body...); err != nil {
+			if err := f.frontConn.Emit(sig.Path, dbustypes.Member(sig.Name), sig.Body...); err != nil {
 				f.logger.Info("failed to forward signal", "signal", sig.Name, "path", sig.Path, "error", err)
 			} else {
 				f.logger.Info("forwarded signal", "signal", sig.Name, "path", sig.Path)

@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/godbus/dbus/v5"
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
@@ -19,7 +19,7 @@ func main() {
 	)
 	flag.Parse()
 
-	conn, err := dbus.ConnectSessionBus()
+	conn, err := dbustypes.ConnectSessionBus()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: connect to session bus: %v\n", err)
 		os.Exit(1)

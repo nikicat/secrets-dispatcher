@@ -24,9 +24,9 @@ const (
 // the session's prompter on the session bus (ADR 0009).
 type prompterBridge struct {
 	// The session bus, where the session's prompter runs.
-	frontConn *dbus.Conn
+	frontConn dbustypes.Conn
 	// The backend gnome-keyring's private bus.
-	backendConn *dbus.Conn
+	backendConn dbustypes.Conn
 	logger      *logging.Logger
 
 	departures *departureRouter
@@ -40,11 +40,11 @@ type prompterBridge struct {
 // and serves it there (ADR 0009). Nil when another owner holds the name.
 // Errors when the name cannot be claimed, departures cannot be watched, or the
 // bridge cannot be exported.
-func claimPrompterBridge(frontConn, backendConn *dbus.Conn, logger *logging.Logger) (*prompterBridge, error) {
+func claimPrompterBridge(frontConn, backendConn dbustypes.Conn, logger *logging.Logger) (*prompterBridge, error) {
 	if (busDaemon{backendConn}).nameHasOwner(systemPrompterName) {
 		return nil, nil
 	}
-	reply, err := backendConn.RequestName(string(systemPrompterName), dbus.NameFlagDoNotQueue)
+	reply, err := backendConn.RequestName(systemPrompterName, dbus.NameFlagDoNotQueue)
 	if err != nil {
 		return nil, fmt.Errorf("claim %s on backend bus: %w", systemPrompterName, err)
 	}
@@ -67,7 +67,7 @@ func claimPrompterBridge(frontConn, backendConn *dbus.Conn, logger *logging.Logg
 		ctx:         ctx,
 		cancel:      cancel,
 	}
-	if err := backendConn.Export(b, systemPrompterPath, string(prompterInterface)); err != nil {
+	if err := backendConn.Export(b, systemPrompterPath, prompterInterface); err != nil {
 		b.close(context.Background())
 		return nil, fmt.Errorf("export prompter bridge: %w", err)
 	}

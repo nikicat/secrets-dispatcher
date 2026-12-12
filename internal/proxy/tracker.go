@@ -10,15 +10,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
-// Returns the match rule for the bus daemon's NameOwnerChanged.
-func nameOwnerChangedMatch() []dbus.MatchOption {
-	return []dbus.MatchOption{
-		dbus.WithMatchSender(string(dbustypes.BusDaemonName)),
-		dbus.WithMatchInterface(string(dbustypes.BusDaemonInterface)),
-		dbus.WithMatchMember(string(dbustypes.NameOwnerChangedSignal)),
-	}
-}
-
 // The body of a NameOwnerChanged signal.
 type nameOwnerChange struct {
 	name               dbustypes.Name
@@ -29,7 +20,7 @@ type nameOwnerChange struct {
 // signal.
 func parseNameOwnerChange(signal *dbus.Signal) (nameOwnerChange, bool) {
 	var c nameOwnerChange
-	if signal.Name != dbustypes.NameOwnerChangedSignal.Qualified() ||
+	if dbustypes.Member(signal.Name) != dbustypes.NameOwnerChangedSignal.Qualified() ||
 		dbus.Store(signal.Body, &c.name, &c.oldOwner, &c.newOwner) != nil {
 		return nameOwnerChange{}, false
 	}
@@ -51,7 +42,7 @@ func disconnectedBy(signal *dbus.Signal) (sender.UniqueName, bool) {
 type requestID uint64
 
 type clientTracker struct {
-	conn      *dbus.Conn
+	conn      dbustypes.Conn
 	signals   chan *dbus.Signal
 	done      chan struct{}
 	closeOnce sync.Once
@@ -65,7 +56,7 @@ type clientTracker struct {
 }
 
 // Returns a tracker that watches the given connection for NameOwnerChanged.
-func newClientTracker(conn *dbus.Conn) (*clientTracker, error) {
+func newClientTracker(conn dbustypes.Conn) (*clientTracker, error) {
 	t := &clientTracker{
 		conn:    conn,
 		clients: make(map[sender.UniqueName]map[requestID]context.CancelFunc),
@@ -74,7 +65,7 @@ func newClientTracker(conn *dbus.Conn) (*clientTracker, error) {
 	}
 
 	// NameOwnerChanged tells when a client disconnects.
-	if err := conn.AddMatchSignal(nameOwnerChangedMatch()...); err != nil {
+	if err := conn.AddMatchSignal(dbustypes.NameOwnerChangedSignal.SignalMatch()...); err != nil {
 		return nil, err
 	}
 

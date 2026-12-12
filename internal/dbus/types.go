@@ -27,6 +27,10 @@ const (
 	BusDaemonInterface      Interface = "org.freedesktop.DBus"
 )
 
+// A method or signal qualified with its interface, such as
+// org.freedesktop.Secret.Service.OpenSession.
+type Member string
+
 // A bus name, which messages are addressed to: a well-known name such as
 // org.freedesktop.secrets, owned by one connection at a time, or the unique
 // name that the bus daemon gives one connection, such as :1.42.
@@ -38,7 +42,8 @@ const (
 	BusDaemonPath dbus.ObjectPath = "/org/freedesktop/DBus"
 )
 
-// A method or signal of the bus daemon.
+// A method or signal of the bus daemon, unqualified as busctl and match rules
+// take it.
 type BusDaemonMember string
 
 const (
@@ -51,15 +56,19 @@ const (
 	NameOwnerChangedSignal BusDaemonMember = "NameOwnerChanged"
 )
 
-// Qualifies the member with BusDaemonInterface, as godbus Call and
-// Signal.Name spell it.
-func (m BusDaemonMember) Qualified() string {
+// Qualifies the member with BusDaemonInterface.
+func (m BusDaemonMember) Qualified() Member {
 	return BusDaemonInterface.Member(string(m))
 }
 
-// Qualifies a method, signal or property with the interface, as godbus Call,
-// Emit and GetProperty take it.
-func (i Interface) Member(name string) string {
+// Qualifies a method or signal with the interface.
+func (i Interface) Member(name string) Member {
+	return Member(string(i) + "." + name)
+}
+
+// Qualifies a property with the interface, as GetProperty and property dicts
+// spell it.
+func (i Interface) Property(name string) string {
 	return string(i) + "." + name
 }
 

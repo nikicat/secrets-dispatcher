@@ -18,7 +18,7 @@ import (
 // A session that closes while its call waits on the backend must not get its
 // secret back.
 func TestSessionManagerRefusesUnknownSession(t *testing.T) {
-	m := NewSessionManager(nil)
+	m := NewSessionManager(dbustypes.Conn{})
 	closed := dbustypes.SessionPath(1)
 
 	_, dbusErr := m.Of(":1.1").ForClient(closed, dbustypes.Secret{Value: []byte("hunter2")})
@@ -40,16 +40,16 @@ func (s stalledSession) Close() *dbus.Error {
 // the close deadline passes.
 func TestSessionManagerCloseAllGivesUpOnStalledBackend(t *testing.T) {
 	backendAddr := testutil.StartDBusDaemon(t)
-	backend, err := dbus.Connect(backendAddr)
+	backend, err := dbustypes.Connect(backendAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { backend.Close() })
 	stalled := stalledSession{release: make(chan struct{})}
 	t.Cleanup(func() { close(stalled.release) })
 	const upstream = dbus.ObjectPath("/org/freedesktop/secrets/session/stalled")
-	require.NoError(t, backend.Export(stalled, upstream, string(dbustypes.SessionInterface)))
+	require.NoError(t, backend.Export(stalled, upstream, dbustypes.SessionInterface))
 	claimTestName(t, backend, dbustypes.ServiceName)
 
-	proxyConn, err := dbus.Connect(backendAddr)
+	proxyConn, err := dbustypes.Connect(backendAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { proxyConn.Close() })
 
@@ -75,7 +75,7 @@ func TestSessionCloseClosesUpstream(t *testing.T) {
 	require.Nil(t, dbusErr)
 	require.True(t, env.mock.HasSession(upstream))
 
-	session := env.client.Object(string(dbustypes.ServiceName), clientPath)
+	session := env.client.Object(dbustypes.ServiceName, clientPath)
 	require.NoError(t, session.Call(dbustypes.SessionInterface.Member("Close"), 0).Err)
 	assert.False(t, env.mock.HasSession(upstream), "upstream session still open")
 
@@ -92,11 +92,11 @@ func TestSessionRefusesAnotherClient(t *testing.T) {
 	clientPath := openPlainSession(t, env.client)
 	owner := sender.UniqueName(env.client.Names()[0])
 
-	other, err := dbus.Connect(env.frontAddr)
+	other, err := dbustypes.Connect(env.frontAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { other.Close() })
 
-	err = other.Object(string(dbustypes.ServiceName), clientPath).Call(dbustypes.SessionInterface.Member("Close"), 0).Err
+	err = other.Object(dbustypes.ServiceName, clientPath).Call(dbustypes.SessionInterface.Member("Close"), 0).Err
 	var closeErr dbus.Error
 	require.ErrorAs(t, err, &closeErr)
 	assert.Equal(t, string(dbustypes.AccessDenied), closeErr.Name)

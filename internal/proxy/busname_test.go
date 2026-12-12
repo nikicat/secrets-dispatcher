@@ -17,13 +17,13 @@ import (
 func TestProxyTakesBusNameWhenHolderLeaves(t *testing.T) {
 	frontAddr, backendAddr := testutil.StartDBusDaemon(t), testutil.StartDBusDaemon(t)
 
-	holder, err := dbus.Connect(frontAddr)
+	holder, err := dbustypes.Connect(frontAddr)
 	require.NoError(t, err)
 	claimTestName(t, holder, dbustypes.ServiceName)
 
 	p := startTestProxy(t, frontAddr, backendAddr)
 
-	observer, err := dbus.Connect(frontAddr)
+	observer, err := dbustypes.Connect(frontAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { observer.Close() })
 	got, err := busDaemon{observer}.nameOwner(dbustypes.ServiceName)
@@ -40,14 +40,14 @@ func TestProxyTakesBusNameWhenHolderLeaves(t *testing.T) {
 func TestProxyFailsWhenSessionBusNameIsHeld(t *testing.T) {
 	frontAddr, backendAddr := testutil.StartDBusDaemon(t), testutil.StartDBusDaemon(t)
 
-	holder, err := dbus.Connect(frontAddr)
+	holder, err := dbustypes.Connect(frontAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { holder.Close() })
 	claimTestName(t, holder, dbustypes.ServiceName)
 
-	backendConn, err := dbus.Connect(backendAddr)
+	backendConn, err := dbustypes.Connect(backendAddr)
 	require.NoError(t, err)
-	frontConn, err := dbus.Connect(frontAddr)
+	frontConn, err := dbustypes.Connect(frontAddr)
 	require.NoError(t, err)
 	p := New(approval.ClientClaim{Name: approval.ClientName(t.Name())}, approval.NewDisabledManager(), Config{Local: &sender.ChainReader{}})
 	require.ErrorIs(t, p.ConnectWith(frontConn, backendConn), errBusNameTaken)
@@ -61,10 +61,10 @@ func TestProxyReleasesBusNameBeforeClosingBackend(t *testing.T) {
 	env := newMockServiceEnvFor(t, mock)
 	openPlainSession(t, env.client)
 
-	successor, err := dbus.Connect(env.frontAddr)
+	successor, err := dbustypes.Connect(env.frontAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { successor.Close() })
-	reply, err := successor.RequestName(string(dbustypes.ServiceName), 0)
+	reply, err := successor.RequestName(dbustypes.ServiceName, 0)
 	require.NoError(t, err)
 	require.Equal(t, dbus.RequestNameReplyInQueue, reply)
 

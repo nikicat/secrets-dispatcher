@@ -22,7 +22,7 @@ type handlerBase struct {
 type handler struct {
 	handlerBase
 	// Reaches the real Secret Service, on the session bus or a private bus.
-	backendConn *dbus.Conn
+	backendConn dbustypes.Conn
 	sessions    *SessionManager
 	tracker     *clientTracker
 	resolver    *SenderInfoResolver
@@ -45,15 +45,15 @@ func (h *handler) callContext(msg dbus.Message) UpstreamCallContext {
 
 // Calls the given method, qualified by its interface, on the upstream object
 // at the given path, and reports a slow call as SlowCallNotifier.Run does.
-func (h *handler) callUpstream(ctx UpstreamCallContext, path dbus.ObjectPath, method string, args ...any) *dbus.Call {
-	obj := h.backendConn.Object(string(dbustypes.ServiceName), path)
+func (h *handler) callUpstream(ctx UpstreamCallContext, path dbus.ObjectPath, method dbustypes.Member, args ...any) *dbus.Call {
+	obj := h.backendConn.Object(dbustypes.ServiceName, path)
 	return h.slowCalls.Run(ctx, func() *dbus.Call { return obj.Call(method, 0, args...) })
 }
 
 // Returns the given property, qualified by its interface, of the upstream
 // object at the given path, and reports a slow call as callUpstream does.
 func (h *handler) getProperty(ctx UpstreamCallContext, path dbus.ObjectPath, property string) (dbus.Variant, error) {
-	obj := h.backendConn.Object(string(dbustypes.ServiceName), path)
+	obj := h.backendConn.Object(dbustypes.ServiceName, path)
 	type propResult struct {
 		v   dbus.Variant
 		err error
@@ -156,7 +156,7 @@ func (c caller) resolve(p secretPath) (approval.SecretObject, *dbus.Error) {
 	if !p.collection.Alias {
 		return approval.SecretObject{Path: p.path, Collection: &p.collection.Name}, nil
 	}
-	call := c.h.callUpstream(ResolvedSenderCall(c.sender), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("ReadAlias"), string(p.collection.Name))
+	call := c.h.callUpstream(ResolvedSenderCall(c.sender), dbustypes.ServicePath, dbustypes.ServiceInterface.Member("ReadAlias"), p.collection.Name)
 	var target dbus.ObjectPath
 	if err := call.Store(&target); err != nil {
 		return approval.SecretObject{}, dbustypes.ErrFailed(err)
@@ -299,7 +299,7 @@ func (p properties) Get(msg dbus.Message, iface, property string) (dbus.Variant,
 	if dbusErr != nil {
 		return dbus.Variant{}, dbusErr
 	}
-	v, err := p.getProperty(p.callContext(msg), path, called.Member(property))
+	v, err := p.getProperty(p.callContext(msg), path, called.Property(property))
 	if err != nil {
 		return dbus.Variant{}, dbustypes.ErrFailed(err)
 	}

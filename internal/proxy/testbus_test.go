@@ -12,7 +12,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
-func uniqueName(conn *dbus.Conn) sender.UniqueName {
+func uniqueName(conn dbustypes.Conn) sender.UniqueName {
 	return sender.UniqueName(conn.Names()[0])
 }
 
@@ -30,9 +30,9 @@ func startSessionBusTestProxy(t *testing.T, frontAddr, backendAddr string) *Prox
 
 func startTestProxyWith(t *testing.T, frontAddr, backendAddr string, cfg Config) *Proxy {
 	t.Helper()
-	backendConn, err := dbus.Connect(backendAddr)
+	backendConn, err := dbustypes.Connect(backendAddr)
 	require.NoError(t, err, "connect proxy to backend bus")
-	frontConn, err := dbus.Connect(frontAddr)
+	frontConn, err := dbustypes.Connect(frontAddr)
 	require.NoError(t, err, "connect proxy to front bus")
 	p := New(approval.ClientClaim{Name: approval.ClientName(t.Name())}, approval.NewDisabledManager(), cfg)
 	require.NoError(t, p.ConnectWith(frontConn, backendConn), "connect proxy")
@@ -44,7 +44,7 @@ func startTestProxyWith(t *testing.T, frontAddr, backendAddr string, cfg Config)
 // on a private front bus, as in production: client, front bus, proxy, backend
 // bus, real service.
 type mockServiceEnv struct {
-	client    *dbus.Conn
+	client    dbustypes.Conn
 	mock      *testutil.MockSecretService
 	proxy     *Proxy
 	frontAddr string
@@ -60,33 +60,33 @@ func newMockServiceEnvFor(t *testing.T, mock *testutil.MockSecretService) *mockS
 	t.Helper()
 	frontAddr, backendAddr := testutil.StartDBusDaemon(t), testutil.StartDBusDaemon(t)
 
-	mockConn, err := dbus.Connect(backendAddr)
+	mockConn, err := dbustypes.Connect(backendAddr)
 	require.NoError(t, err, "connect mock to backend bus")
 	t.Cleanup(func() { mockConn.Close() })
 	require.NoError(t, mock.Register(mockConn), "register mock service")
 
 	proxy := startTestProxy(t, frontAddr, backendAddr)
 
-	client, err := dbus.Connect(frontAddr)
+	client, err := dbustypes.Connect(frontAddr)
 	require.NoError(t, err, "connect client to front bus")
 	t.Cleanup(func() { client.Close() })
 
 	return &mockServiceEnv{client: client, mock: mock, proxy: proxy, frontAddr: frontAddr}
 }
 
-func claimTestName(t *testing.T, conn *dbus.Conn, name dbustypes.Name) {
+func claimTestName(t *testing.T, conn dbustypes.Conn, name dbustypes.Name) {
 	t.Helper()
-	reply, err := conn.RequestName(string(name), dbus.NameFlagDoNotQueue)
+	reply, err := conn.RequestName(name, dbus.NameFlagDoNotQueue)
 	require.NoError(t, err)
 	require.Equal(t, dbus.RequestNameReplyPrimaryOwner, reply)
 }
 
 // Returns the client's path of a plain session opened through the proxy.
-func openPlainSession(t *testing.T, client *dbus.Conn) dbus.ObjectPath {
+func openPlainSession(t *testing.T, client dbustypes.Conn) dbus.ObjectPath {
 	t.Helper()
 	var output dbus.Variant
 	var path dbus.ObjectPath
-	require.NoError(t, client.Object(string(dbustypes.ServiceName), dbustypes.ServicePath).
+	require.NoError(t, client.Object(dbustypes.ServiceName, dbustypes.ServicePath).
 		Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, dbustypes.AlgorithmPlain, dbus.MakeVariant("")).
 		Store(&output, &path), "OpenSession via proxy")
 	return path

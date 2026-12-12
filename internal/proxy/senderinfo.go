@@ -7,6 +7,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/systemd"
@@ -26,7 +27,7 @@ type SenderInfoResolver struct {
 	scope senderScope
 }
 
-func newSenderInfoResolver(conn *dbus.Conn, claim approval.ClientClaim, scope senderScope) *SenderInfoResolver {
+func newSenderInfoResolver(conn dbustypes.Conn, claim approval.ClientClaim, scope senderScope) *SenderInfoResolver {
 	return &SenderInfoResolver{client: realDBusClient{busDaemon{conn}}, claim: claim, scope: scope}
 }
 

@@ -20,9 +20,9 @@ var (
 	ErrLocked = errors.New("locked")
 )
 
-type Client struct{ conn *dbus.Conn }
+type Client struct{ conn dbustypes.Conn }
 
-func NewClient(conn *dbus.Conn) Client { return Client{conn} }
+func NewClient(conn dbustypes.Conn) Client { return Client{conn} }
 
 // Returns the secret of an unlocked item with the attributes. Errors with
 // ErrNoItem when no item has them, and ErrLocked when only locked ones do.
@@ -51,7 +51,7 @@ func (c Client) Read(ctx context.Context, attrs dbustypes.Attributes) ([]byte, e
 // attributes. Errors with ErrLocked when the collection is locked.
 func (c Client) Store(ctx context.Context, props dbustypes.ItemProperties, value []byte, contentType string) error {
 	var collection dbus.ObjectPath
-	if err := c.object(dbustypes.ServicePath).CallWithContext(ctx, dbustypes.ServiceInterface.Member("ReadAlias"), 0, string(dbustypes.DefaultAlias)).Store(&collection); err != nil {
+	if err := c.object(dbustypes.ServicePath).CallWithContext(ctx, dbustypes.ServiceInterface.Member("ReadAlias"), 0, dbustypes.DefaultAlias).Store(&collection); err != nil {
 		return err
 	}
 	if collection == dbustypes.NoObject {
@@ -88,7 +88,7 @@ func lockedErr(what any) error { return fmt.Errorf("%v: %w", what, ErrLocked) }
 func (c Client) openSession(ctx context.Context) (dbus.ObjectPath, error) {
 	var output dbus.Variant
 	var session dbus.ObjectPath
-	err := c.object(dbustypes.ServicePath).CallWithContext(ctx, dbustypes.ServiceInterface.Member("OpenSession"), 0, string(dbustypes.AlgorithmPlain), dbus.MakeVariant("")).Store(&output, &session)
+	err := c.object(dbustypes.ServicePath).CallWithContext(ctx, dbustypes.ServiceInterface.Member("OpenSession"), 0, dbustypes.AlgorithmPlain, dbus.MakeVariant("")).Store(&output, &session)
 	return session, err
 }
 
@@ -96,6 +96,6 @@ func (c Client) closeSession(session dbus.ObjectPath) {
 	c.object(session).Call(dbustypes.SessionInterface.Member("Close"), 0) //nolint:errcheck // the backend drops it with the connection anyway
 }
 
-func (c Client) object(path dbus.ObjectPath) dbus.BusObject {
-	return c.conn.Object(string(dbustypes.ServiceName), path)
+func (c Client) object(path dbus.ObjectPath) dbustypes.Object {
+	return c.conn.Object(dbustypes.ServiceName, path)
 }

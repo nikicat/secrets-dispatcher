@@ -17,7 +17,7 @@ import (
 
 // A minimal Secret Service backend with one collection.
 type MockSecretService struct {
-	conn *dbus.Conn
+	conn dbustypes.Conn
 
 	mu           sync.RWMutex
 	items        map[dbus.ObjectPath]*MockItem
@@ -65,25 +65,25 @@ var DefaultAliasPath = dbustypes.CollectionRef{Name: dbustypes.DefaultAlias, Ali
 // Exports the mock's service, collections, items, sessions and prompts on the
 // given connection. Objects that calls create are served by subtrees, because an
 // Export from inside a call races godbus's object table under go test -race (2026-11-22).
-func (m *MockSecretService) Register(conn *dbus.Conn) error {
+func (m *MockSecretService) Register(conn dbustypes.Conn) error {
 	m.conn = conn
 
-	if err := conn.Export(m, dbustypes.ServicePath, string(dbustypes.ServiceInterface)); err != nil {
+	if err := conn.Export(m, dbustypes.ServicePath, dbustypes.ServiceInterface); err != nil {
 		return fmt.Errorf("export Service: %w", err)
 	}
 
-	if err := conn.Export(m, dbustypes.ServicePath, string(dbustypes.PropertiesInterface)); err != nil {
+	if err := conn.Export(m, dbustypes.ServicePath, dbustypes.PropertiesInterface); err != nil {
 		return fmt.Errorf("export Properties: %w", err)
 	}
 
-	if err := conn.ExportSubtree(mockSessions{m}, dbustypes.SessionsPath, string(dbustypes.SessionInterface)); err != nil {
+	if err := conn.ExportSubtree(mockSessions{m}, dbustypes.SessionsPath, dbustypes.SessionInterface); err != nil {
 		return fmt.Errorf("export sessions: %w", err)
 	}
-	if err := conn.ExportSubtree(mockPrompts{m}, dbustypes.PromptsPath, string(dbustypes.PromptInterface)); err != nil {
+	if err := conn.ExportSubtree(mockPrompts{m}, dbustypes.PromptsPath, dbustypes.PromptInterface); err != nil {
 		return fmt.Errorf("export prompts: %w", err)
 	}
 
-	if err := conn.Export(introspectable{m.Introspect}, dbustypes.ServicePath, string(dbustypes.IntrospectableInterface)); err != nil {
+	if err := conn.Export(introspectable{m.Introspect}, dbustypes.ServicePath, dbustypes.IntrospectableInterface); err != nil {
 		return fmt.Errorf("export Introspectable: %w", err)
 	}
 
@@ -92,18 +92,18 @@ func (m *MockSecretService) Register(conn *dbus.Conn) error {
 	// CreateCollection.
 	for _, collPath := range []dbus.ObjectPath{DefaultCollectionPath, DefaultAliasPath} {
 		coll := &mockCollection{service: m, path: collPath}
-		if err := conn.Export(coll, collPath, string(dbustypes.CollectionInterface)); err != nil {
+		if err := conn.Export(coll, collPath, dbustypes.CollectionInterface); err != nil {
 			return fmt.Errorf("export Collection at %s: %w", collPath, err)
 		}
-		if err := conn.ExportSubtree(mockItems{m}, collPath, string(dbustypes.ItemInterface)); err != nil {
+		if err := conn.ExportSubtree(mockItems{m}, collPath, dbustypes.ItemInterface); err != nil {
 			return fmt.Errorf("export items under %s: %w", collPath, err)
 		}
-		if err := conn.ExportSubtree(collectionTree{coll}, collPath, string(dbustypes.PropertiesInterface)); err != nil {
+		if err := conn.ExportSubtree(collectionTree{coll}, collPath, dbustypes.PropertiesInterface); err != nil {
 			return fmt.Errorf("export Properties under %s: %w", collPath, err)
 		}
 	}
 
-	reply, err := conn.RequestName(string(dbustypes.ServiceName), dbus.NameFlagReplaceExisting)
+	reply, err := conn.RequestName(dbustypes.ServiceName, dbus.NameFlagReplaceExisting)
 	if err != nil {
 		return fmt.Errorf("request name: %w", err)
 	}

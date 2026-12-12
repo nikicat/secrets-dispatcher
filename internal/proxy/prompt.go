@@ -13,7 +13,7 @@ type PromptHandler struct {
 	logger    *logging.Logger
 }
 
-func NewPromptHandler(backendConn *dbus.Conn, logger *logging.Logger) *PromptHandler {
+func NewPromptHandler(backendConn dbustypes.Conn, logger *logging.Logger) *PromptHandler {
 	return &PromptHandler{
 		toBackend: callForwarder{dst: backendConn, dstName: dbustypes.ServiceName},
 		logger:    logger,

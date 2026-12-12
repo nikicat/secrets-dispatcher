@@ -34,7 +34,7 @@ const pokeTimeout = 10 * time.Second
 
 func (godbusSession) secretsOwner(ctx context.Context) (procutil.PID, error) {
 	var pid procutil.PID
-	err := callSession(ctx, busDaemon, dbustypes.ConnectionPIDMethod.Qualified(), []any{string(secretsService.dest)}, &pid)
+	err := callSession(ctx, busDaemon, dbustypes.ConnectionPIDMethod.Qualified(), []any{secretsService.dest}, &pid)
 	return pid, err
 }
 
@@ -51,7 +51,7 @@ func (godbusSession) pokeSecrets(ctx context.Context) error {
 	defer cancel()
 	var collections dbus.Variant
 	return callSession(ctx, secretsService, dbustypes.PropertiesInterface.Member("Get"),
-		[]any{string(dbustypes.ServiceInterface), "Collections"}, &collections)
+		[]any{dbustypes.ServiceInterface, "Collections"}, &collections)
 }
 
 // An object on the session bus.
@@ -67,11 +67,11 @@ var (
 
 // Calls method on obj over a new session bus connection and stores the reply
 // in reply. Errors when the bus is unreachable or the call fails.
-func callSession(ctx context.Context, obj busObject, method string, args []any, reply ...any) error {
-	conn, err := dbus.ConnectSessionBus()
+func callSession(ctx context.Context, obj busObject, method dbustypes.Member, args []any, reply ...any) error {
+	conn, err := dbustypes.ConnectSessionBus()
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	return conn.Object(string(obj.dest), obj.path).CallWithContext(ctx, method, 0, args...).Store(reply...)
+	return conn.Object(obj.dest, obj.path).CallWithContext(ctx, method, 0, args...).Store(reply...)
 }

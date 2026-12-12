@@ -32,14 +32,14 @@ func asReply(err error) *dbus.Error {
 // Relays a method call to the same path, interface and member on another
 // connection, with its body unread.
 type callForwarder struct {
-	dst     *dbus.Conn
+	dst     dbustypes.Conn
 	dstName dbustypes.Name
 }
 
 // Re-issues the given call on the destination connection and returns the
 // reply body, or the remote D-Bus error unchanged.
 func (f callForwarder) forward(msg dbus.Message) ([]any, *dbus.Error) {
-	obj := f.dst.Object(string(f.dstName), dbustypes.PathOf(msg))
+	obj := f.dst.Object(f.dstName, dbustypes.PathOf(msg))
 	call := obj.Call(interfaceOf(msg).Member(memberOf(msg)), 0, msg.Body...)
 	if err := asReply(call.Err); err != nil {
 		return nil, err

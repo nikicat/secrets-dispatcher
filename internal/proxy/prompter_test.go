@@ -19,7 +19,7 @@ import (
 // Stands in for a prompter on the front bus, such as gnome-shell's or
 // gcr-prompter, recording the calls that the bridge forwards to it.
 type mockPrompter struct {
-	conn    *dbus.Conn
+	conn    dbustypes.Conn
 	begin   chan promptCall
 	perform chan promptCall
 	stop    chan promptCall
@@ -36,7 +36,7 @@ func startMockShellPrompter(t *testing.T, frontAddr string) *mockPrompter {
 // frontAddr, which it claims with the given flags.
 func startMockPrompter(t *testing.T, frontAddr string, flags dbus.RequestNameFlags) *mockPrompter {
 	t.Helper()
-	conn, err := dbus.Connect(frontAddr)
+	conn, err := dbustypes.Connect(frontAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
 	m := &mockPrompter{
@@ -45,8 +45,8 @@ func startMockPrompter(t *testing.T, frontAddr string, flags dbus.RequestNameFla
 		perform: make(chan promptCall, 1),
 		stop:    make(chan promptCall, 1),
 	}
-	require.NoError(t, conn.Export(m, systemPrompterPath, string(prompterInterface)))
-	reply, err := conn.RequestName(string(systemPrompterName), flags|dbus.NameFlagDoNotQueue)
+	require.NoError(t, conn.Export(m, systemPrompterPath, prompterInterface))
+	reply, err := conn.RequestName(systemPrompterName, flags|dbus.NameFlagDoNotQueue)
 	require.NoError(t, err)
 	require.Equal(t, dbus.RequestNameReplyPrimaryOwner, reply)
 	return m
@@ -75,11 +75,11 @@ func (m *mockPrompter) StopPrompting(msg dbus.Message, callback dbus.ObjectPath)
 
 // Calls the given method of the callback that the given call names, as a
 // prompter answers the bridge, and gives up after testutil.BusWait.
-func (m *mockPrompter) callBack(to promptCall, method promptMethod, args ...any) error {
+func (m *mockPrompter) callBack(to promptCall, method dbustypes.Member, args ...any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.BusWait)
 	defer cancel()
-	obj := m.conn.Object(string(to.sender), to.callback)
-	return obj.CallWithContext(ctx, string(method), 0, args...).Err
+	obj := m.conn.Object(to.sender.BusName(), to.callback)
+	return obj.CallWithContext(ctx, method, 0, args...).Err
 }
 
 // Calls back PromptReady with the given reply and exchange, and no properties.
@@ -142,7 +142,7 @@ func (m *mockKeyringCallback) PromptDone(msg dbus.Message) *dbus.Error {
 type keyringEnv struct {
 	backendAddr string
 	proxy       *Proxy
-	conn        *dbus.Conn
+	conn        dbustypes.Conn
 	cb          *mockKeyringCallback
 	prompterClient
 }
@@ -158,11 +158,11 @@ func startKeyringEnv(t *testing.T, frontAddr string) *keyringEnv {
 	p := startSessionBusTestProxy(t, frontAddr, backendAddr)
 	require.NotNil(t, p.conn.prompter, "bridge should claim the prompter name on the backend bus")
 
-	conn, err := dbus.Connect(backendAddr)
+	conn, err := dbustypes.Connect(backendAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
 	cb := &mockKeyringCallback{ready: make(chan string, 2), done: make(chan struct{}, 2)}
-	require.NoError(t, conn.Export(cb, callbackPath, string(prompterCallbackInterface)))
+	require.NoError(t, conn.Export(cb, callbackPath, prompterCallbackInterface))
 	return &keyringEnv{
 		backendAddr:    backendAddr,
 		proxy:          p,
@@ -174,15 +174,15 @@ func startKeyringEnv(t *testing.T, frontAddr string) *keyringEnv {
 
 // Calls the bridge's prompter as gnome-keyring does, from one backend connection.
 type prompterClient struct {
-	prompter dbus.BusObject
+	prompter dbustypes.Object
 }
 
-func newPrompterClient(conn *dbus.Conn) prompterClient {
-	return prompterClient{conn.Object(string(systemPrompterName), systemPrompterPath)}
+func newPrompterClient(conn dbustypes.Conn) prompterClient {
+	return prompterClient{conn.Object(systemPrompterName, systemPrompterPath)}
 }
 
-func (c prompterClient) call(method promptMethod, args ...any) error {
-	return c.prompter.Call(string(method), 0, args...).Err
+func (c prompterClient) call(method dbustypes.Member, args ...any) error {
+	return c.prompter.Call(method, 0, args...).Err
 }
 
 func (c prompterClient) begin() error { return c.call(beginPrompting, callbackPath) }
@@ -295,7 +295,7 @@ func TestPrompterBridgeRefusesCallFromOtherKeyring(t *testing.T) {
 
 	require.NoError(t, keyring.begin())
 	shell.readyAfterBegin(t, keyring)
-	other, err := dbus.Connect(keyring.backendAddr)
+	other, err := dbustypes.Connect(keyring.backendAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { other.Close() })
 	impostor := newPrompterClient(other)

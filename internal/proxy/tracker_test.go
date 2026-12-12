@@ -24,7 +24,7 @@ type trackerEnv struct {
 func newTrackerEnv(t *testing.T) *trackerEnv {
 	t.Helper()
 	addr := testutil.StartDBusDaemon(t)
-	conn, err := dbus.Connect(addr)
+	conn, err := dbustypes.Connect(addr)
 	require.NoError(t, err, "connect tracker")
 	t.Cleanup(func() { conn.Close() })
 
@@ -34,9 +34,9 @@ func newTrackerEnv(t *testing.T) *trackerEnv {
 	return &trackerEnv{t: t, addr: addr, tracker: tracker}
 }
 
-func (e *trackerEnv) connect() *dbus.Conn {
+func (e *trackerEnv) connect() dbustypes.Conn {
 	e.t.Helper()
-	conn, err := dbus.Connect(e.addr)
+	conn, err := dbustypes.Connect(e.addr)
 	require.NoError(e.t, err, "connect client")
 	return conn
 }
@@ -44,7 +44,7 @@ func (e *trackerEnv) connect() *dbus.Conn {
 // Closes the given client and returns once the tracker has seen it leave the
 // bus. The bus delivers these signals in order, so the tracker sees a marker
 // client closed afterwards leave only after it.
-func (e *trackerEnv) disconnectHandled(client *dbus.Conn) {
+func (e *trackerEnv) disconnectHandled(client dbustypes.Conn) {
 	e.t.Helper()
 	marker := e.connect()
 	markerCtx, release := e.tracker.contextForSender(context.Background(), uniqueName(marker))
@@ -161,7 +161,7 @@ func TestTrackerConcurrentRequestsFromSameSender(t *testing.T) {
 // Only a unique name that lost its owner is a disconnected client.
 func TestDisconnectedBy(t *testing.T) {
 	signal := func(body ...any) *dbus.Signal {
-		return &dbus.Signal{Name: dbustypes.NameOwnerChangedSignal.Qualified(), Body: body}
+		return &dbus.Signal{Name: string(dbustypes.NameOwnerChangedSignal.Qualified()), Body: body}
 	}
 	tests := map[string]struct {
 		signal *dbus.Signal

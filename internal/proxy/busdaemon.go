@@ -12,12 +12,12 @@ import (
 
 // The bus daemon that one connection is attached to.
 type busDaemon struct {
-	conn *dbus.Conn
+	conn dbustypes.Conn
 }
 
 // Calls the given bus daemon method, which takes a bus name.
 func (d busDaemon) call(ctx context.Context, method dbustypes.BusDaemonMember, name dbustypes.Name) *dbus.Call {
-	return d.conn.BusObject().CallWithContext(ctx, method.Qualified(), 0, string(name))
+	return d.conn.BusObject().CallWithContext(ctx, method.Qualified(), 0, name)
 }
 
 // How long a call on a bus waits for its reply, so that a stalled peer cannot

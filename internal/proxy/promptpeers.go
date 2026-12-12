@@ -11,17 +11,14 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
-// A method of the prompt protocol, qualified with its interface. gnome-keyring
-// calls the prompter's methods, and the prompter calls back on gnome-keyring's
-// callback object.
-type promptMethod string
-
+// The methods of the prompt protocol. gnome-keyring calls the prompter's
+// methods, and the prompter calls back on gnome-keyring's callback object.
 const (
-	beginPrompting = promptMethod(prompterInterface + ".BeginPrompting")
-	performPrompt  = promptMethod(prompterInterface + ".PerformPrompt")
-	stopPrompting  = promptMethod(prompterInterface + ".StopPrompting")
-	promptReady    = promptMethod(prompterCallbackInterface + ".PromptReady")
-	promptDone     = promptMethod(prompterCallbackInterface + ".PromptDone")
+	beginPrompting = dbustypes.Member(prompterInterface + ".BeginPrompting")
+	performPrompt  = dbustypes.Member(prompterInterface + ".PerformPrompt")
+	stopPrompting  = dbustypes.Member(prompterInterface + ".StopPrompting")
+	promptReady    = dbustypes.Member(prompterCallbackInterface + ".PromptReady")
+	promptDone     = dbustypes.Member(prompterCallbackInterface + ".PromptDone")
 )
 
 // The errors that a prompt answers a call with on its own.
@@ -61,7 +58,7 @@ func (q callQueue[A]) hand(caller sender.UniqueName, args A) *dbus.Error {
 
 // An object of a peer on a bus that the prompt calls.
 type callTarget struct {
-	conn  *dbus.Conn
+	conn  dbustypes.Conn
 	name  dbustypes.Name
 	path  dbus.ObjectPath
 	flags dbus.Flags
@@ -80,10 +77,10 @@ func (p busPeer) object(path dbus.ObjectPath) callTarget {
 
 // Calls the given method and waits for its reply for at most busCallTimeout.
 // Errors when the call fails, its reply is late, or the given context ends.
-func (t callTarget) call(ctx context.Context, method promptMethod, args ...any) error {
+func (t callTarget) call(ctx context.Context, method dbustypes.Member, args ...any) error {
 	ctx, cancel := withBusTimeout(ctx)
 	defer cancel()
-	return t.conn.Object(string(t.name), t.path).CallWithContext(ctx, string(method), t.flags, args...).Err
+	return t.conn.Object(t.name, t.path).CallWithContext(ctx, method, t.flags, args...).Err
 }
 
 // One prompt. gnome-keyring's callback path names it in every call.
@@ -162,7 +159,7 @@ func (p prompterObject) stop(ctx context.Context) error {
 // prompter that calls back first (ADR 0009).
 type sessionPrompters struct {
 	prompterObject
-	conn *dbus.Conn
+	conn dbustypes.Conn
 	// The prompter's name with auto-start: unlike any other call, begin may
 	// start a prompter.
 	starter callTarget
@@ -174,7 +171,7 @@ type sessionPrompters struct {
 }
 
 // Returns the prompters on the given session bus connection, for one prompt.
-func newSessionPrompters(prompt keyringPrompt, conn *dbus.Conn) *sessionPrompters {
+func newSessionPrompters(prompt keyringPrompt, conn dbustypes.Conn) *sessionPrompters {
 	prompter := callTarget{conn: conn, name: systemPrompterName, path: systemPrompterPath}
 	return &sessionPrompters{
 		keyringPrompt: prompt,
@@ -200,13 +197,13 @@ func (s *sessionPrompters) pinned() <-chan prompterPeer { return s.pins }
 // Serves the callback object on the session bus. Errors when it cannot be
 // exported.
 func (s *sessionPrompters) export() error {
-	return s.conn.Export(s, s.callback, string(prompterCallbackInterface))
+	return s.conn.Export(s, s.callback, prompterCallbackInterface)
 }
 
 // Takes the callback object down.
 func (s *sessionPrompters) unexport() {
 	// Teardown is best-effort, so an error is ignored.
-	_ = s.conn.Export(nil, s.callback, string(prompterCallbackInterface))
+	_ = s.conn.Export(nil, s.callback, prompterCallbackInterface)
 }
 
 // Relays the prompter's answer to gnome-keyring. Errors when the caller is not

@@ -26,7 +26,7 @@ type Proxy struct {
 
 // What a connected proxy serves, and the buses it serves it on.
 type connection struct {
-	frontConn *dbus.Conn
+	frontConn dbustypes.Conn
 	h         *handler
 	signals   *signalForwarder
 	prompter  *prompterBridge
@@ -53,7 +53,7 @@ func New(claim approval.ClientClaim, approvalMgr *approval.Manager, cfg Config) 
 }
 
 // Opens a connection to one bus.
-type Connector func() (*dbus.Conn, error)
+type Connector func() (dbustypes.Conn, error)
 
 // Makes the proxies that serve one upstream to the downstream buses, one proxy
 // per client name.
@@ -130,7 +130,7 @@ func (p *Proxy) Dial(front, backend Connector) error {
 // Serves the Secret Service from the given backend connection to the clients
 // on the given front connection, closing both when it errors. On a forwarded
 // bus it may return while the bus name is still queued (ADR 0001).
-func (p *Proxy) ConnectWith(frontConn, backendConn *dbus.Conn) error {
+func (p *Proxy) ConnectWith(frontConn, backendConn dbustypes.Conn) error {
 	c, err := p.connect(frontConn, backendConn)
 	if err != nil {
 		frontConn.Close()
@@ -151,7 +151,7 @@ func (p *Proxy) ConnectWith(frontConn, backendConn *dbus.Conn) error {
 
 // Returns the connection between the given buses, with its background work
 // started. Errors when any part cannot start, and leaves nothing running.
-func (p *Proxy) connect(frontConn, backendConn *dbus.Conn) (*connection, error) {
+func (p *Proxy) connect(frontConn, backendConn dbustypes.Conn) (*connection, error) {
 	tracker, err := newClientTracker(frontConn)
 	if err != nil {
 		return nil, fmt.Errorf("create client tracker: %w", err)
@@ -194,42 +194,42 @@ func (c *connection) export() error {
 	prompt := NewPromptHandler(h.backendConn, h.logger)
 	treeProperties := properties{h, collectionTree{}}
 
-	if err := c.frontConn.Export(service, dbustypes.ServicePath, string(dbustypes.ServiceInterface)); err != nil {
+	if err := c.frontConn.Export(service, dbustypes.ServicePath, dbustypes.ServiceInterface); err != nil {
 		return fmt.Errorf("export Service interface: %w", err)
 	}
 
-	if err := c.frontConn.Export(service, dbustypes.ServicePath, string(dbustypes.PropertiesInterface)); err != nil {
+	if err := c.frontConn.Export(service, dbustypes.ServicePath, dbustypes.PropertiesInterface); err != nil {
 		return fmt.Errorf("export Properties interface for Service: %w", err)
 	}
 
-	if err := c.frontConn.Export(introspect.Introspectable(serviceIntrospection), dbustypes.ServicePath, string(dbustypes.IntrospectableInterface)); err != nil {
+	if err := c.frontConn.Export(introspect.Introspectable(serviceIntrospection), dbustypes.ServicePath, dbustypes.IntrospectableInterface); err != nil {
 		return fmt.Errorf("export Introspectable interface: %w", err)
 	}
 
 	// libsecret (secret-tool) calls methods on alias paths such as
 	// /org/freedesktop/secrets/aliases/default directly.
 	for _, prefix := range []dbus.ObjectPath{dbustypes.CollectionsPath, dbustypes.AliasesPath} {
-		if err := c.frontConn.ExportSubtree(collection, prefix, string(dbustypes.CollectionInterface)); err != nil {
+		if err := c.frontConn.ExportSubtree(collection, prefix, dbustypes.CollectionInterface); err != nil {
 			return fmt.Errorf("export Collection subtree at %s: %w", prefix, err)
 		}
 
-		if err := c.frontConn.ExportSubtree(treeProperties, prefix, string(dbustypes.PropertiesInterface)); err != nil {
+		if err := c.frontConn.ExportSubtree(treeProperties, prefix, dbustypes.PropertiesInterface); err != nil {
 			return fmt.Errorf("export Properties subtree at %s: %w", prefix, err)
 		}
 
-		if err := c.frontConn.ExportSubtree(item, prefix, string(dbustypes.ItemInterface)); err != nil {
+		if err := c.frontConn.ExportSubtree(item, prefix, dbustypes.ItemInterface); err != nil {
 			return fmt.Errorf("export Item subtree at %s: %w", prefix, err)
 		}
 	}
 
-	if err := c.frontConn.ExportSubtree(sessionHandler{h.sessions}, dbustypes.SessionsPath, string(dbustypes.SessionInterface)); err != nil {
+	if err := c.frontConn.ExportSubtree(sessionHandler{h.sessions}, dbustypes.SessionsPath, dbustypes.SessionInterface); err != nil {
 		return fmt.Errorf("export Session subtree: %w", err)
 	}
 
 	// Unlock, Lock, CreateCollection, CreateItem and Delete return prompt paths.
 	// Without this export a client cannot act on them, and a locked collection
 	// is a dead end.
-	if err := c.frontConn.ExportSubtree(prompt, dbustypes.PromptsPath, string(dbustypes.PromptInterface)); err != nil {
+	if err := c.frontConn.ExportSubtree(prompt, dbustypes.PromptsPath, dbustypes.PromptInterface); err != nil {
 		return fmt.Errorf("export Prompt subtree: %w", err)
 	}
 
@@ -238,8 +238,8 @@ func (c *connection) export() error {
 
 // Claims org.freedesktop.secrets on the front bus, or queues for it on a forwarded bus (ADR 0001).
 // Errors with errBusNameTaken when another connection holds it on the session bus.
-func (p *Proxy) claimBusName(frontConn *dbus.Conn) error {
-	reply, err := frontConn.RequestName(string(dbustypes.ServiceName), dbus.NameFlagReplaceExisting)
+func (p *Proxy) claimBusName(frontConn dbustypes.Conn) error {
+	reply, err := frontConn.RequestName(dbustypes.ServiceName, dbus.NameFlagReplaceExisting)
 	if err != nil {
 		return fmt.Errorf("request bus name: %w", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
@@ -27,7 +28,7 @@ type notifyArgs struct {
 
 // Owns org.freedesktop.Notifications on a private bus and records Notify calls.
 type stubNotificationServer struct {
-	conn   *dbus.Conn
+	conn   dbustypes.Conn
 	mu     sync.Mutex
 	calls  []notifyArgs
 	nextID uint32
@@ -65,12 +66,12 @@ func newNotificationBus(t *testing.T) *stubNotificationServer {
 	t.Helper()
 	useTestSessionBus(t)
 
-	conn, err := dbus.ConnectSessionBus()
+	conn, err := dbustypes.ConnectSessionBus()
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
 
 	stub := &stubNotificationServer{conn: conn}
-	require.NoError(t, conn.Export(stub, notifyPath, string(notifyInterface)))
+	require.NoError(t, conn.Export(stub, notifyPath, notifyInterface))
 	reply, err := conn.RequestName(notifyDest, dbus.NameFlagDoNotQueue)
 	require.NoError(t, err)
 	require.Equal(t, dbus.RequestNameReplyPrimaryOwner, reply)

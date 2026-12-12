@@ -3,7 +3,6 @@ package secretservice
 import (
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,8 +13,8 @@ import (
 // Returns a mock Secret Service on a private bus and a client of it.
 func mockClient(t *testing.T) (*testutil.MockSecretService, Client) {
 	addr := testutil.StartDBusDaemon(t)
-	connect := func() *dbus.Conn {
-		conn, err := dbus.Connect(addr)
+	connect := func() dbustypes.Conn {
+		conn, err := dbustypes.Connect(addr)
 		require.NoError(t, err)
 		t.Cleanup(func() { conn.Close() })
 		return conn

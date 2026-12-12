@@ -18,7 +18,7 @@ const testCollectionPath = dbus.ObjectPath("/org/freedesktop/secrets/collection/
 func (e *mockServiceEnv) subscribeCompleted(t *testing.T) chan *dbus.Signal {
 	t.Helper()
 	require.NoError(t, e.client.AddMatchSignal(
-		dbus.WithMatchInterface(string(dbustypes.PromptInterface)),
+		dbustypes.MatchInterface(dbustypes.PromptInterface),
 		dbus.WithMatchMember("Completed"),
 	))
 	ch := make(chan *dbus.Signal, 8)
@@ -32,7 +32,7 @@ func (e *mockServiceEnv) startUnlock(t *testing.T) dbus.ObjectPath {
 	t.Helper()
 	var unlocked []dbus.ObjectPath
 	var promptPath dbus.ObjectPath
-	err := e.client.Object(string(dbustypes.ServiceName), dbustypes.ServicePath).
+	err := e.client.Object(dbustypes.ServiceName, dbustypes.ServicePath).
 		Call(dbustypes.ServiceInterface.Member("Unlock"), 0, []dbus.ObjectPath{testCollectionPath}).
 		Store(&unlocked, &promptPath)
 	require.NoError(t, err, "Unlock via proxy")
@@ -44,7 +44,7 @@ func (e *mockServiceEnv) startUnlock(t *testing.T) dbus.ObjectPath {
 func waitCompleted(t *testing.T, ch chan *dbus.Signal, promptPath dbus.ObjectPath) *dbus.Signal {
 	t.Helper()
 	return testutil.RecvMatching(t, ch, testutil.BusWait, func(sig *dbus.Signal) bool {
-		return sig.Path == promptPath && sig.Name == dbustypes.PromptInterface.Member("Completed")
+		return sig.Path == promptPath && dbustypes.Member(sig.Name) == dbustypes.PromptInterface.Member("Completed")
 	}, "no Prompt.Completed signal on the front bus")
 }
 
@@ -58,7 +58,7 @@ func TestPromptForwardingUnlockFlow(t *testing.T) {
 	completed := env.subscribeCompleted(t)
 	promptPath := env.startUnlock(t)
 
-	err := env.client.Object(string(dbustypes.ServiceName), promptPath).
+	err := env.client.Object(dbustypes.ServiceName, promptPath).
 		Call(dbustypes.PromptInterface.Member("Prompt"), 0, "window-42").Err
 	require.NoError(t, err, "Prompt call must be forwarded to the backend")
 
@@ -76,7 +76,7 @@ func TestPromptForwardingUnlockFlow(t *testing.T) {
 	sessionPath := openPlainSession(t, env.client)
 
 	var secrets map[dbus.ObjectPath]dbustypes.Secret
-	err = env.client.Object(string(dbustypes.ServiceName), dbustypes.ServicePath).
+	err = env.client.Object(dbustypes.ServiceName, dbustypes.ServicePath).
 		Call(dbustypes.ServiceInterface.Member("GetSecrets"), 0, []dbus.ObjectPath{itemPath}, sessionPath).
 		Store(&secrets)
 	require.NoError(t, err, "GetSecrets after unlock")
@@ -93,7 +93,7 @@ func TestPromptDismiss(t *testing.T) {
 	completed := env.subscribeCompleted(t)
 	promptPath := env.startUnlock(t)
 
-	err := env.client.Object(string(dbustypes.ServiceName), promptPath).
+	err := env.client.Object(dbustypes.ServiceName, promptPath).
 		Call(dbustypes.PromptInterface.Member("Dismiss"), 0).Err
 	require.NoError(t, err, "Dismiss call must be forwarded to the backend")
 
@@ -109,7 +109,7 @@ func TestPromptDismiss(t *testing.T) {
 func TestPromptOnNonPromptPath(t *testing.T) {
 	env := newMockServiceEnv(t)
 
-	err := env.client.Object(string(dbustypes.ServiceName), dbustypes.PromptsPath).
+	err := env.client.Object(dbustypes.ServiceName, dbustypes.PromptsPath).
 		Call(dbustypes.PromptInterface.Member("Prompt"), 0, "").Err
 	require.Error(t, err)
 	var dbusErr dbus.Error

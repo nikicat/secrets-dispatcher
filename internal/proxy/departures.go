@@ -6,12 +6,13 @@ import (
 	"sync"
 
 	"github.com/godbus/dbus/v5"
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
 // A peer named by its unique name on the bus that conn is attached to.
 type busPeer struct {
-	conn *dbus.Conn
+	conn dbustypes.Conn
 	name sender.UniqueName
 }
 
@@ -35,9 +36,9 @@ type departureRouter struct {
 
 // Returns a router that reads the departures on both connections until close.
 // Errors when either bus refuses the match rule.
-func newDepartureRouter(frontConn, backendConn *dbus.Conn) (*departureRouter, error) {
+func newDepartureRouter(frontConn, backendConn dbustypes.Conn) (*departureRouter, error) {
 	r := &departureRouter{}
-	for _, conn := range []*dbus.Conn{frontConn, backendConn} {
+	for _, conn := range []dbustypes.Conn{frontConn, backendConn} {
 		bus, err := newBusDepartures(conn, r.depart)
 		if err != nil {
 			r.close()
@@ -77,7 +78,7 @@ func (r *departureRouter) close() {
 
 // The NameOwnerChanged signals of one bus, read until close.
 type busDepartures struct {
-	conn    *dbus.Conn
+	conn    dbustypes.Conn
 	signals chan *dbus.Signal
 	depart  func(busPeer)
 	stop    chan struct{}
@@ -86,8 +87,8 @@ type busDepartures struct {
 
 // Starts passing each peer that leaves the bus of conn to depart. Errors when
 // the bus refuses the match rule.
-func newBusDepartures(conn *dbus.Conn, depart func(busPeer)) (*busDepartures, error) {
-	if err := conn.AddMatchSignal(nameOwnerChangedMatch()...); err != nil {
+func newBusDepartures(conn dbustypes.Conn, depart func(busPeer)) (*busDepartures, error) {
+	if err := conn.AddMatchSignal(dbustypes.NameOwnerChangedSignal.SignalMatch()...); err != nil {
 		return nil, fmt.Errorf("watch departures: %w", err)
 	}
 	b := &busDepartures{
@@ -128,5 +129,5 @@ func (b *busDepartures) close() {
 	b.conn.RemoveSignal(b.signals)
 	ctx, cancel := withBusTimeout(context.Background())
 	defer cancel()
-	_ = b.conn.RemoveMatchSignalContext(ctx, nameOwnerChangedMatch()...)
+	_ = b.conn.RemoveMatchSignalContext(ctx, dbustypes.NameOwnerChangedSignal.SignalMatch()...)
 }

@@ -15,7 +15,7 @@ import (
 // the backend encoded them (ADR 0001). Only the client that opened a session
 // may use or close it.
 type SessionManager struct {
-	backendConn *dbus.Conn
+	backendConn dbustypes.Conn
 	mu          sync.RWMutex
 	sessions    map[dbus.ObjectPath]clientSession
 	counter     atomic.Uint64
@@ -28,7 +28,7 @@ type clientSession struct {
 	owner    sender.UniqueName
 }
 
-func NewSessionManager(backendConn *dbus.Conn) *SessionManager {
+func NewSessionManager(backendConn dbustypes.Conn) *SessionManager {
 	return &SessionManager{
 		backendConn: backendConn,
 		sessions:    make(map[dbus.ObjectPath]clientSession),
@@ -51,7 +51,7 @@ func (m *SessionManager) Of(owner sender.UniqueName) ClientSessions {
 // backend's error, such as NotSupported for an algorithm it lacks, which the
 // client then gets as it is.
 func (c ClientSessions) Create(algorithm string, input dbus.Variant) (output dbus.Variant, clientPath dbus.ObjectPath, err error) {
-	obj := c.m.backendConn.Object(string(dbustypes.ServiceName), dbustypes.ServicePath)
+	obj := c.m.backendConn.Object(dbustypes.ServiceName, dbustypes.ServicePath)
 	var upstreamPath dbus.ObjectPath
 	if err := obj.Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, algorithm, input).Store(&output, &upstreamPath); err != nil {
 		return dbus.Variant{}, "", err
@@ -118,7 +118,7 @@ func (c ClientSessions) Close(clientPath dbus.ObjectPath) *dbus.Error {
 		return dbusErr
 	}
 
-	obj := c.m.backendConn.Object(string(dbustypes.ServiceName), upstream)
+	obj := c.m.backendConn.Object(dbustypes.ServiceName, upstream)
 	if err := obj.Call(dbustypes.SessionInterface.Member("Close"), 0).Err; err != nil {
 		return dbustypes.AsDBusError(err)
 	}
@@ -134,7 +134,7 @@ func (m *SessionManager) CloseAll(ctx context.Context) {
 	m.mu.Unlock()
 
 	for _, session := range sessions {
-		obj := m.backendConn.Object(string(dbustypes.ServiceName), session.upstream)
+		obj := m.backendConn.Object(dbustypes.ServiceName, session.upstream)
 		obj.CallWithContext(ctx, dbustypes.SessionInterface.Member("Close"), 0)
 	}
 }

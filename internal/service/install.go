@@ -117,11 +117,11 @@ WantedBy=graphical-session.target
 `
 
 const (
-	dbusServiceFile    = dbustypes.BusName + ".service"
-	dbusActivationMask = "[D-BUS Service]\nName=" + dbustypes.BusName + "\nExec=/bin/false\nSystemdService=" + string(proxyServiceUnit) + "\n"
+	dbusServiceFile    = string(dbustypes.ServiceName) + ".service"
+	dbusActivationMask = "[D-BUS Service]\nName=" + string(dbustypes.ServiceName) + "\nExec=/bin/false\nSystemdService=" + string(proxyServiceUnit) + "\n"
 	// The mask that earlier versions of the dispatcher installed. It has no
 	// SystemdService line.
-	formerDBusActivationMask = "[D-BUS Service]\nName=" + dbustypes.BusName + "\nExec=/bin/false\n"
+	formerDBusActivationMask = "[D-BUS Service]\nName=" + string(dbustypes.ServiceName) + "\nExec=/bin/false\n"
 )
 
 type ConfigSource interface {

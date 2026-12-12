@@ -15,8 +15,8 @@ import (
 // The names of the prompter that gnome-keyring calls on its own bus to show an
 // unlock dialog (ADR 0009).
 const (
-	systemPrompterName                            = "org.gnome.keyring.SystemPrompter"
-	systemPrompterPath                            = "/org/gnome/keyring/Prompter"
+	systemPrompterName        dbustypes.Name      = "org.gnome.keyring.SystemPrompter"
+	systemPrompterPath        dbus.ObjectPath     = "/org/gnome/keyring/Prompter"
 	prompterInterface         dbustypes.Interface = "org.gnome.keyring.internal.Prompter"
 	prompterCallbackInterface dbustypes.Interface = "org.gnome.keyring.internal.Prompter.Callback"
 )
@@ -44,7 +44,7 @@ func claimPrompterBridge(frontConn, backendConn *dbus.Conn, logger *logging.Logg
 	if (busDaemon{backendConn}).nameHasOwner(systemPrompterName) {
 		return nil, nil
 	}
-	reply, err := backendConn.RequestName(systemPrompterName, dbus.NameFlagDoNotQueue)
+	reply, err := backendConn.RequestName(string(systemPrompterName), dbus.NameFlagDoNotQueue)
 	if err != nil {
 		return nil, fmt.Errorf("claim %s on backend bus: %w", systemPrompterName, err)
 	}
@@ -67,7 +67,7 @@ func claimPrompterBridge(frontConn, backendConn *dbus.Conn, logger *logging.Logg
 		ctx:         ctx,
 		cancel:      cancel,
 	}
-	if err := backendConn.Export(b, dbus.ObjectPath(systemPrompterPath), string(prompterInterface)); err != nil {
+	if err := backendConn.Export(b, systemPrompterPath, string(prompterInterface)); err != nil {
 		cancel()
 		b.departures.close()
 		busDaemon{backendConn}.releaseName(context.Background(), systemPrompterName)

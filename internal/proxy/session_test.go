@@ -47,7 +47,7 @@ func TestSessionManagerCloseAllGivesUpOnStalledBackend(t *testing.T) {
 	t.Cleanup(func() { close(stalled.release) })
 	const upstream = dbus.ObjectPath("/org/freedesktop/secrets/session/stalled")
 	require.NoError(t, backend.Export(stalled, upstream, string(dbustypes.SessionInterface)))
-	claimTestName(t, backend, dbustypes.BusName)
+	claimTestName(t, backend, dbustypes.ServiceName)
 
 	proxyConn, err := dbus.Connect(backendAddr)
 	require.NoError(t, err)
@@ -75,7 +75,7 @@ func TestSessionCloseClosesUpstream(t *testing.T) {
 	require.Nil(t, dbusErr)
 	require.True(t, env.mock.HasSession(upstream))
 
-	session := env.client.Object(dbustypes.BusName, clientPath)
+	session := env.client.Object(string(dbustypes.ServiceName), clientPath)
 	require.NoError(t, session.Call(dbustypes.SessionInterface.Member("Close"), 0).Err)
 	assert.False(t, env.mock.HasSession(upstream), "upstream session still open")
 
@@ -96,7 +96,7 @@ func TestSessionRefusesAnotherClient(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { other.Close() })
 
-	err = other.Object(dbustypes.BusName, clientPath).Call(dbustypes.SessionInterface.Member("Close"), 0).Err
+	err = other.Object(string(dbustypes.ServiceName), clientPath).Call(dbustypes.SessionInterface.Member("Close"), 0).Err
 	var closeErr dbus.Error
 	require.ErrorAs(t, err, &closeErr)
 	assert.Equal(t, string(dbustypes.AccessDenied), closeErr.Name)

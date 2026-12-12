@@ -10,15 +10,12 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
-// The bus daemon's signal that a name changed owner.
-const nameOwnerChanged = "NameOwnerChanged"
-
 // Returns the match rule for the bus daemon's NameOwnerChanged.
 func nameOwnerChangedMatch() []dbus.MatchOption {
 	return []dbus.MatchOption{
-		dbus.WithMatchSender(dbustypes.BusDaemonName),
+		dbus.WithMatchSender(string(dbustypes.BusDaemonName)),
 		dbus.WithMatchInterface(string(dbustypes.BusDaemonInterface)),
-		dbus.WithMatchMember(nameOwnerChanged),
+		dbus.WithMatchMember(string(dbustypes.NameOwnerChangedSignal)),
 	}
 }
 
@@ -32,7 +29,7 @@ type nameOwnerChange struct {
 // signal.
 func parseNameOwnerChange(signal *dbus.Signal) (nameOwnerChange, bool) {
 	var c nameOwnerChange
-	if signal.Name != dbustypes.BusDaemonInterface.Member(nameOwnerChanged) ||
+	if signal.Name != dbustypes.NameOwnerChangedSignal.Qualified() ||
 		dbus.Store(signal.Body, &c.name, &c.oldOwner, &c.newOwner) != nil {
 		return nameOwnerChange{}, false
 	}

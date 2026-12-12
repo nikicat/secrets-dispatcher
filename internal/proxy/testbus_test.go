@@ -74,9 +74,9 @@ func newMockServiceEnvFor(t *testing.T, mock *testutil.MockSecretService) *mockS
 	return &mockServiceEnv{client: client, mock: mock, proxy: proxy, frontAddr: frontAddr}
 }
 
-func claimTestName(t *testing.T, conn *dbus.Conn, name string) {
+func claimTestName(t *testing.T, conn *dbus.Conn, name dbustypes.Name) {
 	t.Helper()
-	reply, err := conn.RequestName(name, dbus.NameFlagDoNotQueue)
+	reply, err := conn.RequestName(string(name), dbus.NameFlagDoNotQueue)
 	require.NoError(t, err)
 	require.Equal(t, dbus.RequestNameReplyPrimaryOwner, reply)
 }
@@ -86,7 +86,7 @@ func openPlainSession(t *testing.T, client *dbus.Conn) dbus.ObjectPath {
 	t.Helper()
 	var output dbus.Variant
 	var path dbus.ObjectPath
-	require.NoError(t, client.Object(dbustypes.BusName, dbustypes.ServicePath).
+	require.NoError(t, client.Object(string(dbustypes.ServiceName), dbustypes.ServicePath).
 		Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, dbustypes.AlgorithmPlain, dbus.MakeVariant("")).
 		Store(&output, &path), "OpenSession via proxy")
 	return path

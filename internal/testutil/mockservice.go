@@ -103,7 +103,7 @@ func (m *MockSecretService) Register(conn *dbus.Conn) error {
 		}
 	}
 
-	reply, err := conn.RequestName(dbustypes.BusName, dbus.NameFlagReplaceExisting)
+	reply, err := conn.RequestName(string(dbustypes.ServiceName), dbus.NameFlagReplaceExisting)
 	if err != nil {
 		return fmt.Errorf("request name: %w", err)
 	}

@@ -239,7 +239,7 @@ func (c *connection) export() error {
 // Claims org.freedesktop.secrets on the front bus, or queues for it on a forwarded bus (ADR 0001).
 // Errors with errBusNameTaken when another connection holds it on the session bus.
 func (p *Proxy) claimBusName(frontConn *dbus.Conn) error {
-	reply, err := frontConn.RequestName(dbustypes.BusName, dbus.NameFlagReplaceExisting)
+	reply, err := frontConn.RequestName(string(dbustypes.ServiceName), dbus.NameFlagReplaceExisting)
 	if err != nil {
 		return fmt.Errorf("request bus name: %w", err)
 	}
@@ -248,11 +248,11 @@ func (p *Proxy) claimBusName(frontConn *dbus.Conn) error {
 		return nil
 	case dbus.RequestNameReplyInQueue:
 		if !p.servesSessionBus() {
-			p.base.logger.Warn("bus name taken, queued until its owner leaves", "name", dbustypes.BusName)
+			p.base.logger.Warn("bus name taken, queued until its owner leaves", "name", dbustypes.ServiceName)
 			return nil
 		}
 	}
-	return fmt.Errorf("%w of %s (reply=%d)", errBusNameTaken, dbustypes.BusName, reply)
+	return fmt.Errorf("%w of %s (reply=%d)", errBusNameTaken, dbustypes.ServiceName, reply)
 }
 
 var errBusNameTaken = errors.New("failed to become primary owner")
@@ -295,7 +295,7 @@ const closeTimeout = 5 * time.Second
 func (c *connection) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
-	busDaemon{c.frontConn}.releaseName(ctx, dbustypes.BusName)
+	busDaemon{c.frontConn}.releaseName(ctx, dbustypes.ServiceName)
 	if c.prompter != nil {
 		c.prompter.close(ctx)
 	}

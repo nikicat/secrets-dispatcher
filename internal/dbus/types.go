@@ -27,16 +27,35 @@ const (
 	BusDaemonInterface      Interface = "org.freedesktop.DBus"
 )
 
-// The bus daemon's name and object path.
-const (
-	BusDaemonName                 = "org.freedesktop.DBus"
-	BusDaemonPath dbus.ObjectPath = "/org/freedesktop/DBus"
-)
-
 // A bus name, which messages are addressed to: a well-known name such as
 // org.freedesktop.secrets, owned by one connection at a time, or the unique
 // name that the bus daemon gives one connection, such as :1.42.
 type Name string
+
+// The bus daemon's name and object path.
+const (
+	BusDaemonName Name            = "org.freedesktop.DBus"
+	BusDaemonPath dbus.ObjectPath = "/org/freedesktop/DBus"
+)
+
+// A method or signal of the bus daemon.
+type BusDaemonMember string
+
+const (
+	NameHasOwnerMethod     BusDaemonMember = "NameHasOwner"
+	GetNameOwnerMethod     BusDaemonMember = "GetNameOwner"
+	ReleaseNameMethod      BusDaemonMember = "ReleaseName"
+	ConnectionPIDMethod    BusDaemonMember = "GetConnectionUnixProcessID"
+	ConnectionUserMethod   BusDaemonMember = "GetConnectionUnixUser"
+	ReloadConfigMethod     BusDaemonMember = "ReloadConfig"
+	NameOwnerChangedSignal BusDaemonMember = "NameOwnerChanged"
+)
+
+// Qualifies the member with BusDaemonInterface, as godbus Call and
+// Signal.Name spell it.
+func (m BusDaemonMember) Qualified() string {
+	return BusDaemonInterface.Member(string(m))
+}
 
 // Qualifies a method, signal or property with the interface, as godbus Call,
 // Emit and GetProperty take it.
@@ -145,8 +164,8 @@ func PathOf(msg dbus.Message) dbus.ObjectPath {
 
 // Object paths, bus name and session algorithms of the Secret Service.
 const (
-	ServicePath = "/org/freedesktop/secrets"
-	BusName     = "org.freedesktop.secrets"
+	ServicePath      = "/org/freedesktop/secrets"
+	ServiceName Name = "org.freedesktop.secrets"
 
 	// Roots of the collection and item paths. A collection lies under
 	// CollectionsPath by its name and under AliasesPath by its alias.

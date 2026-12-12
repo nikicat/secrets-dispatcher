@@ -34,19 +34,17 @@ const pokeTimeout = 10 * time.Second
 
 func (godbusSession) secretsOwner(ctx context.Context) (procutil.PID, error) {
 	var pid procutil.PID
-	err := callSession(ctx, busDaemon, dbustypes.BusDaemonInterface.Member("GetConnectionUnixProcessID"), []any{secretsService.dest}, &pid)
+	err := callSession(ctx, busDaemon, dbustypes.ConnectionPIDMethod.Qualified(), []any{string(secretsService.dest)}, &pid)
 	return pid, err
 }
 
 func (godbusSession) reloadConfig(ctx context.Context) error {
-	return callSession(ctx, busDaemon, dbustypes.BusDaemonInterface.Member(reloadConfigMethod), nil)
+	return callSession(ctx, busDaemon, dbustypes.ReloadConfigMethod.Qualified(), nil)
 }
-
-const reloadConfigMethod = "ReloadConfig"
 
 // The busctl command line that the dry run prints for reloadConfig
 // (ARCHITECTURE.md, "Service setup").
-var reloadConfigCommand = fmt.Sprintf("busctl --user call %s %s %s %s", busDaemon.dest, busDaemon.path, dbustypes.BusDaemonInterface, reloadConfigMethod)
+var reloadConfigCommand = fmt.Sprintf("busctl --user call %s %s %s %s", busDaemon.dest, busDaemon.path, dbustypes.BusDaemonInterface, dbustypes.ReloadConfigMethod)
 
 func (godbusSession) pokeSecrets(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, pokeTimeout)
@@ -58,13 +56,13 @@ func (godbusSession) pokeSecrets(ctx context.Context) error {
 
 // An object on the session bus.
 type busObject struct {
-	dest string
+	dest dbustypes.Name
 	path dbus.ObjectPath
 }
 
 var (
 	busDaemon      = busObject{dbustypes.BusDaemonName, dbustypes.BusDaemonPath}
-	secretsService = busObject{dbustypes.BusName, dbustypes.ServicePath}
+	secretsService = busObject{dbustypes.ServiceName, dbustypes.ServicePath}
 )
 
 // Calls method on obj over a new session bus connection and stores the reply
@@ -75,5 +73,5 @@ func callSession(ctx context.Context, obj busObject, method string, args []any, 
 		return err
 	}
 	defer conn.Close()
-	return conn.Object(obj.dest, obj.path).CallWithContext(ctx, method, 0, args...).Store(reply...)
+	return conn.Object(string(obj.dest), obj.path).CallWithContext(ctx, method, 0, args...).Store(reply...)
 }

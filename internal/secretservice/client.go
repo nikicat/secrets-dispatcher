@@ -97,5 +97,5 @@ func (c Client) closeSession(session dbus.ObjectPath) {
 }
 
 func (c Client) object(path dbus.ObjectPath) dbus.BusObject {
-	return c.conn.Object(dbustypes.BusName, path)
+	return c.conn.Object(string(dbustypes.ServiceName), path)
 }

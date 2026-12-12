@@ -46,14 +46,14 @@ func (h *handler) callContext(msg dbus.Message) UpstreamCallContext {
 // Calls the given method, qualified by its interface, on the upstream object
 // at the given path, and reports a slow call as SlowCallNotifier.Run does.
 func (h *handler) callUpstream(ctx UpstreamCallContext, path dbus.ObjectPath, method string, args ...any) *dbus.Call {
-	obj := h.backendConn.Object(dbustypes.BusName, path)
+	obj := h.backendConn.Object(string(dbustypes.ServiceName), path)
 	return h.slowCalls.Run(ctx, func() *dbus.Call { return obj.Call(method, 0, args...) })
 }
 
 // Returns the given property, qualified by its interface, of the upstream
 // object at the given path, and reports a slow call as callUpstream does.
 func (h *handler) getProperty(ctx UpstreamCallContext, path dbus.ObjectPath, property string) (dbus.Variant, error) {
-	obj := h.backendConn.Object(dbustypes.BusName, path)
+	obj := h.backendConn.Object(string(dbustypes.ServiceName), path)
 	type propResult struct {
 		v   dbus.Variant
 		err error

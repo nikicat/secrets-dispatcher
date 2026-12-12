@@ -46,7 +46,7 @@ func startMockPrompter(t *testing.T, frontAddr string, flags dbus.RequestNameFla
 		stop:    make(chan promptCall, 1),
 	}
 	require.NoError(t, conn.Export(m, systemPrompterPath, string(prompterInterface)))
-	reply, err := conn.RequestName(systemPrompterName, flags|dbus.NameFlagDoNotQueue)
+	reply, err := conn.RequestName(string(systemPrompterName), flags|dbus.NameFlagDoNotQueue)
 	require.NoError(t, err)
 	require.Equal(t, dbus.RequestNameReplyPrimaryOwner, reply)
 	return m
@@ -178,7 +178,7 @@ type prompterClient struct {
 }
 
 func newPrompterClient(conn *dbus.Conn) prompterClient {
-	return prompterClient{conn.Object(systemPrompterName, systemPrompterPath)}
+	return prompterClient{conn.Object(string(systemPrompterName), systemPrompterPath)}
 }
 
 func (c prompterClient) call(method promptMethod, args ...any) error {

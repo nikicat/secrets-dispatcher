@@ -161,7 +161,7 @@ func TestTrackerConcurrentRequestsFromSameSender(t *testing.T) {
 // Only a unique name that lost its owner is a disconnected client.
 func TestDisconnectedBy(t *testing.T) {
 	signal := func(body ...any) *dbus.Signal {
-		return &dbus.Signal{Name: dbustypes.BusDaemonInterface.Member(nameOwnerChanged), Body: body}
+		return &dbus.Signal{Name: dbustypes.NameOwnerChangedSignal.Qualified(), Body: body}
 	}
 	tests := map[string]struct {
 		signal *dbus.Signal

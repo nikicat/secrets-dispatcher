@@ -51,7 +51,7 @@ func (m *SessionManager) Of(owner sender.UniqueName) ClientSessions {
 // backend's error, such as NotSupported for an algorithm it lacks, which the
 // client then gets as it is.
 func (c ClientSessions) Create(algorithm string, input dbus.Variant) (output dbus.Variant, clientPath dbus.ObjectPath, err error) {
-	obj := c.m.backendConn.Object(dbustypes.BusName, dbustypes.ServicePath)
+	obj := c.m.backendConn.Object(string(dbustypes.ServiceName), dbustypes.ServicePath)
 	var upstreamPath dbus.ObjectPath
 	if err := obj.Call(dbustypes.ServiceInterface.Member("OpenSession"), 0, algorithm, input).Store(&output, &upstreamPath); err != nil {
 		return dbus.Variant{}, "", err
@@ -118,7 +118,7 @@ func (c ClientSessions) Close(clientPath dbus.ObjectPath) *dbus.Error {
 		return dbusErr
 	}
 
-	obj := c.m.backendConn.Object(dbustypes.BusName, upstream)
+	obj := c.m.backendConn.Object(string(dbustypes.ServiceName), upstream)
 	if err := obj.Call(dbustypes.SessionInterface.Member("Close"), 0).Err; err != nil {
 		return dbustypes.AsDBusError(err)
 	}
@@ -134,7 +134,7 @@ func (m *SessionManager) CloseAll(ctx context.Context) {
 	m.mu.Unlock()
 
 	for _, session := range sessions {
-		obj := m.backendConn.Object(dbustypes.BusName, session.upstream)
+		obj := m.backendConn.Object(string(dbustypes.ServiceName), session.upstream)
 		obj.CallWithContext(ctx, dbustypes.SessionInterface.Member("Close"), 0)
 	}
 }

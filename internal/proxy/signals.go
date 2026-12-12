@@ -26,7 +26,7 @@ func newSignalForwarder(backendConn, frontConn *dbus.Conn, logger *logging.Logge
 	}
 
 	if err := backendConn.AddMatchSignal(
-		dbus.WithMatchSender(dbustypes.BusName),
+		dbus.WithMatchSender(string(dbustypes.ServiceName)),
 	); err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func (f *signalForwarder) run() {
 			}
 			// The bus daemon sends NameAcquired and NameLost to every connection
 			// without a match rule.
-			if sig.Sender == dbustypes.BusDaemonName {
+			if sig.Sender == string(dbustypes.BusDaemonName) {
 				continue
 			}
 			if err := f.frontConn.Emit(sig.Path, sig.Name, sig.Body...); err != nil {

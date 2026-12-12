@@ -5,12 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	dbustypes "github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -32,17 +34,20 @@ func StartKillableDBusDaemon(t testing.TB) (addr string, kill func()) {
 	return startDBusDaemon(t, t.TempDir())
 }
 
-// Works as StartDBusDaemon does, with a bus that D-Bus-activates the services
-// that the .service files in the given directory describe.
-func StartActivatingDBusDaemon(t testing.TB, services string) string {
+// Works as StartDBusDaemon does, with a bus that starts the given command line
+// when a client calls the given name and nobody owns it.
+func StartActivatingDBusDaemon(t testing.TB, name dbustypes.Name, exec ...string) string {
 	t.Helper()
+	services := t.TempDir()
+	service := fmt.Sprintf("[D-BUS Service]\nName=%s\nExec=%s\n", name, strings.Join(exec, " "))
+	require.NoError(t, os.WriteFile(filepath.Join(services, string(name)+".service"), []byte(service), 0o600))
 	addr, _ := startDBusDaemon(t, services)
 	return addr
 }
 
-// The bus's configuration: a session bus that activates only the services in
-// its one service directory, never the host's, which could open windows on the
-// desktop that runs the tests.
+// Configures a session bus that activates only the services in its own service
+// directory. It never activates the host's services, which could open windows
+// on the desktop that runs the tests.
 const busConfig = `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>

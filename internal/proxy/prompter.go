@@ -109,13 +109,14 @@ func (b *prompterBridge) BeginPrompting(msg dbus.Message, callback dbus.ObjectPa
 // Returns the given gnome-keyring as the prompt at the callback reaches it,
 // opened by the given BeginPrompting, until the given context ends.
 func (b *prompterBridge) backendKeyring(ctx context.Context, keyring sender.UniqueName, callback dbus.ObjectPath, begin request[noArgs]) *backendKeyring {
+	peer := busPeer{b.backendConn, keyring}
 	return &backendKeyring{
-		conn:         b.backendConn,
 		callback:     callback,
 		logger:       b.logger,
-		name:         keyring,
+		peer:         peer,
+		target:       peer.object(callback),
 		opening:      begin,
-		left:         b.departures.watch(busPeer{b.backendConn, keyring}),
+		left:         b.departures.watch(peer),
 		performQueue: newCallQueue[performArgs](ctx.Done(), errPromptOver),
 		stopQueue:    newCallQueue[noArgs](ctx.Done(), nil),
 	}
@@ -124,10 +125,13 @@ func (b *prompterBridge) backendKeyring(ctx context.Context, keyring sender.Uniq
 // Returns the session bus's prompters as the prompt at the callback reaches
 // them, until the given context ends.
 func (b *prompterBridge) sessionPrompters(ctx context.Context, callback dbus.ObjectPath) *sessionPrompters {
+	prompter := callTarget{conn: b.frontConn, name: systemPrompterName, path: systemPrompterPath}
 	return &sessionPrompters{
-		conn:       b.frontConn,
 		callback:   callback,
 		logger:     b.logger,
+		target:     prompter.noAutoStart(),
+		conn:       b.frontConn,
+		starter:    prompter,
 		departures: b.departures,
 		ctx:        ctx,
 		pins:       make(chan prompterPeer, 1),
@@ -135,8 +139,8 @@ func (b *prompterBridge) sessionPrompters(ctx context.Context, callback dbus.Obj
 }
 
 // Relays one round of the prompt to its prompter, which shows the dialog and
-// collects the reply. The exchange passes through unread (ADR 0009). Errors
-// when no prompt is open for the callback, or another caller opened it.
+// collects the reply. Errors when no prompt is open for the callback, or
+// another caller opened it.
 func (b *prompterBridge) PerformPrompt(msg dbus.Message, callback dbus.ObjectPath, promptType string, properties map[string]dbus.Variant, exchange string) *dbus.Error {
 	k, ok := b.prompts.find(callback)
 	if !ok {

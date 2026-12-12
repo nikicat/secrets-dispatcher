@@ -126,7 +126,7 @@ func (b *busDepartures) close() {
 	close(b.stop)
 	<-b.stopped
 	b.conn.RemoveSignal(b.signals)
-	ctx, cancel := context.WithTimeout(context.Background(), busQueryTimeout)
+	ctx, cancel := withBusTimeout(context.Background())
 	defer cancel()
 	_ = b.conn.RemoveMatchSignalContext(ctx, nameOwnerChangedMatch()...)
 }

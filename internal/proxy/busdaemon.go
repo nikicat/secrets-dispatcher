@@ -30,14 +30,19 @@ func (d busDaemon) call(ctx context.Context, method busDaemonMethod, name dbusty
 	return d.conn.BusObject().CallWithContext(ctx, dbustypes.BusDaemonInterface.Member(string(method)), 0, string(name))
 }
 
-// How long a query waits for the bus daemon's reply. No caller has a context
-// to bound it: they serve D-Bus calls, and godbus gives a method none.
-const busQueryTimeout = 5 * time.Second
+// How long a call on a bus waits for its reply, so that a stalled peer cannot
+// hang its caller.
+const busCallTimeout = 5 * time.Second
+
+// Returns a context that also ends once busCallTimeout passes.
+func withBusTimeout(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, busCallTimeout)
+}
 
 // Asks the bus daemon and stores its reply in out. Errors when the call fails
-// or busQueryTimeout passes.
+// or busCallTimeout passes.
 func (d busDaemon) query(method busDaemonMethod, name dbustypes.Name, out any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), busQueryTimeout)
+	ctx, cancel := withBusTimeout(context.Background())
 	defer cancel()
 	return d.call(ctx, method, name).Store(out)
 }

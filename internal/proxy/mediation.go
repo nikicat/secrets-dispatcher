@@ -13,7 +13,7 @@ type keyringPeer interface {
 	// Returns a channel that closes once gnome-keyring leaves.
 	gone() <-chan struct{}
 	// Relays the prompter's answer to gnome-keyring. Errors when gnome-keyring
-	// fails it, the reply is late, or the given context ends.
+	// fails it.
 	ready(ctx context.Context, args readyArgs) error
 	// Tells gnome-keyring that the prompt is done. Errors as ready does.
 	done(ctx context.Context) error
@@ -23,8 +23,7 @@ type keyringPeer interface {
 // pinned to one prompter.
 type prompterName interface {
 	// Opens the prompt with the owner of the name, starting a prompter when
-	// nobody owns it. Errors when no prompter takes it, the reply is late, or
-	// the given context ends.
+	// nobody owns it. Errors when no prompter takes it.
 	begin(ctx context.Context) error
 	// Returns a channel that yields the prompter whose callback came first.
 	pinned() <-chan prompterPeer
@@ -42,7 +41,7 @@ type prompterPeer interface {
 	// Returns a channel that closes once the prompter leaves.
 	gone() <-chan struct{}
 	// Relays one round of the dialog to the prompter. Errors when the prompter
-	// fails it, the reply is late, or the given context ends.
+	// fails it.
 	perform(ctx context.Context, args performArgs) error
 	// Closes the prompt on the prompter. Errors as perform does.
 	stop(ctx context.Context) error

@@ -79,7 +79,7 @@ func (m *mockPrompter) callBack(to promptCall, method promptMethod, args ...any)
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.BusWait)
 	defer cancel()
 	obj := m.conn.Object(string(to.sender), to.callback)
-	return obj.CallWithContext(ctx, method.qualified(), 0, args...).Err
+	return obj.CallWithContext(ctx, string(method), 0, args...).Err
 }
 
 // Calls back PromptReady with the given reply and exchange, and no properties.
@@ -182,7 +182,7 @@ func newPrompterClient(conn *dbus.Conn) prompterClient {
 }
 
 func (c prompterClient) call(method promptMethod, args ...any) error {
-	return c.prompter.Call(method.qualified(), 0, args...).Err
+	return c.prompter.Call(string(method), 0, args...).Err
 }
 
 func (c prompterClient) begin() error { return c.call(beginPrompting, callbackPath) }

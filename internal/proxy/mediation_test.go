@@ -189,13 +189,12 @@ func (p fakePin) stop(ctx context.Context) error { return p.rpc(ctx, stopPin) }
 // its answer.
 func handTo[A any](f *fakePeers, id callID, calls chan request[A], args A) {
 	f.record(effect{kind: handedAt, call: id})
-	call := newRequest(args)
-	select {
-	case calls <- call:
-		f.record(answers(id, call.awaitReply()))
-	case <-f.ended:
+	err := newRequest(args).handTo(calls, f.ended)
+	if errors.Is(err, errEndedFirst) {
 		f.record(answeredOver(id))
+		return
 	}
+	f.record(answers(id, err))
 }
 
 // One prompt that mediate relays between fakePeers, inside a synctest bubble,
@@ -271,15 +270,6 @@ func (m *mediation) settle() {
 		reply <- nil
 	}
 	m.t.Fatal("mediate kept making RPCs")
-}
-
-func isClosed(ch <-chan struct{}) bool {
-	select {
-	case <-ch:
-		return true
-	default:
-		return false
-	}
 }
 
 // Something the test does to the prompt.

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/godbus/dbus/v5"
@@ -32,26 +33,30 @@ var (
 
 // Where one kind of incoming call waits until the prompt takes it.
 type callQueue[A any] struct {
+	// The only caller that the prompt takes these calls from.
+	from  sender.UniqueName
 	calls chan request[A]
 	ended <-chan struct{}
 	// The answer to a call that the prompt did not take before it ended.
 	afterEnd *dbus.Error
 }
 
-func newCallQueue[A any](ended <-chan struct{}, afterEnd *dbus.Error) callQueue[A] {
-	return callQueue[A]{calls: make(chan request[A]), ended: ended, afterEnd: afterEnd}
+func newCallQueue[A any](from sender.UniqueName, ended <-chan struct{}, afterEnd *dbus.Error) callQueue[A] {
+	return callQueue[A]{from: from, calls: make(chan request[A]), ended: ended, afterEnd: afterEnd}
 }
 
 // Hands a call with the given arguments to the prompt and returns the prompt's
-// answer, or afterEnd when the prompt ends first.
-func (q callQueue[A]) hand(args A) *dbus.Error {
-	call := newRequest(args)
-	select {
-	case q.calls <- call:
-		return asReply(call.awaitReply())
-	case <-q.ended:
+// answer, or afterEnd when the prompt ends first. Errors when the caller is not
+// the one the queue serves.
+func (q callQueue[A]) hand(caller sender.UniqueName, args A) *dbus.Error {
+	if caller != q.from {
+		return errWrongSender
+	}
+	err := newRequest(args).handTo(q.calls, q.ended)
+	if errors.Is(err, errEndedFirst) {
 		return q.afterEnd
 	}
+	return asReply(err)
 }
 
 // An object of a peer on a bus that the prompt calls.
@@ -85,6 +90,9 @@ func (t callTarget) call(ctx context.Context, method promptMethod, args ...any) 
 type keyringPrompt struct {
 	callback dbus.ObjectPath
 	logger   *logging.Logger
+	// Closes when the prompt is over.
+	ended      <-chan struct{}
+	departures *departureRouter
 }
 
 // Logs the outcome of a call that ends the prompt for a peer.
@@ -97,17 +105,28 @@ func (p keyringPrompt) logFarewell(msg string, err error, args ...any) {
 	p.logger.Info(msg, args...)
 }
 
-// gnome-keyring on the backend bus, as one prompt reaches it.
+// The gnome-keyring that opened one prompt, on the backend bus.
 type backendKeyring struct {
 	keyringPrompt
-	peer busPeer
 	// gnome-keyring's callback object.
-	target  callTarget
-	opening request[noArgs]
-	// Closes when the prompt ends.
+	target       callTarget
+	opening      request[noArgs]
 	left         <-chan struct{}
 	performQueue callQueue[performArgs]
 	stopQueue    callQueue[noArgs]
+}
+
+// Returns the given gnome-keyring, which opened the prompt with the given
+// BeginPrompting.
+func newBackendKeyring(prompt keyringPrompt, peer busPeer, begin request[noArgs]) *backendKeyring {
+	return &backendKeyring{
+		keyringPrompt: prompt,
+		target:        peer.object(prompt.callback),
+		opening:       begin,
+		left:          prompt.departures.watch(peer),
+		performQueue:  newCallQueue[performArgs](peer.name, prompt.ended, errPromptOver),
+		stopQueue:     newCallQueue[noArgs](peer.name, prompt.ended, nil),
+	}
 }
 
 var _ keyringPeer = (*backendKeyring)(nil)
@@ -127,26 +146,7 @@ func (k *backendKeyring) done(ctx context.Context) error {
 	return err
 }
 
-// Hands gnome-keyring's PerformPrompt to the prompt and returns its answer.
-// Errors when another caller makes it, or the prompt ends first.
-func (k *backendKeyring) takePerform(msg dbus.Message) *dbus.Error {
-	if senderOf(msg) != k.peer.name {
-		return errWrongSender
-	}
-	return k.performQueue.hand(performArgs(msg.Body))
-}
-
-// Hands gnome-keyring's StopPrompting to the prompt and returns its answer. A
-// prompt that ends first has nothing left to stop. Errors when another caller
-// makes it.
-func (k *backendKeyring) takeStop(msg dbus.Message) *dbus.Error {
-	if senderOf(msg) != k.peer.name {
-		return errWrongSender
-	}
-	return k.stopQueue.hand(noArgs{})
-}
-
-// The prompter's object at one bus name, as one prompt reaches it.
+// The prompter's object at one bus name, for one prompt.
 type prompterObject struct {
 	keyringPrompt
 	target callTarget
@@ -158,24 +158,31 @@ func (p prompterObject) stop(ctx context.Context) error {
 	return err
 }
 
-// The prompters on the session bus, as one prompt reaches them. It serves
-// gnome-keyring's callback object there, and pins the prompt to the prompter
-// whose callback comes first.
+// The prompters on the session bus, for one prompt. It pins the prompt to the
+// prompter that calls back first (ADR 0009).
 type sessionPrompters struct {
 	prompterObject
 	conn *dbus.Conn
 	// The prompter's name with auto-start: unlike any other call, begin may
 	// start a prompter.
-	starter    callTarget
-	departures *departureRouter
-	// Ends when the prompt ends.
-	ctx context.Context
+	starter callTarget
 
 	mu sync.Mutex
 	// Nil until the first callback.
-	pin *pinnedPrompter
-	// Takes the pin once.
+	pin  *pinnedPrompter
 	pins chan prompterPeer
+}
+
+// Returns the prompters on the given session bus connection, for one prompt.
+func newSessionPrompters(prompt keyringPrompt, conn *dbus.Conn) *sessionPrompters {
+	prompter := callTarget{conn: conn, name: systemPrompterName, path: systemPrompterPath}
+	return &sessionPrompters{
+		keyringPrompt: prompt,
+		target:        prompter.noAutoStart(),
+		conn:          conn,
+		starter:       prompter,
+		pins:          make(chan prompterPeer, 1),
+	}
 }
 
 var _ prompterName = (*sessionPrompters)(nil)
@@ -205,60 +212,70 @@ func (s *sessionPrompters) unexport() {
 // Relays the prompter's answer to gnome-keyring. Errors when the caller is not
 // the prompter of the prompt, or the prompt ends first.
 func (s *sessionPrompters) PromptReady(msg dbus.Message, reply string, properties map[string]dbus.Variant, exchange string) *dbus.Error {
-	p, err := s.pinTo(senderOf(msg))
+	caller := senderOf(msg)
+	p, err := s.pinTo(caller)
 	if err != nil {
 		return err
 	}
-	return p.readyQueue.hand(readyArgs(msg.Body))
+	return p.readyQueue.hand(caller, readyArgs(msg.Body))
 }
 
 // Relays to gnome-keyring that the prompter ended the prompt. Errors when the
 // caller is not the prompter of the prompt, or the prompt ends first.
 func (s *sessionPrompters) PromptDone(msg dbus.Message) *dbus.Error {
-	p, err := s.pinTo(senderOf(msg))
+	caller := senderOf(msg)
+	p, err := s.pinTo(caller)
 	if err != nil {
 		return err
 	}
-	return p.doneQueue.hand(noArgs{})
+	return p.doneQueue.hand(caller, noArgs{})
 }
 
-// Returns the prompter that the prompt is pinned to, pinning it to the given
-// caller when it is the first. Errors when the prompt is over or pinned to
-// another prompter.
+// Returns the prompter that the prompt is pinned to, and pins the prompt to the
+// given caller when it is not pinned yet. Errors when the prompt is over.
 func (s *sessionPrompters) pinTo(caller sender.UniqueName) (*pinnedPrompter, *dbus.Error) {
-	if s.ctx.Err() != nil {
+	if isClosed(s.ended) {
 		return nil, errPromptOver
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pin == nil {
-		peer := busPeer{s.conn, caller}
-		s.pin = &pinnedPrompter{
-			keyringPrompt: s.keyringPrompt,
-			target:        peer.object(systemPrompterPath),
-			peer:          peer,
-			left:          s.departures.watch(peer),
-			readyQueue:    newCallQueue[readyArgs](s.ctx.Done(), errPromptOver),
-			doneQueue:     newCallQueue[noArgs](s.ctx.Done(), errPromptOver),
-		}
+		s.pin = newPinnedPrompter(s.keyringPrompt, busPeer{s.conn, caller})
 		s.pins <- s.pin
 	}
-	if s.pin.peer.name != caller {
-		return nil, errWrongSender
-	}
 	return s.pin, nil
+}
+
+// Checks whether the given channel is closed, without waiting.
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 // The prompter on the session bus that one prompt is pinned to.
 type pinnedPrompter struct {
 	prompterObject
-	peer       busPeer
 	left       <-chan struct{}
 	readyQueue callQueue[readyArgs]
 	doneQueue  callQueue[noArgs]
 }
 
 var _ prompterPeer = (*pinnedPrompter)(nil)
+
+// Returns the given prompter, which the prompt is pinned to.
+func newPinnedPrompter(prompt keyringPrompt, peer busPeer) *pinnedPrompter {
+	return &pinnedPrompter{
+		keyringPrompt: prompt,
+		target:        peer.object(systemPrompterPath),
+		left:          prompt.departures.watch(peer),
+		readyQueue:    newCallQueue[readyArgs](peer.name, prompt.ended, errPromptOver),
+		doneQueue:     newCallQueue[noArgs](peer.name, prompt.ended, errPromptOver),
+	}
+}
 
 func (p *pinnedPrompter) readies() <-chan request[readyArgs] { return p.readyQueue.calls }
 func (p *pinnedPrompter) dones() <-chan request[noArgs]      { return p.doneQueue.calls }

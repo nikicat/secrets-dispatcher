@@ -1,6 +1,9 @@
 package proxy
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // gnome-keyring, which opened the prompt, as the prompt reaches it.
 type keyringPeer interface {
@@ -72,6 +75,20 @@ func (r request[A]) reply(err error) { r.answers <- err }
 
 // Waits for the call's answer.
 func (r request[A]) awaitReply() error { return <-r.answers }
+
+// The prompt ended before it took a handed call.
+var errEndedFirst = errors.New("the prompt ended before it took the call")
+
+// Sends the call on the given channel and returns its answer. Errors with
+// errEndedFirst when the given ended closes first.
+func (r request[A]) handTo(calls chan<- request[A], ended <-chan struct{}) error {
+	select {
+	case calls <- r:
+		return r.awaitReply()
+	case <-ended:
+		return errEndedFirst
+	}
+}
 
 // Relays one prompt between gnome-keyring and the session's prompter until one
 // of them ends it, one leaves, or the given context ends with the bridge. The

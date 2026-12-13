@@ -127,14 +127,12 @@ func (o *Operation) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-// Errors when the name or the protocol is missing, or when the host is not
-// one of the API's hosts.
+// Errors when the name is missing, or when the host is not one of the API's
+// hosts.
 func (o Operation) validate(hosts []approval.HTTPHost) error {
 	switch {
 	case o.Name == "":
 		return fmt.Errorf("no name")
-	case o.pattern == nil:
-		return fmt.Errorf("%s: no request", o.Name)
 	case !o.URL.Host.in(hosts):
 		return fmt.Errorf("%s: host %s is not one of the API's hosts", o.Name, o.URL.Host)
 	}

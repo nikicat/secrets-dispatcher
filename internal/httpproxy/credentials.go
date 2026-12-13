@@ -129,24 +129,47 @@ const application = "secrets-dispatcher"
 
 const labelPrefix = application + " HTTP proxy"
 
-// Returns the attributes of the dispatcher's own item for the API and the
-// purpose (ADR 0014). Users type an upstream secret's into secret-tool, as
-// docs/REMOTE-PROXY.md shows, so they must not change.
-func itemAttributes(api approval.HTTPAPIName, purpose string) dbus.Attributes {
-	return dbus.Attributes{"application": application, "purpose": purpose, "api": string(api)}
+// The names of the attributes that the dispatcher's own items are found by (ADR 0014).
+const (
+	applicationAttribute = "application"
+	purposeAttribute     = "purpose"
+	apiAttribute         = "api"
+	clientAttribute      = "client"
+)
+
+// What one of the dispatcher's own items holds (ADR 0014).
+type itemPurpose string
+
+const (
+	purposeCA       itemPurpose = "http-proxy-ca"
+	purposeUpstream itemPurpose = "http-proxy-upstream"
+	purposeClient   itemPurpose = "http-proxy-client"
+)
+
+// Returns the attributes that every item of the purpose has (ADR 0014).
+func (p itemPurpose) attributes() dbus.Attributes {
+	return dbus.Attributes{applicationAttribute: application, purposeAttribute: string(p)}
+}
+
+// Returns the attributes of the purpose's item for the API (ADR 0014).
+func (p itemPurpose) apiAttributes(api approval.HTTPAPIName) dbus.Attributes {
+	attrs := p.attributes()
+	attrs[apiAttribute] = string(api)
+	return attrs
 }
 
 func caItem(api approval.HTTPAPIName) dbus.ItemProperties {
 	return dbus.ItemProperties{
 		Label:      labelPrefix + " CA: " + string(api),
-		Attributes: itemAttributes(api, "http-proxy-ca"),
+		Attributes: purposeCA.apiAttributes(api),
 	}
 }
 
 // Returns the attributes of the dispatcher's own item for the API's upstream
-// secret. The user stores that item (ADR 0014).
+// secret. The user stores that item with secret-tool, as docs/REMOTE-PROXY.md
+// shows, so these attributes must not change (ADR 0014).
 func upstreamAttributes(api approval.HTTPAPIName) dbus.Attributes {
-	return itemAttributes(api, "http-proxy-upstream")
+	return purposeUpstream.apiAttributes(api)
 }
 
 // One client's secret for one API (ADR 0022).
@@ -174,7 +197,7 @@ func (id ClientSecretID) readCommand() string {
 
 func (id ClientSecretID) item() dbus.ItemProperties {
 	attrs := clientSecretAttributes(id.Client)
-	attrs["api"] = string(id.API)
+	attrs[apiAttribute] = string(id.API)
 	return dbus.ItemProperties{
 		Label:      labelPrefix + " client secret: " + string(id.Client) + ", " + string(id.API),
 		Attributes: attrs,
@@ -194,7 +217,9 @@ func ReadClientSecret(ctx context.Context, r Reader, id ClientSecretID) (ClientS
 
 // Returns the attributes that every client secret item of the client has.
 func clientSecretAttributes(client approval.ClientName) dbus.Attributes {
-	return dbus.Attributes{"application": application, "purpose": "http-proxy-client", "client": string(client)}
+	attrs := purposeClient.attributes()
+	attrs[clientAttribute] = string(client)
+	return attrs
 }
 
 // Returns the rule that lets the client read its own client secrets without

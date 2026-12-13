@@ -2,6 +2,8 @@ package httpproxy
 
 import (
 	"context"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -117,11 +119,27 @@ func TestUpstreamSecretAttributes(t *testing.T) {
 	assert.Equal(t, api.Secret, api.secretAttributes())
 }
 
-// Users find the items by these attributes. docs/REMOTE-PROXY.md shows the
-// secret-tool command for the client secret.
+// Items already in a keyring are found by these attributes, so they must not
+// change (ADR 0014).
 func TestItemAttributes(t *testing.T) {
 	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "client": "remote:alice-laptop", "api": "github"}, ClientSecretID{Client: approval.RemoteName("alice-laptop").Client(), API: "github"}.item().Attributes)
 	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-ca", "api": "github"}, caItem("github").Attributes)
+}
+
+// The upstream item's attributes are what docs/REMOTE-PROXY.md tells the user
+// to store with secret-tool (ADR 0014).
+func TestUpstreamAttributesMatchGuide(t *testing.T) {
+	guide, err := os.ReadFile("../../docs/REMOTE-PROXY.md")
+	require.NoError(t, err)
+	line := regexp.MustCompile(`secret-tool store --label="[^"]*" (.*)`).FindSubmatch(guide)
+	require.NotNil(t, line, "the guide's secret-tool store line")
+	words := strings.Fields(string(line[1]))
+	require.Zero(t, len(words)%2, "attribute and value pairs")
+	attrs := dbus.Attributes{}
+	for i := 0; i < len(words); i += 2 {
+		attrs[words[i]] = words[i+1]
+	}
+	assert.Equal(t, upstreamAttributes(approval.HTTPAPIName(attrs[apiAttribute])), attrs)
 }
 
 func TestProfileClientSecretItem(t *testing.T) {

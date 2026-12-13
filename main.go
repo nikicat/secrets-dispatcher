@@ -713,6 +713,8 @@ func (d dispatcher) serveRemotes(apiServer *api.Server) error {
 	return nil
 }
 
+const proxyOff = "the HTTP proxy is off"
+
 // Serves the HTTP proxy to each remote (ADR 0014) and profile (ADR 0022) when
 // ServeSettings.ServesHTTPProxy. Logs each failure, which affects only its
 // remote or profile, or every one when the backend's bus does not connect.
@@ -723,22 +725,22 @@ func (d dispatcher) serveProxies(apiServer *api.Server) {
 	}
 	conn, err := s.Upstream.Bus.Connect()
 	if err != nil {
-		slog.Error("the HTTP proxy is off", "error", fmt.Errorf("connect to the backend: %w", err))
+		slog.Error(proxyOff, "error", fmt.Errorf("connect to the backend: %w", err))
 		return
 	}
 	px := httpproxy.NewLazy(httpproxy.Config{Backend: secretservice.NewClient(conn), Manager: d.approvals, APIs: s.HTTPAPIs})
 	for _, remote := range s.Remotes {
-		socket, err := apiServer.ServeRemoteProxy(remote.Name, px.Handler(httpproxy.RemoteChannel(remote.Name)))
+		socket, err := apiServer.ServeRemoteProxy(remote.Name, px)
 		if err != nil {
-			slog.Error("the HTTP proxy is off", "remote", remote.Name, "error", err)
+			slog.Error(proxyOff, "remote", remote.Name, "error", err)
 			continue
 		}
 		slog.Info("remote HTTP proxy socket ready", "remote", remote.Name, "socket", socket)
 	}
 	for _, profile := range s.Profiles {
-		dir, err := apiServer.ServeProfileProxy(profile.Name, px.Handler(httpproxy.ProfileChannel(profile.Name)))
+		dir, err := apiServer.ServeProfileProxy(profile.Name, px)
 		if err != nil {
-			slog.Error("the HTTP proxy is off", "profile", profile.Name, "error", err)
+			slog.Error(proxyOff, "profile", profile.Name, "error", err)
 			continue
 		}
 		slog.Info("profile HTTP proxy ready", "profile", profile.Name, "dir", dir, "addr", netns.ProxyAddr)

@@ -13,6 +13,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
+	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
@@ -150,13 +151,20 @@ func TestRemoteSign_ServesNothingButSigning(t *testing.T) {
 	}
 }
 
-// The remote's proxy socket serves the proxy, to the owner only, until
-// Shutdown.
+// Answers each request with the client of the channel it serves.
+type clientEchoProxy struct{}
+
+func (clientEchoProxy) Handler(ch httpproxy.Channel) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, string(ch.Client())) //nolint:errcheck
+	})
+}
+
+// The remote's proxy socket serves the proxy for the remote, to the owner
+// only, until Shutdown.
 func TestServeRemoteProxy(t *testing.T) {
 	server := newRemoteHarness(t).server
-	path, err := server.ServeRemoteProxy("alice-laptop", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, "proxied") //nolint:errcheck
-	}))
+	path, err := server.ServeRemoteProxy("alice-laptop", clientEchoProxy{})
 	require.NoError(t, err)
 	testutil.AssertPerm(t, string(path), 0o600)
 
@@ -164,7 +172,7 @@ func TestServeRemoteProxy(t *testing.T) {
 	require.NoError(t, err)
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	assert.Equal(t, "proxied", string(body))
+	assert.Equal(t, string(approval.RemoteName("alice-laptop").Client()), string(body))
 
 	require.NoError(t, server.Shutdown(context.Background()))
 	assert.NoFileExists(t, string(path))

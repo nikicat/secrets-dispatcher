@@ -2,12 +2,12 @@ package certdir
 
 import (
 	"crypto/sha1" //nolint:gosec // OpenSSL names hashed files by SHA-1
+	"encoding/asn1"
 	"encoding/binary"
 	"strings"
 )
 
-// Returns OpenSSL's hash of a subject: the first four bytes of the SHA-1 of
-// its canonical encoding, little-endian (X509_NAME_hash_ex).
+// Returns the hash by which OpenSSL names a subject's files (X509_NAME_hash_ex).
 func subjectHash(rawSubject []byte) (uint32, error) {
 	n, err := parseName(rawSubject)
 	if err != nil {
@@ -34,6 +34,20 @@ func (n rdnSequence) canonical() rdnSequence {
 		}
 	}
 	return out
+}
+
+// Returns the DER of each RDN's set, joined without the sequence around them,
+// as OpenSSL hashes a canonical name.
+func (n rdnSequence) marshalCanonical() ([]byte, error) {
+	var out []byte
+	for _, rdn := range n {
+		set, err := asn1.Marshal(rdn)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, set...)
+	}
+	return out, nil
 }
 
 // Returns the text with its whitespace trimmed and collapsed and its ASCII

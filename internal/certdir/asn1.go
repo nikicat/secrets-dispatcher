@@ -1,16 +1,16 @@
 package certdir
 
 import (
-	"bytes"
 	"encoding/asn1"
 	"encoding/binary"
 	"fmt"
-	"slices"
 	"unicode/utf16"
 )
 
-// A distinguished name: its RDNs in order, each a set of attributes.
-type rdnSequence [][]attribute
+type rdnSequence []rdnSET
+
+// Named so that encoding/asn1 reads it as a SET OF, and sorts it when marshalling.
+type rdnSET []attribute
 
 type attribute struct {
 	Type  asn1.ObjectIdentifier
@@ -24,48 +24,15 @@ const (
 )
 
 func parseName(raw []byte) (rdnSequence, error) {
-	var sets []asn1.RawValue
-	rest, err := asn1.Unmarshal(raw, &sets)
+	var n rdnSequence
+	rest, err := asn1.Unmarshal(raw, &n)
 	if err != nil {
 		return nil, err
 	}
 	if len(rest) > 0 {
 		return nil, fmt.Errorf("name: %d trailing bytes", len(rest))
 	}
-	n := make(rdnSequence, len(sets))
-	for i, set := range sets {
-		for content := set.Bytes; len(content) > 0; {
-			var a attribute
-			if content, err = asn1.Unmarshal(content, &a); err != nil {
-				return nil, err
-			}
-			n[i] = append(n[i], a)
-		}
-	}
 	return n, nil
-}
-
-// Returns the DER of each RDN's set, joined, without the sequence around them,
-// as OpenSSL hashes a canonical name.
-func (n rdnSequence) marshalCanonical() ([]byte, error) {
-	var out []byte
-	for _, rdn := range n {
-		var members [][]byte
-		for _, a := range rdn {
-			member, err := asn1.Marshal(a)
-			if err != nil {
-				return nil, err
-			}
-			members = append(members, member)
-		}
-		slices.SortFunc(members, bytes.Compare)
-		set, err := asn1.Marshal(asn1.RawValue{Tag: asn1.TagSet, IsCompound: true, Bytes: bytes.Join(members, nil)})
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, set...)
-	}
-	return out, nil
 }
 
 // Returns the text of a string value. Reports false for a value that is not

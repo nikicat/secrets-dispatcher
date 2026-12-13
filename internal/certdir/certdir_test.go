@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
+	"encoding/binary"
 	"encoding/pem"
 	"fmt"
 	"math/big"
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,10 +25,17 @@ import (
 
 func newCA(t *testing.T, subject pkix.Name) []byte {
 	t.Helper()
+	return newCAFor(t, subject.ToRDNSequence())
+}
+
+func newCAFor(t *testing.T, subject pkix.RDNSequence) []byte {
+	t.Helper()
+	raw, err := asn1.Marshal(subject)
+	require.NoError(t, err)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: subject, IsCA: true, BasicConstraintsValid: true,
+		SerialNumber: big.NewInt(1), RawSubject: raw, IsCA: true, BasicConstraintsValid: true,
 		NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour),
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
@@ -39,11 +49,25 @@ func TestSubjectHashMatchesOpenSSL(t *testing.T) {
 	if err != nil {
 		t.Skip("no openssl")
 	}
-	for _, subject := range []pkix.Name{
-		{CommonName: "secrets-dispatcher HTTP proxy CA: github"},
-		{CommonName: "  Mixed   CASE\tName  ", Organization: []string{"Acme Inc."}, Country: []string{"DE"}},
+	var (
+		commonName   = asn1.ObjectIdentifier{2, 5, 4, 3}
+		organization = asn1.ObjectIdentifier{2, 5, 4, 10}
+		unit         = asn1.ObjectIdentifier{2, 5, 4, 11}
+	)
+	attr := func(oid asn1.ObjectIdentifier, tag int, value []byte) pkix.AttributeTypeAndValue {
+		return pkix.AttributeTypeAndValue{Type: oid, Value: asn1.RawValue{Tag: tag, Bytes: value}}
+	}
+	for _, subject := range []pkix.RDNSequence{
+		pkix.Name{CommonName: "secrets-dispatcher HTTP proxy CA: github"}.ToRDNSequence(),
+		pkix.Name{CommonName: "  Mixed   CASE\tName  ", Organization: []string{"Acme Inc."}, Country: []string{"DE"}}.ToRDNSequence(),
+		// Canonical text shrinks the BMPString, so the canonical set sorts its members anew.
+		{
+			{attr(organization, asn1.TagPrintableString, []byte("abcd")), attr(commonName, asn1.TagBMPString, bmpString("  X   Y  "))},
+			{attr(unit, asn1.TagT61String, []byte(" \xc9B  C "))},
+			{attr(unit, tagUniversalString, universalString("D\u00c0"))},
+		},
 	} {
-		data := newCA(t, subject)
+		data := newCAFor(t, subject)
 		cmd := exec.Command(openssl, "x509", "-noout", "-subject_hash")
 		cmd.Stdin = strings.NewReader(string(data))
 		want, err := cmd.Output()
@@ -55,6 +79,22 @@ func TestSubjectHashMatchesOpenSSL(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, strings.TrimSpace(string(want)), fmt.Sprintf("%08x", got), subject.String())
 	}
+}
+
+func bmpString(s string) []byte {
+	var b []byte
+	for _, u := range utf16.Encode([]rune(s)) {
+		b = binary.BigEndian.AppendUint16(b, u)
+	}
+	return b
+}
+
+func universalString(s string) []byte {
+	var b []byte
+	for _, r := range s {
+		b = binary.BigEndian.AppendUint32(b, uint32(r))
+	}
+	return b
 }
 
 func TestWriteReplacesWhatTheDirectoryHeld(t *testing.T) {

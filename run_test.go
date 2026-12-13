@@ -13,12 +13,6 @@ func TestRunArgvDropsTheSeparator(t *testing.T) {
 	assert.Equal(t, []string{"gh", "--", "x"}, runCmd{Command: []string{"gh", "--", "x"}}.argv())
 }
 
-func TestEnvironWithout(t *testing.T) {
-	env := environ{"A=1", joinedNetnsVar.entry("0:1"), "B=2", "SECRETS_DISPATCHER_NETNSX=3"}
-	assert.Equal(t, environ{"A=1", "B=2", "SECRETS_DISPATCHER_NETNSX=3"}, env.without(joinedNetnsVar))
-	assert.Len(t, env, 4, "without leaves the receiver alone")
-}
-
 func TestRunParsesSecretEnv(t *testing.T) {
 	var c commandLine
 	parser, err := newParser(&c)

@@ -79,7 +79,7 @@ func execve(argv []string, env environ) error {
 
 // Returns the entries that point the command at the proxy, at its CAs and at
 // the requested client secrets.
-func (c runCmd) environment(ctx context.Context, profile config.ProfileDir) ([]string, error) {
+func (c runCmd) environment(ctx context.Context, profile config.ProfileDir) ([]envEntry, error) {
 	cas, err := httpproxy.FetchCAs(ctx, netns.ProxyURL)
 	if err != nil {
 		return nil, fmt.Errorf("the proxy's CAs: %w", err)
@@ -97,13 +97,13 @@ func (c runCmd) environment(ctx context.Context, profile config.ProfileDir) ([]s
 
 // Returns the entries that send a tool through the proxy and trust its CAs
 // (ADR 0022).
-func proxyEnv(cas certdir.Dir) []string {
-	return []string{httpsProxyVar.entry(netns.ProxyURL), sslCertDirVar.entry(cas), gitCAPathVar.entry(cas)}
+func proxyEnv(cas certdir.Dir) []envEntry {
+	return []envEntry{httpsProxyVar.entry(netns.ProxyURL), sslCertDirVar.entry(cas), gitCAPathVar.entry(cas)}
 }
 
 // Returns the entries that set the requested variables to the profile's
 // client secrets, read from the Secret Service.
-func (c runCmd) secrets(ctx context.Context) ([]string, error) {
+func (c runCmd) secrets(ctx context.Context) ([]envEntry, error) {
 	if len(c.SecretEnv) == 0 {
 		return nil, nil
 	}
@@ -113,7 +113,7 @@ func (c runCmd) secrets(ctx context.Context) ([]string, error) {
 	}
 	defer conn.Close() //nolint:errcheck // only read from
 	ss := secretservice.NewClient(conn)
-	var entries []string
+	var entries []envEntry
 	for v, api := range c.SecretEnv {
 		secret, err := httpproxy.ReadClientSecret(ctx, ss, httpproxy.ProfileChannel(c.Profile), api)
 		if err != nil {

@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
 // Set in a process that nsenter started, to dial ProxyAddr and say who it is.
@@ -83,14 +85,14 @@ func TestNamespaceIsNotOurs(t *testing.T) {
 }
 
 func TestHandoffRoundTrip(t *testing.T) {
-	ours, theirs, err := socketPair()
+	pair, err := unixsock.NewFilePair()
 	require.NoError(t, err)
-	defer ours.Close()   //nolint:errcheck // the test is over
-	defer theirs.Close() //nolint:errcheck // the test is over
+	defer pair.Ours.Close()   //nolint:errcheck // the test is over
+	defer pair.Theirs.Close() //nolint:errcheck // the test is over
 	sent := handoffOf([]*os.File{tempFile(t), tempFile(t), tempFile(t)})
 
-	require.NoError(t, sent.send(theirs))
-	received, err := receiveHandoff(ours)
+	require.NoError(t, sent.send(pair.Theirs))
+	received, err := receiveHandoff(pair.Ours)
 	require.NoError(t, err)
 	defer received.close() //nolint:errcheck // the test is over
 

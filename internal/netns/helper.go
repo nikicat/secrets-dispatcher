@@ -7,6 +7,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
 // The argument that runs the binary as the helper (ADR 0022). main checks it
@@ -15,9 +17,9 @@ const HelperCommand = "__netns-helper"
 
 // Starts the helper in a new user and network namespace (ADR 0022), with conn
 // as its fd 3.
-func startHelper(conn *os.File) (*exec.Cmd, error) {
+func startHelper(conn unixsock.FileConn) (*exec.Cmd, error) {
 	cmd := exec.Command("/proc/self/exe", HelperCommand)
-	cmd.ExtraFiles = []*os.File{conn}
+	cmd.ExtraFiles = []*os.File{conn.File}
 	cmd.Stderr = os.Stderr
 	uid, gid := os.Getuid(), os.Getgid()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -33,14 +35,14 @@ func startHelper(conn *os.File) (*exec.Cmd, error) {
 // Runs the helper in its new namespace, and returns its exit status. It sends
 // its handoff over fd 3.
 func Helper() int {
-	if err := helper(os.NewFile(3, "netns")); err != nil {
+	if err := helper(unixsock.FileConn{File: os.NewFile(3, "netns")}); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", HelperCommand, err)
 		return 1
 	}
 	return 0
 }
 
-func helper(conn *os.File) error {
+func helper(conn unixsock.FileConn) error {
 	if err := loopbackUp(); err != nil {
 		return fmt.Errorf("bring lo up: %w", err)
 	}

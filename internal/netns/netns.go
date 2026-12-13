@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+
+	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
 // The proxy's address on each namespace's loopback.
@@ -38,17 +40,17 @@ func Create(dir Dir) (*Namespace, error) {
 
 // Returns a namespace that a helper process made and handed back.
 func spawn() (*Namespace, error) {
-	ours, theirs, err := socketPair()
+	pair, err := unixsock.NewFilePair()
 	if err != nil {
 		return nil, err
 	}
-	defer ours.Close() //nolint:errcheck // only read from
-	helper, startErr := startHelper(theirs)
-	theirs.Close() //nolint:errcheck // the helper holds its own copy
+	defer pair.Ours.Close() //nolint:errcheck // only read from
+	helper, startErr := startHelper(pair.Theirs)
+	pair.Theirs.Close() //nolint:errcheck // the helper holds its own copy
 	if startErr != nil {
 		return nil, fmt.Errorf("start the namespace helper: %w", startErr)
 	}
-	h, recvErr := receiveHandoff(ours)
+	h, recvErr := receiveHandoff(pair.Ours)
 	if err := errors.Join(helper.Wait(), recvErr); err != nil {
 		if recvErr == nil {
 			h.close() //nolint:errcheck // the helper's error is the one to report

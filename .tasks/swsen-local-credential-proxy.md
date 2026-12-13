@@ -21,6 +21,8 @@ for approval, and the `gh:github.com` item is denied to local clients.
   socket. It needs a forwarder per run.
 - Each profile keeps a client secret per API, to tell two configs of one tool
   apart.
+- Rejected: matching rules on the process chain. Tools are told apart by the
+  client secret they hold, a profile per tool where it matters (ADR 0022).
 
 ## State
 Profiles, their namespaces, `secrets-dispatcher run` and docs are in place,
@@ -29,9 +31,6 @@ unknown one gets 403, a direct connection fails, and `--secret-env` reads the
 profile's client secret.
 
 ## Next
-- Process-chain matching: find the peer in the namespace's socket table via
-  `/proc/<pid>/net/tcp` of a process inside it, then its holder by inode, and
-  file it in the request's sender.
 - The presets' read rules name `client: "remote:*"`, so a profile's reads
   prompt. Decide whether they also cover `profile:*`.
 - On the host: a `gh` shim that calls `run --profile … --secret-env

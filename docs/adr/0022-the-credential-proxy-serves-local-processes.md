@@ -67,11 +67,10 @@ proxy. A profile is a client of the proxy as a remote is.**
   ADR 0014, where `/ca/<api>.pem` was a remote's only path.
 - **The namespace has no route out.** It holds only `lo`, so a request that
   does not go through the proxy fails. That covers DNS, ssh and any other port.
-- **Rules name the profile as the client.** They may also match the process
-  chain, with the same matchers as a Secret Service call (ADR 0005). The daemon
-  finds the peer in the namespace's socket table, read through `/proc` of a
-  process inside it, and finds the process that holds that socket by its
-  inode.
+- **Rules name the profile as the client, and only the profile.** A request
+  carries no process chain. What tells two tools apart is the client secret
+  each holds, as for remotes: a tool that should be told apart gets a profile
+  of its own.
 
 ## Consequences
 
@@ -100,5 +99,10 @@ proxy. A profile is a client of the proxy as a remote is.**
   process per run, and a launcher in Go that creates the namespace.
 - **A bundle of the CAs in `SSL_CERT_FILE`.** It replaces the system's roots
   instead of adding to them.
+- **Rules that match the process chain, as a Secret Service call's do (ADR
+  0005).** The daemon would find the peer in the namespace's socket table and
+  its process by the socket's inode. That costs a scan of `/proc` per
+  connection, and a remote's requests carry no chain either, since they arrive
+  through ssh. Which tool made a call matters less than which API it called.
 - **The host as one more remote, through a loopback port forwarded to its
   socket.** It needs no code, but a rule would see only "this host".

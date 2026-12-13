@@ -7,17 +7,18 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// A directory of CA certificates, each named as `openssl rehash` names it.
 type Dir string
 
 // Writes the certificates in the PEM data to the directory, and removes the
-// ones it held before that are not among them. Errors when the data holds no
+// certificates it held that are not among them. Errors when the data holds no
 // certificate.
 func (d Dir) Write(data []byte) error {
 	certs, err := decodeCerts(data)
@@ -36,14 +37,14 @@ func (d Dir) Write(data []byte) error {
 			return err
 		}
 	}
-	return d.removeAllBut(files)
+	return d.removeAllBut(slices.Collect(maps.Keys(files)))
 }
 
-// A certificate's file name, as `openssl rehash` gives it: the subject hash,
-// and a number that tells certificates with one hash apart.
+// A certificate's file name, as `openssl rehash` gives it.
 type fileName struct {
 	hash uint32
-	n    int
+	// Tells apart certificates whose subjects hash alike.
+	n int
 }
 
 func (f fileName) String() string { return fmt.Sprintf("%08x.%d", f.hash, f.n) }
@@ -90,19 +91,33 @@ func (d Dir) writeFile(f fileName, data []byte) error {
 }
 
 // Removes the certificate files that keep does not name. Other files stay.
-func (d Dir) removeAllBut(keep map[fileName]*x509.Certificate) error {
-	entries, err := os.ReadDir(string(d))
+func (d Dir) removeAllBut(keep []fileName) error {
+	held, err := d.certFiles()
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		f, ok := parseFileName(e.Name())
-		if !ok || keep[f] != nil {
-			continue
-		}
+	stale := slices.DeleteFunc(held, func(f fileName) bool {
+		return slices.Contains(keep, f)
+	})
+	for _, f := range stale {
 		if err := os.Remove(d.path(f)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
 	return nil
+}
+
+// Returns the names of the certificate files in the directory.
+func (d Dir) certFiles() ([]fileName, error) {
+	entries, err := os.ReadDir(string(d))
+	if err != nil {
+		return nil, err
+	}
+	var files []fileName
+	for _, e := range entries {
+		if f, ok := parseFileName(e.Name()); ok {
+			files = append(files, f)
+		}
+	}
+	return files, nil
 }

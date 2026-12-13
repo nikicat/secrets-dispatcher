@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [notification, proxy, refactor]
+tags: [notification, proxy, refactor, algebraic-blindness]
 ---
 
 # A slow call that serves no request is a Request with no payload

@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -18,10 +19,17 @@ import (
 // list does not load.
 func mustOperations(text string) []Operation {
 	var ops []Operation
-	if err := yaml.Unmarshal([]byte(text), &ops); err != nil {
+	if err := unmarshalConfig(text, &ops); err != nil {
 		panic(err)
 	}
 	return ops
+}
+
+// Decodes the YAML as the config loader does, refusing unknown keys.
+func unmarshalConfig(text string, v any) error {
+	d := yaml.NewDecoder(strings.NewReader(text))
+	d.KnownFields(true)
+	return d.Decode(v)
 }
 
 // Returns what an HTTP request runs among the operations, as the proxy finds
@@ -116,7 +124,7 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 		assert.Equal(t, ops[i].Name, again[i].Name)
 		assert.Equal(t, ops[i].URL, again[i].URL)
 		assert.Equal(t, ops[i].Show, again[i].Show)
-		assert.Equal(t, ops[i].protocol, again[i].protocol)
+		assert.Equal(t, ops[i].pattern, again[i].pattern)
 		assert.Equal(t, ops[i].Action.String(), again[i].Action.String())
 		assert.Equal(t, ops[i].Target.String(), again[i].Target.String())
 		assert.Equal(t, ops[i].Description.String(), again[i].Description.String())
@@ -126,14 +134,14 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 // An operation fails to load as Operation.UnmarshalYAML says.
 func TestOperationRejects(t *testing.T) {
 	for text, want := range map[string]string{
-		`{name: a, request: {method: POST, git: push}}`:                 "must name one of [git graphql method], and names [git method]",
-		`{name: a, request: {host: github.com}}`:                        "must name one of",
-		`{name: a, request: {other: x}}`:                                "names no protocol",
+		`{name: a, request: {method: POST, git: push}}`:                 "a: the request must name one of [git graphql method], and names [git method]",
+		`{name: a, request: {host: github.com}}`:                        "a: the request must name one of [git graphql method], and names []",
+		`{name: a, request: {other: x}}`:                                "field other not found",
 		`{name: a, request: {graphql: {query: a, mutation: b}}}`:        "one operation type",
 		`{name: a, request: {graphql: {}}}`:                             "one operation type",
 		`{name: a, request: {method: GET}}`:                             "no path",
 		`{name: a, request: {method: get, path: /}}`:                    "not in upper case",
-		`{name: a, request: {method: , path: /}}`:                       "no method",
+		`{name: a, request: {method: , path: /}}`:                       "names []",
 		`{name: a, request: {git: pull}}`:                               "unknown git service",
 		`{name: a, request: {graphql: {read: a}}}`:                      "unknown GraphQL operation type",
 		`{name: a, request: {method: GET, path: /x}, action: "{{.y}}"}`: `checking "action" at <.y>: can't use field y`,
@@ -146,27 +154,47 @@ func TestOperationRejects(t *testing.T) {
 		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .input}}{{$x.typo}}"}`:          "can't use field typo",
 		`{name: a, request: {method: GET, path: /x}, show: [title], action: "{{cut \"x\" .title}}"}`:                      "expected int",
 		`{name: a, request: {method: GET, path: /x}, action: "{{template \"nope\"}}"}`:                                    "template \"nope\" not defined",
-		`{name: a, request: {method: GET, path: /x}, summary: "a"}`:                                                       `unknown key "summary"`,
+		`{name: a, request: {method: GET, path: /x}, summary: "a"}`:                                                       "field summary not found",
 		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{range .input}}{{.}}{{end}}"}`:         "range can't iterate",
 	} {
 		var op Operation
-		assert.ErrorContains(t, yaml.Unmarshal([]byte(text), &op), want, text)
+		assert.ErrorContains(t, unmarshalConfig(text, &op), want, text)
 	}
+}
+
+// The accepted protocol keys are requestWire's.
+func TestProtocolKeysAreRequestWireKeys(t *testing.T) {
+	assertKeysAreTags[requestWire](t, (requestWire{}).protocolKeys())
+}
+
+// Asserts that the keys' names are the yaml tags of W's pointer fields.
+func assertKeysAreTags[W, T any](t *testing.T, keys []variantKey[T]) {
+	t.Helper()
+	var tags, names []string
+	for f := range reflect.TypeFor[W]().Fields() {
+		if f.Type.Kind() == reflect.Pointer {
+			tags = append(tags, strings.Split(f.Tag.Get("yaml"), ",")[0])
+		}
+	}
+	for _, k := range keys {
+		names = append(names, k.name)
+	}
+	assert.ElementsMatch(t, tags, names)
 }
 
 // A template may read a declared name inside {{with}} of its parent, through $,
 // and through a variable, which a branch may shadow or assign.
 func TestOperationAcceptsNestedRead(t *testing.T) {
 	var op Operation
-	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`), &op))
-	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .input}}{{$x.body}}"}`), &op))
+	assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`, &op))
+	assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .input}}{{$x.body}}"}`, &op))
 	for _, action := range []string{
 		`{{$y := .input}}{{with .title}}{{$y := .}}{{.}}{{else}}{{$y.body}}{{end}}`,
 		`{{$y := .title}}{{with .input}}{{$y = .}}{{end}}{{$y.body}}`,
 		`{{$y := .title}}{{if true}}{{$y = .input}}{{end}}{{$y.body}}`,
 		`{{template "t" $x := .input}}{{$x.body}}{{define "t"}}{{.body}}{{end}}`,
 	} {
-		assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], action: '`+action+`'}`), &op), action)
+		assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], action: '`+action+`'}`, &op), action)
 	}
 }
 

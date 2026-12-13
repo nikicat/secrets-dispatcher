@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api, refactor]
+tags: [api, refactor, doc-opens-with-name]
 ---
 # A gpg sign test doc opens with its name
 

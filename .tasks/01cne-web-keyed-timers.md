@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, inline-generic-machinery]
 ---
 # Delayed notifications use a timer table built inline
 

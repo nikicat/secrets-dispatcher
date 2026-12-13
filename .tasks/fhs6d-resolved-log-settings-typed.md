@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, config]
+tags: [refactor, config, primitive-obsession]
 ---
 # Resolved log settings share the raw config's types
 

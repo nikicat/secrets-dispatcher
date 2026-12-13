@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, api]
+tags: [refactor, api, narrating-doc]
 ---
 # NewAuth's doc names the function that writes the token
 

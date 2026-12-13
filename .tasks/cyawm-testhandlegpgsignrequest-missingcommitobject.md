@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api, refactor]
+tags: [api, refactor, doc-opens-with-name]
 ---
 # TestHandleGPGSignRequest_MissingCommitObject's doc opens with its name
 

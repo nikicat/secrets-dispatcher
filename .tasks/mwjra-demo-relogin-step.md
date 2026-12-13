@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo, refactor]
+tags: [e2e, demo, refactor, mixed-altitude]
 ---
 # demo_install writes the relogin inline
 

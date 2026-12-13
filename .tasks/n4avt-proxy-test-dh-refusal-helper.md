@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, duplication]
 ---
 # TestProxyPassesDHRefusalThrough checks its D-Bus error by hand
 

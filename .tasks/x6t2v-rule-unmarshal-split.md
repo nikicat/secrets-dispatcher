@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, long-function]
 ---
 # ConfigRule.UnmarshalYAML reads old keys inline
 

@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api, refactor]
+tags: [api, refactor, data-clump]
 ---
 # Handlers and WSHandler hold the same three values
 

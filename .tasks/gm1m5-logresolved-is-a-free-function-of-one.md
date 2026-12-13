@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, missing-receiver]
 ---
 # logResolved is a free function of one HistoryEntry
 

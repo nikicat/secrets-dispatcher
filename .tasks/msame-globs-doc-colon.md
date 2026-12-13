@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, approval]
+tags: [refactor, approval, compressed-doc]
 ---
 # The Globs doc joins two ideas with a colon
 

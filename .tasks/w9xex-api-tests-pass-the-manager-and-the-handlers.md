@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api, refactor]
+tags: [api, refactor, missing-receiver]
 ---
 # api tests pass the manager and the handlers over it side by side
 

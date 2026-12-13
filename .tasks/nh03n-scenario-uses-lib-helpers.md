@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, refactor]
+tags: [e2e, refactor, duplication]
 ---
 # scenario.sh writes die and wait_for out by hand
 

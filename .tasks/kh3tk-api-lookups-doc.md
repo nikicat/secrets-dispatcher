@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, wrong-doc]
 ---
 # apiLookups.Lookup has its contract on the type
 

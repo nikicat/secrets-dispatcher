@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo, refactor]
+tags: [e2e, demo, refactor, duplication]
 ---
 # Both drivers type the install-from-README sequence
 

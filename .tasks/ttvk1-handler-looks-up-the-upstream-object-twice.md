@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, repeated-derivation]
 ---
 # handler looks up the upstream object twice
 

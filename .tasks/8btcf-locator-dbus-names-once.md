@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo, refactor]
+tags: [e2e, demo, refactor, split-protocol]
 ---
 # The locator's D-Bus names are spelled in five places
 

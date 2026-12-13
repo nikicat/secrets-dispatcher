@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, split-protocol]
 ---
 # proxy_test.go spells the session algorithms
 

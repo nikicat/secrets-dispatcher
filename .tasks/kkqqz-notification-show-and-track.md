@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [notification, refactor]
+tags: [notification, refactor, duplication]
 ---
 # Showing a request's notification and tracking it are written three times
 

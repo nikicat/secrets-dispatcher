@@ -16,10 +16,7 @@ import (
 
 var _ protocol = (*gitProtocol)(nil)
 var _ urlMatcher = gitOperation{}
-
-const gitKey protocolKey = "git"
-
-func init() { registerProtocol(gitKey, func() protocol { return &gitProtocol{} }) }
+var _ requestPattern = gitService("")
 
 // git's smart HTTP protocol (gitprotocol-http(5)). An operation names a git
 // service, push or fetch (ADR 0019).
@@ -32,15 +29,15 @@ type gitOperation struct {
 	service gitService
 }
 
-// Errors when the operation's git value names no git service.
-func (p *gitProtocol) add(o servedOperation) error {
-	var service gitService
-	if err := o.pattern.Decode(&service); err != nil {
-		return err
-	}
-	p.ops = append(p.ops, gitOperation{o, service})
-	return nil
+func (gitService) checkURL(urlPattern) error { return nil }
+
+func (g gitService) addTo(s protocolSet, o servedOperation) {
+	s.git.ops = append(s.git.ops, gitOperation{o, g})
 }
+
+func (g gitService) setIn(w *requestWire) { w.Git = &g }
+
+func (g gitService) describe() string { return "git " + string(g) }
 
 // Returns what the git request runs. A push has its refs as the ref parameter
 // and shows its ref updates (ADR 0019).
@@ -60,7 +57,7 @@ func (p *gitProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
 	}
 	o, params, ok := firstOperation(p.ops, r, func(o gitOperation) bool { return o.service == service })
 	if !ok {
-		return nil, true, r.noOperation("git "+string(service), gitKey, service)
+		return nil, true, r.noOperation(service)
 	}
 	return []invocation{{o.servedOperation, append(params, pushParams...), shown}}, true, nil
 }

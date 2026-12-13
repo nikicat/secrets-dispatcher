@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, duplication]
 ---
 # clientTracker watches departures through departureRouter
 

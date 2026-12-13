@@ -1,7 +1,6 @@
 package httpproxy
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net"
@@ -32,9 +31,7 @@ func loadPreset(t *testing.T, name string) (APIConfig, []approval.ConfigRule) {
 			Rules []approval.ConfigRule `yaml:"rules"`
 		} `yaml:"serve"`
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	require.NoError(t, dec.Decode(&preset))
+	require.NoError(t, unmarshalConfig(string(data), &preset))
 	require.Len(t, preset.Serve.APIs, 1)
 	return preset.Serve.APIs[0], approval.ResolveRules(preset.Serve.Rules)
 }
@@ -274,19 +271,20 @@ func TestGitHubApprovalsNameTheirAction(t *testing.T) {
 	}
 }
 
-// The GitHub preset's issue and comment lookups format GitHub's answers as
-// owner/repo#N.
+// The GitHub preset's lookups read the fields that GitHub's answers hold.
 func TestGitHubLookupFormats(t *testing.T) {
 	cfg, _ := loadPreset(t, "github")
-	for name, answer := range map[LookupName]string{
-		"issue":   `{"data":{"node":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}`,
-		"comment": `{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`,
+	for name, tc := range map[LookupName]struct{ answer, want string }{
+		"issue":             {`{"data":{"node":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}`, "alice/app#35"},
+		"comment":           {`{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`, "alice/app#35"},
+		"pullTitle":         {`{"data":{"node":{"title":"Fix the build"}}}`, "Fix the build"},
+		"pullTitleByNumber": {`{"number":35,"title":"Fix the build"}`, "Fix the build"},
 	} {
-		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))})
+		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.answer))})
 		require.NoError(t, err)
 		text, err := cfg.Lookups[name].Format.Render(values, texttmpl.NoLookups{})
 		require.NoError(t, err)
-		assert.Equal(t, "alice/app#35", text, name)
+		assert.Equal(t, tc.want, text, name)
 	}
 }
 

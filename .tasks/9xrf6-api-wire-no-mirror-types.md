@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api, refactor]
+tags: [api, refactor, duplication]
 ---
 # The API mirrors the approval types instead of marshalling them
 

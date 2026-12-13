@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, algebraic-blindness]
 ---
 # The web's GPGSignInfo fields change meaning with the signed kind
 

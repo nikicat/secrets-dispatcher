@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, duplication]
 ---
 # Deleting a temporary rule reports its failure
 

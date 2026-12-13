@@ -49,7 +49,7 @@ func lookupAPI(t *testing.T) APIConfig {
 		Lookups    map[LookupName]LookupConfig `yaml:"lookups"`
 		Operations []Operation                 `yaml:"operations"`
 	}
-	require.NoError(t, yaml.Unmarshal([]byte(lookupConfig), &extra))
+	require.NoError(t, unmarshalConfig(lookupConfig, &extra))
 	api := githubAPI()
 	api.Hosts = hosts("127.0.0.1")
 	api.Lookups = extra.Lookups
@@ -209,14 +209,15 @@ func TestLookupConfigIsChecked(t *testing.T) {
 		edit(&c)
 		assert.ErrorContains(t, c.Validate(), want)
 	}
-	for want, request := range map[string]string{
-		"the request needs a method":           `{query: [file], path: /x}`,
-		"the request needs a path":             `{method: GET}`,
-		"the request needs a graphql document": `{graphql: }`,
-		`unknown key "method"`:                 `{method: POST, graphql: "{ viewer { login } }"}`,
+	for request, want := range map[string]string{
+		`{query: [file], path: /x}`: "the request must name one of [graphql method], and names []",
+		`{method: GET}`:             "the request needs a path",
+		`{graphql: }`:               "the request must name one of [graphql method], and names []",
+		`{method: POST, graphql: "{ viewer { login } }"}`: "the request must name one of [graphql method], and names [graphql method]",
+		`{query: [id], graphql: "{ viewer { login } }"}`:  "a GraphQL request takes no query",
 	} {
 		var r LookupRequest
-		assert.ErrorContains(t, yaml.Unmarshal([]byte(request), &r), want)
+		assert.ErrorContains(t, unmarshalConfig(request, &r), want)
 	}
 	for want, document := range map[string]string{
 		"a lookup only reads, and the document is a mutation": "mutation { closeIssue(input: {}) { clientMutationId } }",
@@ -224,8 +225,13 @@ func TestLookupConfigIsChecked(t *testing.T) {
 		"Expected Name": "query {",
 	} {
 		var r LookupRequest
-		assert.ErrorContains(t, yaml.Unmarshal(fmt.Appendf(nil, "{graphql: %q}", document), &r), want)
+		assert.ErrorContains(t, unmarshalConfig(fmt.Sprintf("{graphql: %q}", document), &r), want)
 	}
+}
+
+// The accepted variant keys are lookupRequestWire's.
+func TestVariantKeysAreLookupRequestWireKeys(t *testing.T) {
+	assertKeysAreTags[lookupRequestWire](t, (lookupRequestWire{}).variantKeys())
 }
 
 func TestLookupRequestRoundTrips(t *testing.T) {
@@ -243,7 +249,7 @@ func TestLookupRequestRoundTrips(t *testing.T) {
 // Returns the lookup request that the YAML spells.
 func lookupRequest(t *testing.T, text string) LookupRequest {
 	var r LookupRequest
-	require.NoError(t, yaml.Unmarshal([]byte(text), &r))
+	require.NoError(t, unmarshalConfig(text, &r))
 	return r
 }
 

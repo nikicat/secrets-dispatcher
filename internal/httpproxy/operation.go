@@ -4,13 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
-	"maps"
-	"reflect"
-	"slices"
-	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
@@ -34,18 +27,15 @@ func (n OperationName) in(api approval.HTTPAPIName) approval.OperationName {
 	return approval.OperationName(string(api) + "." + string(n))
 }
 
-// An action of an API, such as issues.comment. A proxied request reaches the
-// approver only as one of its API's operations (ADR 0019).
+// A call that an API serves, such as issues.comment. A proxied request reaches
+// the approver only as one of its API's operations (ADR 0019).
 type Operation struct {
 	Name OperationName
 	URL  urlPattern
 	// The body fields that the operation's approval shows.
 	Show []approval.FieldPath
 	approval.TextTemplates
-	// The key of the request that names the operation's protocol, such as git,
-	// and its value, such as push, which the protocol reads.
-	protocol protocolKey
-	pattern  yaml.Node
+	pattern requestPattern
 }
 
 // An operation as an API serves it.
@@ -58,9 +48,9 @@ type servedOperation struct {
 }
 
 type urlPattern struct {
-	Host HostPattern
+	Host HostPattern `yaml:"host,omitempty"`
 	// The zero path matches every path.
-	Path PathTemplate
+	Path PathTemplate `yaml:"path,omitempty"`
 }
 
 // Returns the path's parameters when the pattern matches the HTTP request's
@@ -75,114 +65,76 @@ func (u urlPattern) at(r httpRequest) (approval.Params, bool) {
 	return u.Path.match(r.path)
 }
 
-// The keys of an operation's request that every protocol has.
-const (
-	hostKey = "host"
-	pathKey = "path"
-)
-
-// An operation as the config spells it. Its request has a host, a path, and
-// one protocol key. R is yaml.Node when read and any when written.
-type operationWire[R any] struct {
+// An operation as the config spells it.
+type operationWire struct {
 	Name                   OperationName        `yaml:"name"`
-	Request                map[string]R         `yaml:"request"`
+	Request                requestWire          `yaml:"request"`
 	Show                   []approval.FieldPath `yaml:"show,omitempty"`
 	approval.TextTemplates `yaml:",inline"`
 }
 
-func (o Operation) MarshalYAML() (any, error) {
-	request := map[string]any{string(o.protocol): &o.pattern}
-	if !o.URL.Host.IsZero() {
-		request[hostKey] = o.URL.Host
-	}
-	if !o.URL.Path.IsZero() {
-		request[pathKey] = o.URL.Path
-	}
-	return operationWire[any]{o.Name, request, o.Show, o.TextTemplates}, nil
+// An operation's request as the config spells it (ADR 0019).
+type requestWire struct {
+	urlPattern `yaml:",inline"`
+	Method     *plainPattern   `yaml:"method,omitempty"`
+	Git        *gitService     `yaml:"git,omitempty"`
+	GraphQL    *graphQLPattern `yaml:"graphql,omitempty"`
 }
 
-// Errors when the request names no protocol key or several, when the protocol
-// does not read its value, when a template does not parse, as checkText does,
-// or when the operation has a key that operationWire does not.
-func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
-	if err := knownKeys[operationWire[yaml.Node]](node); err != nil {
+// Returns the keys that name a protocol, with their patterns (ADR 0019).
+func (w requestWire) protocolKeys() []variantKey[requestPattern] {
+	return []variantKey[requestPattern]{
+		keyOf("git", w.Git),
+		keyOf("graphql", w.GraphQL),
+		keyOf("method", w.Method),
+	}
+}
+
+func (o Operation) MarshalYAML() (any, error) {
+	w := operationWire{Name: o.Name, Request: requestWire{urlPattern: o.URL}, Show: o.Show, TextTemplates: o.TextTemplates}
+	o.pattern.setIn(&w.Request)
+	return w, nil
+}
+
+// Errors when the request names no protocol key or several, when a plain
+// operation has no path, when a template does not parse or reads a name that
+// the operation does not declare, or when a value does not decode.
+func (o *Operation) UnmarshalYAML(unmarshal func(any) error) error {
+	var w operationWire
+	if err := unmarshal(&w); err != nil {
 		return err
 	}
-	var w operationWire[yaml.Node]
-	if err := node.Decode(&w); err != nil {
-		return err
+	op, err := w.operation()
+	if err != nil {
+		return fmt.Errorf("%s: %w", w.Name, err)
 	}
-	*o = Operation{Name: w.Name, Show: w.Show, TextTemplates: w.TextTemplates}
-	if n, ok := w.Request[hostKey]; ok {
-		if err := n.Decode(&o.URL.Host); err != nil {
-			return err
-		}
+	*o = op
+	return nil
+}
+
+// Returns the operation that the config spells. Errors as
+// Operation.UnmarshalYAML does once every value has decoded.
+func (w operationWire) operation() (Operation, error) {
+	pattern, err := oneVariant(w.Request.protocolKeys()...)
+	if err != nil {
+		return Operation{}, err
 	}
-	if n, ok := w.Request[pathKey]; ok {
-		if err := n.Decode(&o.URL.Path); err != nil {
-			return err
-		}
-	}
-	delete(w.Request, hostKey)
-	delete(w.Request, pathKey)
-	if len(w.Request) != 1 {
-		return fmt.Errorf("%s: the request must name one of %v, and names %v", o.Name, protocolKeys(), slices.Sorted(maps.Keys(w.Request)))
-	}
-	for key, value := range w.Request {
-		o.protocol, o.pattern = protocolKey(key), value
-	}
-	if _, err := protocolsOf([]servedOperation{{Operation: *o}}); err != nil {
-		return err
+	o := Operation{Name: w.Name, URL: w.Request.urlPattern, Show: w.Show, TextTemplates: w.TextTemplates, pattern: pattern}
+	if err := o.pattern.checkURL(o.URL); err != nil {
+		return Operation{}, err
 	}
 	if err := o.checkText(); err != nil {
-		return fmt.Errorf("%s: %w", o.Name, err)
+		return Operation{}, err
 	}
-	return nil
+	return o, nil
 }
 
-// Errors when the mapping has a key that no yaml tag of W names, since
-// node.Decode ignores the config's KnownFields.
-func knownKeys[W any](node *yaml.Node) error {
-	var keys []string
-	for _, f := range reflect.VisibleFields(reflect.TypeFor[W]()) {
-		if f.Anonymous {
-			continue
-		}
-		keys = append(keys, yamlKey(f))
-	}
-	for k := range mappingKeys(node) {
-		if !slices.Contains(keys, k.Value) {
-			return fmt.Errorf("line %d: unknown key %q, expected one of %v", k.Line, k.Value, keys)
-		}
-	}
-	return nil
-}
-
-// Returns the key that the field's yaml tag names.
-func yamlKey(f reflect.StructField) string {
-	key, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
-	return key
-}
-
-// Yields the keys of the mapping node.
-func mappingKeys(node *yaml.Node) iter.Seq[*yaml.Node] {
-	return func(yield func(*yaml.Node) bool) {
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			if !yield(node.Content[i]) {
-				return
-			}
-		}
-	}
-}
-
-// Errors when the name or the protocol is missing, or when the host is not
-// one of the API's hosts.
+// Errors when the name is missing, or when the host is not one of the API's
+// hosts.
 func (o Operation) validate(hosts []approval.HTTPHost) error {
 	switch {
 	case o.Name == "":
 		return fmt.Errorf("no name")
-	case o.protocol == "":
-		return fmt.Errorf("%s: no request", o.Name)
 	case !o.URL.Host.in(hosts):
 		return fmt.Errorf("%s: host %s is not one of the API's hosts", o.Name, o.URL.Host)
 	}

@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, compressed-doc]
 ---
 # Two comments in the web types are compressed
 

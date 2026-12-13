@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, split-protocol]
 ---
 # TestProxyApprovalRequestCalls spells its item labels twice
 

@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, restated-code]
 ---
 # proxy_test.go's comments say what the next line does
 

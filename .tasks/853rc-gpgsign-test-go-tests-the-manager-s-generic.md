@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, duplication]
 ---
 # gpgsign_test.go tests the Manager's generic behaviour
 

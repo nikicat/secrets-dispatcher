@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, split-protocol]
 ---
 # The login URL's query names are spelled in Go and again in the web UI
 

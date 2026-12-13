@@ -147,9 +147,6 @@ type invocation struct {
 // HTTP requests by the path that the server dispatches on, not by the body
 // (ADR 0014).
 type protocol interface {
-	// Errors when the operation's protocol value is not one that the protocol
-	// reads.
-	add(o servedOperation) error
 	// Returns what the HTTP request runs, or false when the HTTP request does
 	// not speak the protocol. Errors with noOperationError when it runs none of
 	// the protocol's operations, and otherwise when its body does not decode
@@ -157,64 +154,41 @@ type protocol interface {
 	invocations(r httpRequest) ([]invocation, bool, error)
 }
 
-// The key of an operation's request that names the operation's protocol, such
-// as git in {git: push}.
-type protocolKey string
+// What an operation's protocol matches in an HTTP request, such as push in
+// {git: push} (ADR 0019).
+type requestPattern interface {
+	// Errors when the protocol does not accept the URL pattern.
+	checkURL(u urlPattern) error
+	// Adds the operation to the set's protocol for this pattern. The operation's
+	// pattern is the receiver.
+	addTo(s protocolSet, o servedOperation)
+	// Sets the pattern's protocol key, such as git, in w.
+	setIn(w *requestWire)
+	// Returns the pattern in words, without a path, such as "git push",
+	// "GraphQL mutation addComment" or "POST".
+	describe() string
+}
 
-// The constructors of the protocols other than the plain one, by key.
-var protocols = map[protocolKey]func() protocol{}
-
-func registerProtocol(key protocolKey, newProtocol func() protocol) { protocols[key] = newProtocol }
-
-// The key of a plain HTTP request, which names its method, as in
-// {method: POST} (ADR 0019).
-const plainKey protocolKey = "method"
-
-// An API's operations, each kept by the protocol that its request names.
+// An API's operations, each kept by its protocol.
 type protocolSet struct {
-	byKey map[protocolKey]protocol
-	plain *plainProtocol
+	plain   *plainProtocol
+	git     *gitProtocol
+	graphQL *graphQLProtocol
 }
 
-// Errors when an operation names no protocol key, or as protocol.add does.
-func protocolsOf(ops []servedOperation) (protocolSet, error) {
-	s := protocolSet{byKey: map[protocolKey]protocol{}, plain: &plainProtocol{}}
-	for key, newProtocol := range protocols {
-		s.byKey[key] = newProtocol()
-	}
+func protocolsOf(ops []servedOperation) protocolSet {
+	s := protocolSet{&plainProtocol{}, &gitProtocol{}, &graphQLProtocol{}}
 	for _, o := range ops {
-		if err := s.add(o); err != nil {
-			return protocolSet{}, fmt.Errorf("%s: %w", o.Name, err)
-		}
+		o.pattern.addTo(s, o)
 	}
-	return s, nil
-}
-
-func (s protocolSet) add(o servedOperation) error {
-	if o.protocol == plainKey {
-		return s.plain.add(o)
-	}
-	p, ok := s.byKey[o.protocol]
-	if !ok {
-		return fmt.Errorf("the request names no protocol: it needs one of %v", protocolKeys())
-	}
-	return p.add(o)
-}
-
-// Returns the keys that name a protocol in an operation's request.
-func protocolKeys() []protocolKey {
-	keys := []protocolKey{plainKey}
-	for key := range protocols {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	return keys
+	return s
 }
 
 // Returns what the HTTP request runs, as read by the protocol that claims it.
-// Errors as protocol.invocations does.
+// The plain protocol claims what no other protocol does. Errors as
+// protocol.invocations does.
 func (s protocolSet) invocations(r httpRequest) ([]invocation, error) {
-	for _, p := range s.byKey {
+	for _, p := range []protocol{s.git, s.graphQL} {
 		if invs, ok, err := p.invocations(r); ok {
 			return invs, err
 		}
@@ -223,29 +197,23 @@ func (s protocolSet) invocations(r httpRequest) ([]invocation, error) {
 	return invs, err
 }
 
-// Errors when an HTTP request runs none of the operations of the protocol
-// that it speaks.
+// The refusal of an HTTP request that runs none of the operations of the
+// protocol that it speaks (ADR 0019).
 type noOperationError struct {
-	// The HTTP request in words, without its path, such as "GraphQL mutation
-	// addComment".
-	what string
 	// The operation to declare for the HTTP request (ADR 0019), named
 	// draftName.
 	draft Operation
 }
 
 func (e noOperationError) Error() string {
-	return "no operation matches " + e.what + " " + e.draft.URL.Path.String()
+	return "no operation matches " + e.draft.pattern.describe() + " " + e.draft.URL.Path.String()
 }
 
 // Returns the noOperationError for the HTTP request. Its draft declares the
-// request's host and path, and the value that the protocol's key takes. The
-// value is of the type that the protocol's add decodes, and it marshals without
-// an error.
-func (r httpRequest) noOperation(what string, key protocolKey, value any) noOperationError {
-	draft := Operation{Name: draftName, URL: urlPattern{Host: HostPattern{r.url.HTTPHost()}, Path: literalPath(r.path)}, protocol: key}
-	_ = draft.pattern.Encode(value)
-	return noOperationError{what, draft}
+// request's host, its path as a literal and the given pattern.
+func (r httpRequest) noOperation(pattern requestPattern) noOperationError {
+	draft := Operation{Name: draftName, URL: urlPattern{Host: HostPattern{r.url.HTTPHost()}, Path: literalPath(r.path)}, pattern: pattern}
+	return noOperationError{draft}
 }
 
 // The name of a drafted operation, which the user replaces.
@@ -258,4 +226,38 @@ func oneOf[T ~string](what string, text []byte, valid []T) (T, error) {
 		return "", fmt.Errorf("unknown %s %q: must be one of %v", what, text, slices.Sorted(slices.Values(valid)))
 	}
 	return T(text), nil
+}
+
+// A key of a config wire that picks one variant, with the value it holds.
+type variantKey[T any] struct {
+	name  string
+	named bool
+	value T
+}
+
+// Returns a key whose value is the pattern p points to, named when p is set.
+func keyOf[P requestPattern](name string, p *P) variantKey[requestPattern] {
+	if p == nil {
+		return variantKey[requestPattern]{name: name}
+	}
+	return variantKey[requestPattern]{name, true, *p}
+}
+
+// Returns the value of the one key that is named. Errors when none or several
+// are, and the error lists the keys named and the keys accepted.
+func oneVariant[T any](keys ...variantKey[T]) (T, error) {
+	var named, accepted []string
+	var value T
+	for _, k := range keys {
+		accepted = append(accepted, k.name)
+		if k.named {
+			named = append(named, k.name)
+			value = k.value
+		}
+	}
+	if len(named) != 1 {
+		var zero T
+		return zero, fmt.Errorf("the request must name one of %v, and names %v", accepted, named)
+	}
+	return value, nil
 }

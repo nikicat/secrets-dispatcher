@@ -14,40 +14,59 @@ import (
 
 var _ protocol = (*graphQLProtocol)(nil)
 var _ urlMatcher = graphQLOperation{}
+var _ requestPattern = graphQLPattern{}
 
-const graphQLKey protocolKey = "graphql"
-
-func init() { registerProtocol(graphQLKey, func() protocol { return &graphQLProtocol{} }) }
-
-// GraphQL over HTTP. An operation names an operation type and a glob on root
-// fields, such as {mutation: addComment}. A document runs one operation per
-// root field that it selects (ADR 0019).
+// GraphQL over HTTP. A document runs one operation per root field that it
+// selects (ADR 0019).
 type graphQLProtocol struct {
 	ops []graphQLOperation
 }
 
-type graphQLSpec map[graphQLOperationType]approval.Glob
-
-type graphQLOperation struct {
-	servedOperation
+// Matches one GraphQL root field by its operation type and a glob on its
+// name, such as {mutation: addComment} (ADR 0019).
+type graphQLPattern struct {
 	opType graphQLOperationType
 	field  approval.Glob
 }
 
-// Errors when the operation's graphql value does not map one operation type to
-// a glob.
-func (p *graphQLProtocol) add(o servedOperation) error {
-	var spec graphQLSpec
-	if err := o.pattern.Decode(&spec); err != nil {
+func (p graphQLPattern) MarshalYAML() (any, error) {
+	return map[graphQLOperationType]approval.Glob{p.opType: p.field}, nil
+}
+
+// Errors when the value does not map one operation type to a glob.
+func (p *graphQLPattern) UnmarshalYAML(unmarshal func(any) error) error {
+	var spec map[graphQLOperationType]approval.Glob
+	if err := unmarshal(&spec); err != nil {
 		return err
 	}
 	if len(spec) != 1 {
-		return fmt.Errorf("%s must name one operation type", graphQLKey)
+		return errors.New("graphql must name one operation type")
 	}
 	for opType, field := range spec {
-		p.ops = append(p.ops, graphQLOperation{o, opType, field})
+		*p = graphQLPattern{opType, field}
 	}
 	return nil
+}
+
+func (graphQLPattern) checkURL(urlPattern) error { return nil }
+
+func (p graphQLPattern) addTo(s protocolSet, o servedOperation) {
+	s.graphQL.ops = append(s.graphQL.ops, graphQLOperation{o, p})
+}
+
+func (p graphQLPattern) setIn(w *requestWire) { w.GraphQL = &p }
+
+func (p graphQLPattern) describe() string {
+	return "GraphQL " + string(p.opType) + " " + p.field.String()
+}
+
+func (p graphQLPattern) covers(f rootField) bool {
+	return p.opType == f.opType && p.field.Matches(string(f.field))
+}
+
+type graphQLOperation struct {
+	servedOperation
+	root graphQLPattern
 }
 
 // Returns what the GraphQL request runs, one invocation per root field that
@@ -62,9 +81,9 @@ func (p *graphQLProtocol) invocations(r httpRequest) ([]invocation, bool, error)
 	}
 	invs := make([]invocation, len(fields))
 	for i, f := range fields {
-		o, params, ok := firstOperation(p.ops, r, func(o graphQLOperation) bool { return o.opType == f.opType && o.field.Matches(string(f.field)) })
+		o, params, ok := firstOperation(p.ops, r, func(o graphQLOperation) bool { return o.root.covers(f) })
 		if !ok {
-			return nil, true, r.noOperation("GraphQL "+f.String(), graphQLKey, graphQLSpec{f.opType: approval.MustGlob(string(f.field))})
+			return nil, true, r.noOperation(f.pattern())
 		}
 		invs[i] = invocation{o.servedOperation, params, o.shown(f.args)}
 	}
@@ -80,7 +99,10 @@ type rootField struct {
 	args json.RawMessage
 }
 
-func (f rootField) String() string { return string(f.opType) + " " + string(f.field) }
+// Returns the pattern that covers this root field and no other.
+func (f rootField) pattern() graphQLPattern {
+	return graphQLPattern{f.opType, approval.MustGlob(string(f.field))}
+}
 
 // The name of a GraphQL field, such as addComment.
 type graphQLFieldName string

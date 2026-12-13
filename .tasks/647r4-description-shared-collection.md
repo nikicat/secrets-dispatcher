@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, misplaced-rule]
 ---
 
 # A request for several objects names the first one's collection for all

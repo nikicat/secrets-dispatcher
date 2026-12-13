@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, refactor]
+tags: [e2e, refactor, mixed-altitude]
 ---
 # PlaceActive writes its clone glide inline under a 15-line doc
 

@@ -11,14 +11,21 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
-// The argument that runs the binary as the helper (ADR 0022). main checks it
-// before parsing the command line, so it is not a command.
-const HelperCommand = "__netns-helper"
+// The argument that runs the binary as the helper (ADR 0022).
+const helperArg = "__netns-helper"
+
+// Checks whether args, the command line after the program name, start the
+// helper (ADR 0022). Check it before parsing the command line, since the
+// helper's argument is not a subcommand.
+func IsHelper(args []string) bool { return len(args) > 0 && args[0] == helperArg }
+
+// The helper's end of the socket pair: the first of its ExtraFiles.
+const helperConnFD = 3
 
 // Starts the helper in a new user and network namespace (ADR 0022), with conn
-// as its fd 3.
+// as its first extra file.
 func startHelper(conn unixsock.FileConn) (*exec.Cmd, error) {
-	cmd := exec.Command("/proc/self/exe", HelperCommand)
+	cmd := exec.Command("/proc/self/exe", helperArg)
 	cmd.ExtraFiles = []*os.File{conn.File}
 	cmd.Stderr = os.Stderr
 	uid, gid := os.Getuid(), os.Getgid()
@@ -32,11 +39,10 @@ func startHelper(conn unixsock.FileConn) (*exec.Cmd, error) {
 	return cmd, cmd.Start()
 }
 
-// Runs the helper in its new namespace, and returns its exit status. It sends
-// its handoff over fd 3.
+// Runs the helper in its new namespace, and returns its exit status.
 func Helper() int {
-	if err := helper(unixsock.FileConn{File: os.NewFile(3, "netns")}); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", HelperCommand, err)
+	if err := helper(unixsock.FileConn{File: os.NewFile(helperConnFD, "netns")}); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", helperArg, err)
 		return 1
 	}
 	return 0

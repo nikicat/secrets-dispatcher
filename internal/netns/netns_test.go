@@ -19,7 +19,7 @@ import (
 const dialEnv = "NETNS_TEST_DIAL"
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == HelperCommand {
+	if IsHelper(os.Args[1:]) {
 		os.Exit(Helper())
 	}
 	if os.Getenv(dialEnv) != "" {

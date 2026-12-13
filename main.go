@@ -53,7 +53,7 @@ func init() {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == netns.HelperCommand {
+	if netns.IsHelper(os.Args[1:]) {
 		os.Exit(netns.Helper())
 	}
 	if args, ok := gpgProgramArgs(os.Args[1:]); ok {

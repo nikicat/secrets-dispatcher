@@ -74,9 +74,10 @@ proxy. A profile is a client of the proxy as a remote is.**
 
 ## Consequences
 
-- The real token never reaches a local tool. The item it is read from, such as
-  `gh:github.com`, can be denied to every local client, since the proxy reads
-  the backend directly.
+- A local tool gets the real token only when you approve its read. The proxy
+  reads the item, such as `gh:github.com`, from the backend directly, so no
+  rule needs to approve a read of it. A deny would break a tool that reads the
+  item around a login.
 - Every write from a local tool waits for approval, as a remote's does.
   Read-only operations can be approved by rule.
 - A tool that ignores `HTTPS_PROXY` fails rather than going around the proxy.

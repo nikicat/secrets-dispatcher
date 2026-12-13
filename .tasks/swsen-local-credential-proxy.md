@@ -10,7 +10,7 @@ tags: [httpproxy, security]
 gives each local profile a network namespace that the daemon creates, with
 the proxy listening on its loopback. Done when the host's `gh`
 runs in a profile's namespace holding only a client secret, its writes wait
-for approval, and the `gh:github.com` item is denied to local clients.
+for approval, and no rule approves a read of the `gh:github.com` item.
 
 ## Decisions
 - Rejected: making the host one more remote, reached through a loopback port
@@ -23,6 +23,9 @@ for approval, and the `gh:github.com` item is denied to local clients.
   apart.
 - The presets' read rules approve every client, profiles included: a tool on
   the host is no less trusted than a remote.
+- Rejected: a deny rule, or a built-in deny, on the items the proxy reads. A
+  tool that reads its item around a login would fail. The default prompt
+  gates such reads enough.
 - Rejected: matching rules on the process chain. Tools are told apart by the
   client secret they hold, a profile per tool where it matters (ADR 0022).
 
@@ -34,6 +37,5 @@ profile's client secret.
 
 ## Next
 - On the host: a `gh` shim that calls `run --profile … --secret-env
-  GH_TOKEN=github`, and a rule that denies reads of `gh:github.com` to local
-  clients. Writes stay allowed with approval, so reauth with `/usr/bin/gh auth
-  login`, run outside the shim, can still store a new token.
+  GH_TOKEN=github`, and the `gh-get-secret` approve rule removed from the
+  config. Reauth runs `/usr/bin/gh auth login` outside the shim.

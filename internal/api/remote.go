@@ -30,8 +30,8 @@ func (s *Server) ServeRemoteProxy(name approval.RemoteName, h http.Handler) (uni
 	return s.serveRemoteSocket(remoteSocket{name, s.runtimeDir.RemoteProxySocket(name)}, h, "remote HTTP proxy socket server error")
 }
 
-// Serves h on the remote's socket, and returns its path. The failure is the
-// log message of a serve error. Errors as serveChannel does.
+// Serves h on the remote's socket, and returns its path. Errors as
+// serveChannel does.
 func (s *Server) serveRemoteSocket(ch remoteSocket, h http.Handler, failure string) (unixsock.Path, error) {
 	if err := s.serveChannel(ch, h, failure); err != nil {
 		return "", err
@@ -39,10 +39,9 @@ func (s *Server) serveRemoteSocket(ch remoteSocket, h http.Handler, failure stri
 	return ch.path, nil
 }
 
-// Serves h in a new network namespace for the named profile, and links the
-// namespace's files into its directory in the runtime directory (ADR 0022).
-// Returns the directory of the files that a tool joins. Errors as
-// serveChannel does, and when the namespace cannot be created.
+// Serves h on the loopback of a new network namespace for the named profile,
+// and returns the directory that holds the namespace's files (ADR 0022).
+// Errors as serveChannel does.
 func (s *Server) ServeProfileProxy(name approval.ProfileName, h http.Handler) (netns.Dir, error) {
 	ch := &profileNamespace{name: name, dir: s.runtimeDir.Profile(name).Namespace()}
 	if err := s.serveChannel(ch, h, "profile HTTP proxy server error"); err != nil {
@@ -51,8 +50,8 @@ func (s *Server) ServeProfileProxy(name approval.ProfileName, h http.Handler) (n
 	return ch.dir, nil
 }
 
-// Where the server serves one client: a remote's socket or a profile's
-// namespace.
+// A place where the server serves one client. The place identifies the client
+// (ADR 0011, ADR 0022).
 type channel interface {
 	client() approval.ClientName
 	listen() (net.Listener, error)
@@ -80,8 +79,6 @@ type profileNamespace struct {
 
 func (p *profileNamespace) client() approval.ClientName { return p.name.Client() }
 
-// Creates the namespace, links its files into the directory, and returns its
-// listener.
 func (p *profileNamespace) listen() (net.Listener, error) {
 	ns, err := netns.Create()
 	if err != nil {
@@ -103,7 +100,6 @@ func (p *profileNamespace) Close() error {
 	return p.ns.Close()
 }
 
-// A channel and the server of its listener.
 type servedChannel struct {
 	channel
 	server *http.Server

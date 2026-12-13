@@ -22,12 +22,9 @@ type Server struct {
 	handlers   *Handlers
 	wsHandler  *WSHandler
 	listener   net.Listener
-	// The directory of the API socket and of every remote's sockets. It is empty
-	// until ServeAPISocket runs.
+	// Empty until ServeAPISocket runs.
 	runtimeDir config.RuntimeDir
-	// The remotes' sockets and the profiles' namespaces, with their servers.
-	// Shutdown closes the servers under its deadline, then the channels.
-	channels []servedChannel
+	channels   []servedChannel
 	// The serve loops still running. Shutdown waits for them to exit.
 	serving sync.WaitGroup
 }
@@ -135,9 +132,9 @@ func (s *Server) Addr() config.ListenAddr {
 	return config.ListenAddr(s.listener.Addr().String())
 }
 
-// Gracefully shuts down the server and its remote sockets, and returns once
-// their serve loops have exited. Errors when ctx ends before the requests in
-// flight finish.
+// Gracefully shuts down the server, the remotes' sockets and the profiles'
+// namespaces, and returns once their serve loops have exited. Errors when ctx
+// ends before the requests in flight finish.
 func (s *Server) Shutdown(ctx context.Context) error {
 	var errs []error
 	for _, ch := range s.channels {

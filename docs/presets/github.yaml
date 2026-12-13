@@ -25,6 +25,16 @@ serve:
           params: [id]
           request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on IssueComment { parent: issue { number repository { nameWithOwner } } } ... on PullRequestReviewThread { parent: pullRequest { number repository { nameWithOwner } } } ... on DiscussionComment { parent: discussion { number repository { nameWithOwner } } } } }"}
           format: "{{.data.node.parent.repository.nameWithOwner}}#{{.data.node.parent.number}}"
+        # Names a pull request by its title, from its node id.
+        pullTitle:
+          params: [id]
+          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on PullRequest { title } } }"}
+          format: "{{.data.node.title}}"
+        # Names a pull request by its title, from its number.
+        pullTitleByNumber:
+          params: [owner, repo, pull_number]
+          request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
+          format: "{{.title}}"
       operations:
         # Reads
         - {name: meta.root, request: {method: GET, host: api.github.com, path: /}}
@@ -144,7 +154,7 @@ serve:
           show: [merge_method]
           action: "Merge PR"
           target: "{{.owner}}/{{.repo}}#{{.pull_number}}"
-          description: "{{with .merge_method}}Method: {{.}}{{end}}"
+          description: "{{lookup \"pullTitleByNumber\" .owner .repo .pull_number}}{{with .merge_method}}\nMethod: {{.}}{{end}}"
         - name: repos.createRelease
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}
           show: [tag_name, name]
@@ -184,6 +194,7 @@ serve:
           show: [input.mergeMethod, input.pullRequestId]
           action: "Merge PR"
           target: '{{lookup "issue" .input.pullRequestId}}'
+          description: "{{lookup \"pullTitle\" .input.pullRequestId}}{{with .input.mergeMethod}}\nMethod: {{.}}{{end}}"
         - name: graphql.updatePullRequest
           request: {host: api.github.com, graphql: {mutation: updatePullRequest}}
           show: [input.title, input.body, input.baseRefName, input.state, input.pullRequestId]
@@ -297,6 +308,7 @@ serve:
           show: [input.mergeMethod, input.pullRequestId]
           action: "Enable auto-merge"
           target: '{{lookup "issue" .input.pullRequestId}}'
+          description: "{{lookup \"pullTitle\" .input.pullRequestId}}{{with .input.mergeMethod}}\nMethod: {{.}}{{end}}"
         - {name: graphql.disablePullRequestAutoMerge, request: {host: api.github.com, graphql: {mutation: disablePullRequestAutoMerge}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Disable auto-merge"}
         - {name: graphql.updatePullRequestBranch, request: {host: api.github.com, graphql: {mutation: updatePullRequestBranch}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Update PR branch"}
         - {name: graphql.revertPullRequest, request: {host: api.github.com, graphql: {mutation: revertPullRequest}}, show: [input.pullRequestId], target: '{{lookup "issue" .input.pullRequestId}}', action: "Revert PR"}

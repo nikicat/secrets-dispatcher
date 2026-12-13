@@ -274,19 +274,21 @@ func TestGitHubApprovalsNameTheirAction(t *testing.T) {
 	}
 }
 
-// The GitHub preset's issue and comment lookups format GitHub's answers as
-// owner/repo#N.
+// The GitHub preset's lookups format GitHub's answers: an issue or comment as
+// owner/repo#N, and a pull request as its title.
 func TestGitHubLookupFormats(t *testing.T) {
 	cfg, _ := loadPreset(t, "github")
-	for name, answer := range map[LookupName]string{
-		"issue":   `{"data":{"node":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}`,
-		"comment": `{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`,
+	for name, answer := range map[LookupName]struct{ body, want string }{
+		"issue":             {`{"data":{"node":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}`, "alice/app#35"},
+		"comment":           {`{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`, "alice/app#35"},
+		"pullTitle":         {`{"data":{"node":{"title":"Fix the build"}}}`, "Fix the build"},
+		"pullTitleByNumber": {`{"number":35,"title":"Fix the build"}`, "Fix the build"},
 	} {
-		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))})
+		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer.body))})
 		require.NoError(t, err)
 		text, err := cfg.Lookups[name].Format.Render(values, texttmpl.NoLookups{})
 		require.NoError(t, err)
-		assert.Equal(t, "alice/app#35", text, name)
+		assert.Equal(t, answer.want, text, name)
 	}
 }
 

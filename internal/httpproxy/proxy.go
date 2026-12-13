@@ -134,7 +134,7 @@ type resolvedAPI struct {
 	lookups   lookupSet
 }
 
-// Returns the API resolved. Errors as resolveLookups does.
+// Errors as resolveLookups does.
 func (c APIConfig) resolve() (resolvedAPI, error) {
 	ops := make([]servedOperation, len(c.Operations))
 	for i, o := range c.Operations {

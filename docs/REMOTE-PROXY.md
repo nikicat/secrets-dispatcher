@@ -103,13 +103,6 @@ serve:
         - {name: git.refs, request: {method: GET, host: github.com, path: "/{owner}/{repo}/info/refs"}}
 ```
 
-At its first start, the daemon makes the remote's client secret for each API
-and logs how to read it. Read it on the laptop:
-
-```bash
-secret-tool lookup application secrets-dispatcher purpose http-proxy-client remote myserver api github
-```
-
 Without `secret:`, store the API's token once in the dispatcher's own item:
 
 ```bash
@@ -123,6 +116,18 @@ ssh -R 127.0.0.1:3128:/run/user/1000/secrets-dispatcher/http-proxy/myserver.sock
 # 3. On the server: trust the API's CA next to the system's, and use the proxy
 curl -s http://127.0.0.1:3128/ca/github.pem | cat /etc/ssl/certs/ca-certificates.crt - > ~/proxy-roots.pem
 export HTTPS_PROXY=http://127.0.0.1:3128 SSL_CERT_FILE=~/proxy-roots.pem GIT_SSL_CAINFO=~/proxy-roots.pem
+```
+
+The remote's first request to its proxy, such as the CA download in step 3,
+makes the remote's client secret for each API, and the daemon logs how to read
+it. Read it on the laptop:
+
+```bash
+secret-tool lookup application secrets-dispatcher purpose http-proxy-client remote myserver api github
+```
+
+```bash
+# 4. On the server: send the client secret
 export GH_TOKEN=<the client secret>
 git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo password=$GH_TOKEN; }; f'
 gh api user

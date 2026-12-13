@@ -47,14 +47,22 @@ Secret Service to the requests it lets through.**
   decides it, and a request to an API's host that no route matches is refused.
   Paths of one host can thus take different schemes, or none.
 - **A client authenticates to the proxy with a secret of its own.** Each remote
-  has one client secret per API. The daemon makes it when it is missing, keeps
-  it in the backend Secret Service, and loads it once at start. On a route
-  with a scheme, the client sends its secret in that scheme, as the whole
-  credential of a Bearer or `token` header or as a Basic password. A request
-  whose secret is missing or wrong gets 401 before any approval, with a
-  challenge that makes git ask its credential helper. The forwarded port on a
-  remote is open to every user there, and the client secret is what keeps the
-  other users out. A secret per API limits a leak to one API.
+  has one client secret per API. The daemon makes it when it is missing, and
+  keeps it in the backend Secret Service. On a route with a scheme, the client
+  sends its secret in that scheme, as the whole credential of a Bearer or
+  `token` header or as a Basic password. A request whose secret is missing or
+  wrong gets 401 before any approval, with a challenge that makes git ask its
+  credential helper. The forwarded port on a remote is open to every user
+  there, and the client secret is what keeps the other users out. A secret per
+  API limits a leak to one API.
+- **The proxy loads its credentials at a remote's first request.** (Amended
+  2026-12-13: the daemon loaded the APIs' CAs and the client secrets once at
+  start, and a backend that was not ready then left the proxy off until a
+  restart by hand.) Each remote's proxy socket opens at start. The APIs' CAs
+  and a remote's client secrets load at the remote's first request, and each
+  later request tries again until they load. Until then a request gets 503.
+  A backend that is missing at start thus behaves like one that goes away
+  later.
 - **The upstream request is derived, not edited.** Once the request is
   approved, the proxy sends a copy of it whose `Authorization` header holds
   the upstream secret in the route's scheme. A Basic header keeps the user
@@ -108,7 +116,8 @@ Secret Service to the requests it lets through.**
   still send data to any host it can reach.
 - An expired or revoked upstream secret is provisioned again on the daemon's
   host, and the remotes need no change. A leaked client secret is revoked by
-  deleting its item, and the daemon makes a new one at its next start.
+  deleting its item. (Amended 2026-12-13.) The daemon makes a new one at the
+  remote's first request after the daemon's next start.
 
 ## Alternatives considered
 

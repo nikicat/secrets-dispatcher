@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -564,7 +563,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err := d.serveRemotes(apiServer); err != nil {
 		return fmt.Errorf("open remote socket: %w", err)
 	}
-	d.serveRemoteProxies(ctx, apiServer)
+	d.serveRemoteProxies(apiServer)
 	down.Subscribe(apiServer.WSHandler())
 
 	slog.Info("starting proxy topology",
@@ -709,57 +708,28 @@ func (d dispatcher) serveRemotes(apiServer *api.Server) error {
 	return nil
 }
 
-// Opens the HTTP proxy socket of every configured remote when HTTP APIs are
-// configured (ADR 0014). Every failure is logged. When the backend cannot be
-// reached or its items cannot be loaded, no remote gets a proxy. A remote
-// whose socket does not open gets no proxy, and the others still get theirs.
-func (d dispatcher) serveRemoteProxies(ctx context.Context, apiServer *api.Server) {
+// Opens each configured remote's HTTP proxy socket when HTTP APIs are
+// configured (ADR 0014), and logs each failure. No socket opens when the
+// backend's bus does not connect. A socket that fails affects only its remote.
+func (d dispatcher) serveRemoteProxies(apiServer *api.Server) {
 	s := d.settings.Serve
 	if len(s.HTTPAPIs) == 0 || len(s.Remotes) == 0 {
 		return
 	}
-	handlers, err := d.remoteProxyHandlers(ctx)
-	if err != nil {
-		// ponytail: the proxy stays off until the daemon restarts, e.g. after
-		// the backend is unlocked. The daemon still gates secrets. Retry when
-		// the backend unlocks if restarts prove a chore.
-		slog.Error("the HTTP proxy is off", "error", err)
-		return
-	}
-	for remote, h := range handlers {
-		socket, err := apiServer.ServeRemoteProxy(remote, h)
-		if err != nil {
-			slog.Error("the HTTP proxy is off", "remote", remote, "error", err)
-			continue
-		}
-		slog.Info("remote HTTP proxy socket ready", "remote", remote, "socket", socket)
-	}
-}
-
-// Returns the proxy handler of each remote. Errors when the backend does not
-// connect, or when the APIs or the client secrets do not load.
-func (d dispatcher) remoteProxyHandlers(ctx context.Context) (_ map[approval.RemoteName]http.Handler, err error) {
-	s := d.settings.Serve
 	conn, err := s.Upstream.Bus.Connect()
 	if err != nil {
-		return nil, fmt.Errorf("connect to the backend: %w", err)
+		slog.Error("the HTTP proxy is off", "error", fmt.Errorf("connect to the backend: %w", err))
+		return
 	}
-	defer func() {
-		if err != nil {
-			conn.Close()
-		}
-	}()
-	px, err := httpproxy.New(ctx, httpproxy.Config{Backend: secretservice.NewClient(conn), Manager: d.approvals, APIs: s.HTTPAPIs})
-	if err != nil {
-		return nil, err
-	}
-	handlers := map[approval.RemoteName]http.Handler{}
+	px := httpproxy.NewLazy(httpproxy.Config{Backend: secretservice.NewClient(conn), Manager: d.approvals, APIs: s.HTTPAPIs})
 	for _, remote := range s.Remotes {
-		if handlers[remote.Name], err = px.Handler(ctx, remote.Name); err != nil {
-			return nil, err
+		socket, err := apiServer.ServeRemoteProxy(remote.Name, px.Handler(remote.Name))
+		if err != nil {
+			slog.Error("the HTTP proxy is off", "remote", remote.Name, "error", err)
+			continue
 		}
+		slog.Info("remote HTTP proxy socket ready", "remote", remote.Name, "socket", socket)
 	}
-	return handlers, nil
 }
 
 // Makes the default logger write records at the given level and above to

@@ -34,6 +34,7 @@ serve:
         - {name: repos.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}"}}
         - {name: repos.getBranchProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection"}}
         - {name: repos.getRepoRulesets, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/rulesets"}}
+        - {name: repos.getBranchRules, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/rules/branches/{branch*}"}}
         - {name: repos.listReleases, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}}
         - {name: repos.getLatestRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/latest"}}
         - {name: repos.getReleaseByTag, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/tags/{tag*}"}}

@@ -10,7 +10,7 @@ import (
 )
 
 // The HTTP proxy of the configured APIs. Its CAs load at the first request to
-// any remote's socket, so that a backend missing at start behaves like one
+// any channel's listener, so that a backend missing at start behaves like one
 // that goes away later (ADR 0014).
 type LazyProxy struct {
 	proxy *lazy.Value[*Proxy]

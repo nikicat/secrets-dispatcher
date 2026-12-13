@@ -401,11 +401,11 @@ type lookupKey struct {
 // they can pipe it into cut and oneLine.
 type lookupResult string
 
-// An API's lookups, sent through a remote's handler. A lookup that fails
+// An API's lookups, sent through a channel's handler. A lookup that fails
 // returns its arguments joined by spaces and logs why (ADR 0021). A lookup with
 // an empty argument, from a field the request leaves out, is not sent.
 type apiLookups struct {
-	h   remoteHandler
+	h   channelHandler
 	api *API
 }
 

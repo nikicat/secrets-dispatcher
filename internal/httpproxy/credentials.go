@@ -69,17 +69,18 @@ func (p *Proxy) loadOrMakeCA(ctx context.Context, cfg APIConfig) (tls.Certificat
 	return caPEM.Certificate()
 }
 
-// The secret that a remote's clients authenticate with to the proxy for one
-// API (ADR 0014).
+// The secret that a channel's clients authenticate with to the proxy for one
+// API (ADR 0014, ADR 0022).
 type ClientSecret string
 
 // Checks whether the client sent the secret, in constant time. The zero secret
-// matches nothing, so a remote with no secret for the API gets 401 (ADR 0014).
+// matches nothing, so a channel with no secret for the API gets 401 (ADR 0014,
+// ADR 0022).
 func (s ClientSecret) matches(sent string) bool {
 	return s != "" && subtle.ConstantTimeCompare([]byte(s), []byte(sent)) == 1
 }
 
-// A remote's client secret for each API.
+// A channel's client secret for each API.
 type ClientSecrets map[approval.HTTPAPIName]ClientSecret
 
 // Returns the channel's client secret for each API. A missing or empty one is

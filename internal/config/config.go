@@ -142,11 +142,11 @@ func (cfg *Settings) validate() error {
 		return err
 	}
 
-	if i := strs.FirstRepeat(s.Remotes, func(r RemoteConfig) approval.RemoteName { return r.Name }); i >= 0 {
-		return fmt.Errorf("remotes[%d]: duplicate name %q", i, s.Remotes[i].Name)
+	if err := uniqueNames("remotes", s.Remotes, func(r RemoteConfig) approval.RemoteName { return r.Name }); err != nil {
+		return err
 	}
-	if i := strs.FirstRepeat(s.Profiles, func(p ProfileConfig) approval.ProfileName { return p.Name }); i >= 0 {
-		return fmt.Errorf("profiles[%d]: duplicate name %q", i, s.Profiles[i].Name)
+	if err := uniqueNames("profiles", s.Profiles, func(p ProfileConfig) approval.ProfileName { return p.Name }); err != nil {
+		return err
 	}
 	if i, err := s.HTTPAPIs.Validate(); err != nil {
 		return fmt.Errorf("http_apis[%d]: %w", i, err)
@@ -156,6 +156,14 @@ func (cfg *Settings) validate() error {
 		if err := rule.Validate(); err != nil {
 			return fmt.Errorf("rules[%d]: %w", i, err)
 		}
+	}
+	return nil
+}
+
+// Errors when two of the items under the config key share a name.
+func uniqueNames[T any, K ~string](key string, items []T, name func(T) K) error {
+	if i := strs.FirstRepeat(items, name); i >= 0 {
+		return fmt.Errorf("%s[%d]: duplicate name %q", key, i, name(items[i]))
 	}
 	return nil
 }

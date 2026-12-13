@@ -175,15 +175,22 @@ func (r *Request) EarnedRule() (Rule, error) {
 	if !ok {
 		return Rule{}, ErrEarnsNoRule
 	}
+	rule := ExactApproveRule(r.SenderInfo.Client, r.Payload.Operation(), slices.DeleteFunc(slices.Clone(r.Payload.Params()), func(p Param) bool {
+		return p.Name == ParamItem || p.Name == ParamLabel
+	}))
+	rule.Process = &ProcessMatcher{Invoker: LiteralGlob(string(exe))}
+	return rule, nil
+}
+
+// Returns the rule that approves the client's operation when each of the
+// parameters has exactly the given values.
+func ExactApproveRule(client ClientName, op OperationName, params Params) Rule {
 	return Rule{
 		Action:    RuleApprove,
-		Client:    LiteralGlob(string(r.SenderInfo.Client)),
-		Process:   &ProcessMatcher{Invoker: LiteralGlob(string(exe))},
-		Operation: Globs{LiteralGlob(string(r.Payload.Operation()))},
-		Params: literalParams(slices.DeleteFunc(slices.Clone(r.Payload.Params()), func(p Param) bool {
-			return p.Name == ParamItem || p.Name == ParamLabel
-		})),
-	}, nil
+		Client:    LiteralGlob(string(client)),
+		Operation: Globs{LiteralGlob(string(op))},
+		Params:    literalParams(params),
+	}
 }
 
 // Returns each parameter's values as globs that match only them.

@@ -2,8 +2,10 @@
 package approval
 
 import (
+	"encoding"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
@@ -40,13 +42,56 @@ func ClientFromSocket(socket unixsock.Path) (ClientName, error) {
 	return name, nil
 }
 
+// A client of the HTTP proxy: a remote or a profile (ADR 0022).
+type ProxyClient interface {
+	// Returns the approval client that every request from it is filed under.
+	Client() ClientName
+	// Returns the client name of the bus that its own reads come through.
+	Bus() ClientName
+}
+
+// The prefixes that Client puts before a remote's and a profile's name.
+const (
+	remotePrefix  = "remote:"
+	profilePrefix = "profile:"
+)
+
+// Parses a proxy client from its Client text. Errors when the text is not
+// remote: or profile: followed by a valid name.
+func ParseProxyClient(text string) (ProxyClient, error) {
+	if name, ok := strings.CutPrefix(text, remotePrefix); ok {
+		return parseProxyClientName[RemoteName](name)
+	}
+	if name, ok := strings.CutPrefix(text, profilePrefix); ok {
+		return parseProxyClientName[ProfileName](name)
+	}
+	return nil, fmt.Errorf("invalid proxy client %q: must be %sNAME or %sNAME", text, remotePrefix, profilePrefix)
+}
+
+func parseProxyClientName[T ProxyClient, P interface {
+	*T
+	encoding.TextUnmarshaler
+}](name string) (ProxyClient, error) {
+	var n T
+	if err := P(&n).UnmarshalText([]byte(name)); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
 // A remote's name. It is a slug, since it names the remote's socket files
 // (ADR 0011, ADR 0014).
 type RemoteName string
 
+var _ ProxyClient = RemoteName("")
+
 // Returns the approval client that every request from the remote is filed
 // under (ADR 0011).
-func (n RemoteName) Client() ClientName { return ClientName("remote:" + n) }
+func (n RemoteName) Client() ClientName { return ClientName(remotePrefix + n) }
+
+// Returns the client name of the remote's forwarded bus, which is named like
+// the remote (ADR 0022).
+func (n RemoteName) Bus() ClientName { return ClientName(n) }
 
 func (n *RemoteName) UnmarshalText(text []byte) (err error) {
 	*n, err = strs.ParseSlug[RemoteName]("remote name", string(text))
@@ -57,9 +102,15 @@ func (n *RemoteName) UnmarshalText(text []byte) (err error) {
 // (ADR 0022).
 type ProfileName string
 
+var _ ProxyClient = ProfileName("")
+
 // Returns the approval client that every request from the profile is filed
 // under (ADR 0022).
-func (n ProfileName) Client() ClientName { return ClientName("profile:" + n) }
+func (n ProfileName) Client() ClientName { return ClientName(profilePrefix + n) }
+
+// Returns ClientLocal, since a profile's tools read over the session bus
+// (ADR 0022).
+func (ProfileName) Bus() ClientName { return ClientLocal }
 
 func (n *ProfileName) UnmarshalText(text []byte) (err error) {
 	*n, err = strs.ParseSlug[ProfileName]("profile name", string(text))

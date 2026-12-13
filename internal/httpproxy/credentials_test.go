@@ -138,23 +138,25 @@ func TestReadClientSecret(t *testing.T) {
 	assert.ErrorIs(t, err, secretservice.ErrNoItem)
 }
 
-// A bus may read its own client's secrets unasked, and no other client's.
+// A client may read its own client secrets unasked through its bus, and no
+// other client's.
 func TestOwnClientSecretsRule(t *testing.T) {
-	zxc2 := approval.RemoteName("zxc2").Client()
+	laptop, ci, work := approval.RemoteName("alice-laptop"), approval.RemoteName("ci-2"), approval.ProfileName("work")
 	mgr := approval.NewManagerForTest(approval.ManagerConfig{Rules: approval.ResolveRules([]approval.ConfigRule{
-		OwnClientSecretsRule("zxc2", zxc2),
+		OwnClientSecretsRule(laptop), OwnClientSecretsRule(work),
 	})})
-	read := func(bus, owner approval.ClientName) bool {
+	approved := func(bus approval.ClientName, owner approval.ProxyClient) bool {
 		item := approval.ItemInCollectionForTest("default", "1")
-		item.Attributes = clientSecretItem(owner, "github").Attributes
-		_, ok := mgr.CheckRules(approval.RequestInfo{
+		item.Attributes = clientSecretItem(owner.Client(), "github").Attributes
+		m, ok := mgr.CheckRules(approval.RequestInfo{
 			Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{item}},
 			SenderInfo: approval.SenderInfo{Client: bus},
 		})
-		return ok
+		return ok && m.Action == approval.RuleApprove
 	}
-	assert.True(t, read("zxc2", zxc2))
-	assert.False(t, read("zxc2", approval.RemoteName("nb-home").Client()), "another remote's secret")
-	assert.False(t, read("nb-home", zxc2), "another remote's bus")
-	assert.False(t, read(approval.ClientLocal, zxc2), "the session bus")
+	assert.True(t, approved(laptop.Bus(), laptop))
+	assert.True(t, approved(work.Bus(), work))
+	assert.False(t, approved(laptop.Bus(), ci), "another remote's secret")
+	assert.False(t, approved(ci.Bus(), laptop), "another remote's bus")
+	assert.False(t, approved(approval.ClientLocal, laptop), "the session bus")
 }

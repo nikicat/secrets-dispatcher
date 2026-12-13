@@ -1,7 +1,6 @@
 package approval
 
 import (
-	"maps"
 	"slices"
 
 	"github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -167,13 +166,7 @@ func (SearchPayload) shown() ShownFields { return nil }
 func (SearchPayload) Operation() OperationName { return OperationSecretSearch }
 
 // Returns one parameter per attribute searched for.
-func (p SearchPayload) Params() Params {
-	var ps Params
-	for _, k := range slices.Sorted(maps.Keys(p.Attributes)) {
-		ps = append(ps, Param{Name: AttributeParam(k), Values: []string{p.Attributes[k]}})
-	}
-	return ps
-}
+func (p SearchPayload) Params() Params { return AttributeParams(p.Attributes) }
 
 var _ Payload = SSHSignPayload{}
 

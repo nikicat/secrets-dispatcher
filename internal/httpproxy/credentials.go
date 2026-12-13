@@ -166,18 +166,11 @@ func clientSecretAttributes(client approval.ClientName) dbus.Attributes {
 	return dbus.Attributes{"application": application, "purpose": "http-proxy-client", "client": string(client)}
 }
 
-// Returns the rule that lets the bus read the client's own client secrets
-// without asking, since they work only at the proxy (ADR 0022).
-func OwnClientSecretsRule(bus, client approval.ClientName) approval.ConfigRule {
-	params := map[approval.ParamName]approval.Globs{}
-	for key, value := range clientSecretAttributes(client) {
-		params[approval.AttributeParam(key)] = approval.Globs{approval.LiteralGlob(value)}
-	}
+// Returns the rule that lets the client read its own client secrets without
+// asking (ADR 0022).
+func OwnClientSecretsRule(client approval.ProxyClient) approval.ConfigRule {
 	return approval.ConfigRule{
-		Name:      approval.RuleLabel("own client secrets: " + client),
-		Action:    approval.RuleApprove,
-		Client:    approval.LiteralGlob(string(bus)),
-		Operation: approval.Globs{approval.LiteralGlob(string(approval.OperationSecretRead))},
-		Params:    params,
+		Name: approval.RuleLabel("own client secrets: " + client.Client()),
+		Rule: approval.ExactApproveRule(client.Bus(), approval.OperationSecretRead, approval.AttributeParams(clientSecretAttributes(client.Client()))),
 	}
 }

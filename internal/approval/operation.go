@@ -3,11 +3,14 @@ package approval
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 )
 
 // Names an operation, such as secret.read or github.issues.comment
@@ -71,6 +74,15 @@ const (
 
 // Returns the parameter of the item attribute with the key.
 func AttributeParam(key string) ParamName { return ParamName(attributesParam + key) }
+
+// Returns one parameter per attribute, sorted by key.
+func AttributeParams(attrs dbus.Attributes) Params {
+	var ps Params
+	for _, k := range slices.Sorted(maps.Keys(attrs)) {
+		ps = append(ps, Param{Name: AttributeParam(k), Values: []string{attrs[k]}})
+	}
+	return ps
+}
 
 // A parameter of a request's operation and its values. A request about
 // several items has one value per item, and a git push one per ref.

@@ -91,16 +91,24 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 	return out, nil
 }
 
-// Returns the rules that let each remote's forwarded bus, named like the
-// remote, and the session bus for each profile read their own client secrets
-// (ADR 0022).
-func (s ServeSettings) ownClientSecretsRules() []approval.ConfigRule {
-	var rules []approval.ConfigRule
+// Returns the HTTP proxy's clients: each remote, then each profile.
+func (s ServeSettings) proxyClients() []approval.ProxyClient {
+	var clients []approval.ProxyClient
 	for _, r := range s.Remotes {
-		rules = append(rules, httpproxy.OwnClientSecretsRule(approval.ClientName(r.Name), r.Name.Client()))
+		clients = append(clients, r.Name)
 	}
 	for _, p := range s.Profiles {
-		rules = append(rules, httpproxy.OwnClientSecretsRule(approval.ClientLocal, p.Name.Client()))
+		clients = append(clients, p.Name)
+	}
+	return clients
+}
+
+// Returns the rules that let each remote and each profile read its own client
+// secrets without asking (ADR 0022).
+func (s ServeSettings) ownClientSecretsRules() []approval.ConfigRule {
+	var rules []approval.ConfigRule
+	for _, c := range s.proxyClients() {
+		rules = append(rules, httpproxy.OwnClientSecretsRule(c))
 	}
 	return rules
 }
@@ -357,8 +365,9 @@ type ServeSettings struct {
 	Operations              approval.OperationTemplates `yaml:"operations,omitempty"`
 }
 
-// Returns the approval manager's part of the settings. The rules that let a
-// client read its own client secrets come after the configured ones.
+// Returns the approval manager's part of the settings. The built-in rules that
+// let each client read its own client secrets come after the configured rules,
+// so a configured deny wins (ADR 0022).
 func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 	return approval.ManagerConfig{
 		Timeout:           time.Duration(s.Timeout),

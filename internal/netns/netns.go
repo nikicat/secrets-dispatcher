@@ -44,16 +44,16 @@ func spawn() (*Namespace, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer pair.Ours.Close() //nolint:errcheck // only read from
+	defer pair.Ours.Close()
 	helper, startErr := startHelper(pair.Theirs)
-	pair.Theirs.Close() //nolint:errcheck // the helper holds its own copy
+	pair.Theirs.Close()
 	if startErr != nil {
 		return nil, fmt.Errorf("start the namespace helper: %w", startErr)
 	}
 	h, recvErr := receiveHandoff(pair.Ours)
 	if err := errors.Join(helper.Wait(), recvErr); err != nil {
 		if recvErr == nil {
-			h.close() //nolint:errcheck // the helper's error is the one to report
+			err = errors.Join(err, h.close())
 		}
 		return nil, fmt.Errorf("the namespace helper: %w", err)
 	}

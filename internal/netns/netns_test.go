@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -33,9 +34,8 @@ func dial() int {
 	if err != nil {
 		return 1
 	}
-	defer conn.Close() //nolint:errcheck // the test reads what was written
 	_, err = conn.Write([]byte(strconv.Itoa(os.Getuid()) + "\n"))
-	if err != nil {
+	if err := errors.Join(err, conn.Close()); err != nil {
 		return 1
 	}
 	return 0
@@ -48,7 +48,8 @@ func create(t *testing.T, dir Dir) *Namespace {
 		t.Skipf("no unprivileged user namespaces here: %v", err)
 	}
 	require.NoError(t, err)
-	t.Cleanup(func() { ns.Listener.Close(); ns.Close() }) //nolint:errcheck // the test is over
+	testutil.Close(t, ns.Listener)
+	testutil.Close(t, ns)
 	return ns
 }
 
@@ -67,7 +68,7 @@ func TestJoinedProcessReachesTheListener(t *testing.T) {
 
 	conn, err := ns.Listener.Accept()
 	require.NoError(t, err)
-	defer conn.Close() //nolint:errcheck // read only
+	testutil.Close(t, conn)
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	require.NoError(t, err)
 	require.NoError(t, cmd.Wait())
@@ -87,35 +88,18 @@ func TestNamespaceIsNotOurs(t *testing.T) {
 func TestHandoffRoundTrip(t *testing.T) {
 	pair, err := unixsock.NewFilePair()
 	require.NoError(t, err)
-	defer pair.Ours.Close()   //nolint:errcheck // the test is over
-	defer pair.Theirs.Close() //nolint:errcheck // the test is over
-	sent := handoffOf([]*os.File{tempFile(t), tempFile(t), tempFile(t)})
+	testutil.Close(t, pair.Ours)
+	testutil.Close(t, pair.Theirs)
+	sent := handoffOf([]*os.File{testutil.TempFile(t), testutil.TempFile(t), testutil.TempFile(t)})
 
 	require.NoError(t, sent.send(pair.Theirs))
 	received, err := receiveHandoff(pair.Ours)
 	require.NoError(t, err)
-	defer received.close() //nolint:errcheck // the test is over
+	t.Cleanup(func() { assert.NoError(t, received.close()) })
 
 	for i, f := range received.files() {
-		assert.True(t, sameFile(t, sent.files()[i], f), "file %d keeps its place", i)
+		assert.True(t, testutil.SameFile(t, sent.files()[i], f), "file %d keeps its place", i)
 	}
-}
-
-func tempFile(t *testing.T) *os.File {
-	t.Helper()
-	f, err := os.CreateTemp(t.TempDir(), "")
-	require.NoError(t, err)
-	t.Cleanup(func() { f.Close() }) //nolint:errcheck // the test is over
-	return f
-}
-
-func sameFile(t *testing.T, a, b *os.File) bool {
-	t.Helper()
-	ai, err := a.Stat()
-	require.NoError(t, err)
-	bi, err := b.Stat()
-	require.NoError(t, err)
-	return os.SameFile(ai, bi)
 }
 
 func TestIDTextRoundTrips(t *testing.T) {

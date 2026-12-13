@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -156,7 +157,7 @@ type clientEchoProxy struct{}
 
 func (clientEchoProxy) Handler(ch httpproxy.Channel) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, string(ch.Client())) //nolint:errcheck
+		fmt.Fprint(w, ch.Client())
 	})
 }
 

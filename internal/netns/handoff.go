@@ -54,7 +54,7 @@ func receiveHandoff(conn unixsock.FileConn) (handoff, error) {
 // Returns the namespace that the handoff holds. It takes the handoff's files.
 func (h handoff) namespace() (*Namespace, error) {
 	listener, err := net.FileListener(h.listener)
-	h.listener.Close() //nolint:errcheck // FileListener made its own copy
+	h.listener.Close()
 	if err != nil {
 		return nil, errors.Join(err, h.ns.close())
 	}

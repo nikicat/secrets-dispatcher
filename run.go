@@ -126,7 +126,7 @@ func (c runCmd) secrets(ctx context.Context) ([]envEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close() //nolint:errcheck // only read from
+	defer conn.Close()
 	ss := secretservice.NewClient(conn)
 	var entries []envEntry
 	for v, api := range c.SecretEnv {

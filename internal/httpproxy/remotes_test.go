@@ -21,7 +21,7 @@ func TestRemoteHandlerLoadsOnceBackendIsReady(t *testing.T) {
 
 	status, body := getCA()
 	require.Equal(t, http.StatusServiceUnavailable, status)
-	assert.Contains(t, body, "locked")
+	assert.Equal(t, unloaded.text()+"\n", body, "the backend's error stays in the log")
 
 	backend.locked = false
 	status, _ = getCA()

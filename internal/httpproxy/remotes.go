@@ -33,6 +33,8 @@ func (p LazyProxy) Handler(remote approval.RemoteName) http.Handler {
 	})}
 }
 
+var unloaded = refusal{status: http.StatusServiceUnavailable, reason: "the proxy's credentials are not loaded"}
+
 type lazyHandler struct {
 	remote  approval.RemoteName
 	handler *lazy.Value[http.Handler]
@@ -42,7 +44,7 @@ func (h lazyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	handler, err := h.handler.Get(r.Context())
 	if err != nil {
 		slog.Error("the HTTP proxy cannot load", "remote", h.remote, "error", err)
-		http.Error(w, "the proxy cannot load its credentials: "+err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, unloaded.text(), unloaded.status)
 		return
 	}
 	handler.ServeHTTP(w, r)

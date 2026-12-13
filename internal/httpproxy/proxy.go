@@ -485,11 +485,15 @@ type refusal struct {
 }
 
 func (r refusal) response(req *http.Request) *http.Response {
-	resp := goproxy.NewResponse(req, goproxy.ContentTypeText, r.status, "secrets-dispatcher: "+r.reason+"\n")
+	resp := goproxy.NewResponse(req, goproxy.ContentTypeText, r.status, r.text()+"\n")
 	if r.challenge != "" {
 		resp.Header.Set("WWW-Authenticate", r.challenge)
 	}
 	return resp
+}
+
+func (r refusal) text() string {
+	return "secrets-dispatcher: " + r.reason
 }
 
 // Returns one approval payload for each operation that the HTTP request runs

@@ -25,6 +25,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/keyringrelay"
+	"github.com/nikicat/secrets-dispatcher/internal/netns"
 	"github.com/nikicat/secrets-dispatcher/internal/notification"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
@@ -52,6 +53,9 @@ func init() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == netns.HelperCommand {
+		os.Exit(netns.Helper())
+	}
 	if args, ok := gpgProgramArgs(os.Args[1:]); ok {
 		os.Exit(int(gpgsign.Run(args, os.Stdin)))
 	}
@@ -141,6 +145,7 @@ type commandLine struct {
 	Try     tryCmd                 `cmd:"" help:"Reversible trial: take over the Secret Service, Ctrl-C restores everything."`
 	Service serviceCmd             `cmd:"" help:"Manage the systemd user service."`
 	GPGSign gpgSignCmd             `cmd:"" name:"gpg-sign" help:"GPG signing proxy, which git runs as gpg.program."`
+	Run     runCmd                 `cmd:"" help:"Run a command in a profile's namespace, through the HTTP proxy."`
 	Version versionCmd             `cmd:"" help:"Print the version and exit."`
 }
 
@@ -563,7 +568,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err := d.serveRemotes(apiServer); err != nil {
 		return fmt.Errorf("open remote socket: %w", err)
 	}
-	d.serveRemoteProxies(apiServer)
+	d.serveProxies(apiServer)
 	down.Subscribe(apiServer.WSHandler())
 
 	slog.Info("starting proxy topology",
@@ -708,12 +713,13 @@ func (d dispatcher) serveRemotes(apiServer *api.Server) error {
 	return nil
 }
 
-// Opens each configured remote's HTTP proxy socket when HTTP APIs are
-// configured (ADR 0014), and logs each failure. No socket opens when the
-// backend's bus does not connect. A socket that fails affects only its remote.
-func (d dispatcher) serveRemoteProxies(apiServer *api.Server) {
+// Opens each configured remote's HTTP proxy socket (ADR 0014) and each local
+// profile's namespace (ADR 0022) when HTTP APIs are configured, and logs each
+// failure. Nothing opens when the backend's bus does not connect. A listener
+// that fails affects only its remote or profile.
+func (d dispatcher) serveProxies(apiServer *api.Server) {
 	s := d.settings.Serve
-	if len(s.HTTPAPIs) == 0 || len(s.Remotes) == 0 {
+	if len(s.HTTPAPIs) == 0 || len(s.Remotes)+len(s.Profiles) == 0 {
 		return
 	}
 	conn, err := s.Upstream.Bus.Connect()
@@ -723,12 +729,20 @@ func (d dispatcher) serveRemoteProxies(apiServer *api.Server) {
 	}
 	px := httpproxy.NewLazy(httpproxy.Config{Backend: secretservice.NewClient(conn), Manager: d.approvals, APIs: s.HTTPAPIs})
 	for _, remote := range s.Remotes {
-		socket, err := apiServer.ServeRemoteProxy(remote.Name, px.Handler(remote.Name))
+		socket, err := apiServer.ServeRemoteProxy(remote.Name, px.Handler(httpproxy.RemoteChannel(remote.Name)))
 		if err != nil {
 			slog.Error("the HTTP proxy is off", "remote", remote.Name, "error", err)
 			continue
 		}
 		slog.Info("remote HTTP proxy socket ready", "remote", remote.Name, "socket", socket)
+	}
+	for _, profile := range s.Profiles {
+		dir, err := apiServer.ServeProfileProxy(profile.Name, px.Handler(httpproxy.ProfileChannel(profile.Name)))
+		if err != nil {
+			slog.Error("the HTTP proxy is off", "profile", profile.Name, "error", err)
+			continue
+		}
+		slog.Info("profile HTTP proxy ready", "profile", profile.Name, "dir", dir, "addr", netns.ProxyAddr)
 	}
 }
 

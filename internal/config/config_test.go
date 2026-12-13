@@ -414,6 +414,14 @@ func TestResolveValidates(t *testing.T) {
 			wantErr: `remotes[1]: duplicate name "alice-laptop"`,
 		},
 		{
+			name: "duplicate profile",
+			cfg: Config{Serve: ServeConfig{
+				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				Profiles:       []ProfileConfig{{Name: "work"}, {Name: "personal"}, {Name: "work"}},
+			}},
+			wantErr: `profiles[2]: duplicate name "work"`,
+		},
+		{
 			name: "HTTP API without routes",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),

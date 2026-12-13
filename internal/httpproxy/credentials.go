@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -81,19 +82,19 @@ func (s ClientSecret) matches(sent string) bool {
 // A remote's client secret for each API.
 type ClientSecrets map[approval.HTTPAPIName]ClientSecret
 
-// Returns the remote's client secret for each API. A missing or empty one is
+// Returns the channel's client secret for each API. A missing or empty one is
 // made and stored in the backend, and the log says how to read it (ADR 0014).
 // Errors when the backend cannot be read or written, as when it is locked.
-func (p *Proxy) clientSecrets(ctx context.Context, remote approval.RemoteName) (ClientSecrets, error) {
+func (p *Proxy) clientSecrets(ctx context.Context, ch Channel) (ClientSecrets, error) {
 	secrets := ClientSecrets{}
 	for _, a := range p.apis {
-		item := clientSecretItem(remote, a.Name)
+		item := clientSecretItem(ch, a.Name)
 		stored, err := p.backend.Read(ctx, item.Attributes)
 		if errors.Is(err, secretservice.ErrNoItem) || (err == nil && len(stored) == 0) {
 			stored, err = p.makeClientSecret(ctx, item)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s: the client secret of %s: %w", a.Name, remote, err)
+			return nil, fmt.Errorf("%s: the client secret of %s: %w", a.Name, ch.Client(), err)
 		}
 		secrets[a.Name] = ClientSecret(stored)
 	}
@@ -109,7 +110,7 @@ func (p *Proxy) makeClientSecret(ctx context.Context, item dbus.ItemProperties) 
 	if err := p.backend.Store(ctx, item, secret, "text/plain"); err != nil {
 		return nil, err
 	}
-	slog.Warn("made a new HTTP proxy client secret; give it to the remote's clients", "secret_tool", "secret-tool lookup "+item.Attributes.SecretToolArgs())
+	slog.Warn("made a new HTTP proxy client secret; give it to its client", "item", item.Label, "secret_tool", "secret-tool lookup "+item.Attributes.SecretToolArgs())
 	return secret, nil
 }
 
@@ -137,11 +138,46 @@ func upstreamAttributes(api approval.HTTPAPIName) dbus.Attributes {
 	return itemAttributes(api, "http-proxy-upstream")
 }
 
-func clientSecretItem(remote approval.RemoteName, api approval.HTTPAPIName) dbus.ItemProperties {
+// Who a proxy listener serves: a remote's socket (ADR 0014) or a local
+// profile's namespace (ADR 0022).
+type Channel interface {
+	Client() approval.ClientName
+	// Returns the attributes that name the channel on its client secret items.
+	secretAttributes() dbus.Attributes
+}
+
+type remoteChannel approval.RemoteName
+
+func RemoteChannel(n approval.RemoteName) Channel { return remoteChannel(n) }
+
+func (c remoteChannel) Client() approval.ClientName { return approval.RemoteName(c).Client() }
+
+func (c remoteChannel) secretAttributes() dbus.Attributes {
+	return dbus.Attributes{"remote": string(c)}
+}
+
+type profileChannel approval.ProfileName
+
+func ProfileChannel(n approval.ProfileName) Channel { return profileChannel(n) }
+
+func (c profileChannel) Client() approval.ClientName { return approval.ProfileName(c).Client() }
+
+func (c profileChannel) secretAttributes() dbus.Attributes {
+	return dbus.Attributes{"profile": string(c)}
+}
+
+// Returns the channel's client secret for the API, as its client reads it
+// (ADR 0022). Errors as Reader.Read does.
+func ReadClientSecret(ctx context.Context, r Reader, ch Channel, api approval.HTTPAPIName) (ClientSecret, error) {
+	secret, err := r.Read(ctx, clientSecretItem(ch, api).Attributes)
+	return ClientSecret(secret), err
+}
+
+func clientSecretItem(ch Channel, api approval.HTTPAPIName) dbus.ItemProperties {
 	attrs := itemAttributes(api, "http-proxy-client")
-	attrs["remote"] = string(remote)
+	maps.Copy(attrs, ch.secretAttributes())
 	return dbus.ItemProperties{
-		Label:      labelPrefix + " client secret: " + string(remote) + ", " + string(api),
+		Label:      labelPrefix + " client secret: " + string(ch.Client()) + ", " + string(api),
 		Attributes: attrs,
 	}
 }

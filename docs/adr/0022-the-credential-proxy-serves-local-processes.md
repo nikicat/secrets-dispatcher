@@ -1,6 +1,6 @@
 # ADR 0022: local tools reach the credential proxy from a network namespace per profile
 
-Date: 2026-12-10 · Status: proposed · Revised 2026-12-13
+Date: 2026-12-10 · Status: accepted · Revised 2026-12-13
 
 Amends [ADR 0014](0014-http-credential-proxy.md).
 
@@ -30,8 +30,8 @@ security control (ADR 0026).
 The daemon listens on loopback inside it, and a tool joins it to reach the
 proxy. A profile is a client of the proxy as a remote is.**
 
-- **A profile is configured like a remote.** It names the APIs it uses, and it
-  has one client secret per API, made and kept as a remote's (ADR 0014). The
+- **A profile is configured like a remote.** It has one client secret per API,
+  made and kept as a remote's (ADR 0014). The
   tool sends that secret as its token, for example in `GH_TOKEN`. Two profiles
   of one tool have two secrets, so the proxy tells them apart.
 - **The daemon creates each profile's namespace at start, through a helper.**
@@ -43,11 +43,12 @@ proxy. A profile is a client of the proxy as a remote is.**
     listener and its namespace files back with `SCM_RIGHTS`, over a socket pair
     it inherited. Then it exits.
   - The daemon accepts on that listener and keeps the namespace files open.
-- **A tool joins the profile's namespace with a launcher.** The launcher runs
-  `nsenter` on the daemon's namespace files with `--preserve-credentials`, so
-  the tool keeps its own uid and gets no capabilities there. It sets
-  `HTTPS_PROXY` to the loopback port, the API's CA in the tool's trust bundle,
-  and the client secret.
+- **A tool joins the profile's namespace with a launcher,**
+  `secrets-dispatcher run`. The launcher runs `nsenter` on the daemon's
+  namespace files with `--preserve-credentials`, so the tool keeps its own uid
+  and gets no capabilities there. It sets `HTTPS_PROXY` to the loopback port,
+  and the client secret. It adds the APIs' CAs to the tool's trust through a
+  CA directory (`SSL_CERT_DIR`), which keeps the system's roots.
 - **The namespace has no route out.** It holds only `lo`, so a request that
   does not go through the proxy fails. That covers DNS, ssh and any other port.
 - **Rules name the profile as the client.** They may also match the process

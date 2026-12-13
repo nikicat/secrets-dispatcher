@@ -266,14 +266,14 @@ type remoteHandler struct {
 	secrets ClientSecrets
 }
 
-// Returns the handler for one remote's proxy socket (ADR 0014). Errors as
-// clientSecrets does.
-func (p *Proxy) Handler(ctx context.Context, remote approval.RemoteName) (http.Handler, error) {
-	secrets, err := p.clientSecrets(ctx, remote)
+// Returns the handler for one channel's proxy listener (ADR 0014, ADR 0022).
+// Errors as clientSecrets does.
+func (p *Proxy) Handler(ctx context.Context, ch Channel) (http.Handler, error) {
+	secrets, err := p.clientSecrets(ctx, ch)
 	if err != nil {
 		return nil, err
 	}
-	client := remote.Client()
+	client := ch.Client()
 	h := remoteHandler{Proxy: p, client: client, logger: logging.New(client), secrets: secrets}
 	server := goproxy.NewProxyHttpServer()
 	server.Tr = p.transport
@@ -291,18 +291,30 @@ func (p *Proxy) Handler(ctx context.Context, remote approval.RemoteName) (http.H
 type apis []API
 
 // Returns a handler that serves each API's CA certificate at /ca/<api>.pem
-// (ADR 0014).
+// (ADR 0014), and all of them at CABundlePath (ADR 0022).
 func (apis apis) caCertificates() http.Handler {
 	mux := http.NewServeMux()
+	var all []byte
 	for _, a := range apis {
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.CA.Leaf.Raw})
-		mux.HandleFunc("GET "+caPath(a.Name), func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", pemType)
-			w.Write(cert) //nolint:errcheck // the remote sees a short body
-		})
+		all = append(all, cert...)
+		mux.Handle("GET "+caPath(a.Name), pemHandler(cert))
 	}
+	mux.Handle("GET "+CABundlePath, pemHandler(all))
 	return mux
 }
+
+func pemHandler(body []byte) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", pemType)
+		if _, err := w.Write(body); err != nil {
+			slog.Warn("the proxy could not send a CA certificate", "path", r.URL.Path, "error", err)
+		}
+	})
+}
+
+// The path at which the proxy serves every API's CA certificate.
+const CABundlePath = "/ca.pem"
 
 // Returns the path at which the proxy serves the API's CA certificate.
 func caPath(api approval.HTTPAPIName) string { return "/ca/" + string(api) + ".pem" }

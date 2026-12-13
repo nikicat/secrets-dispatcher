@@ -113,8 +113,8 @@ secret-tool store --label="github API token" application secrets-dispatcher purp
 # 2. Forward the proxy socket to a port on the server (from the laptop)
 ssh -R 127.0.0.1:3128:/run/user/1000/secrets-dispatcher/http-proxy/myserver.sock user@server
 
-# 3. On the server: trust the API's CA next to the system's, and use the proxy
-curl -s http://127.0.0.1:3128/ca/github.pem | cat /etc/ssl/certs/ca-certificates.crt - > ~/proxy-roots.pem
+# 3. On the server: trust the APIs' CAs next to the system's, and use the proxy
+curl -s http://127.0.0.1:3128/ca.pem | cat /etc/ssl/certs/ca-certificates.crt - > ~/proxy-roots.pem
 export HTTPS_PROXY=http://127.0.0.1:3128 SSL_CERT_FILE=~/proxy-roots.pem GIT_SSL_CAINFO=~/proxy-roots.pem
 ```
 
@@ -271,3 +271,39 @@ history. To add it to a preset, put it in the preset's file in `docs/presets/`.
 Then run `scripts/check-presets.py` to check it against the services' published
 specs. It checks the GitHub and Slack presets. To add it only for your config,
 put it under the entry's `operations`.
+
+## Local tools through the same proxy
+
+A tool on the laptop itself, such as `gh`, can go through the proxy too, so
+that it holds only a client secret and its writes wait for approval
+([ADR 0022](adr/0022-the-credential-proxy-serves-local-processes.md)). Each
+local profile gets a network namespace of its own, with only a loopback in it,
+and the proxy listens there. A tool in the namespace cannot reach anything but
+the proxy. Two profiles of one tool, such as `gh` for personal and for work
+repositories, get separate client secrets and separate rules.
+
+```yaml
+# ~/.config/secrets-dispatcher/config.yaml, then restart
+serve:
+  profiles:
+    - name: work       # its requests show up as profile:work
+  http_apis:
+    - preset: github
+```
+
+```bash
+# Run gh in the profile's namespace, with its client secret in GH_TOKEN
+secrets-dispatcher run --profile work --secret-env GH_TOKEN=github -- gh api user
+```
+
+`run` does what step 3 above does by hand on a remote. It sets `HTTPS_PROXY`,
+and writes the proxy's CAs to a directory that `SSL_CERT_DIR` and
+`GIT_SSL_CAPATH` name. A directory adds to the system's roots, where
+`SSL_CERT_FILE` would replace them. It reads each `--secret-env` secret from
+the Secret Service, where rules gate it as any other read. A shim named `gh`
+earlier in `PATH` can run that line with `"$@"`, so that every `gh` call goes
+through the profile.
+
+`run` needs `nsenter` from util-linux, and the kernel must allow unprivileged
+user namespaces. Anything a tool sends other than HTTPS through the proxy
+fails, such as git over ssh or DNS lookups.

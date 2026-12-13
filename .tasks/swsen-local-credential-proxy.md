@@ -1,5 +1,5 @@
 ---
-status: todo
+status: doing
 tags: [httpproxy, security]
 ---
 # Local tools such as gh go through the credential proxy
@@ -7,8 +7,8 @@ tags: [httpproxy, security]
 ## Goal
 `gh` on the daemon's host reads the real token from the keyring item
 `gh:github.com`, so its requests are invisible to the dispatcher. ADR 0022
-(proposed) gives each local profile a network namespace that the daemon
-creates, with the proxy listening on its loopback. Done when the host's `gh`
+gives each local profile a network namespace that the daemon creates, with
+the proxy listening on its loopback. Done when the host's `gh`
 runs in a profile's namespace holding only a client secret, its writes wait
 for approval, and the `gh:github.com` item is denied to local clients.
 
@@ -22,15 +22,17 @@ for approval, and the `gh:github.com` item is denied to local clients.
 - Each profile keeps a client secret per API, to tell two configs of one tool
   apart.
 
+## State
+Profiles, their namespaces, `secrets-dispatcher run` and docs are in place,
+checked end to end with a mock keyring: an allowed operation passes, an
+unknown one gets 403, a direct connection fails, and `--secret-env` reads the
+profile's client secret.
+
 ## Next
-- Accept ADR 0022 as revised.
-- Profiles in the config, each with its APIs and client secrets as a remote.
-- A hidden helper subcommand: starts in a new user and network namespace,
-  brings `lo` up, listens on loopback, and returns the listener and namespace
-  files over an inherited socket pair with `SCM_RIGHTS`.
-- The proxy accepts on each profile's listener, with the profile as client.
 - Process-chain matching: find the peer in the namespace's socket table via
-  `/proc/<pid>/net/tcp` of a process inside it, then its holder by inode.
-- A launcher (`nsenter --preserve-credentials`) that sets `HTTPS_PROXY`, the
-  CA bundle and the client secret, and a `gh` shim built on it. The
-  zxc-fleet dev Feature's `proxy.sh` and `gh` shim do the same for containers.
+  `/proc/<pid>/net/tcp` of a process inside it, then its holder by inode, and
+  file it in the request's sender.
+- The presets' read rules name `client: "remote:*"`, so a profile's reads
+  prompt. Decide whether they also cover `profile:*`.
+- On the host: a `gh` shim that calls `run --profile … --secret-env
+  GH_TOKEN=github`, and a rule that denies `gh:github.com` to local clients.

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/certdir"
+	"github.com/nikicat/secrets-dispatcher/internal/netns"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
 
@@ -30,6 +32,7 @@ const (
 	clientSocketsName     = "sockets"
 	remoteSocketsName     = "remote"
 	remoteProxiesName     = "http-proxy"
+	profilesName          = "profile"
 	backendBusSocketName  = "backend-bus"
 	keyringControlDirName = "keyring"
 	trialConfigName       = "try-config.yaml"
@@ -78,6 +81,21 @@ func (d RuntimeDir) RemoteSocket(name approval.RemoteName) unixsock.Path {
 func (d RuntimeDir) RemoteProxySocket(name approval.RemoteName) unixsock.Path {
 	return d.remoteSocket(remoteProxiesName, name)
 }
+
+// Returns the named profile's directory.
+func (d RuntimeDir) Profile(name approval.ProfileName) ProfileDir {
+	return ProfileDir(filepath.Join(string(d), profilesName, string(name)))
+}
+
+// A local profile's directory in the runtime directory (ADR 0022).
+type ProfileDir string
+
+// Returns the directory of the files that a tool passes to nsenter to join
+// the profile's namespace.
+func (p ProfileDir) Namespace() netns.Dir { return netns.Dir(p) }
+
+// Returns the directory of the proxy's CAs that `run` writes for the profile.
+func (p ProfileDir) CADir() certdir.Dir { return certdir.Dir(filepath.Join(string(p), "certs")) }
 
 // Returns the named remote's socket in the subdirectory sub.
 func (d RuntimeDir) remoteSocket(sub string, name approval.RemoteName) unixsock.Path {

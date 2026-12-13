@@ -25,8 +25,9 @@ type Server struct {
 	// The directory of the API socket and of every remote's sockets. It is empty
 	// until ServeAPISocket runs.
 	runtimeDir config.RuntimeDir
-	// The servers of the remotes' sockets. Shutdown closes them under its deadline.
-	remotes []*http.Server
+	// The remotes' sockets and the profiles' namespaces, with their servers.
+	// Shutdown closes the servers under its deadline, then the channels.
+	channels []servedChannel
 	// The serve loops still running. Shutdown waits for them to exit.
 	serving sync.WaitGroup
 }
@@ -139,11 +140,14 @@ func (s *Server) Addr() config.ListenAddr {
 // flight finish.
 func (s *Server) Shutdown(ctx context.Context) error {
 	var errs []error
-	for _, srv := range s.remotes {
-		errs = append(errs, srv.Shutdown(ctx))
+	for _, ch := range s.channels {
+		errs = append(errs, ch.server.Shutdown(ctx))
 	}
 	errs = append(errs, s.httpServer.Shutdown(ctx))
 	s.serving.Wait()
+	for _, ch := range s.channels {
+		errs = append(errs, ch.Close())
+	}
 	return errors.Join(errs...)
 }
 

@@ -13,7 +13,7 @@ import (
 // is unlocked.
 func TestRemoteHandlerLoadsOnceBackendIsReady(t *testing.T) {
 	backend := &fakeBackend{items: map[string][]byte{}, locked: true}
-	p := httptest.NewServer(NewLazy(Config{Backend: backend, APIs: []APIConfig{githubAPI()}}).Handler(remoteName))
+	p := httptest.NewServer(NewLazy(Config{Backend: backend, APIs: []APIConfig{githubAPI()}}).Handler(RemoteChannel(remoteName)))
 	t.Cleanup(p.Close)
 	getCA := func() (int, string) {
 		return send(t, p.Client(), newRequest(t, http.MethodGet, p.URL+caPath(githubAPI().Name)))

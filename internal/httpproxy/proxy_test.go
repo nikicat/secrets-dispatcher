@@ -97,8 +97,8 @@ func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval
 	upstreamRoots := x509.NewCertPool()
 	upstreamRoots.AddCert(srv.Certificate())
 	backend := &fakeBackend{items: map[string][]byte{
-		api.secretAttributes().String():                            []byte(token),
-		clientSecretItem(remoteName, api.Name).Attributes.String(): []byte(clientSecret),
+		api.secretAttributes().String():                                           []byte(token),
+		clientSecretItem(RemoteChannel(remoteName), api.Name).Attributes.String(): []byte(clientSecret),
 	}}
 	px, err := New(t.Context(), Config{
 		Backend: backend,
@@ -110,7 +110,7 @@ func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval
 	if setup != nil {
 		setup(px)
 	}
-	h, err := px.Handler(t.Context(), remoteName)
+	h, err := px.Handler(t.Context(), RemoteChannel(remoteName))
 	require.NoError(t, err)
 	p := httptest.NewServer(h)
 	t.Cleanup(p.Close)
@@ -581,7 +581,7 @@ func TestCAWithOneNameTypeSignsNoOther(t *testing.T) {
 func TestProxyServesEachAPICA(t *testing.T) {
 	px, err := New(t.Context(), Config{Backend: &fakeBackend{items: map[string][]byte{}}, APIs: []APIConfig{githubAPI()}})
 	require.NoError(t, err)
-	h, err := px.Handler(t.Context(), remoteName)
+	h, err := px.Handler(t.Context(), RemoteChannel(remoteName))
 	require.NoError(t, err)
 	p := httptest.NewServer(h)
 	t.Cleanup(p.Close)
@@ -593,6 +593,37 @@ func TestProxyServesEachAPICA(t *testing.T) {
 	assert.Equal(t, px.apis[0].CA.Leaf.Raw, block.Bytes)
 	status, _ = send(t, p.Client(), newRequest(t, "GET", p.URL+caPath("slack")))
 	assert.Equal(t, http.StatusNotFound, status)
+}
+
+// A local profile's launcher fetches every API's CA at once.
+func TestProxyServesTheCABundle(t *testing.T) {
+	slack := APIConfig{Name: "slack", Hosts: []approval.HTTPHost{approval.NewHTTPHost("slack.com")}}
+	px, err := New(t.Context(), Config{Backend: &fakeBackend{items: map[string][]byte{}}, APIs: []APIConfig{githubAPI(), slack}})
+	require.NoError(t, err)
+	h, err := px.Handler(t.Context(), ProfileChannel("work"))
+	require.NoError(t, err)
+	p := httptest.NewServer(h)
+	t.Cleanup(p.Close)
+
+	rest, err := FetchCAs(t.Context(), p.URL)
+	require.NoError(t, err)
+	for _, a := range px.apis {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		require.NotNil(t, block)
+		assert.Equal(t, a.CA.Leaf.Raw, block.Bytes)
+	}
+	assert.Empty(t, rest)
+}
+
+// A launcher that asks before the credentials load gets the proxy's refusal.
+func TestFetchCAsErrorsUntilTheProxyLoads(t *testing.T) {
+	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, unloaded.text(), unloaded.status)
+	}))
+	t.Cleanup(p.Close)
+	_, err := FetchCAs(t.Context(), p.URL)
+	assert.ErrorContains(t, err, "503")
 }
 
 func TestAPIConfigValidate(t *testing.T) {

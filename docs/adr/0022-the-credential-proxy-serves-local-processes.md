@@ -1,6 +1,6 @@
-# ADR 0022: the credential proxy serves local processes, identified by their process chain
+# ADR 0022: local tools reach the credential proxy from a network namespace per profile
 
-Date: 2026-12-10 · Status: proposed
+Date: 2026-12-10 · Status: proposed · Revised 2026-12-13
 
 Amends [ADR 0014](0014-http-credential-proxy.md).
 
@@ -12,34 +12,49 @@ keyring. The read is approved, but after it the token sits in the tool's
 process, and the dispatcher never sees what the tool does with it. That is the
 problem ADR 0014 solved for remotes.
 
+Three things are wanted:
+
+- a local tool's requests go through the proxy and its rules;
+- one tool run in different environments, such as `gh` with a personal and a
+  work config, is told apart, and each gets its own rules;
+- a tool that goes through the proxy cannot also reach the internet or other
+  hosts around it.
+
 A local tool cannot use a remote's socket: `HTTPS_PROXY` takes a TCP address,
-not a unix socket. Treating the host as one more remote, through a loopback
-port forwarded to its socket, would work with no code. But a rule would then
-know only "this host", and could not tell `gh` from any other local process.
-The Secret Service side already tells them apart by the process chain
-(ADR 0005).
+not a unix socket. On a single host, rules gate trusted agents and are not a
+security control (ADR 0026).
 
 ## Decision
 
-**The proxy also listens on a loopback TCP port for processes of the daemon's
-own user, and a request from it is decided by the caller's process chain, as a
-Secret Service call is.**
+**Each local profile gets a network namespace that the daemon creates at start.
+The daemon listens on loopback inside it, and a tool joins it to reach the
+proxy. A profile is a client of the proxy as a remote is.**
 
-- **The caller is found from the connection.** On accept, the daemon looks up
-  the peer socket with the kernel's socket diagnostics (`sock_diag`), and finds
-  its owner's uid and the process that holds it. A connection from another uid,
-  or one whose process cannot be found, is closed before any request is read.
-- **Rules match the process chain.** A request's client is that chain, with the
-  same matchers as a Secret Service call (`exe`, `unit`; `name` and `args` stay
-  advisory). The rules of a remote do not apply.
-- **A local client still sends a client secret.** Each API has one for local
-  clients, made and kept like a remote's (ADR 0014). A process must read it
-  from the Secret Service, which rules gate, before the proxy accepts it. The
-  process chain alone is not enough, because a pid can be reused between the
-  lookup and the request.
-- **Only the tools that need a token use the proxy.** A shim gives such a tool
-  the proxy's address, the API's CA added to the system bundle, and the client
-  secret. Everything else on the host goes out directly.
+- **A profile is configured like a remote.** It names the APIs it uses, and it
+  has one client secret per API, made and kept as a remote's (ADR 0014). The
+  tool sends that secret as its token, for example in `GH_TOKEN`. Two profiles
+  of one tool have two secrets, so the proxy tells them apart.
+- **The daemon creates each profile's namespace at start, through a helper.**
+  - The daemon cannot create a user namespace itself, because the kernel
+    refuses that to a multithreaded process. It starts its own binary as a
+    helper in a new user and network namespace instead. The namespace maps the
+    daemon's uid to itself.
+  - The helper brings `lo` up, listens on a loopback port, and sends the
+    listener and its namespace files back with `SCM_RIGHTS`, over a socket pair
+    it inherited. Then it exits.
+  - The daemon accepts on that listener and keeps the namespace files open.
+- **A tool joins the profile's namespace with a launcher.** The launcher runs
+  `nsenter` on the daemon's namespace files with `--preserve-credentials`, so
+  the tool keeps its own uid and gets no capabilities there. It sets
+  `HTTPS_PROXY` to the loopback port, the API's CA in the tool's trust bundle,
+  and the client secret.
+- **The namespace has no route out.** It holds only `lo`, so a request that
+  does not go through the proxy fails. That covers DNS, ssh and any other port.
+- **Rules name the profile as the client.** They may also match the process
+  chain, with the same matchers as a Secret Service call (ADR 0005). The daemon
+  finds the peer in the namespace's socket table, read through `/proc` of a
+  process inside it, and finds the process that holds that socket by its
+  inode.
 
 ## Consequences
 
@@ -48,9 +63,23 @@ Secret Service call is.**
   the backend directly.
 - Every write from a local tool waits for approval, as a remote's does.
   Read-only operations can be approved by rule.
-- The CA of each API the shim trusts can mint certificates for that API's hosts
-  only (ADR 0014), so trusting it on the host widens nothing else.
-- Finding the process behind a TCP connection costs a `sock_diag` query and a
-  scan of `/proc` per connection, not per request.
-- The port is open to every local user. The uid check and the client secret
-  keep them out, as the client secret does on a remote (ADR 0014).
+- A tool that ignores `HTTPS_PROXY` fails rather than going around the proxy.
+  So does `git` over ssh.
+- Every run of one profile shares its namespace and its `lo`.
+- Any process of the daemon's user can join a namespace, and read a client
+  secret that rules let it read. As ADR 0026 says, that keeps trusted tools in
+  their lane and does not contain a hostile one.
+- The CA of each API the launcher trusts can mint certificates for that API's
+  hosts only (ADR 0014), so trusting it widens nothing else.
+
+## Alternatives
+
+- **A loopback TCP port on the host, with the caller found by `sock_diag`.** It
+  needs no namespace, but a tool could still reach the internet around the
+  proxy, and the only thing that tells two configs of one tool apart is a
+  secret.
+- **A namespace per run, made by a launcher that forwards TCP to a unix
+  socket per profile.** It gives each run its own `lo`, but needs a forwarding
+  process per run, and a launcher in Go that creates the namespace.
+- **The host as one more remote, through a loopback port forwarded to its
+  socket.** It needs no code, but a rule would see only "this host".

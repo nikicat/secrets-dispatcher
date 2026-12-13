@@ -83,36 +83,42 @@ func (s ClientSecret) matches(sent string) bool {
 // A channel's client secret for each API.
 type ClientSecrets map[approval.HTTPAPIName]ClientSecret
 
-// Returns the channel's client secret for each API. A missing or empty one is
-// made and stored in the backend, and the log says how to read it (ADR 0014).
-// Errors when the backend cannot be read or written, as when it is locked.
+// Returns the channel's client secret for each API. Errors when the backend
+// cannot be read or written, as when it is locked.
 func (p *Proxy) clientSecrets(ctx context.Context, ch Channel) (ClientSecrets, error) {
 	secrets := ClientSecrets{}
 	for _, a := range p.apis {
-		item := clientSecretItem(ch, a.Name)
-		stored, err := p.backend.Read(ctx, item.Attributes)
-		if errors.Is(err, secretservice.ErrNoItem) || (err == nil && len(stored) == 0) {
-			stored, err = p.makeClientSecret(ctx, item)
-		}
+		secret, err := p.clientSecret(ctx, ch, a.Name)
 		if err != nil {
 			return nil, fmt.Errorf("%s: the client secret of %s: %w", a.Name, ch.Client(), err)
 		}
-		secrets[a.Name] = ClientSecret(stored)
+		secrets[a.Name] = secret
 	}
 	return secrets, nil
 }
 
-func (p *Proxy) makeClientSecret(ctx context.Context, item dbus.ItemProperties) ([]byte, error) {
+// Returns the channel's client secret for the API. A missing or empty one is
+// made and stored in the backend, and the log says how to read it (ADR 0014).
+func (p *Proxy) clientSecret(ctx context.Context, ch Channel, api approval.HTTPAPIName) (ClientSecret, error) {
+	secret, err := ReadClientSecret(ctx, p.backend, ch, api)
+	if errors.Is(err, secretservice.ErrNoItem) || (err == nil && secret == "") {
+		return p.makeClientSecret(ctx, ch, api)
+	}
+	return secret, err
+}
+
+func (p *Proxy) makeClientSecret(ctx context.Context, ch Channel, api approval.HTTPAPIName) (ClientSecret, error) {
 	random, err := randhex.String(32)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	secret := []byte("sdp_" + random)
-	if err := p.backend.Store(ctx, item, secret, "text/plain"); err != nil {
-		return nil, err
+	secret := "sdp_" + random
+	item := clientSecretItem(ch, api)
+	if err := p.backend.Store(ctx, item, []byte(secret), "text/plain"); err != nil {
+		return "", err
 	}
 	slog.Warn("made a new HTTP proxy client secret; give it to its client", "item", item.Label, "secret_tool", "secret-tool lookup "+item.Attributes.SecretToolArgs())
-	return secret, nil
+	return ClientSecret(secret), nil
 }
 
 const application = "secrets-dispatcher"
@@ -167,8 +173,9 @@ func (c profileChannel) secretAttributes() dbus.Attributes {
 	return dbus.Attributes{"profile": string(c)}
 }
 
-// Returns the channel's client secret for the API, as its client reads it
-// (ADR 0022). Errors as Reader.Read does.
+// Returns the channel's client secret for the API, which the channel's tools
+// send to the proxy (ADR 0022). Errors with secretservice.ErrNoItem until the
+// channel's proxy handler has loaded, as LazyProxy.Handler says.
 func ReadClientSecret(ctx context.Context, r Reader, ch Channel, api approval.HTTPAPIName) (ClientSecret, error) {
 	secret, err := r.Read(ctx, clientSecretItem(ch, api).Attributes)
 	return ClientSecret(secret), err

@@ -33,7 +33,11 @@ func (c runCmd) Run(ctx context.Context) error {
 	if !joinedNetnsVar.namesOurs() {
 		return joinNamespace(profile.Namespace())
 	}
-	env, err := c.environment(ctx, profile)
+	cas := profile.CADir()
+	if err := installCAs(ctx, cas); err != nil {
+		return err
+	}
+	env, err := c.environment(ctx, cas)
 	if err != nil {
 		return err
 	}
@@ -86,22 +90,24 @@ func execvpe(argv []string, env environ) error {
 	return syscall.Exec(path, argv, env)
 }
 
-// Returns the entries that point the command at the proxy, at its CAs and at
-// the requested client secrets.
-func (c runCmd) environment(ctx context.Context, profile config.ProfileDir) ([]envEntry, error) {
+// Writes the proxy's CAs into the directory (ADR 0022). The request for them
+// loads the profile's proxy handler, as LazyProxy.Handler says.
+func installCAs(ctx context.Context, dir certdir.Dir) error {
 	cas, err := httpproxy.FetchCAs(ctx, netns.ProxyURL)
 	if err != nil {
-		return nil, fmt.Errorf("the proxy's CAs: %w", err)
+		return fmt.Errorf("the proxy's CAs: %w", err)
 	}
-	dir := profile.CADir()
-	if err := dir.Write(cas); err != nil {
-		return nil, err
-	}
+	return dir.Write(cas)
+}
+
+// Returns the entries that point the command at the proxy, at the CAs and at
+// the requested client secrets.
+func (c runCmd) environment(ctx context.Context, cas certdir.Dir) ([]envEntry, error) {
 	secrets, err := c.secrets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return append(proxyEnv(dir), secrets...), nil
+	return append(proxyEnv(cas), secrets...), nil
 }
 
 // Returns the entries that send a tool through the proxy and trust its CAs

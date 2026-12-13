@@ -76,7 +76,8 @@ Secret Service to the requests it lets through.**
 - **The backend items are named by the dispatcher.** An API's CA, its
   upstream secret and each remote's client secret are items with the
   attributes `application: secrets-dispatcher`, a `purpose`, the API's name
-  and, for a client secret, the remote's name.
+  and, for a client secret, the remote's name. (Amended 2026-12-13 by
+  ADR 0022: the attribute `client` holds the client name, `remote:<name>`.)
 - **Endpoints that mint credentials are denied by trust rules**, with an `http`
   matcher on their operation, like any other request.
 - **An API's upstream secret is provisioned in the backend outside the

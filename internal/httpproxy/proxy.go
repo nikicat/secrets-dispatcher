@@ -1,5 +1,5 @@
-// Package httpproxy is the HTTP proxy of ADR 0014 and ADR 0022. A channel's
-// clients authenticate to it with their own secrets, and the requests that the
+// Package httpproxy is the HTTP proxy of ADR 0014 and ADR 0022. Each client
+// authenticates to it with its own secret, and the requests that the
 // user or a rule lets through go upstream with the upstream secret instead.
 package httpproxy
 
@@ -223,7 +223,7 @@ type Config struct {
 	RootCAs *x509.CertPool
 }
 
-// The HTTP credential proxy (ADR 0014). Every channel shares it, and Handler
+// The HTTP credential proxy (ADR 0014). Every client shares it, and Handler
 // gives each its own handler.
 type Proxy struct {
 	backend   Keeper
@@ -232,7 +232,7 @@ type Proxy struct {
 	byHost    map[approval.HTTPHost]*API
 	transport *http.Transport
 	caCerts   http.Handler
-	// Every channel shares these answers (ADR 0021).
+	// Every client shares these answers (ADR 0021).
 	lookupResults expiring.Map[lookupKey, lookupResult]
 }
 
@@ -257,24 +257,23 @@ func New(ctx context.Context, cfg Config) (*Proxy, error) {
 	return p, nil
 }
 
-// The proxy as one channel's listener serves it. The listener names the
-// channel, so every request is filed under its client (ADR 0014, ADR 0022).
-type channelHandler struct {
+// The proxy as one client's listener serves it. The listener names the
+// client, so every request is filed under it (ADR 0014, ADR 0022).
+type clientHandler struct {
 	*Proxy
 	client  approval.ClientName
 	logger  *logging.Logger
 	secrets ClientSecrets
 }
 
-// Returns the handler for one channel's proxy listener (ADR 0014, ADR 0022).
+// Returns the handler for one client's proxy listener (ADR 0014, ADR 0022).
 // Errors as clientSecrets does.
-func (p *Proxy) Handler(ctx context.Context, ch Channel) (http.Handler, error) {
-	secrets, err := p.clientSecrets(ctx, ch)
+func (p *Proxy) Handler(ctx context.Context, client approval.ClientName) (http.Handler, error) {
+	secrets, err := p.clientSecrets(ctx, client)
 	if err != nil {
 		return nil, err
 	}
-	client := ch.Client()
-	h := channelHandler{Proxy: p, client: client, logger: logging.New(client), secrets: secrets}
+	h := clientHandler{Proxy: p, client: client, logger: logging.New(client), secrets: secrets}
 	server := goproxy.NewProxyHttpServer()
 	server.Tr = p.transport
 	server.OnRequest().HandleConnectFunc(func(host string, _ *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
@@ -338,7 +337,7 @@ func (p *Proxy) api(hostport string) *API {
 
 // Answers a refused request with its refusal, and has goproxy send any other
 // one upstream through roundTrip. Records the refusal.
-func (h channelHandler) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
+func (h clientHandler) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
 	upstream, ids, r := h.forward(req)
 	rec := h.logger.HTTP(req, ids)
 	if r != nil {
@@ -372,7 +371,7 @@ const apiScheme = "https"
 // that no API lists goes on as it came (ADR 0014). Returns the refusal instead
 // when the request may not go upstream. Returns the IDs of the approval requests
 // that it made either way.
-func (h channelHandler) forward(req *http.Request) (*http.Request, []approval.RequestID, *refusal) {
+func (h clientHandler) forward(req *http.Request) (*http.Request, []approval.RequestID, *refusal) {
 	host := approval.HTTPURL{URL: *req.URL}.HTTPHost()
 	api := h.byHost[host]
 	if api == nil {
@@ -422,7 +421,7 @@ func (h channelHandler) forward(req *http.Request) (*http.Request, []approval.Re
 // Sets the request's Authorization to auth with the API's secret in place of
 // its credential, unless auth's scheme is NoAuth. Errors when the secret cannot
 // be read.
-func (h channelHandler) authorize(req *http.Request, api *API, auth authorization) error {
+func (h clientHandler) authorize(req *http.Request, api *API, auth authorization) error {
 	if auth.scheme == NoAuth {
 		return nil
 	}
@@ -436,7 +435,7 @@ func (h channelHandler) authorize(req *http.Request, api *API, auth authorizatio
 
 // Asks for approval of each payload in turn. Returns the IDs of the approval
 // requests made, and the refusal of the first one that is not approved, or nil.
-func (h channelHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) ([]approval.RequestID, *refusal) {
+func (h clientHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) ([]approval.RequestID, *refusal) {
 	var ids []approval.RequestID
 	for _, payload := range payloads {
 		entry, err := h.manager.RequireApproval(ctx, h.info(payload))
@@ -448,16 +447,16 @@ func (h channelHandler) approve(ctx context.Context, payloads []approval.HTTPReq
 	return ids, nil
 }
 
-// Returns the payload as a request from the channel's client (ADR 0014,
+// Returns the payload as a request from the handler's client (ADR 0014,
 // ADR 0022).
-func (h channelHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo {
+func (h clientHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo {
 	return approval.RequestInfo{Payload: p, SenderInfo: approval.SenderInfo{Client: h.client}}
 }
 
 // Records in History that the HTTP request is refused unasked, with a draft
 // that declares it (ADR 0019). Returns the ID of the approval request that it
 // records.
-func (h channelHandler) refuse(r httpRequest, api *API, op Operation) approval.RequestID {
+func (h clientHandler) refuse(r httpRequest, api *API, op Operation) approval.RequestID {
 	payload := r.payload()
 	payload.Draft = api.draft(h.client, op)
 	return h.manager.Refuse(h.info(payload))

@@ -8,7 +8,6 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
-	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/netns"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
@@ -27,14 +26,14 @@ func (s *Server) ServeRemote(name approval.RemoteName) (unixsock.Path, error) {
 
 // The credential proxy (ADR 0014, ADR 0022).
 type HTTPProxy interface {
-	Handler(httpproxy.Channel) http.Handler
+	Handler(approval.ClientName) http.Handler
 }
 
 // Opens the named remote's HTTP proxy socket (ADR 0014), which serves px.
 // Errors as serveRemoteSocket does.
 func (s *Server) ServeRemoteProxy(name approval.RemoteName, px HTTPProxy) (unixsock.Path, error) {
-	h := px.Handler(httpproxy.RemoteChannel(name))
-	return s.serveRemoteSocket(remoteSocket{name, s.runtimeDir.RemoteProxySocket(name)}, h, "remote HTTP proxy socket server error")
+	ch := remoteSocket{name, s.runtimeDir.RemoteProxySocket(name)}
+	return s.serveRemoteSocket(ch, px.Handler(ch.client()), "remote HTTP proxy socket server error")
 }
 
 // Serves h on the remote's socket, and returns its path. Errors as
@@ -50,8 +49,8 @@ func (s *Server) serveRemoteSocket(ch remoteSocket, h http.Handler, failure stri
 // and returns the directory that holds the namespace's files (ADR 0022).
 // Errors as serveChannel does.
 func (s *Server) ServeProfileProxy(name approval.ProfileName, px HTTPProxy) (netns.Dir, error) {
-	ch := &profileNamespace{proxied: httpproxy.ProfileChannel(name), dir: s.runtimeDir.Profile(name).Namespace()}
-	if err := s.serveChannel(ch, px.Handler(ch.proxied), "profile HTTP proxy server error"); err != nil {
+	ch := &profileNamespace{name: name, dir: s.runtimeDir.Profile(name).Namespace()}
+	if err := s.serveChannel(ch, px.Handler(ch.client()), "profile HTTP proxy server error"); err != nil {
 		return "", err
 	}
 	return ch.dir, nil
@@ -78,13 +77,13 @@ func (r remoteSocket) listen() (net.Listener, error) { return r.path.ListenPriva
 func (remoteSocket) Close() error { return nil }
 
 type profileNamespace struct {
-	proxied httpproxy.Channel
-	dir     netns.Dir
+	name approval.ProfileName
+	dir  netns.Dir
 	// Set by listen.
 	ns *netns.Namespace
 }
 
-func (p *profileNamespace) client() approval.ClientName { return p.proxied.Client() }
+func (p *profileNamespace) client() approval.ClientName { return p.name.Client() }
 
 func (p *profileNamespace) listen() (net.Listener, error) {
 	ns, err := netns.Create(p.dir)

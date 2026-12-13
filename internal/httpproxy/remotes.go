@@ -10,7 +10,7 @@ import (
 )
 
 // The HTTP proxy of the configured APIs. Its CAs load at the first request to
-// any channel's listener, so that a backend missing at start behaves like one
+// any client's listener, so that a backend missing at start behaves like one
 // that goes away later (ADR 0014).
 type LazyProxy struct {
 	proxy *lazy.Value[*Proxy]
@@ -20,16 +20,16 @@ func NewLazy(cfg Config) LazyProxy {
 	return LazyProxy{lazy.New(func(ctx context.Context) (*Proxy, error) { return New(ctx, cfg) })}
 }
 
-// Returns the handler of the given channel's proxy listener. The handler loads
-// the channel's client secrets at its first request, and answers 503 until
+// Returns the handler of the client's proxy listener. The handler loads
+// the client's secrets at its first request, and answers 503 until
 // they and the proxy's CAs load (ADR 0014).
-func (p LazyProxy) Handler(ch Channel) http.Handler {
-	return lazyHandler{ch.Client(), lazy.New(func(ctx context.Context) (http.Handler, error) {
+func (p LazyProxy) Handler(client approval.ClientName) http.Handler {
+	return lazyHandler{client, lazy.New(func(ctx context.Context) (http.Handler, error) {
 		proxy, err := p.proxy.Get(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return proxy.Handler(ctx, ch)
+		return proxy.Handler(ctx, client)
 	})}
 }
 

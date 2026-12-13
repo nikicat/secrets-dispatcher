@@ -14,7 +14,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
-	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
@@ -152,12 +151,12 @@ func TestRemoteSign_ServesNothingButSigning(t *testing.T) {
 	}
 }
 
-// Answers each request with the client of the channel it serves.
+// Answers each request with the client it serves.
 type clientEchoProxy struct{}
 
-func (clientEchoProxy) Handler(ch httpproxy.Channel) http.Handler {
+func (clientEchoProxy) Handler(client approval.ClientName) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, ch.Client())
+		fmt.Fprint(w, client)
 	})
 }
 

@@ -130,7 +130,7 @@ func (c runCmd) secrets(ctx context.Context) ([]envEntry, error) {
 	ss := secretservice.NewClient(conn)
 	var entries []envEntry
 	for v, api := range c.SecretEnv {
-		secret, err := httpproxy.ReadClientSecret(ctx, ss, httpproxy.ProfileChannel(c.Profile), api)
+		secret, err := httpproxy.ReadClientSecret(ctx, ss, c.Profile.Client(), api)
 		if err != nil {
 			return nil, fmt.Errorf("%s: the client secret for %s: %w", v, api, err)
 		}

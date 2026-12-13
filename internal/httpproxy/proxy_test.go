@@ -102,8 +102,8 @@ func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval
 	upstreamRoots := x509.NewCertPool()
 	upstreamRoots.AddCert(srv.Certificate())
 	backend := &fakeBackend{items: map[string][]byte{
-		api.secretAttributes().String():                                           []byte(token),
-		clientSecretItem(RemoteChannel(remoteName), api.Name).Attributes.String(): []byte(clientSecret),
+		api.secretAttributes().String():                        []byte(token),
+		clientSecretItem(remote, api.Name).Attributes.String(): []byte(clientSecret),
 	}}
 	px, err := New(t.Context(), Config{
 		Backend: backend,
@@ -115,7 +115,7 @@ func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval
 	if setup != nil {
 		setup(px)
 	}
-	h, err := px.Handler(t.Context(), RemoteChannel(remoteName))
+	h, err := px.Handler(t.Context(), remote)
 	require.NoError(t, err)
 	p := httptest.NewServer(h)
 	t.Cleanup(p.Close)
@@ -586,7 +586,7 @@ func TestCAWithOneNameTypeSignsNoOther(t *testing.T) {
 func TestProxyServesEachAPICA(t *testing.T) {
 	px, err := New(t.Context(), Config{Backend: &fakeBackend{items: map[string][]byte{}}, APIs: []APIConfig{githubAPI()}})
 	require.NoError(t, err)
-	h, err := px.Handler(t.Context(), RemoteChannel(remoteName))
+	h, err := px.Handler(t.Context(), remote)
 	require.NoError(t, err)
 	p := httptest.NewServer(h)
 	t.Cleanup(p.Close)

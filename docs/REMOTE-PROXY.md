@@ -123,7 +123,7 @@ makes the remote's client secret for each API, and the daemon logs how to read
 it. Read it on the laptop:
 
 ```bash
-secret-tool lookup application secrets-dispatcher purpose http-proxy-client remote myserver api github
+secret-tool lookup application secrets-dispatcher purpose http-proxy-client client remote:myserver api github
 ```
 
 ```bash

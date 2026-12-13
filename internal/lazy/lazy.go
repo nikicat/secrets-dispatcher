@@ -1,24 +1,24 @@
-// Package lazy provides a value that loads on first use.
+// Package lazy provides a value that loads at its first use, and loads again
+// after a load fails, unlike sync.OnceValues.
 package lazy
 
 import "context"
 
-// A value that loads at its first Get. A load that fails is tried again at the
-// next Get, until one succeeds. Safe for concurrent use: a Get waits for a load
-// in progress.
+// Safe for concurrent use. A Get waits for a load in progress, and runs its own
+// load when that one fails.
 type Value[T any] struct {
 	load  func(context.Context) (T, error)
 	turn  chan struct{}
 	value *T
 }
 
-// Returns the value that load gives.
 func New[T any](load func(context.Context) (T, error)) *Value[T] {
 	return &Value[T]{load: load, turn: make(chan struct{}, 1)}
 }
 
-// Returns the value, and loads it when no load has succeeded yet. Errors with
-// the load's error, or when ctx ends first.
+// Returns the value, and loads it with ctx when no load has succeeded yet.
+// Errors with the load's error, or when ctx has ended before the Get takes its
+// turn to read or load the value.
 func (v *Value[T]) Get(ctx context.Context) (T, error) {
 	var zero T
 	select {

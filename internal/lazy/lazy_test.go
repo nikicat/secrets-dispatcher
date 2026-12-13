@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -11,8 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A failed load is tried again at the next Get, and a load that succeeds is the
-// last one.
 func TestValueRetriesUntilLoaded(t *testing.T) {
 	errDown := errors.New("down")
 	loads := 0
@@ -35,22 +34,24 @@ func TestValueRetriesUntilLoaded(t *testing.T) {
 	assert.Equal(t, 3, loads)
 }
 
-// Concurrent Gets share one load.
 func TestValueLoadsOnceForConcurrentGets(t *testing.T) {
-	var mu sync.Mutex
-	loads := 0
-	v := New(func(context.Context) (int, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		loads++
-		return 1, nil
+	synctest.Test(t, func(t *testing.T) {
+		var loads atomic.Int32
+		release := make(chan struct{})
+		v := New(func(context.Context) (int, error) {
+			loads.Add(1)
+			<-release
+			return 1, nil
+		})
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() { _, _ = v.Get(t.Context()) })
+		}
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+		assert.Equal(t, int32(1), loads.Load())
 	})
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() { _, _ = v.Get(t.Context()) })
-	}
-	wg.Wait()
-	assert.Equal(t, 1, loads)
 }
 
 // A Get that waits for another's load gives up when its context ends.

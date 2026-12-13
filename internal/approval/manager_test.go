@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/stretchr/testify/assert"
@@ -563,7 +564,7 @@ func TestApprovalCache_WriteBypassesCache(t *testing.T) {
 func TestApprovalCache_SearchNotCached(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := NewManagerForTest(ManagerConfig{ApprovalWindow: time.Second})
-		info := RequestInfo{Payload: SearchPayload{Attributes: map[string]string{"service": "gh"}}, SenderInfo: busSender(":1.100")}
+		info := RequestInfo{Payload: SearchPayload{Attributes: dbus.Attributes{"service": "gh"}}, SenderInfo: busSender(":1.100")}
 
 		call := startApproval(context.Background(), mgr, info)
 		require.NoError(t, mgr.Decide(waitPendingID(t, mgr), Approval(SurfaceCLI)))
@@ -727,7 +728,7 @@ func TestManager_EventOrder_CancelledContext(t *testing.T) {
 func chromeDummyItem() SecretObject {
 	item := ItemInCollectionForTest("default", "123")
 	item.Label = "Chrome Safe Storage"
-	item.Attributes = map[string]string{"xdg:schema": ChromeDummySchema}
+	item.Attributes = dbus.Attributes{"xdg:schema": ChromeDummySchema}
 	return item
 }
 
@@ -735,7 +736,7 @@ func TestDropsChromeDummyWrite(t *testing.T) {
 	chromeItems := SecretObjects{chromeDummyItem()}
 	normalItem := ItemInCollectionForTest("default", "456")
 	normalItem.Label = "My Secret"
-	normalItem.Attributes = map[string]string{"xdg:schema": "org.gnome.keyring.Note"}
+	normalItem.Attributes = dbus.Attributes{"xdg:schema": "org.gnome.keyring.Note"}
 	normalItems := SecretObjects{normalItem}
 
 	t.Run("enabled + write + matching schema", func(t *testing.T) {
@@ -886,7 +887,7 @@ func TestCheckTrustRules(t *testing.T) {
 
 	t.Run("match search attributes", func(t *testing.T) {
 		rule, ok := mgr.CheckRules(RequestInfo{
-			Payload:    SearchPayload{Attributes: map[string]string{"xdg:schema": "org.gnome.keyring.Note"}},
+			Payload:    SearchPayload{Attributes: dbus.Attributes{"xdg:schema": "org.gnome.keyring.Note"}},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: []procutil.Process{{Name: "app", PID: 1}}},
 		})
 		require.True(t, ok, "no rule matched")
@@ -896,7 +897,7 @@ func TestCheckTrustRules(t *testing.T) {
 	t.Run("match item attributes", func(t *testing.T) {
 		item := ItemInCollectionForTest("default", "1")
 		item.Label = "WiFi Password"
-		item.Attributes = map[string]string{"xdg:schema": "org.gnome.keyring.NetworkPassword", "ssid": "home"}
+		item.Attributes = dbus.Attributes{"xdg:schema": "org.gnome.keyring.NetworkPassword", "ssid": "home"}
 		items := SecretObjects{item}
 		rule, ok := mgr.CheckRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: items},
@@ -916,7 +917,7 @@ func TestCheckTrustRules(t *testing.T) {
 		})
 		item := ItemInCollectionForTest("default", "1")
 		item.Label = "token"
-		item.Attributes = map[string]string{"username": "kubelogin/tokencache/e91d908"}
+		item.Attributes = dbus.Attributes{"username": "kubelogin/tokencache/e91d908"}
 		items := SecretObjects{item}
 		rule, ok := m.CheckRules(RequestInfo{
 			Payload:    GetSecretPayload{Objects: items},
@@ -936,7 +937,7 @@ func TestCheckTrustRules(t *testing.T) {
 	t.Run("first match wins", func(t *testing.T) {
 		// gh doing search matches rule 0 (approve-gh-search), not rule 4 (approve-search-attrs)
 		rule, ok := mgr.CheckRules(RequestInfo{
-			Payload:    SearchPayload{Attributes: map[string]string{"xdg:schema": "org.gnome.keyring.Note"}},
+			Payload:    SearchPayload{Attributes: dbus.Attributes{"xdg:schema": "org.gnome.keyring.Note"}},
 			SenderInfo: SenderInfo{Client: ClientLocal, ProcessChain: ghChain},
 		})
 		require.True(t, ok, "no rule matched")
@@ -1220,7 +1221,7 @@ func TestRequireApproval_Prompted_ManualApproval(t *testing.T) {
 func TestPassthrough(t *testing.T) {
 	mgr, obs := newObservedManager(ManagerConfig{})
 
-	searchAttrs := map[string]string{"xdg:schema": "org.gnome.keyring.Note"}
+	searchAttrs := dbus.Attributes{"xdg:schema": "org.gnome.keyring.Note"}
 	caller := ClientClaim{Name: "test-client"}.Sender(":1.42")
 	caller.Invoker = &procutil.Invoker{Name: "app.service", PID: 123}
 

@@ -121,11 +121,6 @@ func TestAttributes_String(t *testing.T) {
 	assert.Empty(t, Attributes(nil).String())
 }
 
-func TestAttributes_SecretToolArgs(t *testing.T) {
-	attrs := Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "remote": "myserver", "api": "github"}
-	assert.Equal(t, "api github application secrets-dispatcher purpose http-proxy-client remote myserver", attrs.SecretToolArgs())
-}
-
 func TestItemPropertiesRoundTrip(t *testing.T) {
 	props := ItemProperties{Label: "token", Attributes: Attributes{"service": "gh"}}
 	got, err := ParseItemProperties(props.Variants())

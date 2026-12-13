@@ -12,7 +12,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/netns"
-	"github.com/nikicat/secrets-dispatcher/internal/secretservice"
 )
 
 type runCmd struct {
@@ -117,24 +116,20 @@ func proxyEnv(cas certdir.Dir) []envEntry {
 }
 
 // Returns the entries that set the requested variables to the profile's
-// client secrets, read from the Secret Service.
+// client secrets.
 func (c runCmd) secrets(ctx context.Context) ([]envEntry, error) {
 	if len(c.SecretEnv) == 0 {
 		return nil, nil
 	}
-	conn, err := config.SessionBus{}.Connect()
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	ss := secretservice.NewClient(conn)
-	var entries []envEntry
-	for v, api := range c.SecretEnv {
-		secret, err := httpproxy.ReadClientSecret(ctx, ss, c.Profile.Client(), api)
-		if err != nil {
-			return nil, fmt.Errorf("%s: the client secret for %s: %w", v, api, err)
+	return withSecretService(func(ss httpproxy.Reader) ([]envEntry, error) {
+		var entries []envEntry
+		for v, api := range c.SecretEnv {
+			secret, err := httpproxy.ReadClientSecret(ctx, ss, httpproxy.ClientSecretID{Client: c.Profile.Client(), API: api})
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", v, err)
+			}
+			entries = append(entries, v.entry(secret))
 		}
-		entries = append(entries, v.entry(secret))
-	}
-	return entries, nil
+		return entries, nil
+	})
 }

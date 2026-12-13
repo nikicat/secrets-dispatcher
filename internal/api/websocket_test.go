@@ -15,6 +15,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
 )
@@ -320,7 +321,7 @@ func TestWSHandler_RuleAdded(t *testing.T) {
 
 	req := ghSecretRequest()
 	get := req.Payload.(approval.GetSecretPayload)
-	get.Objects[0].Attributes = map[string]string{"service": "gh:github.com"}
+	get.Objects[0].Attributes = dbus.Attributes{"service": "gh:github.com"}
 	req.Payload = get
 	f.mgr.AddRuleForTest(req)
 

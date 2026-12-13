@@ -120,10 +120,13 @@ export HTTPS_PROXY=http://127.0.0.1:3128 SSL_CERT_FILE=~/proxy-roots.pem GIT_SSL
 
 The remote's first request to its proxy, such as the CA download in step 3,
 makes the remote's client secret for each API, and the daemon logs how to read
-it. Read it on the laptop:
+it. Read it on the laptop. The server can read it too, over a tunneled bus as
+in the first section, when that bus's socket is named like the remote, as
+`myserver.sock` is. Then the server reads its own client secrets without asking
+([ADR 0022](adr/0022-the-credential-proxy-serves-local-processes.md)):
 
 ```bash
-secret-tool lookup application secrets-dispatcher purpose http-proxy-client client remote:myserver api github
+secrets-dispatcher client-secret remote:myserver github
 ```
 
 ```bash
@@ -135,7 +138,9 @@ gh api user
 
 Keep the client secret as private as a token. Anyone on the server who reaches
 the forwarded port and has it can make requests that you or a rule may approve.
-To revoke it, delete its item and restart the daemon, which makes a new one.
+To revoke it, delete its item in your keyring and restart the daemon, which
+makes a new one. The item is the one whose label the daemon logs, such as
+`secrets-dispatcher HTTP proxy client secret: remote:myserver, github`.
 
 Each HTTP request is named by the first of its API's operations that it
 matches ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)). A
@@ -304,7 +309,8 @@ secrets-dispatcher run --profile work --secret-env GH_TOKEN=github -- gh api use
 removes the other proxy variables, and writes the proxy's CAs to a directory
 that `SSL_CERT_DIR` and `GIT_SSL_CAPATH` name. A directory adds to the system's roots, where
 `SSL_CERT_FILE` would replace them. It reads each `--secret-env` secret from
-the Secret Service, where rules gate it as any other read.
+the Secret Service. Any process on the session bus may read a profile's client
+secrets without asking ([ADR 0022](adr/0022-the-credential-proxy-serves-local-processes.md)).
 
 A shim named `gh` earlier in `PATH` can send every `gh` call through the
 profile. It must name the real `gh` by its full path, because `run` looks its

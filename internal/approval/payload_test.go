@@ -21,7 +21,7 @@ func TestSecretObjectWithProperties(t *testing.T) {
 	assert.Equal(t, SecretObject{
 		Path:       "/org/freedesktop/secrets/collection/login",
 		Label:      "token",
-		Attributes: map[string]string{"service": "gh"},
+		Attributes: dbus.Attributes{"service": "gh"},
 		Collection: &login,
 	}, got)
 

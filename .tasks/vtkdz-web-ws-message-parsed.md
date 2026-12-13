@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, unparsed-input]
 ---
 # The web client checks each WebSocket message when it arrives
 

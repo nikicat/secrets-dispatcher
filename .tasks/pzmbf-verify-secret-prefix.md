@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo, refactor]
+tags: [e2e, demo, refactor, split-protocol]
 ---
 # verify_secret re-spells SECRET_VALUE's prefix
 

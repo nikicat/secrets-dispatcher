@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, duplicated-knowledge]
 ---
 # The browser notification module states one rule three times
 

@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, e2e]
+tags: [refactor, e2e, inline-generic-machinery]
 ---
 # leg_trial and leg_approval poll the VM by hand
 

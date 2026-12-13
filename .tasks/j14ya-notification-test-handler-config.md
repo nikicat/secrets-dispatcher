@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [notification, refactor]
+tags: [notification, refactor, duplication]
 ---
 # A notification test spells the test handler's config to set one option
 

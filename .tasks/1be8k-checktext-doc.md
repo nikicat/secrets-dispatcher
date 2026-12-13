@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, wrong-doc]
 ---
 # Operation.checkText's doc leaves out what Template.Check errors on
 

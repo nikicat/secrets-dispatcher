@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, refactor]
+tags: [proxy, refactor, duplication]
 ---
 # proxy_test.go builds the service object 24 times
 

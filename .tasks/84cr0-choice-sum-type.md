@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, algebraic-blindness]
 ---
 # Choice is a sum type with one variant per answer
 

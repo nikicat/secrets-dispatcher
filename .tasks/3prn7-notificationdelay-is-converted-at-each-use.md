@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [config, refactor]
+tags: [config, refactor, repeated-derivation]
 ---
 # NotificationDelay is converted at each use
 

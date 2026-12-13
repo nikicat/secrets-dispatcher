@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, proxy, refactor]
+tags: [approval, proxy, refactor, algebraic-blindness]
 ---
 # An HTTP payload holds an operation run or a draft, not both
 

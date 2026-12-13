@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, refactor]
+tags: [e2e, refactor, duplication]
 ---
 # The locator reads an actor's rectangle twice
 

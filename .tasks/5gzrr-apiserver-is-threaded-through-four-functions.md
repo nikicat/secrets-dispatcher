@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor]
+tags: [service, refactor, missing-receiver]
 ---
 # apiServer is threaded through four functions in main.go
 

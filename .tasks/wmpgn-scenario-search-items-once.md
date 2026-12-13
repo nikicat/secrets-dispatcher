@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, refactor]
+tags: [e2e, refactor, duplication]
 ---
 # scenario.sh writes the SearchItems call twice
 

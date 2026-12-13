@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, long-file]
 ---
 # Rule tests live in types_test.go
 

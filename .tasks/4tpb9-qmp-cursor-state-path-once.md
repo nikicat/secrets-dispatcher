@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo, refactor]
+tags: [e2e, demo, refactor, split-protocol]
 ---
 # The pointer state path is spelled in qmpinput.py and demo.sh
 

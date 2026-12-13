@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [config, httpproxy, refactor]
+tags: [config, httpproxy, refactor, duplication]
 ---
 # The config is written as YAML in two ways
 

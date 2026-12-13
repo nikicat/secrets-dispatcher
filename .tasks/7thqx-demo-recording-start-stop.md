@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo, refactor]
+tags: [e2e, demo, refactor, duplication]
 ---
 # Each demo starts and stops its recording by hand
 

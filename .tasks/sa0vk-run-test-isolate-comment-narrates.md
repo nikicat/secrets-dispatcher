@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [gpg, refactor]
+tags: [gpg, refactor, narrating-doc]
 ---
 # run_test's isolate comment narrates its setup
 

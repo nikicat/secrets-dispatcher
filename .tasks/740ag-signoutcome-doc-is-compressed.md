@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [gpg, refactor]
+tags: [gpg, refactor, compressed-doc]
 ---
 # SignOutcome's doc has to be read twice
 

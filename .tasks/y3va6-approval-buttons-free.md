@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [notification, refactor]
+tags: [notification, refactor, misplaced-rule]
 ---
 # approvalButtons never uses its Handler
 

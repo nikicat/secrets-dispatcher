@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, refactor]
+tags: [e2e, refactor, split-protocol]
 ---
 # ClickButton emits a magic button number
 

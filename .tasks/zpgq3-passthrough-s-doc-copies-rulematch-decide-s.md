@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, duplicated-knowledge]
 ---
 # Passthrough's doc copies RuleMatch.decide's error contract
 

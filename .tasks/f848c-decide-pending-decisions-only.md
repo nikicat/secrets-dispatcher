@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, algebraic-blindness]
 ---
 # Decide takes only decisions that end a pending request
 

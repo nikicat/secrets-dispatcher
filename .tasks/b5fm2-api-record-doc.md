@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api, refactor]
+tags: [api, refactor, compressed-doc]
 ---
 # The API's Record doc is compressed
 

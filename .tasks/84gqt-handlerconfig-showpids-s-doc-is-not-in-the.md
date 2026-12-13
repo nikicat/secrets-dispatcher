@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [notification, refactor]
+tags: [notification, refactor, wrong-doc]
 ---
 # HandlerConfig.ShowPIDs's doc is not in the boolean form
 

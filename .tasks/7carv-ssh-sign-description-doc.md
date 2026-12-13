@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, approval]
+tags: [refactor, approval, compressed-doc]
 ---
 # SSHSignPayload.Description's doc binds "and the host" to its condition
 

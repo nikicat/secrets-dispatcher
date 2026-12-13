@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, e2e]
+tags: [refactor, e2e, duplication]
 ---
 # scenario.sh exits on errors by hand where lib.sh has die
 

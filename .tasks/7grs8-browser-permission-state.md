@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, speculative-generality]
 ---
 # The browser notification module keeps a permission variable that nothing needs
 

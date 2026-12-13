@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [notification, refactor]
+tags: [notification, refactor, duplication]
 ---
 # Notification tests rebuild the rule duration
 

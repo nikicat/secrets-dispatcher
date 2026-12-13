@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, demo, refactor]
+tags: [e2e, demo, refactor, duplication]
 ---
 # The keep-the-screen-awake block is written three times
 

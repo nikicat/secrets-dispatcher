@@ -1,7 +1,7 @@
 ---
 status: todo
 deps: [T5bh87]
-tags: [approval, api, web, refactor]
+tags: [approval, api, web, refactor, duplication]
 ---
 
 # The Secret Service requests share one payload

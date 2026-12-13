@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, inline-generic-machinery]
 ---
 
 # The manager's History is a type of its own

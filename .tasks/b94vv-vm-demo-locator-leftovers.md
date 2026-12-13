@@ -1,7 +1,7 @@
 ---
 status: todo
 deps: [T4t9bx]
-tags: [e2e, refactor]
+tags: [e2e, refactor, wrong-doc]
 ---
 # The demo's locator and pointer helpers still have open smells
 

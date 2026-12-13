@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, misleading-name]
 ---
 # A temporary rule has one name in code and docs
 

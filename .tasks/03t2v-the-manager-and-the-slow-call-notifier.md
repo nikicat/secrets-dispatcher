@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [proxy, api, refactor]
+tags: [proxy, api, refactor, data-clump]
 ---
 # The manager and the slow-call notifier travel together through proxy and api
 

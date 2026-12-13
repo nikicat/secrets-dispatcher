@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, primitive-obsession]
 ---
 # Resolved config rules have the type of unresolved ones
 

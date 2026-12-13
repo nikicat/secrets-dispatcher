@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [notification, refactor]
+tags: [notification, refactor, duplication]
 ---
 # handleCancelled and handleResolved open with the same retract
 

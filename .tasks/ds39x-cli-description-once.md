@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, cli]
+tags: [refactor, cli, duplicated-knowledge]
 ---
 # The CLI's description is written twice in main.go
 

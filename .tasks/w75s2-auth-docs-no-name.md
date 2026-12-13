@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api, refactor]
+tags: [api, refactor, doc-opens-with-name]
 ---
 # Auth docs state a fact, not their own name
 

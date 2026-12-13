@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, proxy]
+tags: [refactor, proxy, speculative-generality]
 ---
 # procutil.IsShell is exported but used only inside procutil
 

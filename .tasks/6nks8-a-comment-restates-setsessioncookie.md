@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [api, refactor]
+tags: [api, refactor, restated-code]
 ---
 # A comment restates SetSessionCookie
 

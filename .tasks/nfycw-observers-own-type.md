@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [approval, refactor]
+tags: [approval, refactor, inline-generic-machinery]
 ---
 
 # The manager's observers are a type of their own

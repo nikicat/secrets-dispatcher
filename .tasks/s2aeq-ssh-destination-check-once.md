@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [refactor, remote]
+tags: [refactor, remote, duplication]
 ---
 # procutil.SSHDestination checks for ssh twice and narrates its body
 

@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, duplication]
 ---
 # Type badges and short request IDs are styled three times
 

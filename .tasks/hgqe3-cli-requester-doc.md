@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [cli, refactor]
+tags: [cli, refactor, compressed-doc]
 ---
 
 # The CLI's requester doc joins two ideas with a colon

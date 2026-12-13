@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [e2e, refactor]
+tags: [e2e, refactor, misplaced-rule]
 ---
 # The locator's actor helpers are methods that never use this
 

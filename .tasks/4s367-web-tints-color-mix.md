@@ -1,6 +1,6 @@
 ---
 status: todo
-tags: [web, refactor]
+tags: [web, refactor, duplicated-knowledge]
 ---
 # Tints are hard-coded rgba that drift from the palette
 

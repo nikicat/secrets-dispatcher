@@ -39,7 +39,7 @@ func (b *fakeBackend) Store(_ context.Context, props dbus.ItemProperties, value 
 func TestEachAPICAIsKept(t *testing.T) {
 	backend := &fakeBackend{items: map[string][]byte{}}
 	github := APIConfig{Name: "github", Hosts: hosts("api.github.com"), Routes: testRoutes}
-	slack := APIConfig{Name: "slack", Hosts: hosts("slack.com"), Routes: testRoutes}
+	slack := slackAPI()
 	load := func(cfgs ...APIConfig) ([]API, error) {
 		px, err := New(t.Context(), Config{Backend: backend, APIs: cfgs})
 		if err != nil {

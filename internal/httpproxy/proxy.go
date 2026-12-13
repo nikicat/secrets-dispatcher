@@ -290,8 +290,8 @@ func (p *Proxy) Handler(ctx context.Context, ch Channel) (http.Handler, error) {
 
 type apis []API
 
-// Returns a handler that serves each API's CA certificate at /ca/<api>.pem
-// (ADR 0014), and all of them at CABundlePath (ADR 0022).
+// Returns a handler that serves each API's CA certificate at caPath
+// (ADR 0014), and all of them at caBundlePath (ADR 0022).
 func (apis apis) caCertificates() http.Handler {
 	mux := http.NewServeMux()
 	var all []byte
@@ -300,7 +300,7 @@ func (apis apis) caCertificates() http.Handler {
 		all = append(all, cert...)
 		mux.Handle("GET "+caPath(a.Name), pemHandler(cert))
 	}
-	mux.Handle("GET "+CABundlePath, pemHandler(all))
+	mux.Handle("GET "+caBundlePath, pemHandler(all))
 	return mux
 }
 
@@ -313,8 +313,9 @@ func pemHandler(body []byte) http.Handler {
 	})
 }
 
-// The path at which the proxy serves every API's CA certificate.
-const CABundlePath = "/ca.pem"
+// The path at which the proxy serves every API's CA certificate at once
+// (ADR 0022).
+const caBundlePath = "/ca.pem"
 
 // Returns the path at which the proxy serves the API's CA certificate.
 func caPath(api approval.HTTPAPIName) string { return "/ca/" + string(api) + ".pem" }

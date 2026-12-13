@@ -8,10 +8,9 @@ import (
 )
 
 // Returns every API's CA certificate, in PEM, from the proxy at the URL
-// (ADR 0022). Errors when the proxy answers other than 200, as it does with 503
-// until its credentials load.
+// (ADR 0022). Errors when the proxy answers other than 200.
 func FetchCAs(ctx context.Context, proxyURL string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, proxyURL+CABundlePath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, proxyURL+caBundlePath, nil)
 	if err != nil {
 		return nil, err
 	}

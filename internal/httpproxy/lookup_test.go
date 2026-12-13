@@ -209,11 +209,12 @@ func TestLookupConfigIsChecked(t *testing.T) {
 		edit(&c)
 		assert.ErrorContains(t, c.Validate(), want)
 	}
-	for want, request := range map[string]string{
-		"the request needs a method":           `{query: [file], path: /x}`,
-		"the request needs a path":             `{method: GET}`,
-		"the request needs a graphql document": `{graphql: }`,
-		"field method not found":               `{method: POST, graphql: "{ viewer { login } }"}`,
+	for request, want := range map[string]string{
+		`{query: [file], path: /x}`: "the request must name one of [graphql method], and names []",
+		`{method: GET}`:             "the request needs a path",
+		`{graphql: }`:               "the request must name one of [graphql method], and names []",
+		`{method: POST, graphql: "{ viewer { login } }"}`: "the request must name one of [graphql method], and names [graphql method]",
+		`{query: [id], graphql: "{ viewer { login } }"}`:  "a GraphQL request takes no query",
 	} {
 		var r LookupRequest
 		assert.ErrorContains(t, unmarshalConfig(request, &r), want)

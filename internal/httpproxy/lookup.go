@@ -45,82 +45,85 @@ type LookupRequest struct {
 
 func (r LookupRequest) MarshalYAML() (any, error) {
 	if r.shape == nil {
-		return lookupHost{r.Host}, nil
+		return lookupRequestWire{Host: r.Host}, nil
 	}
 	return r.shape.wire(r.Host), nil
 }
 
-// Errors when the request lacks a key that its variant needs, or when the
-// decoder knows fields and the request has a key of the other variant. The
-// graphql key picks the GraphQL variant, as it picks an operation's protocol.
+// Errors when the request names neither method nor graphql or both, when a
+// GraphQL request names query or a plain one lacks a path, or when a value,
+// such as the GraphQL document, does not decode.
 func (r *LookupRequest) UnmarshalYAML(unmarshal func(any) error) error {
-	var keys map[string]any
-	if err := unmarshal(&keys); err != nil {
+	var w lookupRequestWire
+	if err := unmarshal(&w); err != nil {
 		return err
 	}
-	decode := decodeLookupRequest[plainLookupWire]
-	if _, ok := keys[graphQLKey]; ok {
-		decode = decodeLookupRequest[graphQLLookupWire]
+	shape, err := w.shape()
+	if err != nil {
+		return err
 	}
-	var err error
-	*r, err = decode(unmarshal)
-	return err
+	*r = LookupRequest{w.Host, shape}
+	return nil
 }
 
-// A variant of a lookup's request as the config spells it.
-type lookupRequestWire interface {
-	// Errors when a key that the variant needs is missing.
-	request() (LookupRequest, error)
-}
-
-// Errors when the value does not decode as W, or W's request errors.
-func decodeLookupRequest[W lookupRequestWire](unmarshal func(any) error) (LookupRequest, error) {
-	var w W
-	if err := unmarshal(&w); err != nil {
-		return LookupRequest{}, err
-	}
-	return w.request()
-}
-
-// The key that both variants of a lookup's request take.
-type lookupHost struct {
-	Host HostPattern `yaml:"host,omitempty"`
-}
-
-// A GraphQL lookup's request as the config spells it. Its path is /graphql
-// unless set.
-type graphQLLookupWire struct {
-	lookupHost `yaml:",inline"`
-	Path       PathTemplate `yaml:"path,omitempty"`
-	GraphQL    lookupQuery  `yaml:"graphql"`
-}
-
-// Errors when the document is missing.
-func (w graphQLLookupWire) request() (LookupRequest, error) {
-	if w.GraphQL.IsZero() {
-		return LookupRequest{}, errors.New("the request needs a graphql document")
-	}
-	return LookupRequest{w.Host, graphQLLookup{w.Path, w.GraphQL}}, nil
-}
-
-// A plain lookup's request as the config spells it.
-type plainLookupWire struct {
-	lookupHost `yaml:",inline"`
-	Method     approval.HTTPMethod `yaml:"method"`
-	Path       PathTemplate        `yaml:"path"`
+// A lookup's request as the config spells it. A GraphQL request's path is
+// /graphql unless set.
+type lookupRequestWire struct {
+	urlPattern `yaml:",inline"`
+	Method     *approval.HTTPMethod `yaml:"method,omitempty"`
 	// The parameters that go in the query, each under its own name.
-	Query []approval.ParamName `yaml:"query,omitempty"`
+	Query   []approval.ParamName `yaml:"query,omitempty"`
+	GraphQL *lookupQuery         `yaml:"graphql,omitempty"`
 }
 
-// Errors when the method or the path is missing.
-func (w plainLookupWire) request() (LookupRequest, error) {
-	switch {
-	case w.Method == "":
-		return LookupRequest{}, errors.New("the request needs a method")
-	case w.Path.IsZero():
-		return LookupRequest{}, errors.New("the request needs a path")
+// A key of lookupRequestWire that names a variant.
+type lookupVariantKey struct {
+	name  string
+	named bool
+	// Errors when the request's other keys do not fit the variant.
+	shape func() (lookupShape, error)
+}
+
+func (w lookupRequestWire) variantKeys() []lookupVariantKey {
+	return []lookupVariantKey{
+		{"graphql", w.GraphQL != nil, w.graphQLShape},
+		{"method", w.Method != nil, w.plainShape},
 	}
-	return LookupRequest{w.Host, plainLookup{w.Method, w.Path, w.Query}}, nil
+}
+
+// Returns the shape of the one variant key that the request names. Errors
+// when it names none or several, as requestWire.pattern does, or when the
+// variant refuses the request's other keys.
+func (w lookupRequestWire) shape() (lookupShape, error) {
+	var found, accepted []string
+	var variant lookupVariantKey
+	for _, k := range w.variantKeys() {
+		accepted = append(accepted, k.name)
+		if k.named {
+			found = append(found, k.name)
+			variant = k
+		}
+	}
+	if len(found) != 1 {
+		return nil, fmt.Errorf("the request must name one of %v, and names %v", accepted, found)
+	}
+	return variant.shape()
+}
+
+// Errors when the request names query.
+func (w lookupRequestWire) graphQLShape() (lookupShape, error) {
+	if len(w.Query) > 0 {
+		return nil, errors.New("a GraphQL request takes no query")
+	}
+	return graphQLLookup{w.Path, *w.GraphQL}, nil
+}
+
+// Errors when the request has no path.
+func (w lookupRequestWire) plainShape() (lookupShape, error) {
+	if w.Path.IsZero() {
+		return nil, errors.New("the request needs a path")
+	}
+	return plainLookup{*w.Method, w.Path, w.Query}, nil
 }
 
 // A lookup's request before its arguments go in, GraphQL or plain.
@@ -130,7 +133,7 @@ type lookupShape interface {
 	// Returns what the request sends for the parameters.
 	message(params approval.Params) lookupMessage
 	// Returns the request as the config spells it, with the host.
-	wire(host HostPattern) any
+	wire(host HostPattern) lookupRequestWire
 }
 
 // What a lookup sends upstream, before its path is filled.
@@ -170,8 +173,8 @@ func (g graphQLLookup) message(params approval.Params) lookupMessage {
 	return lookupMessage{http.MethodPost, path, nil, body}
 }
 
-func (g graphQLLookup) wire(host HostPattern) any {
-	return graphQLLookupWire{lookupHost{host}, g.path, g.document}
+func (g graphQLLookup) wire(host HostPattern) lookupRequestWire {
+	return lookupRequestWire{urlPattern: urlPattern{host, g.path}, GraphQL: &g.document}
 }
 
 // A lookup's GraphQL document. It holds one query, since a lookup sends no
@@ -205,8 +208,6 @@ func (q *lookupQuery) UnmarshalText(text []byte) error {
 }
 
 func (q lookupQuery) MarshalText() ([]byte, error) { return []byte(q.text), nil }
-
-func (q lookupQuery) IsZero() bool { return q.text == "" }
 
 // A method and a path, with parameters in the path and the query.
 type plainLookup struct {
@@ -243,8 +244,8 @@ func (p plainLookup) message(params approval.Params) lookupMessage {
 	return lookupMessage{p.method, p.path, query, nil}
 }
 
-func (p plainLookup) wire(host HostPattern) any {
-	return plainLookupWire{lookupHost{host}, p.method, p.path, p.query}
+func (p plainLookup) wire(host HostPattern) lookupRequestWire {
+	return lookupRequestWire{urlPattern: urlPattern{host, p.path}, Method: &p.method, Query: p.query}
 }
 
 // How long a lookup may take before the approval goes on without it.

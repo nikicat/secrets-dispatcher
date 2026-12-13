@@ -103,7 +103,7 @@ serve:
       operation: grafana.serviceAccounts.createToken
     - name: grafana-reads
       action: approve
-      client: "remote:*"
+      client: "*"
       operation:
         - grafana.meta.health
         - grafana.meta.frontendSettings

@@ -290,14 +290,10 @@ serve:
     - name: work       # its requests show up as profile:work
   http_apis:
     - preset: github
-  rules:
-    - client: "profile:work"
-      action: approve
-      operation: ["github.*.get*", "github.*.list*"]
 ```
 
-The presets' read rules name `client: "remote:*"`, so a profile's reads wait
-for approval too, until a rule names `profile:<name>`, as the one above does.
+The presets' read rules approve reads from every client, profiles and
+remotes alike. Writes wait for approval.
 
 ```bash
 # Run gh in the profile's namespace, with its client secret in GH_TOKEN

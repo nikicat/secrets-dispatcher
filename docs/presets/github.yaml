@@ -399,5 +399,5 @@ serve:
       operation: [github.secretScanning.*]
     - name: github-reads
       action: approve
-      client: "remote:*"
+      client: "*"
       operation: ["github.*.get*", "github.*.list*", "github.*.download*", "github.search.*", github.meta.root, github.repos.compareCommits, github.graphql.query, github.git.fetch, github.git.refs]

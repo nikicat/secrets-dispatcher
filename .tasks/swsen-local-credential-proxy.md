@@ -21,6 +21,8 @@ for approval, and the `gh:github.com` item is denied to local clients.
   socket. It needs a forwarder per run.
 - Each profile keeps a client secret per API, to tell two configs of one tool
   apart.
+- The presets' read rules approve every client, profiles included: a tool on
+  the host is no less trusted than a remote.
 - Rejected: matching rules on the process chain. Tools are told apart by the
   client secret they hold, a profile per tool where it matters (ADR 0022).
 
@@ -31,7 +33,7 @@ unknown one gets 403, a direct connection fails, and `--secret-env` reads the
 profile's client secret.
 
 ## Next
-- The presets' read rules name `client: "remote:*"`, so a profile's reads
-  prompt. Decide whether they also cover `profile:*`.
 - On the host: a `gh` shim that calls `run --profile … --secret-env
-  GH_TOKEN=github`, and a rule that denies `gh:github.com` to local clients.
+  GH_TOKEN=github`, and a rule that denies reads of `gh:github.com` to local
+  clients. Writes stay allowed with approval, so reauth with `/usr/bin/gh auth
+  login`, run outside the shim, can still store a new token.

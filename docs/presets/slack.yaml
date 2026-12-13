@@ -83,7 +83,7 @@ serve:
       operation: [slack.oauth.*, slack.openid.connect.token, slack.tooling.tokens.rotate]
     - name: slack-reads
       action: approve
-      client: "remote:*"
+      client: "*"
       operation:
         - slack.auth.test
         - slack.team.info

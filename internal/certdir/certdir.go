@@ -1,6 +1,5 @@
 // Package certdir writes CA certificates into a directory that OpenSSL and Go
-// read through SSL_CERT_DIR. Such a directory adds to the system's roots,
-// where SSL_CERT_FILE would replace them (ADR 0022).
+// read through SSL_CERT_DIR, so a tool keeps the system's roots (ADR 0022).
 package certdir
 
 import (

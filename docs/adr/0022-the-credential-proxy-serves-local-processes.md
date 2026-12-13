@@ -31,9 +31,9 @@ The daemon listens on loopback inside it, and a tool joins it to reach the
 proxy. A profile is a client of the proxy as a remote is.**
 
 - **A profile is configured like a remote.** It has one client secret per API,
-  made and kept as a remote's (ADR 0014). The
-  tool sends that secret as its token, for example in `GH_TOKEN`. Two profiles
-  of one tool have two secrets, so the proxy tells them apart.
+  made and kept as a remote's (ADR 0014). The tool sends that secret as its
+  token, for example in `GH_TOKEN`. Two profiles of one tool have two secrets,
+  so the proxy tells them apart.
 - **The daemon creates each profile's namespace at start, through a helper.**
   - The daemon cannot create a user namespace itself, because the kernel
     refuses that to a multithreaded process. It starts its own binary as a
@@ -44,11 +44,25 @@ proxy. A profile is a client of the proxy as a remote is.**
     it inherited. Then it exits.
   - The daemon accepts on that listener and keeps the namespace files open.
 - **A tool joins the profile's namespace with a launcher,**
-  `secrets-dispatcher run`. The launcher runs `nsenter` on the daemon's
-  namespace files with `--preserve-credentials`, so the tool keeps its own uid
-  and gets no capabilities there. It sets `HTTPS_PROXY` to the loopback port,
-  and the client secret. It adds the APIs' CAs to the tool's trust through a
-  CA directory (`SSL_CERT_DIR`), which keeps the system's roots.
+  `secrets-dispatcher run`.
+  - The daemon links each profile's namespace files (user and net) into
+    `profile/<name>/` under its runtime directory. The launcher keeps the
+    profile's CA directory there too, in `certs/`.
+  - The launcher runs `nsenter` on those files with `--preserve-credentials`,
+    so the tool keeps its own uid and gets no capabilities there.
+  - Under `nsenter`, the launcher runs itself again. A process inside the
+    namespace cannot read the daemon's `/proc`, where the namespace files
+    point. So the launcher passes the ID of the namespace it joined in an
+    environment variable.
+  - It sets `HTTPS_PROXY` to the loopback port. It puts each requested client
+    secret in the tool's environment.
+  - It fetches every API's CA from the proxy at once, at `/ca.pem`. It adds
+    them to the tool's trust through a CA directory, named by `SSL_CERT_DIR`.
+    It names the directory in `GIT_SSL_CAPATH` too, because git's curl sets its
+    own CA path and ignores `SSL_CERT_DIR`. A directory adds to the system's
+    roots.
+- **A remote may fetch every API's CA at once too, at `/ca.pem`.** This amends
+  ADR 0014, where `/ca/<api>.pem` was a remote's only path.
 - **The namespace has no route out.** It holds only `lo`, so a request that
   does not go through the proxy fails. That covers DNS, ssh and any other port.
 - **Rules name the profile as the client.** They may also match the process
@@ -82,5 +96,7 @@ proxy. A profile is a client of the proxy as a remote is.**
 - **A namespace per run, made by a launcher that forwards TCP to a unix
   socket per profile.** It gives each run its own `lo`, but needs a forwarding
   process per run, and a launcher in Go that creates the namespace.
+- **A bundle of the CAs in `SSL_CERT_FILE`.** It replaces the system's roots
+  instead of adding to them.
 - **The host as one more remote, through a loopback port forwarded to its
   socket.** It needs no code, but a rule would see only "this host".

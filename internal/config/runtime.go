@@ -33,6 +33,7 @@ const (
 	remoteSocketsName     = "remote"
 	remoteProxiesName     = "http-proxy"
 	profilesName          = "profile"
+	profileCAsName        = "certs"
 	backendBusSocketName  = "backend-bus"
 	keyringControlDirName = "keyring"
 	trialConfigName       = "try-config.yaml"
@@ -82,7 +83,6 @@ func (d RuntimeDir) RemoteProxySocket(name approval.RemoteName) unixsock.Path {
 	return d.remoteSocket(remoteProxiesName, name)
 }
 
-// Returns the named profile's directory.
 func (d RuntimeDir) Profile(name approval.ProfileName) ProfileDir {
 	return ProfileDir(filepath.Join(string(d), profilesName, string(name)))
 }
@@ -90,12 +90,14 @@ func (d RuntimeDir) Profile(name approval.ProfileName) ProfileDir {
 // A local profile's directory in the runtime directory (ADR 0022).
 type ProfileDir string
 
-// Returns the directory of the files that a tool passes to nsenter to join
-// the profile's namespace.
+// Returns the directory of the profile's namespace files, which is the
+// profile's own (ADR 0022).
 func (p ProfileDir) Namespace() netns.Dir { return netns.Dir(p) }
 
-// Returns the directory of the proxy's CAs that `run` writes for the profile.
-func (p ProfileDir) CADir() certdir.Dir { return certdir.Dir(filepath.Join(string(p), "certs")) }
+// Returns the profile's CA directory (ADR 0022).
+func (p ProfileDir) CADir() certdir.Dir {
+	return certdir.Dir(filepath.Join(string(p), profileCAsName))
+}
 
 // Returns the named remote's socket in the subdirectory sub.
 func (d RuntimeDir) remoteSocket(sub string, name approval.RemoteName) unixsock.Path {

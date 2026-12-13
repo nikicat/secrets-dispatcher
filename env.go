@@ -13,9 +13,7 @@ const (
 	httpsProxyVar envVar = "HTTPS_PROXY"
 	sslCertDirVar envVar = "SSL_CERT_DIR"
 	gitCAPathVar  envVar = "GIT_SSL_CAPATH"
-	// Where the first run names the namespace it joins. Inside, the daemon's
-	// /proc is out of reach, so the second run compares its own namespace with
-	// this one.
+	// Names the namespace that the outer invocation joined (ADR 0022).
 	joinedNetnsVar envVar = "SECRETS_DISPATCHER_NETNS"
 )
 

@@ -53,8 +53,8 @@ func (n *RemoteName) UnmarshalText(text []byte) (err error) {
 	return err
 }
 
-// A local profile's name. It is a slug, since it names the profile's runtime
-// directory (ADR 0022).
+// A local profile's name. It is a slug, since it names the profile's directory
+// (ADR 0022).
 type ProfileName string
 
 // Returns the approval client that every request from the profile is filed

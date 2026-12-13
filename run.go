@@ -95,9 +95,8 @@ func (c runCmd) environment(ctx context.Context, profile config.ProfileDir) ([]s
 	return append(proxyEnv(dir), secrets...), nil
 }
 
-// Returns the entries that send a tool through the proxy. The CAs go in a
-// directory, which adds to the system's roots, and git takes it from its own
-// variable.
+// Returns the entries that send a tool through the proxy and trust its CAs
+// (ADR 0022).
 func proxyEnv(cas certdir.Dir) []string {
 	return []string{httpsProxyVar.entry(netns.ProxyURL), sslCertDirVar.entry(cas), gitCAPathVar.entry(cas)}
 }

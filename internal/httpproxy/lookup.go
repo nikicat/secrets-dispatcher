@@ -16,7 +16,6 @@ import (
 
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/parser"
-	"gopkg.in/yaml.v3"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
@@ -51,27 +50,21 @@ func (r LookupRequest) MarshalYAML() (any, error) {
 	return r.shape.wire(r.Host), nil
 }
 
-// Errors when the request has a key of the other variant, or lacks one that
-// its variant needs. The graphql key picks the GraphQL variant, as it picks an
-// operation's protocol.
-func (r *LookupRequest) UnmarshalYAML(node *yaml.Node) error {
+// Errors when the request lacks a key that its variant needs, or when the
+// decoder knows fields and the request has a key of the other variant. The
+// graphql key picks the GraphQL variant, as it picks an operation's protocol.
+func (r *LookupRequest) UnmarshalYAML(unmarshal func(any) error) error {
+	var keys map[string]any
+	if err := unmarshal(&keys); err != nil {
+		return err
+	}
 	decode := decodeLookupRequest[plainLookupWire]
-	if hasKey(node, string(graphQLKey)) {
+	if _, ok := keys[graphQLKey]; ok {
 		decode = decodeLookupRequest[graphQLLookupWire]
 	}
 	var err error
-	*r, err = decode(node)
+	*r, err = decode(unmarshal)
 	return err
-}
-
-// Reports whether the mapping node has the key.
-func hasKey(node *yaml.Node, key string) bool {
-	for k := range mappingKeys(node) {
-		if k.Value == key {
-			return true
-		}
-	}
-	return false
 }
 
 // A variant of a lookup's request as the config spells it.
@@ -80,13 +73,10 @@ type lookupRequestWire interface {
 	request() (LookupRequest, error)
 }
 
-// Errors when the node has a key that W lacks, or W's request errors.
-func decodeLookupRequest[W lookupRequestWire](node *yaml.Node) (LookupRequest, error) {
-	if err := knownKeys[W](node); err != nil {
-		return LookupRequest{}, err
-	}
+// Errors when the value does not decode as W, or W's request errors.
+func decodeLookupRequest[W lookupRequestWire](unmarshal func(any) error) (LookupRequest, error) {
 	var w W
-	if err := node.Decode(&w); err != nil {
+	if err := unmarshal(&w); err != nil {
 		return LookupRequest{}, err
 	}
 	return w.request()

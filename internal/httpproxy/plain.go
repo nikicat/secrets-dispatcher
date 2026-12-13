@@ -1,13 +1,14 @@
 package httpproxy
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
 var _ protocol = (*plainProtocol)(nil)
 var _ urlMatcher = plainOperation{}
+var _ requestPattern = plainPattern{}
 
 // The HTTP requests that no other protocol claims. Its operations name a
 // method and a path.
@@ -20,29 +21,29 @@ type plainOperation struct {
 	method approval.HTTPMethod
 }
 
-// Errors when the method is missing or does not decode, or when the operation
-// has no path. A null method decodes without calling UnmarshalText.
-func (p *plainProtocol) add(o servedOperation) error {
-	var method approval.HTTPMethod
-	if err := o.pattern.Decode(&method); err != nil {
-		return err
+// What a plain operation matches in an HTTP request: its method.
+type plainPattern struct{ method approval.HTTPMethod }
+
+// Errors when the URL pattern has no path.
+func (p plainPattern) checkURL(u urlPattern) error {
+	if u.Path.IsZero() {
+		return errors.New("no path")
 	}
-	switch {
-	case method == "":
-		return fmt.Errorf("no method")
-	case o.URL.Path.IsZero():
-		return fmt.Errorf("no path")
-	}
-	p.ops = append(p.ops, plainOperation{o, method})
 	return nil
 }
+
+func (p plainPattern) addTo(s protocolSet, o servedOperation) {
+	s.plain.ops = append(s.plain.ops, plainOperation{o, p.method})
+}
+
+func (p plainPattern) setIn(w *requestWire) { w.Method = &p.method }
 
 // Returns what the HTTP request runs, among the operations of its method.
 // Claims every HTTP request, since plain is the fallback.
 func (p *plainProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
 	o, params, ok := firstOperation(p.ops, r, func(o plainOperation) bool { return o.method == r.method })
 	if !ok {
-		return nil, true, r.noOperation(string(r.method), plainKey, r.method)
+		return nil, true, r.noOperation(string(r.method), plainPattern{r.method})
 	}
 	return []invocation{{o.servedOperation, params, o.shown(r.json())}}, true, nil
 }

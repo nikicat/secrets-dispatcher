@@ -55,8 +55,7 @@ const testOperations = `
 - {name: comment, request: {graphql: {mutation: addComment}}, show: [input.body]}
 `
 
-// Returns a valid API config, which a test may change. A function because
-// protocols register in init, after package variables load.
+// Returns a valid API config, which a test may change.
 func githubAPI() APIConfig {
 	return APIConfig{Name: "github", Hosts: hosts("github.com"), Routes: testRoutes, Operations: mustOperations(testOperations)}
 }
@@ -265,9 +264,7 @@ func TestGraphQLAsksPerRootField(t *testing.T) {
 	require.Len(t, history, 4, "one request asks once per root field, and the refused one is recorded")
 	refused := history[0].Request.Payload.(approval.HTTPRequestPayload)
 	op := loadDraft(t, refused.Draft)
-	var spec graphQLSpec
-	require.NoError(t, op.pattern.Decode(&spec))
-	assert.Equal(t, graphQLSpec{graphQLMutation: approval.MustGlob("deleteRepository")}, spec)
+	assert.Equal(t, graphQLPattern{graphQLMutation, approval.MustGlob("deleteRepository")}, op.pattern)
 	payload := history[3].Request.Payload.(approval.HTTPRequestPayload) // the oldest
 	assert.Equal(t, approval.OperationName("github.comment"), payload.Op)
 	assert.Equal(t, approval.ShownFields{{Path: "input.body", Value: []byte(`"hi"`)}}, payload.Shown)
@@ -347,13 +344,11 @@ func TestUnknownOperationIsRefused(t *testing.T) {
 	payload := history[0].Request.Payload.(approval.HTTPRequestPayload)
 	assert.Equal(t, &approval.HTTPDraft{
 		API:       "github",
-		Operation: "- name: TODO\n  request:\n    host: 127.0.0.1\n    method: GET\n    path: /api/unknown\n",
+		Operation: "- name: TODO\n  request:\n    method: GET\n    host: 127.0.0.1\n    path: /api/unknown\n",
 		Rule:      "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n",
 	}, payload.Draft)
 	op := loadDraft(t, payload.Draft)
-	var method approval.HTTPMethod
-	require.NoError(t, op.pattern.Decode(&method))
-	assert.Equal(t, approval.HTTPMethod("GET"), method)
+	assert.Equal(t, plainPattern{"GET"}, op.pattern)
 
 	req = newRequest(t, "POST", srv.URL+"/repo.git/git-upload-pack")
 	req.SetBasicAuth("x-access-token", string(clientSecret))
@@ -362,9 +357,7 @@ func TestUnknownOperationIsRefused(t *testing.T) {
 	history = mgr.History()
 	require.Len(t, history, 2)
 	op = loadDraft(t, history[0].Request.Payload.(approval.HTTPRequestPayload).Draft)
-	var service gitService
-	require.NoError(t, op.pattern.Decode(&service))
-	assert.Equal(t, gitFetchService, service)
+	assert.Equal(t, gitFetchService, op.pattern)
 }
 
 // Parses the client's Authorization value only in the route's scheme, and

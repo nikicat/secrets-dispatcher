@@ -147,9 +147,6 @@ type invocation struct {
 // HTTP requests by the path that the server dispatches on, not by the body
 // (ADR 0014).
 type protocol interface {
-	// Errors when the operation's protocol value is not one that the protocol
-	// reads.
-	add(o servedOperation) error
 	// Returns what the HTTP request runs, or false when the HTTP request does
 	// not speak the protocol. Errors with noOperationError when it runs none of
 	// the protocol's operations, and otherwise when its body does not decode
@@ -157,64 +154,37 @@ type protocol interface {
 	invocations(r httpRequest) ([]invocation, bool, error)
 }
 
-// The key of an operation's request that names the operation's protocol, such
-// as git in {git: push}.
-type protocolKey string
+// What an operation's protocol matches in an HTTP request, such as push in
+// {git: push} (ADR 0019).
+type requestPattern interface {
+	// Errors when the protocol cannot match the requests of the URL pattern.
+	checkURL(u urlPattern) error
+	// Adds the operation, whose pattern this is, to its protocol in the set.
+	addTo(s protocolSet, o servedOperation)
+	// Sets the pattern's own key of the request.
+	setIn(w *requestWire)
+}
 
-// The constructors of the protocols other than the plain one, by key.
-var protocols = map[protocolKey]func() protocol{}
-
-func registerProtocol(key protocolKey, newProtocol func() protocol) { protocols[key] = newProtocol }
-
-// The key of a plain HTTP request, which names its method, as in
-// {method: POST} (ADR 0019).
-const plainKey protocolKey = "method"
-
-// An API's operations, each kept by the protocol that its request names.
+// An API's operations, each kept by its protocol.
 type protocolSet struct {
-	byKey map[protocolKey]protocol
-	plain *plainProtocol
+	plain   *plainProtocol
+	git     *gitProtocol
+	graphQL *graphQLProtocol
 }
 
-// Errors when an operation names no protocol key, or as protocol.add does.
-func protocolsOf(ops []servedOperation) (protocolSet, error) {
-	s := protocolSet{byKey: map[protocolKey]protocol{}, plain: &plainProtocol{}}
-	for key, newProtocol := range protocols {
-		s.byKey[key] = newProtocol()
-	}
+func protocolsOf(ops []servedOperation) protocolSet {
+	s := protocolSet{&plainProtocol{}, &gitProtocol{}, &graphQLProtocol{}}
 	for _, o := range ops {
-		if err := s.add(o); err != nil {
-			return protocolSet{}, fmt.Errorf("%s: %w", o.Name, err)
-		}
+		o.pattern.addTo(s, o)
 	}
-	return s, nil
-}
-
-func (s protocolSet) add(o servedOperation) error {
-	if o.protocol == plainKey {
-		return s.plain.add(o)
-	}
-	p, ok := s.byKey[o.protocol]
-	if !ok {
-		return fmt.Errorf("the request names no protocol: it needs one of %v", protocolKeys())
-	}
-	return p.add(o)
-}
-
-// Returns the keys that name a protocol in an operation's request.
-func protocolKeys() []protocolKey {
-	keys := []protocolKey{plainKey}
-	for key := range protocols {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	return keys
+	return s
 }
 
 // Returns what the HTTP request runs, as read by the protocol that claims it.
-// Errors as protocol.invocations does.
+// Plain claims what no other protocol does. Errors as protocol.invocations
+// does.
 func (s protocolSet) invocations(r httpRequest) ([]invocation, error) {
-	for _, p := range s.byKey {
+	for _, p := range []protocol{s.git, s.graphQL} {
 		if invs, ok, err := p.invocations(r); ok {
 			return invs, err
 		}
@@ -239,12 +209,9 @@ func (e noOperationError) Error() string {
 }
 
 // Returns the noOperationError for the HTTP request. Its draft declares the
-// request's host and path, and the value that the protocol's key takes. The
-// value is of the type that the protocol's add decodes, and it marshals without
-// an error.
-func (r httpRequest) noOperation(what string, key protocolKey, value any) noOperationError {
-	draft := Operation{Name: draftName, URL: urlPattern{Host: HostPattern{r.url.HTTPHost()}, Path: literalPath(r.path)}, protocol: key}
-	_ = draft.pattern.Encode(value)
+// request's host and path, and the pattern.
+func (r httpRequest) noOperation(what string, pattern requestPattern) noOperationError {
+	draft := Operation{Name: draftName, URL: urlPattern{Host: HostPattern{r.url.HTTPHost()}, Path: literalPath(r.path)}, pattern: pattern}
 	return noOperationError{what, draft}
 }
 

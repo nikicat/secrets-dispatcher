@@ -213,10 +213,10 @@ func TestLookupConfigIsChecked(t *testing.T) {
 		"the request needs a method":           `{query: [file], path: /x}`,
 		"the request needs a path":             `{method: GET}`,
 		"the request needs a graphql document": `{graphql: }`,
-		`unknown key "method"`:                 `{method: POST, graphql: "{ viewer { login } }"}`,
+		"field method not found":               `{method: POST, graphql: "{ viewer { login } }"}`,
 	} {
 		var r LookupRequest
-		assert.ErrorContains(t, yaml.Unmarshal([]byte(request), &r), want)
+		assert.ErrorContains(t, unmarshalConfig(request, &r), want)
 	}
 	for want, document := range map[string]string{
 		"a lookup only reads, and the document is a mutation": "mutation { closeIssue(input: {}) { clientMutationId } }",

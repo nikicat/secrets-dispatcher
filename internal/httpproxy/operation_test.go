@@ -24,6 +24,13 @@ func mustOperations(text string) []Operation {
 	return ops
 }
 
+// Decodes the YAML as the config loader does, refusing unknown keys.
+func unmarshalConfig(text string, v any) error {
+	d := yaml.NewDecoder(strings.NewReader(text))
+	d.KnownFields(true)
+	return d.Decode(v)
+}
+
 // Returns what an HTTP request runs among the operations, as the proxy finds
 // it.
 func run(t *testing.T, ops []Operation, method, target, contentType, body string) ([]invocation, error) {
@@ -116,7 +123,7 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 		assert.Equal(t, ops[i].Name, again[i].Name)
 		assert.Equal(t, ops[i].URL, again[i].URL)
 		assert.Equal(t, ops[i].Show, again[i].Show)
-		assert.Equal(t, ops[i].protocol, again[i].protocol)
+		assert.Equal(t, ops[i].pattern, again[i].pattern)
 		assert.Equal(t, ops[i].Action.String(), again[i].Action.String())
 		assert.Equal(t, ops[i].Target.String(), again[i].Target.String())
 		assert.Equal(t, ops[i].Description.String(), again[i].Description.String())
@@ -126,14 +133,14 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 // An operation fails to load as Operation.UnmarshalYAML says.
 func TestOperationRejects(t *testing.T) {
 	for text, want := range map[string]string{
-		`{name: a, request: {method: POST, git: push}}`:                 "must name one of [git graphql method], and names [git method]",
-		`{name: a, request: {host: github.com}}`:                        "must name one of",
-		`{name: a, request: {other: x}}`:                                "names no protocol",
+		`{name: a, request: {method: POST, git: push}}`:                 "must name one protocol key, and names 2",
+		`{name: a, request: {host: github.com}}`:                        "must name one protocol key, and names 0",
+		`{name: a, request: {other: x}}`:                                "field other not found",
 		`{name: a, request: {graphql: {query: a, mutation: b}}}`:        "one operation type",
 		`{name: a, request: {graphql: {}}}`:                             "one operation type",
 		`{name: a, request: {method: GET}}`:                             "no path",
 		`{name: a, request: {method: get, path: /}}`:                    "not in upper case",
-		`{name: a, request: {method: , path: /}}`:                       "no method",
+		`{name: a, request: {method: , path: /}}`:                       "must name one protocol key, and names 0",
 		`{name: a, request: {git: pull}}`:                               "unknown git service",
 		`{name: a, request: {graphql: {read: a}}}`:                      "unknown GraphQL operation type",
 		`{name: a, request: {method: GET, path: /x}, action: "{{.y}}"}`: `checking "action" at <.y>: can't use field y`,
@@ -146,11 +153,11 @@ func TestOperationRejects(t *testing.T) {
 		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .input}}{{$x.typo}}"}`:          "can't use field typo",
 		`{name: a, request: {method: GET, path: /x}, show: [title], action: "{{cut \"x\" .title}}"}`:                      "expected int",
 		`{name: a, request: {method: GET, path: /x}, action: "{{template \"nope\"}}"}`:                                    "template \"nope\" not defined",
-		`{name: a, request: {method: GET, path: /x}, summary: "a"}`:                                                       `unknown key "summary"`,
+		`{name: a, request: {method: GET, path: /x}, summary: "a"}`:                                                       "field summary not found",
 		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{range .input}}{{.}}{{end}}"}`:         "range can't iterate",
 	} {
 		var op Operation
-		assert.ErrorContains(t, yaml.Unmarshal([]byte(text), &op), want, text)
+		assert.ErrorContains(t, unmarshalConfig(text, &op), want, text)
 	}
 }
 

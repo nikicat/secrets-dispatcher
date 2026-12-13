@@ -73,12 +73,16 @@ func (p paramSegment) fill(params approval.Params) (requestPath, error) {
 
 type restSegment approval.ParamName
 
+// Refuses a part that holds an escaped slash, which the joined value could not
+// tell from two parts (ADR 0019).
 func (r restSegment) match(m pathMatch) (pathMatch, bool) {
-	if len(m.rest) == 0 {
+	if len(m.rest) == 0 || slices.ContainsFunc(m.rest, holdsSlash) {
 		return m, false
 	}
 	return m.bind(approval.ParamName(r), len(m.rest))
 }
+
+func holdsSlash(part string) bool { return strings.Contains(part, "/") }
 
 func (r restSegment) param() (approval.ParamName, bool) { return approval.ParamName(r), true }
 

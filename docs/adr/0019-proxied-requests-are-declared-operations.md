@@ -43,7 +43,10 @@ all.
 - **A last `{name*}` parameter takes the rest of the path.** It matches one or
   more non-empty segments. The parameter holds them unescaped and joined with
   slashes. It serves APIs that take a file path or a ref unescaped, such as
-  `/repos/{owner}/{repo}/contents/{path*}`.
+  `/repos/{owner}/{repo}/contents/{path*}`. (Amended 2026-12-13.) A segment
+  that holds an escaped slash does not match. Its value would read the same as
+  two segments, so a request built from the parameter would name another
+  resource.
 - **The protocol decoders feed operations, not rules.** The GraphQL decoder
   gives the operation type and the root fields that a document selects. A
   document that selects several root fields is one operation per root field.

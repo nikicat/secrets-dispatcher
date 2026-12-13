@@ -64,13 +64,12 @@ func TestPathTemplateMatchesRest(t *testing.T) {
 	for path, want := range map[string]string{
 		"/repos/alice/x/contents/README.md":        "README.md",
 		"/repos/alice/x/contents/app/package.json": "app/package.json",
-		"/repos/alice/x/contents/a%2Fb/c":          "a/b/c",
 	} {
 		params, ok := tmpl.match(mustPath(path))
 		require.True(t, ok, path)
 		assert.Equal(t, approval.Param{Name: "path", Values: []string{want}}, params[2], path)
 	}
-	for _, path := range []string{"/repos/alice/x/contents", "/repos/alice/x/contents/", "/repos/alice/x/contents/a//b", "/repos/alice/x/contents/a/"} {
+	for _, path := range []string{"/repos/alice/x/contents", "/repos/alice/x/contents/", "/repos/alice/x/contents/a//b", "/repos/alice/x/contents/a/", "/repos/alice/x/contents/a%2Fb/c"} {
 		_, ok := tmpl.match(mustPath(path))
 		assert.False(t, ok, path)
 	}

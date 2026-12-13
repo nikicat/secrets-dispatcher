@@ -414,6 +414,14 @@ func TestResolveValidates(t *testing.T) {
 			wantErr: `remotes[1]: duplicate name "alice-laptop"`,
 		},
 		{
+			name: "duplicate profile",
+			cfg: Config{Serve: ServeConfig{
+				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				Profiles:       []ProfileConfig{{Name: "work"}, {Name: "personal"}, {Name: "work"}},
+			}},
+			wantErr: `profiles[2]: duplicate name "work"`,
+		},
+		{
 			name: "HTTP API without routes",
 			cfg: Config{Serve: ServeConfig{
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
@@ -515,6 +523,29 @@ func TestSocketClient(t *testing.T) {
 	client, err := Socket{Path: "/run/vm.sock"}.Client()
 	require.NoError(t, err)
 	assert.Equal(t, approval.ClientName("vm"), client)
+}
+
+func TestServesHTTPProxy(t *testing.T) {
+	apis := httpproxy.APIConfigs{githubAPI}
+	remotes := []RemoteConfig{{Name: "ci-2"}}
+	profiles := []ProfileConfig{{Name: "work"}}
+	tests := []struct {
+		name string
+		s    ServeSettings
+		want bool
+	}{
+		{"nothing", ServeSettings{}, false},
+		{"APIs only", ServeSettings{HTTPAPIs: apis}, false},
+		{"remote without APIs", ServeSettings{Remotes: remotes}, false},
+		{"profile without APIs", ServeSettings{Profiles: profiles}, false},
+		{"APIs and a remote", ServeSettings{HTTPAPIs: apis, Remotes: remotes}, true},
+		{"APIs and a profile", ServeSettings{HTTPAPIs: apis, Profiles: profiles}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.s.ServesHTTPProxy())
+		})
+	}
 }
 
 // Pins the YAML that `config show --defaults` prints, and that it reads back

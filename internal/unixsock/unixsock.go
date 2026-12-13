@@ -1,4 +1,5 @@
-// Package unixsock names the unix sockets the daemon listens on or dials.
+// Package unixsock names the unix sockets the daemon listens on or dials, and
+// passes open files over a socket pair.
 package unixsock
 
 import (

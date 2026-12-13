@@ -113,8 +113,8 @@ secret-tool store --label="github API token" application secrets-dispatcher purp
 # 2. Forward the proxy socket to a port on the server (from the laptop)
 ssh -R 127.0.0.1:3128:/run/user/1000/secrets-dispatcher/http-proxy/myserver.sock user@server
 
-# 3. On the server: trust the API's CA next to the system's, and use the proxy
-curl -s http://127.0.0.1:3128/ca/github.pem | cat /etc/ssl/certs/ca-certificates.crt - > ~/proxy-roots.pem
+# 3. On the server: trust the APIs' CAs next to the system's, and use the proxy
+curl -s http://127.0.0.1:3128/ca.pem | cat /etc/ssl/certs/ca-certificates.crt - > ~/proxy-roots.pem
 export HTTPS_PROXY=http://127.0.0.1:3128 SSL_CERT_FILE=~/proxy-roots.pem GIT_SSL_CAINFO=~/proxy-roots.pem
 ```
 
@@ -123,7 +123,7 @@ makes the remote's client secret for each API, and the daemon logs how to read
 it. Read it on the laptop:
 
 ```bash
-secret-tool lookup application secrets-dispatcher purpose http-proxy-client remote myserver api github
+secret-tool lookup application secrets-dispatcher purpose http-proxy-client client remote:myserver api github
 ```
 
 ```bash
@@ -271,3 +271,53 @@ history. To add it to a preset, put it in the preset's file in `docs/presets/`.
 Then run `scripts/check-presets.py` to check it against the services' published
 specs. It checks the GitHub and Slack presets. To add it only for your config,
 put it under the entry's `operations`.
+
+## Local tools through the same proxy
+
+A tool on the laptop itself, such as `gh`, can go through the proxy too, so
+that it holds only a client secret and its writes wait for approval
+([ADR 0022](adr/0022-the-credential-proxy-serves-local-processes.md)). Each
+local profile gets a network namespace of its own, with only a loopback in it,
+and the proxy listens there. A tool in the namespace reaches only the proxy, so
+git over ssh and DNS lookups fail. Two profiles of one tool, such as `gh` for
+personal and for work repositories, get separate client secrets and separate
+rules.
+
+```yaml
+# ~/.config/secrets-dispatcher/config.yaml, then restart
+serve:
+  profiles:
+    - name: work       # its requests show up as profile:work
+  http_apis:
+    - preset: github
+  rules:
+    - client: "profile:work"
+      action: approve
+      operation: ["github.*.get*", "github.*.list*"]
+```
+
+The presets' read rules name `client: "remote:*"`, so a profile's reads wait
+for approval too, until a rule names `profile:<name>`, as the one above does.
+
+```bash
+# Run gh in the profile's namespace, with its client secret in GH_TOKEN
+secrets-dispatcher run --profile work --secret-env GH_TOKEN=github -- gh api user
+```
+
+`run` does what step 3 above does by hand on a remote. It sets `HTTPS_PROXY`,
+removes the other proxy variables, and writes the proxy's CAs to a directory
+that `SSL_CERT_DIR` and `GIT_SSL_CAPATH` name. A directory adds to the system's roots, where
+`SSL_CERT_FILE` would replace them. It reads each `--secret-env` secret from
+the Secret Service, where rules gate it as any other read.
+
+A shim named `gh` earlier in `PATH` can send every `gh` call through the
+profile. It must name the real `gh` by its full path, because `run` looks its
+command up in `PATH` and would find the shim again:
+
+```bash
+#!/bin/sh
+exec secrets-dispatcher run --profile work --secret-env GH_TOKEN=github -- /usr/bin/gh "$@"
+```
+
+`run` needs `nsenter` from util-linux, and the kernel must allow unprivileged
+user namespaces.

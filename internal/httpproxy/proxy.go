@@ -1,6 +1,6 @@
-// Package httpproxy is the HTTP proxy of ADR 0014. A remote's clients
-// authenticate to it with their own secrets, and the requests that the user or
-// a rule lets through go upstream with the upstream secret instead.
+// Package httpproxy is the HTTP proxy of ADR 0014 and ADR 0022. Each client
+// authenticates to it with its own secret, and the requests that the
+// user or a rule lets through go upstream with the upstream secret instead.
 package httpproxy
 
 import (
@@ -223,8 +223,8 @@ type Config struct {
 	RootCAs *x509.CertPool
 }
 
-// The HTTP credential proxy (ADR 0014). Every remote shares it, and Handler
-// gives each remote its own handler.
+// The HTTP credential proxy (ADR 0014). Every client shares it, and Handler
+// gives each its own handler.
 type Proxy struct {
 	backend   Keeper
 	manager   *approval.Manager
@@ -232,7 +232,7 @@ type Proxy struct {
 	byHost    map[approval.HTTPHost]*API
 	transport *http.Transport
 	caCerts   http.Handler
-	// Every remote shares these answers (ADR 0021).
+	// Every client shares these answers (ADR 0021).
 	lookupResults expiring.Map[lookupKey, lookupResult]
 }
 
@@ -257,24 +257,23 @@ func New(ctx context.Context, cfg Config) (*Proxy, error) {
 	return p, nil
 }
 
-// The proxy as one remote's socket serves it. The socket names the remote, so
-// every request is filed under the remote's client (ADR 0014).
-type remoteHandler struct {
+// The proxy as one client's listener serves it. The listener names the
+// client, so every request is filed under it (ADR 0014, ADR 0022).
+type clientHandler struct {
 	*Proxy
 	client  approval.ClientName
 	logger  *logging.Logger
 	secrets ClientSecrets
 }
 
-// Returns the handler for one remote's proxy socket (ADR 0014). Errors as
-// clientSecrets does.
-func (p *Proxy) Handler(ctx context.Context, remote approval.RemoteName) (http.Handler, error) {
-	secrets, err := p.clientSecrets(ctx, remote)
+// Returns the handler for one client's proxy listener (ADR 0014, ADR 0022).
+// Errors as clientSecrets does.
+func (p *Proxy) Handler(ctx context.Context, client approval.ClientName) (http.Handler, error) {
+	secrets, err := p.clientSecrets(ctx, client)
 	if err != nil {
 		return nil, err
 	}
-	client := remote.Client()
-	h := remoteHandler{Proxy: p, client: client, logger: logging.New(client), secrets: secrets}
+	h := clientHandler{Proxy: p, client: client, logger: logging.New(client), secrets: secrets}
 	server := goproxy.NewProxyHttpServer()
 	server.Tr = p.transport
 	server.OnRequest().HandleConnectFunc(func(host string, _ *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
@@ -290,19 +289,32 @@ func (p *Proxy) Handler(ctx context.Context, remote approval.RemoteName) (http.H
 
 type apis []API
 
-// Returns a handler that serves each API's CA certificate at /ca/<api>.pem
-// (ADR 0014).
+// Returns a handler that serves each API's CA certificate at caPath
+// (ADR 0014), and all of them at caBundlePath (ADR 0022).
 func (apis apis) caCertificates() http.Handler {
 	mux := http.NewServeMux()
+	var all []byte
 	for _, a := range apis {
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.CA.Leaf.Raw})
-		mux.HandleFunc("GET "+caPath(a.Name), func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", pemType)
-			w.Write(cert) //nolint:errcheck // the remote sees a short body
-		})
+		all = append(all, cert...)
+		mux.Handle("GET "+caPath(a.Name), pemHandler(cert))
 	}
+	mux.Handle("GET "+caBundlePath, pemHandler(all))
 	return mux
 }
+
+func pemHandler(body []byte) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", pemType)
+		if _, err := w.Write(body); err != nil {
+			slog.Warn("the proxy could not send a CA certificate", "path", r.URL.Path, "error", err)
+		}
+	})
+}
+
+// The path at which the proxy serves every API's CA certificate at once
+// (ADR 0022).
+const caBundlePath = "/ca.pem"
 
 // Returns the path at which the proxy serves the API's CA certificate.
 func caPath(api approval.HTTPAPIName) string { return "/ca/" + string(api) + ".pem" }
@@ -325,7 +337,7 @@ func (p *Proxy) api(hostport string) *API {
 
 // Answers a refused request with its refusal, and has goproxy send any other
 // one upstream through roundTrip. Records the refusal.
-func (h remoteHandler) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
+func (h clientHandler) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
 	upstream, ids, r := h.forward(req)
 	rec := h.logger.HTTP(req, ids)
 	if r != nil {
@@ -359,7 +371,7 @@ const apiScheme = "https"
 // that no API lists goes on as it came (ADR 0014). Returns the refusal instead
 // when the request may not go upstream. Returns the IDs of the approval requests
 // that it made either way.
-func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.RequestID, *refusal) {
+func (h clientHandler) forward(req *http.Request) (*http.Request, []approval.RequestID, *refusal) {
 	host := approval.HTTPURL{URL: *req.URL}.HTTPHost()
 	api := h.byHost[host]
 	if api == nil {
@@ -409,7 +421,7 @@ func (h remoteHandler) forward(req *http.Request) (*http.Request, []approval.Req
 // Sets the request's Authorization to auth with the API's secret in place of
 // its credential, unless auth's scheme is NoAuth. Errors when the secret cannot
 // be read.
-func (h remoteHandler) authorize(req *http.Request, api *API, auth authorization) error {
+func (h clientHandler) authorize(req *http.Request, api *API, auth authorization) error {
 	if auth.scheme == NoAuth {
 		return nil
 	}
@@ -423,7 +435,7 @@ func (h remoteHandler) authorize(req *http.Request, api *API, auth authorization
 
 // Asks for approval of each payload in turn. Returns the IDs of the approval
 // requests made, and the refusal of the first one that is not approved, or nil.
-func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) ([]approval.RequestID, *refusal) {
+func (h clientHandler) approve(ctx context.Context, payloads []approval.HTTPRequestPayload) ([]approval.RequestID, *refusal) {
 	var ids []approval.RequestID
 	for _, payload := range payloads {
 		entry, err := h.manager.RequireApproval(ctx, h.info(payload))
@@ -435,15 +447,16 @@ func (h remoteHandler) approve(ctx context.Context, payloads []approval.HTTPRequ
 	return ids, nil
 }
 
-// Returns the payload as a request from the remote's client (ADR 0014).
-func (h remoteHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo {
+// Returns the payload as a request from the handler's client (ADR 0014,
+// ADR 0022).
+func (h clientHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo {
 	return approval.RequestInfo{Payload: p, SenderInfo: approval.SenderInfo{Client: h.client}}
 }
 
 // Records in History that the HTTP request is refused unasked, with a draft
 // that declares it (ADR 0019). Returns the ID of the approval request that it
 // records.
-func (h remoteHandler) refuse(r httpRequest, api *API, op Operation) approval.RequestID {
+func (h clientHandler) refuse(r httpRequest, api *API, op Operation) approval.RequestID {
 	payload := r.payload()
 	payload.Draft = api.draft(h.client, op)
 	return h.manager.Refuse(h.info(payload))

@@ -53,6 +53,19 @@ func (n *RemoteName) UnmarshalText(text []byte) (err error) {
 	return err
 }
 
+// A local profile's name. It is a slug, since it names the profile's directory
+// (ADR 0022).
+type ProfileName string
+
+// Returns the approval client that every request from the profile is filed
+// under (ADR 0022).
+func (n ProfileName) Client() ClientName { return ClientName("profile:" + n) }
+
+func (n *ProfileName) UnmarshalText(text []byte) (err error) {
+	*n, err = strs.ParseSlug[ProfileName]("profile name", string(text))
+	return err
+}
+
 // Reports whether anything on this machine describes the sender's process. A
 // sender on a forwarded bus has neither a process chain nor a unit.
 func (s SenderInfo) hasLocalProcess() bool {

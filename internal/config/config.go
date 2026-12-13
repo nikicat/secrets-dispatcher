@@ -77,6 +77,7 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		UpstreamSlowAlways:      orDefault(s.UpstreamSlowAlways, DefaultUpstreamSlowAlways),
 		Rules:                   approval.ResolveRules(served.rules),
 		Remotes:                 s.Remotes,
+		Profiles:                s.Profiles,
 		HTTPAPIs:                served.apis,
 		Operations:              s.Operations.WithDefaults(),
 	}
@@ -141,8 +142,11 @@ func (cfg *Settings) validate() error {
 		return err
 	}
 
-	if i := strs.FirstRepeat(s.Remotes, func(r RemoteConfig) approval.RemoteName { return r.Name }); i >= 0 {
-		return fmt.Errorf("remotes[%d]: duplicate name %q", i, s.Remotes[i].Name)
+	if err := uniqueNames("remotes", s.Remotes, func(r RemoteConfig) approval.RemoteName { return r.Name }); err != nil {
+		return err
+	}
+	if err := uniqueNames("profiles", s.Profiles, func(p ProfileConfig) approval.ProfileName { return p.Name }); err != nil {
+		return err
 	}
 	if i, err := s.HTTPAPIs.Validate(); err != nil {
 		return fmt.Errorf("http_apis[%d]: %w", i, err)
@@ -152,6 +156,14 @@ func (cfg *Settings) validate() error {
 		if err := rule.Validate(); err != nil {
 			return fmt.Errorf("rules[%d]: %w", i, err)
 		}
+	}
+	return nil
+}
+
+// Errors when two of the items under the config key share a name.
+func uniqueNames[T any, K ~string](key string, items []T, name func(T) K) error {
+	if i := strs.FirstRepeat(items, name); i >= 0 {
+		return fmt.Errorf("%s[%d]: duplicate name %q", key, i, name(items[i]))
 	}
 	return nil
 }
@@ -260,6 +272,7 @@ type ServeConfig struct {
 	UpstreamSlowAlways *bool                 `yaml:"upstream_slow_always,omitempty"`
 	Rules              []approval.ConfigRule `yaml:"rules,omitempty"`
 	Remotes            []RemoteConfig        `yaml:"remotes,omitempty"`
+	Profiles           []ProfileConfig       `yaml:"profiles,omitempty"`
 	// The APIs whose requests the HTTP proxy attaches secrets to (ADR 0014).
 	HTTPAPIs HTTPAPIEntries `yaml:"http_apis,omitempty"`
 	// The templates that replace the defaults of the dispatcher's own
@@ -268,10 +281,16 @@ type ServeConfig struct {
 	ignoredKeys `yaml:",inline"`
 }
 
-// A remote host. The daemon serves it a signing socket (ADR 0011) and, when
-// HTTP APIs are configured, an HTTP proxy socket (ADR 0014).
+// A remote host. The daemon serves it a signing socket (ADR 0011), and an HTTP
+// proxy socket (ADR 0014) when ServeSettings.ServesHTTPProxy.
 type RemoteConfig struct {
 	Name approval.RemoteName `yaml:"name"`
+}
+
+// A local profile. When ServeSettings.ServesHTTPProxy, the daemon serves it the
+// HTTP proxy in a network namespace of its own (ADR 0022).
+type ProfileConfig struct {
+	Name approval.ProfileName `yaml:"name"`
 }
 
 // The settings of the SSH agent proxy.
@@ -319,6 +338,7 @@ type ServeSettings struct {
 	UpstreamSlowAlways      bool                        `yaml:"upstream_slow_always"`
 	Rules                   []approval.ConfigRule       `yaml:"rules,omitempty"`
 	Remotes                 []RemoteConfig              `yaml:"remotes,omitempty"`
+	Profiles                []ProfileConfig             `yaml:"profiles,omitempty"`
 	HTTPAPIs                httpproxy.APIConfigs        `yaml:"http_apis,omitempty"`
 	Operations              approval.OperationTemplates `yaml:"operations,omitempty"`
 }
@@ -341,6 +361,12 @@ func (s ServeSettings) ChainEnd() procutil.ChainEnd {
 		return procutil.ChainToSessionStarter
 	}
 	return procutil.ChainToInit
+}
+
+// Reports whether the daemon serves the HTTP proxy: when HTTP APIs are
+// configured and there is a remote (ADR 0014) or a profile (ADR 0022).
+func (s ServeSettings) ServesHTTPProxy() bool {
+	return len(s.HTTPAPIs) > 0 && len(s.Remotes)+len(s.Profiles) > 0
 }
 
 // Returns the settings of slow-call notifications, with Notifier unset.

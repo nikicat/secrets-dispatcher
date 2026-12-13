@@ -1,7 +1,8 @@
 # ADR 0014: an HTTP proxy that attaches credentials after approval
 
 Date: 2026-11-18 · Status: accepted, amended by
-[ADR 0019](0019-proxied-requests-are-declared-operations.md) and
+[ADR 0019](0019-proxied-requests-are-declared-operations.md),
+[ADR 0022](0022-the-credential-proxy-serves-local-processes.md) and
 [ADR 0023](0023-presets-ship-in-the-binary.md)
 
 ## Context
@@ -36,7 +37,8 @@ Secret Service to the requests it lets through.**
   changes no existing trust. A DNS constraint also permits the host's
   subdomains (RFC 5280). An API's CA is made anew when its hosts change, and
   each client must then trust the new one. A remote fetches the certificates
-  from its own proxy socket, at `/ca/<api>.pem`.
+  from its own proxy socket, at `/ca/<api>.pem`. (Amended 2026-12-13 by
+  ADR 0022: all of them at once, at `/ca.pem`.)
 - **An API is declared, not coded:** its name, its hosts, and its routes. A
   route matches a host and a path, and names how its requests authenticate:
   an `Authorization` scheme (Bearer, `token` or Basic), or none. A route's
@@ -74,7 +76,8 @@ Secret Service to the requests it lets through.**
 - **The backend items are named by the dispatcher.** An API's CA, its
   upstream secret and each remote's client secret are items with the
   attributes `application: secrets-dispatcher`, a `purpose`, the API's name
-  and, for a client secret, the remote's name.
+  and, for a client secret, the remote's name. (Amended 2026-12-13 by
+  ADR 0022: the attribute `client` holds the client name, `remote:<name>`.)
 - **Endpoints that mint credentials are denied by trust rules**, with an `http`
   matcher on their operation, like any other request.
 - **An API's upstream secret is provisioned in the backend outside the

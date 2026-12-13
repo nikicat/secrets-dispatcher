@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/dbus"
 	"github.com/nikicat/secrets-dispatcher/internal/secretservice"
 )
@@ -39,7 +40,7 @@ func (b *fakeBackend) Store(_ context.Context, props dbus.ItemProperties, value 
 func TestEachAPICAIsKept(t *testing.T) {
 	backend := &fakeBackend{items: map[string][]byte{}}
 	github := APIConfig{Name: "github", Hosts: hosts("api.github.com"), Routes: testRoutes}
-	slack := APIConfig{Name: "slack", Hosts: hosts("slack.com"), Routes: testRoutes}
+	slack := slackAPI()
 	load := func(cfgs ...APIConfig) ([]API, error) {
 		px, err := New(t.Context(), Config{Backend: backend, APIs: cfgs})
 		if err != nil {
@@ -77,32 +78,32 @@ func TestClientSecretsAreKept(t *testing.T) {
 	backend := &fakeBackend{items: map[string][]byte{}}
 	px := &Proxy{backend: backend, apis: []API{{Name: "github"}, {Name: "slack"}}}
 
-	first, err := px.clientSecrets(t.Context(), "alice-laptop")
+	first, err := px.clientSecrets(t.Context(), approval.RemoteName("alice-laptop").Client())
 	require.NoError(t, err)
 	assert.Len(t, backend.items, 2)
 	assert.NotEqual(t, first["github"], first["slack"])
 	assert.True(t, first["github"].matches(string(first["github"])))
 
-	again, err := px.clientSecrets(t.Context(), "alice-laptop")
+	again, err := px.clientSecrets(t.Context(), approval.RemoteName("alice-laptop").Client())
 	require.NoError(t, err)
 	assert.Equal(t, first, again)
-	other, err := px.clientSecrets(t.Context(), "ci")
+	other, err := px.clientSecrets(t.Context(), approval.RemoteName("ci").Client())
 	require.NoError(t, err)
 	assert.NotEqual(t, first["github"], other["github"])
 
 	backend.locked = true
-	_, err = px.clientSecrets(t.Context(), "alice-laptop")
+	_, err = px.clientSecrets(t.Context(), approval.RemoteName("alice-laptop").Client())
 	assert.ErrorIs(t, err, secretservice.ErrLocked)
 }
 
 // An empty stored client secret is replaced by a new one.
 func TestEmptyClientSecretIsRemade(t *testing.T) {
 	backend := &fakeBackend{items: map[string][]byte{}}
-	item := clientSecretItem("alice-laptop", "github")
+	item := clientSecretItem(approval.RemoteName("alice-laptop").Client(), "github")
 	backend.items[item.Attributes.String()] = []byte{}
 
 	px := &Proxy{backend: backend, apis: []API{{Name: "github"}}}
-	secrets, err := px.clientSecrets(t.Context(), "alice-laptop")
+	secrets, err := px.clientSecrets(t.Context(), approval.RemoteName("alice-laptop").Client())
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(string(secrets["github"]), "sdp_"))
 	assert.Equal(t, []byte(secrets["github"]), backend.items[item.Attributes.String()])
@@ -119,6 +120,20 @@ func TestUpstreamSecretAttributes(t *testing.T) {
 // Users find the items by these attributes. docs/REMOTE-PROXY.md shows the
 // secret-tool command for the client secret.
 func TestItemAttributes(t *testing.T) {
-	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "remote": "alice-laptop", "api": "github"}, clientSecretItem("alice-laptop", "github").Attributes)
+	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "client": "remote:alice-laptop", "api": "github"}, clientSecretItem(approval.RemoteName("alice-laptop").Client(), "github").Attributes)
 	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-ca", "api": "github"}, caItem("github").Attributes)
+}
+
+func TestProfileClientSecretItem(t *testing.T) {
+	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "client": "profile:work", "api": "github"}, clientSecretItem(approval.ProfileName("work").Client(), "github").Attributes)
+}
+
+func TestReadClientSecret(t *testing.T) {
+	client := approval.ProfileName("work").Client()
+	backend := &fakeBackend{items: map[string][]byte{clientSecretItem(client, "github").Attributes.String(): []byte("sdp_x")}}
+	got, err := ReadClientSecret(t.Context(), backend, client, "github")
+	require.NoError(t, err)
+	assert.Equal(t, ClientSecret("sdp_x"), got)
+	_, err = ReadClientSecret(t.Context(), backend, approval.RemoteName("work").Client(), "github")
+	assert.ErrorIs(t, err, secretservice.ErrNoItem)
 }

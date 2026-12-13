@@ -99,7 +99,7 @@ func TestClientSecretsAreKept(t *testing.T) {
 // An empty stored client secret is replaced by a new one.
 func TestEmptyClientSecretIsRemade(t *testing.T) {
 	backend := &fakeBackend{items: map[string][]byte{}}
-	item := clientSecretItem(approval.RemoteName("alice-laptop").Client(), "github")
+	item := ClientSecretID{Client: approval.RemoteName("alice-laptop").Client(), API: "github"}.item()
 	backend.items[item.Attributes.String()] = []byte{}
 
 	px := &Proxy{backend: backend, apis: []API{{Name: "github"}}}
@@ -120,21 +120,21 @@ func TestUpstreamSecretAttributes(t *testing.T) {
 // Users find the items by these attributes. docs/REMOTE-PROXY.md shows the
 // secret-tool command for the client secret.
 func TestItemAttributes(t *testing.T) {
-	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "client": "remote:alice-laptop", "api": "github"}, clientSecretItem(approval.RemoteName("alice-laptop").Client(), "github").Attributes)
+	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "client": "remote:alice-laptop", "api": "github"}, ClientSecretID{Client: approval.RemoteName("alice-laptop").Client(), API: "github"}.item().Attributes)
 	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-ca", "api": "github"}, caItem("github").Attributes)
 }
 
 func TestProfileClientSecretItem(t *testing.T) {
-	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "client": "profile:work", "api": "github"}, clientSecretItem(approval.ProfileName("work").Client(), "github").Attributes)
+	assert.Equal(t, dbus.Attributes{"application": "secrets-dispatcher", "purpose": "http-proxy-client", "client": "profile:work", "api": "github"}, ClientSecretID{Client: approval.ProfileName("work").Client(), API: "github"}.item().Attributes)
 }
 
 func TestReadClientSecret(t *testing.T) {
-	client := approval.ProfileName("work").Client()
-	backend := &fakeBackend{items: map[string][]byte{clientSecretItem(client, "github").Attributes.String(): []byte("sdp_x")}}
-	got, err := ReadClientSecret(t.Context(), backend, client, "github")
+	id := ClientSecretID{Client: approval.ProfileName("work").Client(), API: "github"}
+	backend := &fakeBackend{items: map[string][]byte{id.item().Attributes.String(): []byte("sdp_x")}}
+	got, err := ReadClientSecret(t.Context(), backend, id)
 	require.NoError(t, err)
 	assert.Equal(t, ClientSecret("sdp_x"), got)
-	_, err = ReadClientSecret(t.Context(), backend, approval.RemoteName("work").Client(), "github")
+	_, err = ReadClientSecret(t.Context(), backend, ClientSecretID{Client: approval.RemoteName("work").Client(), API: "github"})
 	assert.ErrorIs(t, err, secretservice.ErrNoItem)
 }
 
@@ -147,7 +147,7 @@ func TestOwnClientSecretsRule(t *testing.T) {
 	})})
 	approved := func(bus approval.ClientName, owner approval.ProxyClient) bool {
 		item := approval.ItemInCollectionForTest("default", "1")
-		item.Attributes = clientSecretItem(owner.Client(), "github").Attributes
+		item.Attributes = ClientSecretID{Client: owner.Client(), API: "github"}.item().Attributes
 		m, ok := mgr.CheckRules(approval.RequestInfo{
 			Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{item}},
 			SenderInfo: approval.SenderInfo{Client: bus},

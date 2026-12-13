@@ -23,24 +23,28 @@ func (a *proxyClientArg) UnmarshalText(text []byte) (err error) {
 	return err
 }
 
-// Prints the client's secret for the API, read from the Secret Service, so
-// that a tool outside this repository never names the item (ADR 0022).
+// Prints the client's secret for the API (ADR 0022).
 func (c clientSecretCmd) Run(ctx context.Context) error {
-	return withSecretService(func(ss httpproxy.Reader) error {
-		secret, err := httpproxy.ReadClientSecret(ctx, ss, c.Client.Client(), c.API)
-		if err != nil {
-			return fmt.Errorf("the client secret of %s for %s: %w", c.Client.Client(), c.API, err)
-		}
-		fmt.Print(secret)
-		return nil
+	secret, err := withSecretService(func(ss httpproxy.Reader) (httpproxy.ClientSecret, error) {
+		return httpproxy.ReadClientSecret(ctx, ss, c.id())
 	})
+	if err != nil {
+		return err
+	}
+	fmt.Print(secret)
+	return nil
+}
+
+func (c clientSecretCmd) id() httpproxy.ClientSecretID {
+	return httpproxy.ClientSecretID{Client: c.Client.Client(), API: c.API}
 }
 
 // Calls f with the Secret Service on the session bus.
-func withSecretService(f func(httpproxy.Reader) error) error {
+func withSecretService[T any](f func(httpproxy.Reader) (T, error)) (T, error) {
 	conn, err := config.SessionBus{}.Connect()
 	if err != nil {
-		return err
+		var zero T
+		return zero, err
 	}
 	defer conn.Close()
 	return f(secretservice.NewClient(conn))

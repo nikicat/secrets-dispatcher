@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/dbus"
@@ -87,39 +88,43 @@ type ClientSecrets map[approval.HTTPAPIName]ClientSecret
 func (p *Proxy) clientSecrets(ctx context.Context, client approval.ClientName) (ClientSecrets, error) {
 	secrets := ClientSecrets{}
 	for _, a := range p.apis {
-		secret, err := p.clientSecret(ctx, client, a.Name)
+		secret, err := p.clientSecret(ctx, ClientSecretID{Client: client, API: a.Name})
 		if err != nil {
-			return nil, fmt.Errorf("%s: the client secret of %s: %w", a.Name, client, err)
+			return nil, err
 		}
 		secrets[a.Name] = secret
 	}
 	return secrets, nil
 }
 
-// Returns the client's secret for the API. A missing or empty one is
-// made and stored in the backend, and the log says how to read it (ADR 0014).
-func (p *Proxy) clientSecret(ctx context.Context, client approval.ClientName, api approval.HTTPAPIName) (ClientSecret, error) {
-	secret, err := ReadClientSecret(ctx, p.backend, client, api)
+// Returns the client secret. A missing or empty one is made and stored in the
+// backend, and the log says how to read it (ADR 0014).
+func (p *Proxy) clientSecret(ctx context.Context, id ClientSecretID) (ClientSecret, error) {
+	secret, err := ReadClientSecret(ctx, p.backend, id)
 	if errors.Is(err, secretservice.ErrNoItem) || (err == nil && secret == "") {
-		return p.makeClientSecret(ctx, client, api)
+		return p.makeClientSecret(ctx, id)
 	}
 	return secret, err
 }
 
-func (p *Proxy) makeClientSecret(ctx context.Context, client approval.ClientName, api approval.HTTPAPIName) (ClientSecret, error) {
+func (p *Proxy) makeClientSecret(ctx context.Context, id ClientSecretID) (ClientSecret, error) {
 	random, err := randhex.String(32)
 	if err != nil {
 		return "", err
 	}
 	secret := "sdp_" + random
-	item := clientSecretItem(client, api)
+	item := id.item()
 	if err := p.backend.Store(ctx, item, []byte(secret), "text/plain"); err != nil {
-		return "", err
+		return "", fmt.Errorf("storing %s: %w", id, err)
 	}
-	slog.Warn("made a new HTTP proxy client secret; give it to its client", "item", item.Label, "read", "secrets-dispatcher client-secret "+string(client)+" "+string(api))
+	slog.Warn("made a new HTTP proxy client secret; give it to its client", "item", item.Label, "read", id.readCommand())
 	return ClientSecret(secret), nil
 }
 
+// The name of the program that ReadArgs are given to.
+const programName = "secrets-dispatcher"
+
+// The value of the application attribute of the dispatcher's own items.
 const application = "secrets-dispatcher"
 
 const labelPrefix = application + " HTTP proxy"
@@ -144,21 +149,47 @@ func upstreamAttributes(api approval.HTTPAPIName) dbus.Attributes {
 	return itemAttributes(api, "http-proxy-upstream")
 }
 
-// Returns the client's secret for the API, which the client's tools
-// send to the proxy (ADR 0022). Errors with secretservice.ErrNoItem until the
-// client's proxy handler has loaded, as LazyProxy.Handler says.
-func ReadClientSecret(ctx context.Context, r Reader, client approval.ClientName, api approval.HTTPAPIName) (ClientSecret, error) {
-	secret, err := r.Read(ctx, clientSecretItem(client, api).Attributes)
-	return ClientSecret(secret), err
+// One client's secret for one API (ADR 0022).
+type ClientSecretID struct {
+	Client approval.ClientName
+	API    approval.HTTPAPIName
 }
 
-func clientSecretItem(client approval.ClientName, api approval.HTTPAPIName) dbus.ItemProperties {
-	attrs := clientSecretAttributes(client)
-	attrs["api"] = string(api)
+func (id ClientSecretID) String() string {
+	return "the client secret of " + string(id.Client) + " for " + string(id.API)
+}
+
+// The subcommand that prints a client secret.
+const clientSecretCommand = "client-secret"
+
+// Returns the subcommand and its arguments that print the secret.
+func (id ClientSecretID) ReadArgs() []string {
+	return []string{clientSecretCommand, string(id.Client), string(id.API)}
+}
+
+// Returns the command line that prints the secret.
+func (id ClientSecretID) readCommand() string {
+	return strings.Join(append([]string{programName}, id.ReadArgs()...), " ")
+}
+
+func (id ClientSecretID) item() dbus.ItemProperties {
+	attrs := clientSecretAttributes(id.Client)
+	attrs["api"] = string(id.API)
 	return dbus.ItemProperties{
-		Label:      labelPrefix + " client secret: " + string(client) + ", " + string(api),
+		Label:      labelPrefix + " client secret: " + string(id.Client) + ", " + string(id.API),
 		Attributes: attrs,
 	}
+}
+
+// Returns the client secret, which the client's tools send to the proxy
+// (ADR 0022). Errors with secretservice.ErrNoItem until the client's proxy
+// handler has loaded, as LazyProxy.Handler says.
+func ReadClientSecret(ctx context.Context, r Reader, id ClientSecretID) (ClientSecret, error) {
+	secret, err := r.Read(ctx, id.item().Attributes)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", id, err)
+	}
+	return ClientSecret(secret), nil
 }
 
 // Returns the attributes that every client secret item of the client has.

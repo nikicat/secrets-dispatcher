@@ -102,8 +102,8 @@ func serveProxy(t *testing.T, srv *httptest.Server, api APIConfig, mgr *approval
 	upstreamRoots := x509.NewCertPool()
 	upstreamRoots.AddCert(srv.Certificate())
 	backend := &fakeBackend{items: map[string][]byte{
-		api.secretAttributes().String():                        []byte(token),
-		clientSecretItem(remote, api.Name).Attributes.String(): []byte(clientSecret),
+		api.secretAttributes().String():                                          []byte(token),
+		ClientSecretID{Client: remote, API: api.Name}.item().Attributes.String(): []byte(clientSecret),
 	}}
 	px, err := New(t.Context(), Config{
 		Backend: backend,

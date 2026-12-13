@@ -37,7 +37,7 @@ func (c runCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return execve(c.argv(), toolEnviron(currentEnviron(), env...))
+	return execvpe(c.argv(), toolEnviron(currentEnviron(), env...))
 }
 
 // Returns the inherited environment with the entries, and without
@@ -71,11 +71,11 @@ func joinNamespace(dir netns.Dir) error {
 	if err != nil {
 		return err
 	}
-	return execve(dir.EnterCommand(append([]string{self}, os.Args[1:]...)...), currentEnviron().with(joinedNetnsVar.entry(id.String())))
+	return execvpe(dir.EnterCommand(append([]string{self}, os.Args[1:]...)...), currentEnviron().with(joinedNetnsVar.entry(id.String())))
 }
 
-// Replaces this process with argv, found in PATH, in the environment.
-func execve(argv []string, env environ) error {
+// Replaces this process with argv, looking argv[0] up in PATH, and gives it env.
+func execvpe(argv []string, env environ) error {
 	path, err := exec.LookPath(argv[0])
 	if err != nil {
 		return err

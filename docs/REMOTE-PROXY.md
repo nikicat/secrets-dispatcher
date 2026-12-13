@@ -278,9 +278,10 @@ A tool on the laptop itself, such as `gh`, can go through the proxy too, so
 that it holds only a client secret and its writes wait for approval
 ([ADR 0022](adr/0022-the-credential-proxy-serves-local-processes.md)). Each
 local profile gets a network namespace of its own, with only a loopback in it,
-and the proxy listens there. A tool in the namespace cannot reach anything but
-the proxy. Two profiles of one tool, such as `gh` for personal and for work
-repositories, get separate client secrets and separate rules.
+and the proxy listens there. A tool in the namespace reaches only the proxy, so
+git over ssh and DNS lookups fail. Two profiles of one tool, such as `gh` for
+personal and for work repositories, get separate client secrets and separate
+rules.
 
 ```yaml
 # ~/.config/secrets-dispatcher/config.yaml, then restart
@@ -289,7 +290,14 @@ serve:
     - name: work       # its requests show up as profile:work
   http_apis:
     - preset: github
+  rules:
+    - client: "profile:work"
+      action: approve
+      operation: ["github.*.get*", "github.*.list*"]
 ```
+
+The presets' read rules name `client: "remote:*"`, so a profile's reads wait
+for approval too, until a rule names `profile:<name>`, as the one above does.
 
 ```bash
 # Run gh in the profile's namespace, with its client secret in GH_TOKEN
@@ -300,10 +308,16 @@ secrets-dispatcher run --profile work --secret-env GH_TOKEN=github -- gh api use
 and writes the proxy's CAs to a directory that `SSL_CERT_DIR` and
 `GIT_SSL_CAPATH` name. A directory adds to the system's roots, where
 `SSL_CERT_FILE` would replace them. It reads each `--secret-env` secret from
-the Secret Service, where rules gate it as any other read. A shim named `gh`
-earlier in `PATH` can run that line with `"$@"`, so that every `gh` call goes
-through the profile.
+the Secret Service, where rules gate it as any other read.
+
+A shim named `gh` earlier in `PATH` can send every `gh` call through the
+profile. It must name the real `gh` by its full path, because `run` looks its
+command up in `PATH` and would find the shim again:
+
+```bash
+#!/bin/sh
+exec secrets-dispatcher run --profile work --secret-env GH_TOKEN=github -- /usr/bin/gh "$@"
+```
 
 `run` needs `nsenter` from util-linux, and the kernel must allow unprivileged
-user namespaces. Anything a tool sends other than HTTPS through the proxy
-fails, such as git over ssh or DNS lookups.
+user namespaces.

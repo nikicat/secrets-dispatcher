@@ -159,10 +159,14 @@ type protocol interface {
 type requestPattern interface {
 	// Errors when the protocol cannot match the requests of the URL pattern.
 	checkURL(u urlPattern) error
-	// Adds the operation, whose pattern this is, to its protocol in the set.
+	// Adds the operation to the set's protocol for this pattern. The operation's
+	// pattern is the receiver.
 	addTo(s protocolSet, o servedOperation)
-	// Sets the pattern's own key of the request.
+	// Sets the pattern's protocol key, such as git, in w.
 	setIn(w *requestWire)
+	// Returns the pattern in words, without a path, such as "git push",
+	// "GraphQL mutation addComment" or "POST".
+	describe() string
 }
 
 // An API's operations, each kept by its protocol.
@@ -181,8 +185,8 @@ func protocolsOf(ops []servedOperation) protocolSet {
 }
 
 // Returns what the HTTP request runs, as read by the protocol that claims it.
-// Plain claims what no other protocol does. Errors as protocol.invocations
-// does.
+// The plain protocol claims what no other protocol does. Errors as
+// protocol.invocations does.
 func (s protocolSet) invocations(r httpRequest) ([]invocation, error) {
 	for _, p := range []protocol{s.git, s.graphQL} {
 		if invs, ok, err := p.invocations(r); ok {
@@ -193,26 +197,23 @@ func (s protocolSet) invocations(r httpRequest) ([]invocation, error) {
 	return invs, err
 }
 
-// Errors when an HTTP request runs none of the operations of the protocol
-// that it speaks.
+// The refusal of an HTTP request that runs none of the operations of the
+// protocol that it speaks (ADR 0019).
 type noOperationError struct {
-	// The HTTP request in words, without its path, such as "GraphQL mutation
-	// addComment".
-	what string
 	// The operation to declare for the HTTP request (ADR 0019), named
 	// draftName.
 	draft Operation
 }
 
 func (e noOperationError) Error() string {
-	return "no operation matches " + e.what + " " + e.draft.URL.Path.String()
+	return "no operation matches " + e.draft.pattern.describe() + " " + e.draft.URL.Path.String()
 }
 
 // Returns the noOperationError for the HTTP request. Its draft declares the
-// request's host and path, and the pattern.
-func (r httpRequest) noOperation(what string, pattern requestPattern) noOperationError {
+// request's host, its path as a literal and the given pattern.
+func (r httpRequest) noOperation(pattern requestPattern) noOperationError {
 	draft := Operation{Name: draftName, URL: urlPattern{Host: HostPattern{r.url.HTTPHost()}, Path: literalPath(r.path)}, pattern: pattern}
-	return noOperationError{what, draft}
+	return noOperationError{draft}
 }
 
 // The name of a drafted operation, which the user replaces.

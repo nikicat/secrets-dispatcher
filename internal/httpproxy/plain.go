@@ -38,12 +38,14 @@ func (p plainPattern) addTo(s protocolSet, o servedOperation) {
 
 func (p plainPattern) setIn(w *requestWire) { w.Method = &p.method }
 
+func (p plainPattern) describe() string { return string(p.method) }
+
 // Returns what the HTTP request runs, among the operations of its method.
-// Claims every HTTP request, since plain is the fallback.
+// Claims every HTTP request.
 func (p *plainProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
 	o, params, ok := firstOperation(p.ops, r, func(o plainOperation) bool { return o.method == r.method })
 	if !ok {
-		return nil, true, r.noOperation(string(r.method), plainPattern{r.method})
+		return nil, true, r.noOperation(plainPattern{r.method})
 	}
 	return []invocation{{o.servedOperation, params, o.shown(r.json())}}, true, nil
 }

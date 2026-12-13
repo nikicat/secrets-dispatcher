@@ -37,6 +37,8 @@ func (g gitService) addTo(s protocolSet, o servedOperation) {
 
 func (g gitService) setIn(w *requestWire) { w.Git = &g }
 
+func (g gitService) describe() string { return "git " + string(g) }
+
 // Returns what the git request runs. A push has its refs as the ref parameter
 // and shows its ref updates (ADR 0019).
 func (p *gitProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
@@ -55,7 +57,7 @@ func (p *gitProtocol) invocations(r httpRequest) ([]invocation, bool, error) {
 	}
 	o, params, ok := firstOperation(p.ops, r, func(o gitOperation) bool { return o.service == service })
 	if !ok {
-		return nil, true, r.noOperation("git "+string(service), service)
+		return nil, true, r.noOperation(service)
 	}
 	return []invocation{{o.servedOperation, append(params, pushParams...), shown}}, true, nil
 }

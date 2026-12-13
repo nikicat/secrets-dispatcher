@@ -51,7 +51,7 @@ func waitCompleted(t *testing.T, ch chan *dbus.Signal, promptPath dbus.ObjectPat
 // the path that Unlock returns for a locked collection, and sees Completed.
 func TestPromptForwardingUnlockFlow(t *testing.T) {
 	env := newMockServiceEnv(t)
-	itemPath := env.mock.AddItem("Locked Secret", map[string]string{"app": "prompt-test"}, []byte("hunter2"))
+	itemPath := env.mock.AddItem("Locked Secret", dbus.Attributes{"app": "prompt-test"}, []byte("hunter2"))
 	env.mock.SetLocked(true)
 
 	completed := env.subscribeCompleted(t)

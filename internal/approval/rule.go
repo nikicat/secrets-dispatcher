@@ -499,9 +499,9 @@ func (m *Manager) dropBurstRules(claim ClientClaim) {
 // parameters.
 type ruleKeys struct {
 	plainRule        `yaml:",inline"`
-	RequestTypes     []RequestType   `yaml:"request_types,omitempty"`
-	Secret           *legacySecret   `yaml:"secret,omitempty"`
-	SearchAttributes map[string]Glob `yaml:"search_attributes,omitempty"`
+	RequestTypes     []RequestType               `yaml:"request_types,omitempty"`
+	Secret           *legacySecret               `yaml:"secret,omitempty"`
+	SearchAttributes map[dbus.AttributeName]Glob `yaml:"search_attributes,omitempty"`
 }
 
 // Reads an operation of exactly oldGPGSign as oldGPGSign.*, and warns that the
@@ -523,9 +523,9 @@ type plainRule ConfigRule
 
 // The secret matcher of the rules before ADR 0020.
 type legacySecret struct {
-	Collection Glob            `yaml:"collection,omitempty"`
-	Label      Glob            `yaml:"label,omitempty"`
-	Attributes map[string]Glob `yaml:"attributes,omitempty"`
+	Collection Glob                        `yaml:"collection,omitempty"`
+	Label      Glob                        `yaml:"label,omitempty"`
+	Attributes map[dbus.AttributeName]Glob `yaml:"attributes,omitempty"`
 }
 
 // The operation of each request type that the rules before ADR 0020 named.

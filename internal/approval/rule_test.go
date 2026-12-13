@@ -94,7 +94,7 @@ func TestEarnedRule_MatchesRetry(t *testing.T) {
 
 	item := ItemInCollectionForTest("default", "i1")
 	item.Label = "gh:github.com"
-	item.Attributes = map[string]string{"service": "gh:github.com"}
+	item.Attributes = dbus.Attributes{"service": "gh:github.com"}
 	req := &Request{
 		ID:         "req-1",
 		Payload:    WritePayload{Object: item},
@@ -104,7 +104,7 @@ func TestEarnedRule_MatchesRetry(t *testing.T) {
 
 	// A retry with the same invoker, type, collection and attributes matches.
 	retry := ItemInCollectionForTest("default", "i99")
-	retry.Attributes = map[string]string{"service": "gh:github.com", "extra": "val"}
+	retry.Attributes = dbus.Attributes{"service": "gh:github.com", "extra": "val"}
 	_, ok := mgr.CheckApprovalRules(RequestInfo{
 		Payload:    WritePayload{Object: retry},
 		SenderInfo: ghSender,
@@ -193,7 +193,7 @@ func TestEarnedRule_IntegrationWithRequireApproval(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item := ItemInCollectionForTest("default", "i1")
-	item.Attributes = map[string]string{"service": "gh:github.com"}
+	item.Attributes = dbus.Attributes{"service": "gh:github.com"}
 	req := &Request{
 		ID:         "req-1",
 		Payload:    GetSecretPayload{Objects: SecretObjects{item}},
@@ -231,7 +231,7 @@ func TestEarnedRule_AttributeSubsetMatch(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item := ItemInCollectionForTest("default", "i1")
-	item.Attributes = map[string]string{"service": "gh:github.com"}
+	item.Attributes = dbus.Attributes{"service": "gh:github.com"}
 	req := &Request{
 		ID:         "req-1",
 		Payload:    GetSecretPayload{Objects: SecretObjects{item}},
@@ -241,7 +241,7 @@ func TestEarnedRule_AttributeSubsetMatch(t *testing.T) {
 
 	// A request with more attributes than the rule names still matches.
 	superset := ItemInCollectionForTest("default", "i2")
-	superset.Attributes = map[string]string{"service": "gh:github.com", "user": "alice"}
+	superset.Attributes = dbus.Attributes{"service": "gh:github.com", "user": "alice"}
 	_, ok := mgr.CheckApprovalRules(RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{superset}},
 		SenderInfo: ghSender,
@@ -250,7 +250,7 @@ func TestEarnedRule_AttributeSubsetMatch(t *testing.T) {
 
 	// A request with a different attribute value does not match.
 	other := ItemInCollectionForTest("default", "i2")
-	other.Attributes = map[string]string{"service": "other:example.com"}
+	other.Attributes = dbus.Attributes{"service": "other:example.com"}
 	_, ok = mgr.CheckApprovalRules(RequestInfo{
 		Payload:    GetSecretPayload{Objects: SecretObjects{other}},
 		SenderInfo: ghSender,
@@ -261,7 +261,7 @@ func TestEarnedRule_AttributeSubsetMatch(t *testing.T) {
 func TestEarnedRule_AttributeValuesAreLiteral(t *testing.T) {
 	serviceItem := func(service string) SecretObject {
 		item := ItemInCollectionForTest("default", "i1")
-		item.Attributes = map[string]string{"service": service}
+		item.Attributes = dbus.Attributes{"service": service}
 		return item
 	}
 	covers := func(made, asked string) bool {
@@ -339,14 +339,14 @@ func TestEarnedRule_DifferentAttributesNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
 	item1 := ItemInCollectionForTest("default", "i1")
-	item1.Attributes = map[string]string{"service": "gh:github.com", "username": "nikicat"}
+	item1.Attributes = dbus.Attributes{"service": "gh:github.com", "username": "nikicat"}
 	req1 := &Request{
 		ID:         "req-1",
 		Payload:    WritePayload{Object: item1},
 		SenderInfo: ghSender,
 	}
 	item2 := ItemInCollectionForTest("default", "i2")
-	item2.Attributes = map[string]string{"service": "gh:github.com", "username": ""}
+	item2.Attributes = dbus.Attributes{"service": "gh:github.com", "username": ""}
 	req2 := &Request{
 		ID:         "req-2",
 		Payload:    WritePayload{Object: item2},
@@ -365,7 +365,7 @@ func TestEarnedRule_DifferentAttributesNotDeduped(t *testing.T) {
 func TestEarnedRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 
-	writeRequest := func(id RequestID, attrs map[string]string) *Request {
+	writeRequest := func(id RequestID, attrs dbus.Attributes) *Request {
 		item := ItemInCollectionForTest("default", string(id))
 		item.Attributes = attrs
 		return &Request{
@@ -374,8 +374,8 @@ func TestEarnedRule_DifferentAttributeKeysNotDeduped(t *testing.T) {
 			SenderInfo: ghSender,
 		}
 	}
-	mgr.AddRuleForTest(writeRequest("i1", map[string]string{"a": ""}))
-	mgr.AddRuleForTest(writeRequest("i2", map[string]string{"b": "x"}))
+	mgr.AddRuleForTest(writeRequest("i1", dbus.Attributes{"a": ""}))
+	mgr.AddRuleForTest(writeRequest("i2", dbus.Attributes{"b": "x"}))
 	assert.Len(t, mgr.ListMadeRules(), 2)
 }
 
@@ -410,7 +410,7 @@ func TestEarnedRule_RefreshRacesCheck(t *testing.T) {
 func TestEarnedRule_JSONAndLog(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{})
 	item := ItemInCollectionForTest("login", "i1")
-	item.Attributes = map[string]string{"service": "gh"}
+	item.Attributes = dbus.Attributes{"service": "gh"}
 	rule, err := mgr.AddRuleFor(&Request{Payload: GetSecretPayload{Objects: SecretObjects{item}}, SenderInfo: ghSender}, RuleDurationForTest)
 	require.NoError(t, err)
 

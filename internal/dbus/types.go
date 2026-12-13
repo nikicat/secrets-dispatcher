@@ -83,15 +83,38 @@ const (
 
 // The attributes of a Secret Service item, or of a search for items, each key
 // to its value.
-type Attributes map[string]string
+type Attributes map[AttributeName]string
+
+// The name of an item's attribute.
+type AttributeName string
 
 // Returns the attributes as key=value pairs sorted by key, joined by ", ".
 func (a Attributes) String() string {
 	pairs := make([]string, 0, len(a))
 	for _, k := range slices.Sorted(maps.Keys(a)) {
-		pairs = append(pairs, k+"="+a[k])
+		pairs = append(pairs, string(k)+"="+a[k])
 	}
 	return strings.Join(pairs, ", ")
+}
+
+// Returns the attributes as a plain string map, which D-Bus and templates take.
+func (a Attributes) Strings() map[string]string {
+	m := make(map[string]string, len(a))
+	for k, v := range a {
+		m[string(k)] = v
+	}
+	return m
+}
+
+func attributesFromWire(m map[string]string) Attributes {
+	if m == nil {
+		return nil
+	}
+	a := make(Attributes, len(m))
+	for k, v := range m {
+		a[AttributeName(k)] = v
+	}
+	return a
 }
 
 // Checks whether the attributes hold every key of the given ones with the same
@@ -116,7 +139,7 @@ func (p ItemProperties) Variants() map[string]Variant {
 	return map[string]Variant{
 		ItemLabel: MakeVariant(p.Label),
 		// The plain map type, which ParseItemProperties reads back.
-		ItemAttributes: MakeVariant(map[string]string(p.Attributes)),
+		ItemAttributes: MakeVariant(p.Attributes.Strings()),
 	}
 }
 
@@ -132,7 +155,7 @@ func ParseItemProperties(props map[string]Variant) (ItemProperties, error) {
 	if err != nil {
 		return ItemProperties{}, err
 	}
-	return ItemProperties{Label: label, Attributes: attributes}, nil
+	return ItemProperties{Label: label, Attributes: attributesFromWire(attributes)}, nil
 }
 
 // Returns the value of the named property in the given dict. Errors with

@@ -73,7 +73,9 @@ const (
 )
 
 // Returns the parameter of the item attribute with the key.
-func AttributeParam(key string) ParamName { return ParamName(attributesParam + key) }
+func AttributeParam(key dbus.AttributeName) ParamName {
+	return ParamName(attributesParam + string(key))
+}
 
 // Returns one parameter per attribute, sorted by key.
 func AttributeParams(attrs dbus.Attributes) Params {

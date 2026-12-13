@@ -131,10 +131,10 @@ const labelPrefix = application + " HTTP proxy"
 
 // The names of the attributes that the dispatcher's own items are found by (ADR 0014).
 const (
-	applicationAttribute = "application"
-	purposeAttribute     = "purpose"
-	apiAttribute         = "api"
-	clientAttribute      = "client"
+	applicationAttribute dbus.AttributeName = "application"
+	purposeAttribute     dbus.AttributeName = "purpose"
+	apiAttribute         dbus.AttributeName = "api"
+	clientAttribute      dbus.AttributeName = "client"
 )
 
 // What one of the dispatcher's own items holds (ADR 0014).

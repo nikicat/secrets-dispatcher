@@ -36,7 +36,7 @@ func main() {
 	if *addItem != "" {
 		// Parse format: label:attr1=val1,attr2=val2:secret
 		// For simplicity, just add a default test item
-		mock.AddItem("Test Secret", map[string]string{"test-attr": "test-value"}, []byte("test-secret"))
+		mock.AddItem("Test Secret", dbus.Attributes{"test-attr": "test-value"}, []byte("test-secret"))
 	}
 
 	fmt.Println("Mock Secret Service running. Press Ctrl+C to exit.")

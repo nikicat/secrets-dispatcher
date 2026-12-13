@@ -64,7 +64,7 @@ func (s SecretObjects) params() Params {
 	if len(s) == 0 {
 		return nil
 	}
-	var keys []string
+	var keys []dbus.AttributeName
 	for _, o := range s {
 		for k := range o.Attributes {
 			if !slices.Contains(keys, k) {
@@ -84,7 +84,7 @@ func (s SecretObjects) params() Params {
 
 // Returns the object's item, collection and label, and its attribute of each
 // key, each with one value.
-func (o SecretObject) params(keys []string) Params {
+func (o SecretObject) params(keys []dbus.AttributeName) Params {
 	ps := Params{{Name: ParamItem, Values: []string{string(o.Path)}}, o.collectionParam(), {Name: ParamLabel, Values: []string{o.Label}}}
 	for _, k := range keys {
 		ps = append(ps, Param{Name: AttributeParam(k), Values: []string{o.Attributes[k]}})

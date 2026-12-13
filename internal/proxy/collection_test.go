@@ -91,7 +91,7 @@ func TestCollectionTreeParse(t *testing.T) {
 }
 
 func TestSearchRequest(t *testing.T) {
-	attributes := map[string]string{"service": "gh", "account": "me", "a": ""}
+	attributes := dbus.Attributes{"service": "gh", "account": "me", "a": ""}
 	got := searchRequest(attributes)
 	assert.Equal(t, approval.RequestInfo{Payload: approval.SearchPayload{Attributes: attributes}}, got)
 }

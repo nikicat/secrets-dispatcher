@@ -294,7 +294,7 @@ func TestHandler_ResolveWithoutCreate(t *testing.T) {
 func TestHandler_FormatBody_Search(t *testing.T) {
 	req := approval.WithTextForTest(&approval.Request{
 		ID: "search-1",
-		Payload: approval.SearchPayload{Attributes: map[string]string{
+		Payload: approval.SearchPayload{Attributes: dbus.Attributes{
 			"service": "github",
 		}},
 	})

@@ -117,7 +117,7 @@ func (s SecretObjects) textValues() texttmpl.Values {
 // attributes as one map.
 func (o SecretObject) textValues() texttmpl.Values {
 	v := o.params(nil).textValues()
-	v["attributes"] = map[string]string(o.Attributes)
+	v["attributes"] = o.Attributes.Strings()
 	return v
 }
 
@@ -142,7 +142,7 @@ func (p SearchPayload) text(ts OperationTemplates) Text {
 }
 
 func (p SearchPayload) textValues() texttmpl.Values {
-	return texttmpl.Values{"attributes": map[string]string(p.Attributes)}
+	return texttmpl.Values{"attributes": p.Attributes.Strings()}
 }
 
 func (p SSHSignPayload) text(ts OperationTemplates) Text {

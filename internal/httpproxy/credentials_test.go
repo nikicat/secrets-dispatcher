@@ -137,7 +137,7 @@ func TestUpstreamAttributesMatchGuide(t *testing.T) {
 	require.Zero(t, len(words)%2, "attribute and value pairs")
 	attrs := dbus.Attributes{}
 	for i := 0; i < len(words); i += 2 {
-		attrs[words[i]] = words[i+1]
+		attrs[dbus.AttributeName(words[i])] = words[i+1]
 	}
 	assert.Equal(t, upstreamAttributes(approval.HTTPAPIName(attrs[apiAttribute])), attrs)
 }

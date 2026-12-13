@@ -216,7 +216,7 @@ func TestProxyBasicOperations(t *testing.T) {
 	mock, remoteConn := env.startProxy(approval.NewDisabledManager())
 
 	// Add a test item
-	mock.AddItem("Test Secret", map[string]string{"test-attr": "test-value"}, []byte("test-secret"))
+	mock.AddItem("Test Secret", dbus.Attributes{"test-attr": "test-value"}, []byte("test-secret"))
 
 	t.Run("GetCollections", func(t *testing.T) {
 		obj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
@@ -298,7 +298,7 @@ func TestProxyItemOperations(t *testing.T) {
 
 	mock, remoteConn := env.startProxy(approval.NewDisabledManager())
 
-	itemPath := mock.AddItem("My Secret", map[string]string{"app": "test-app"}, []byte("secret-value"))
+	itemPath := mock.AddItem("My Secret", dbus.Attributes{"app": "test-app"}, []byte("secret-value"))
 
 	t.Run("ItemGetSecret", func(t *testing.T) {
 		serviceObj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
@@ -342,7 +342,7 @@ func TestProxyCollectionOperations(t *testing.T) {
 		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultCollectionPath)
 		properties := dbus.ItemProperties{
 			Label:      "New Item",
-			Attributes: map[string]string{"new-attr": "new-value"},
+			Attributes: dbus.Attributes{"new-attr": "new-value"},
 		}.Variants()
 		secret := plainSecret(sessionPath, "new-secret")
 
@@ -380,7 +380,7 @@ func TestProxyAliasPathOperations(t *testing.T) {
 
 	mock, remoteConn := env.startProxy(approval.NewDisabledManager())
 
-	mock.AddItem("Existing Secret", map[string]string{"app": "test"}, []byte("existing-value"))
+	mock.AddItem("Existing Secret", dbus.Attributes{"app": "test"}, []byte("existing-value"))
 
 	// secret-tool store creates its item through the alias path.
 	t.Run("CreateItemViaAlias", func(t *testing.T) {
@@ -391,7 +391,7 @@ func TestProxyAliasPathOperations(t *testing.T) {
 		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultAliasPath)
 		properties := dbus.ItemProperties{
 			Label:      "Alias Item",
-			Attributes: map[string]string{"alias-attr": "alias-value"},
+			Attributes: dbus.Attributes{"alias-attr": "alias-value"},
 		}.Variants()
 		secret := plainSecret(sessionPath, "alias-secret")
 
@@ -432,7 +432,7 @@ func TestProxyItemDeleteNotCoveredByBurstRule(t *testing.T) {
 	// An approval window makes approving GetSecret add a burst rule
 	ap := env.startApprovalProxy(approval.ManagerConfig{ApprovalWindow: time.Minute})
 
-	itemPath := ap.mock.AddItem("Cached Secret", map[string]string{"app": "test"}, []byte("secret"))
+	itemPath := ap.mock.AddItem("Cached Secret", dbus.Attributes{"app": "test"}, []byte("secret"))
 
 	// First: open session and GetSecret
 	serviceObj := ap.client.Object(dbus.ServiceName, dbus.ServicePath)
@@ -493,7 +493,7 @@ func TestProxyCreateItemIgnoresChromeDummy(t *testing.T) {
 	collObj := ap.client.Object(dbus.ServiceName, testutil.DefaultCollectionPath)
 	properties := dbus.ItemProperties{
 		Label: "Chrome Safe Storage",
-		Attributes: map[string]string{
+		Attributes: dbus.Attributes{
 			"xdg:schema": approval.ChromeDummySchema,
 		},
 	}.Variants()
@@ -526,7 +526,7 @@ func TestProxySetSecretIgnoresChromeDummy(t *testing.T) {
 	env := newTestEnv(t)
 
 	ap := env.startApprovalProxy(approval.ManagerConfig{IgnoreChromeDummy: true})
-	itemPath := ap.mock.AddItem("Chrome Safe Storage", map[string]string{"xdg:schema": approval.ChromeDummySchema}, []byte("old"))
+	itemPath := ap.mock.AddItem("Chrome Safe Storage", dbus.Attributes{"xdg:schema": approval.ChromeDummySchema}, []byte("old"))
 
 	serviceObj := ap.client.Object(dbus.ServiceName, dbus.ServicePath)
 	sessionPath := openPlainSession(t, serviceObj)
@@ -617,7 +617,7 @@ func TestProxyDHSession(t *testing.T) {
 
 	mock, remoteConn := env.startProxy(approval.NewDisabledManager())
 
-	itemPath := mock.AddItem("DH Secret", map[string]string{"app": "dh-app"}, []byte("dh-secret-value"))
+	itemPath := mock.AddItem("DH Secret", dbus.Attributes{"app": "dh-app"}, []byte("dh-secret-value"))
 
 	serviceObj := remoteConn.Object(dbus.ServiceName, dbus.ServicePath)
 
@@ -673,7 +673,7 @@ func TestProxyDHSession(t *testing.T) {
 		collObj := remoteConn.Object(dbus.ServiceName, testutil.DefaultCollectionPath)
 		properties := dbus.ItemProperties{
 			Label:      "DH Written",
-			Attributes: map[string]string{"dh-written": "yes"},
+			Attributes: dbus.Attributes{"dh-written": "yes"},
 		}.Variants()
 		secret := dbus.Secret{
 			Session:     sessionPath,
@@ -754,7 +754,7 @@ func TestProxyApprovalRequestCalls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newTestEnv(t)
 			ap := env.startApprovalProxy(approval.ManagerConfig{})
-			item := ap.mock.AddItem("My Secret", map[string]string{"app": "test"}, []byte("value"))
+			item := ap.mock.AddItem("My Secret", dbus.Attributes{"app": "test"}, []byte("value"))
 			session := openPlainSession(t, ap.client.Object(dbus.ServiceName, dbus.ServicePath))
 
 			call := func() *dbus.Call { return tc.call(ap.client, item, session) }
@@ -922,7 +922,7 @@ func TestDBusCallRecordNamesItsRequests(t *testing.T) {
 	logs := testutil.CaptureLogs(t, slog.LevelInfo)
 	env := newTestEnv(t)
 	ap := env.startApprovalProxy(approval.ManagerConfig{})
-	itemPath := ap.mock.AddItem("Secret", map[string]string{"app": "test"}, []byte("secret"))
+	itemPath := ap.mock.AddItem("Secret", dbus.Attributes{"app": "test"}, []byte("secret"))
 	sessionPath := openPlainSession(t, ap.client.Object(dbus.ServiceName, dbus.ServicePath))
 
 	gotSecret := startCall(func() *dbus.Call {

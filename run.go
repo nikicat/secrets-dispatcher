@@ -30,7 +30,7 @@ func (c runCmd) Run(ctx context.Context) error {
 		return err
 	}
 	profile := rd.Profile(c.Profile)
-	if !inJoinedNamespace() {
+	if !joinedNetnsVar.namesOurs() {
 		return joinNamespace(profile.Namespace())
 	}
 	env, err := c.environment(ctx, profile)
@@ -43,7 +43,7 @@ func (c runCmd) Run(ctx context.Context) error {
 // Returns the inherited environment with the entries, and without
 // otherProxyVars or joinedNetnsVar.
 func toolEnviron(inherited environ, entries ...envEntry) environ {
-	return inherited.without(joinedNetnsVar).without(otherProxyVars...).with(entries...)
+	return joinedNetnsVar.clear(inherited).without(otherProxyVars...).with(entries...)
 }
 
 // Returns the command without the "--" that kong passes through.
@@ -54,12 +54,6 @@ func (c runCmd) argv() []string {
 	return c.Command
 }
 
-// Checks whether this process is in the namespace that joinNamespace joined.
-func inJoinedNamespace() bool {
-	ours, err := netns.SelfNet.ID()
-	return err == nil && ours.String() == joinedNetnsVar.value()
-}
-
 // Replaces this process with nsenter, which runs this command again in the
 // namespace.
 func joinNamespace(dir netns.Dir) error {
@@ -67,11 +61,20 @@ func joinNamespace(dir netns.Dir) error {
 	if err != nil {
 		return fmt.Errorf("no namespace; is the profile in serve.profiles, and the daemon running? %w", err)
 	}
-	self, err := os.Executable()
+	self, err := selfCommand()
 	if err != nil {
 		return err
 	}
-	return execvpe(dir.EnterCommand(append([]string{self}, os.Args[1:]...)...), currentEnviron().with(joinedNetnsVar.entry(id.String())))
+	return execvpe(dir.EnterCommand(self...), currentEnviron().with(joinedNetnsVar.entry(id)))
+}
+
+// Returns the command that runs this invocation again.
+func selfCommand() ([]string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{self}, os.Args[1:]...), nil
 }
 
 // Replaces this process with argv, looking argv[0] up in PATH, and gives it env.

@@ -4,6 +4,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/nikicat/secrets-dispatcher/internal/netns"
 )
 
 // An environment variable's name.
@@ -13,11 +15,11 @@ const (
 	httpsProxyVar envVar = "HTTPS_PROXY"
 	sslCertDirVar envVar = "SSL_CERT_DIR"
 	gitCAPathVar  envVar = "GIT_SSL_CAPATH"
-	// Names the namespace that the outer invocation joined (ADR 0022).
-	joinedNetnsVar envVar = "SECRETS_DISPATCHER_NETNS"
 )
 
-// The proxy variables that run removes. It sets HTTPS_PROXY instead (ADR 0022).
+// Names the namespace that the outer invocation joined (ADR 0022).
+const joinedNetnsVar netnsVar = "SECRETS_DISPATCHER_NETNS"
+
 // The proxy variables that run removes. It sets HTTPS_PROXY instead (ADR 0022).
 var otherProxyVars = []envVar{"https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"}
 
@@ -28,6 +30,23 @@ func (v envVar) value() string { return os.Getenv(string(v)) }
 
 // Checks whether the NAME=value entry sets the variable.
 func (v envVar) sets(kv string) bool { return strings.HasPrefix(kv, string(v)+"=") }
+
+// A variable that names a network namespace by its ID.
+type netnsVar envVar
+
+func (v netnsVar) entry(id netns.ID) envEntry { return envVar(v).entry(id.String()) }
+
+// Checks whether the variable names this process's network namespace.
+func (v netnsVar) namesOurs() bool {
+	var named netns.ID
+	if named.UnmarshalText([]byte(envVar(v).value())) != nil {
+		return false
+	}
+	ours, err := netns.SelfNet.ID()
+	return err == nil && ours == named
+}
+
+func (v netnsVar) clear(e environ) environ { return e.without(envVar(v)) }
 
 // An entry that sets one variable.
 type envEntry struct {

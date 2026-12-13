@@ -117,3 +117,16 @@ func sameFile(t *testing.T, a, b *os.File) bool {
 	require.NoError(t, err)
 	return os.SameFile(ai, bi)
 }
+
+func TestIDTextRoundTrips(t *testing.T) {
+	ours, err := SelfNet.ID()
+	require.NoError(t, err)
+	text, err := ours.MarshalText()
+	require.NoError(t, err)
+	var parsed ID
+	require.NoError(t, parsed.UnmarshalText(text))
+	assert.Equal(t, ours, parsed)
+	for _, bad := range []string{"", "1", "1:", ":2", "1:x", "-1:2"} {
+		assert.Error(t, parsed.UnmarshalText([]byte(bad)), bad)
+	}
+}

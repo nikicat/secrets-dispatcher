@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -52,6 +54,26 @@ func (f File) ID() (ID, error) {
 type ID struct{ dev, ino uint64 }
 
 func (id ID) String() string { return fmt.Sprintf("%d:%d", id.dev, id.ino) }
+
+func (id ID) MarshalText() ([]byte, error) { return []byte(id.String()), nil }
+
+// Errors when the text is not the form that MarshalText gives.
+func (id *ID) UnmarshalText(text []byte) error {
+	devText, inoText, ok := strings.Cut(string(text), ":")
+	if !ok {
+		return fmt.Errorf("namespace ID %q: no colon", text)
+	}
+	dev, err := strconv.ParseUint(devText, 10, 64)
+	if err != nil {
+		return fmt.Errorf("namespace ID %q: %w", text, err)
+	}
+	ino, err := strconv.ParseUint(inoText, 10, 64)
+	if err != nil {
+		return fmt.Errorf("namespace ID %q: %w", text, err)
+	}
+	*id = ID{dev, ino}
+	return nil
+}
 
 // A directory that holds a namespace's files (ADR 0022).
 type Dir string

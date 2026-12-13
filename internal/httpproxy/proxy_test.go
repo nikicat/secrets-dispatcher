@@ -344,7 +344,7 @@ func TestUnknownOperationIsRefused(t *testing.T) {
 	payload := history[0].Request.Payload.(approval.HTTPRequestPayload)
 	assert.Equal(t, &approval.HTTPDraft{
 		API:       "github",
-		Operation: "- name: TODO\n  request:\n    method: GET\n    host: 127.0.0.1\n    path: /api/unknown\n",
+		Operation: "- name: TODO\n  request:\n    host: 127.0.0.1\n    path: /api/unknown\n    method: GET\n",
 		Rule:      "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n",
 	}, payload.Draft)
 	op := loadDraft(t, payload.Draft)

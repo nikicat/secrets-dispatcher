@@ -16,10 +16,6 @@ var _ protocol = (*graphQLProtocol)(nil)
 var _ urlMatcher = graphQLOperation{}
 var _ requestPattern = graphQLPattern{}
 
-// The protocol key that names GraphQL in an operation's or a lookup's request
-// (ADR 0019).
-const graphQLKey = "graphql"
-
 // GraphQL over HTTP. A document runs one operation per root field that it
 // selects (ADR 0019).
 type graphQLProtocol struct {
@@ -44,7 +40,7 @@ func (p *graphQLPattern) UnmarshalYAML(unmarshal func(any) error) error {
 		return err
 	}
 	if len(spec) != 1 {
-		return fmt.Errorf("%s must name one operation type", graphQLKey)
+		return errors.New("graphql must name one operation type")
 	}
 	for opType, field := range spec {
 		*p = graphQLPattern{opType, field}

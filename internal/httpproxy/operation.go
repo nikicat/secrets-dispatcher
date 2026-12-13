@@ -48,9 +48,9 @@ type servedOperation struct {
 }
 
 type urlPattern struct {
-	Host HostPattern
+	Host HostPattern `yaml:"host,omitempty"`
 	// The zero path matches every path.
-	Path PathTemplate
+	Path PathTemplate `yaml:"path,omitempty"`
 }
 
 // Returns the path's parameters when the pattern matches the HTTP request's
@@ -73,58 +73,60 @@ type operationWire struct {
 	approval.TextTemplates `yaml:",inline"`
 }
 
-// An operation's request as the config spells it: one protocol key, such as
-// git in {git: push}, and the URL pattern's host and path (ADR 0019).
+// An operation's request as the config spells it (ADR 0019).
 type requestWire struct {
-	Method  *approval.HTTPMethod `yaml:"method,omitempty"`
-	Git     *gitService          `yaml:"git,omitempty"`
-	GraphQL *graphQLPattern      `yaml:"graphql,omitempty"`
-	Host    HostPattern          `yaml:"host,omitempty"`
-	Path    PathTemplate         `yaml:"path,omitempty"`
+	urlPattern `yaml:",inline"`
+	Method     *plainPattern   `yaml:"method,omitempty"`
+	Git        *gitService     `yaml:"git,omitempty"`
+	GraphQL    *graphQLPattern `yaml:"graphql,omitempty"`
 }
 
-// Returns the patterns of the protocol keys that the request names.
-func (w requestWire) patterns() []requestPattern {
-	var ps []requestPattern
-	if w.Method != nil {
-		ps = append(ps, plainPattern{*w.Method})
+// Returns the keys that name a protocol, with their patterns (ADR 0019).
+func (w requestWire) protocolKeys() []variantKey[requestPattern] {
+	return []variantKey[requestPattern]{
+		keyOf("git", w.Git),
+		keyOf("graphql", w.GraphQL),
+		keyOf("method", w.Method),
 	}
-	if w.Git != nil {
-		ps = append(ps, *w.Git)
-	}
-	if w.GraphQL != nil {
-		ps = append(ps, *w.GraphQL)
-	}
-	return ps
 }
 
 func (o Operation) MarshalYAML() (any, error) {
-	w := operationWire{Name: o.Name, Request: requestWire{Host: o.URL.Host, Path: o.URL.Path}, Show: o.Show, TextTemplates: o.TextTemplates}
+	w := operationWire{Name: o.Name, Request: requestWire{urlPattern: o.URL}, Show: o.Show, TextTemplates: o.TextTemplates}
 	o.pattern.setIn(&w.Request)
 	return w, nil
 }
 
-// Errors when the request names no protocol key or several, when the protocol
-// cannot match the URL pattern, as Operation.checkText does, or when a value
-// does not decode. An unknown key errors only when the decoder knows fields,
-// as the config's does.
+// Errors when the request names no protocol key or several, when a plain
+// operation has no path, when a template does not parse or reads a name that
+// the operation does not declare, or when a value does not decode.
 func (o *Operation) UnmarshalYAML(unmarshal func(any) error) error {
 	var w operationWire
 	if err := unmarshal(&w); err != nil {
 		return err
 	}
-	patterns := w.Request.patterns()
-	if len(patterns) != 1 {
-		return fmt.Errorf("%s: the request must name one protocol key, and names %d", w.Name, len(patterns))
+	op, err := w.operation()
+	if err != nil {
+		return fmt.Errorf("%s: %w", w.Name, err)
 	}
-	*o = Operation{w.Name, urlPattern{w.Request.Host, w.Request.Path}, w.Show, w.TextTemplates, patterns[0]}
+	*o = op
+	return nil
+}
+
+// Returns the operation that the config spells. Errors as
+// Operation.UnmarshalYAML does once every value has decoded.
+func (w operationWire) operation() (Operation, error) {
+	pattern, err := oneVariant(w.Request.protocolKeys()...)
+	if err != nil {
+		return Operation{}, err
+	}
+	o := Operation{Name: w.Name, URL: w.Request.urlPattern, Show: w.Show, TextTemplates: w.TextTemplates, pattern: pattern}
 	if err := o.pattern.checkURL(o.URL); err != nil {
-		return fmt.Errorf("%s: %w", o.Name, err)
+		return Operation{}, err
 	}
 	if err := o.checkText(); err != nil {
-		return fmt.Errorf("%s: %w", o.Name, err)
+		return Operation{}, err
 	}
-	return nil
+	return o, nil
 }
 
 // Errors when the name is missing, or when the host is not one of the API's

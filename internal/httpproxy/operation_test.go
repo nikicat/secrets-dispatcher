@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -133,14 +134,14 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 // An operation fails to load as Operation.UnmarshalYAML says.
 func TestOperationRejects(t *testing.T) {
 	for text, want := range map[string]string{
-		`{name: a, request: {method: POST, git: push}}`:                 "must name one protocol key, and names 2",
-		`{name: a, request: {host: github.com}}`:                        "must name one protocol key, and names 0",
+		`{name: a, request: {method: POST, git: push}}`:                 "a: the request must name one of [git graphql method], and names [git method]",
+		`{name: a, request: {host: github.com}}`:                        "a: the request must name one of [git graphql method], and names []",
 		`{name: a, request: {other: x}}`:                                "field other not found",
 		`{name: a, request: {graphql: {query: a, mutation: b}}}`:        "one operation type",
 		`{name: a, request: {graphql: {}}}`:                             "one operation type",
 		`{name: a, request: {method: GET}}`:                             "no path",
 		`{name: a, request: {method: get, path: /}}`:                    "not in upper case",
-		`{name: a, request: {method: , path: /}}`:                       "must name one protocol key, and names 0",
+		`{name: a, request: {method: , path: /}}`:                       "names []",
 		`{name: a, request: {git: pull}}`:                               "unknown git service",
 		`{name: a, request: {graphql: {read: a}}}`:                      "unknown GraphQL operation type",
 		`{name: a, request: {method: GET, path: /x}, action: "{{.y}}"}`: `checking "action" at <.y>: can't use field y`,
@@ -159,6 +160,26 @@ func TestOperationRejects(t *testing.T) {
 		var op Operation
 		assert.ErrorContains(t, unmarshalConfig(text, &op), want, text)
 	}
+}
+
+// The accepted protocol keys are requestWire's.
+func TestProtocolKeysAreRequestWireKeys(t *testing.T) {
+	assertKeysAreTags[requestWire](t, (requestWire{}).protocolKeys())
+}
+
+// Asserts that the keys' names are the yaml tags of W's pointer fields.
+func assertKeysAreTags[W, T any](t *testing.T, keys []variantKey[T]) {
+	t.Helper()
+	var tags, names []string
+	for f := range reflect.TypeFor[W]().Fields() {
+		if f.Type.Kind() == reflect.Pointer {
+			tags = append(tags, strings.Split(f.Tag.Get("yaml"), ",")[0])
+		}
+	}
+	for _, k := range keys {
+		names = append(names, k.name)
+	}
+	assert.ElementsMatch(t, tags, names)
 }
 
 // A template may read a declared name inside {{with}} of its parent, through $,

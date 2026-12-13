@@ -229,6 +229,11 @@ func TestLookupConfigIsChecked(t *testing.T) {
 	}
 }
 
+// The accepted variant keys are lookupRequestWire's.
+func TestVariantKeysAreLookupRequestWireKeys(t *testing.T) {
+	assertKeysAreTags[lookupRequestWire](t, (lookupRequestWire{}).variantKeys())
+}
+
 func TestLookupRequestRoundTrips(t *testing.T) {
 	for _, text := range []string{
 		`{host: 127.0.0.1, path: /api/graphql, graphql: "query($id: ID!) { node(id: $id) { id } }"}`,

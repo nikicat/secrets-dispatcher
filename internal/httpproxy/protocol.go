@@ -157,7 +157,7 @@ type protocol interface {
 // What an operation's protocol matches in an HTTP request, such as push in
 // {git: push} (ADR 0019).
 type requestPattern interface {
-	// Errors when the protocol cannot match the requests of the URL pattern.
+	// Errors when the protocol does not accept the URL pattern.
 	checkURL(u urlPattern) error
 	// Adds the operation to the set's protocol for this pattern. The operation's
 	// pattern is the receiver.
@@ -226,4 +226,38 @@ func oneOf[T ~string](what string, text []byte, valid []T) (T, error) {
 		return "", fmt.Errorf("unknown %s %q: must be one of %v", what, text, slices.Sorted(slices.Values(valid)))
 	}
 	return T(text), nil
+}
+
+// A key of a config wire that picks one variant, with the value it holds.
+type variantKey[T any] struct {
+	name  string
+	named bool
+	value T
+}
+
+// Returns a key whose value is the pattern p points to, named when p is set.
+func keyOf[P requestPattern](name string, p *P) variantKey[requestPattern] {
+	if p == nil {
+		return variantKey[requestPattern]{name: name}
+	}
+	return variantKey[requestPattern]{name, true, *p}
+}
+
+// Returns the value of the one key that is named. Errors when none or several
+// are, and the error lists the keys named and the keys accepted.
+func oneVariant[T any](keys ...variantKey[T]) (T, error) {
+	var named, accepted []string
+	var value T
+	for _, k := range keys {
+		accepted = append(accepted, k.name)
+		if k.named {
+			named = append(named, k.name)
+			value = k.value
+		}
+	}
+	if len(named) != 1 {
+		var zero T
+		return zero, fmt.Errorf("the request must name one of %v, and names %v", accepted, named)
+	}
+	return value, nil
 }

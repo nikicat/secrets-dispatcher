@@ -21,7 +21,6 @@ type plainOperation struct {
 	method approval.HTTPMethod
 }
 
-// What a plain operation matches in an HTTP request: its method.
 type plainPattern struct{ method approval.HTTPMethod }
 
 // Errors when the URL pattern has no path.
@@ -36,7 +35,12 @@ func (p plainPattern) addTo(s protocolSet, o servedOperation) {
 	s.plain.ops = append(s.plain.ops, plainOperation{o, p.method})
 }
 
-func (p plainPattern) setIn(w *requestWire) { w.Method = &p.method }
+// Errors as approval.HTTPMethod.UnmarshalText does.
+func (p *plainPattern) UnmarshalText(text []byte) error { return p.method.UnmarshalText(text) }
+
+func (p plainPattern) MarshalText() ([]byte, error) { return []byte(p.method), nil }
+
+func (p plainPattern) setIn(w *requestWire) { w.Method = &p }
 
 func (p plainPattern) describe() string { return string(p.method) }
 

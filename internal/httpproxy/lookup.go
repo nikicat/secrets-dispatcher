@@ -50,15 +50,19 @@ func (r LookupRequest) MarshalYAML() (any, error) {
 	return r.shape.wire(r.Host), nil
 }
 
-// Errors when the request names neither method nor graphql or both, when a
-// GraphQL request names query or a plain one lacks a path, or when a value,
-// such as the GraphQL document, does not decode.
+// Errors when the request names neither method nor graphql, or names both,
+// when a GraphQL request names query, when a plain request has no path, or
+// when a value, such as the GraphQL document, does not decode.
 func (r *LookupRequest) UnmarshalYAML(unmarshal func(any) error) error {
 	var w lookupRequestWire
 	if err := unmarshal(&w); err != nil {
 		return err
 	}
-	shape, err := w.shape()
+	build, err := oneVariant(w.variantKeys()...)
+	if err != nil {
+		return err
+	}
+	shape, err := build()
 	if err != nil {
 		return err
 	}
@@ -76,38 +80,12 @@ type lookupRequestWire struct {
 	GraphQL *lookupQuery         `yaml:"graphql,omitempty"`
 }
 
-// A key of lookupRequestWire that names a variant.
-type lookupVariantKey struct {
-	name  string
-	named bool
-	// Errors when the request's other keys do not fit the variant.
-	shape func() (lookupShape, error)
-}
-
-func (w lookupRequestWire) variantKeys() []lookupVariantKey {
-	return []lookupVariantKey{
+// Returns the keys that name a variant, each with what builds its shape.
+func (w lookupRequestWire) variantKeys() []variantKey[func() (lookupShape, error)] {
+	return []variantKey[func() (lookupShape, error)]{
 		{"graphql", w.GraphQL != nil, w.graphQLShape},
 		{"method", w.Method != nil, w.plainShape},
 	}
-}
-
-// Returns the shape of the one variant key that the request names. Errors
-// when it names none or several, as requestWire.pattern does, or when the
-// variant refuses the request's other keys.
-func (w lookupRequestWire) shape() (lookupShape, error) {
-	var found, accepted []string
-	var variant lookupVariantKey
-	for _, k := range w.variantKeys() {
-		accepted = append(accepted, k.name)
-		if k.named {
-			found = append(found, k.name)
-			variant = k
-		}
-	}
-	if len(found) != 1 {
-		return nil, fmt.Errorf("the request must name one of %v, and names %v", accepted, found)
-	}
-	return variant.shape()
 }
 
 // Errors when the request names query.

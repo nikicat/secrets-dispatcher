@@ -708,10 +708,9 @@ func (d dispatcher) serveRemotes(apiServer *api.Server) error {
 	return nil
 }
 
-// Opens the HTTP proxy socket of every configured remote when HTTP APIs are
-// configured (ADR 0014). Each socket loads its proxy as
-// httpproxy.RemoteHandlers says. Every failure is logged. A remote whose
-// socket does not open gets no proxy, and the others still get theirs.
+// Opens each configured remote's HTTP proxy socket when HTTP APIs are
+// configured (ADR 0014), and logs each failure. No socket opens when the
+// backend's bus does not connect. A socket that fails affects only its remote.
 func (d dispatcher) serveRemoteProxies(apiServer *api.Server) {
 	s := d.settings.Serve
 	if len(s.HTTPAPIs) == 0 || len(s.Remotes) == 0 {
@@ -722,18 +721,14 @@ func (d dispatcher) serveRemoteProxies(apiServer *api.Server) {
 		slog.Error("the HTTP proxy is off", "error", fmt.Errorf("connect to the backend: %w", err))
 		return
 	}
-	var remotes []approval.RemoteName
+	px := httpproxy.NewLazy(httpproxy.Config{Backend: secretservice.NewClient(conn), Manager: d.approvals, APIs: s.HTTPAPIs})
 	for _, remote := range s.Remotes {
-		remotes = append(remotes, remote.Name)
-	}
-	cfg := httpproxy.Config{Backend: secretservice.NewClient(conn), Manager: d.approvals, APIs: s.HTTPAPIs}
-	for remote, h := range httpproxy.RemoteHandlers(cfg, remotes) {
-		socket, err := apiServer.ServeRemoteProxy(remote, h)
+		socket, err := apiServer.ServeRemoteProxy(remote.Name, px.Handler(remote.Name))
 		if err != nil {
-			slog.Error("the HTTP proxy is off", "remote", remote, "error", err)
+			slog.Error("the HTTP proxy is off", "remote", remote.Name, "error", err)
 			continue
 		}
-		slog.Info("remote HTTP proxy socket ready", "remote", remote, "socket", socket)
+		slog.Info("remote HTTP proxy socket ready", "remote", remote.Name, "socket", socket)
 	}
 }
 

@@ -9,27 +9,30 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/lazy"
 )
 
-// Returns each remote's handler, with the proxy for the APIs in cfg. The
-// proxy's CAs and a remote's client secrets load at the remote's first request,
-// and again at each request until they load. A backend that is not ready yet
-// then delays the proxy, as it delays any call to it, and does not turn it off.
-// A request that finds them unloaded gets 503.
-func RemoteHandlers(cfg Config, remotes []approval.RemoteName) map[approval.RemoteName]http.Handler {
-	proxy := lazy.New(func(ctx context.Context) (*Proxy, error) { return New(ctx, cfg) })
-	handlers := map[approval.RemoteName]http.Handler{}
-	for _, remote := range remotes {
-		handlers[remote] = lazyHandler{remote, lazy.New(func(ctx context.Context) (http.Handler, error) {
-			p, err := proxy.Get(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return p.Handler(ctx, remote)
-		})}
-	}
-	return handlers
+// The HTTP proxy of the configured APIs. Its CAs load at the first request to
+// any remote's socket, so that a backend missing at start behaves like one
+// that goes away later (ADR 0014).
+type LazyProxy struct {
+	proxy *lazy.Value[*Proxy]
 }
 
-// A remote's handler that loads at its first request.
+func NewLazy(cfg Config) LazyProxy {
+	return LazyProxy{lazy.New(func(ctx context.Context) (*Proxy, error) { return New(ctx, cfg) })}
+}
+
+// Returns the handler of the given remote's proxy socket. The handler loads
+// the remote's client secrets at its first request, and answers 503 until they
+// and the proxy's CAs load (ADR 0014).
+func (p LazyProxy) Handler(remote approval.RemoteName) http.Handler {
+	return lazyHandler{remote, lazy.New(func(ctx context.Context) (http.Handler, error) {
+		proxy, err := p.proxy.Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return proxy.Handler(ctx, remote)
+	})}
+}
+
 type lazyHandler struct {
 	remote  approval.RemoteName
 	handler *lazy.Value[http.Handler]

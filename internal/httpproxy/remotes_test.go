@@ -7,24 +7,24 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
-// A remote's proxy answers 503 while the backend cannot load its credentials,
-// and serves once the backend can.
+// A remote's proxy answers 503 while the backend is locked, and serves once it
+// is unlocked.
 func TestRemoteHandlerLoadsOnceBackendIsReady(t *testing.T) {
 	backend := &fakeBackend{items: map[string][]byte{}, locked: true}
-	handlers := RemoteHandlers(Config{Backend: backend, APIs: []APIConfig{githubAPI()}}, []approval.RemoteName{remoteName})
-	p := httptest.NewServer(handlers[remoteName])
+	p := httptest.NewServer(NewLazy(Config{Backend: backend, APIs: []APIConfig{githubAPI()}}).Handler(remoteName))
 	t.Cleanup(p.Close)
+	getCA := func() (int, string) {
+		return send(t, p.Client(), newRequest(t, http.MethodGet, p.URL+caPath(githubAPI().Name)))
+	}
 
-	status, body := send(t, p.Client(), newRequest(t, "GET", p.URL+caPath("github")))
+	status, body := getCA()
 	require.Equal(t, http.StatusServiceUnavailable, status)
 	assert.Contains(t, body, "locked")
 
 	backend.locked = false
-	status, _ = send(t, p.Client(), newRequest(t, "GET", p.URL+caPath("github")))
+	status, _ = getCA()
 	assert.Equal(t, http.StatusOK, status)
 	assert.Len(t, backend.items, 2, "the CA and the remote's client secret")
 }

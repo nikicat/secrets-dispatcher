@@ -37,7 +37,13 @@ func (c runCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return execve(c.argv(), currentEnviron().without(joinedNetnsVar).with(env...))
+	return execve(c.argv(), toolEnviron(currentEnviron(), env...))
+}
+
+// Returns the inherited environment with the entries, and without
+// otherProxyVars or joinedNetnsVar.
+func toolEnviron(inherited environ, entries ...envEntry) environ {
+	return inherited.without(joinedNetnsVar).without(otherProxyVars...).with(entries...)
 }
 
 // Returns the command without the "--" that kong passes through.

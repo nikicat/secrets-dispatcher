@@ -54,8 +54,10 @@ proxy. A profile is a client of the proxy as a remote is.**
     namespace cannot read the daemon's `/proc`, where the namespace files
     point. So the launcher passes the ID of the namespace it joined in an
     environment variable.
-  - It sets `HTTPS_PROXY` to the loopback port. It puts each requested client
-    secret in the tool's environment.
+  - It sets `HTTPS_PROXY` to the loopback port, and removes the other proxy
+    variables. curl reads `https_proxy` before `HTTPS_PROXY`, and `NO_PROXY`
+    would send a host around the proxy. It puts each requested client secret in
+    the tool's environment.
   - It fetches every API's CA from the proxy at once, at `/ca.pem`. It adds
     them to the tool's trust through a CA directory, named by `SSL_CERT_DIR`.
     It names the directory in `GIT_SSL_CAPATH` too, because git's curl sets its

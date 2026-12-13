@@ -17,6 +17,10 @@ const (
 	joinedNetnsVar envVar = "SECRETS_DISPATCHER_NETNS"
 )
 
+// The proxy variables that run removes. It sets HTTPS_PROXY instead (ADR 0022).
+// The proxy variables that run removes. It sets HTTPS_PROXY instead (ADR 0022).
+var otherProxyVars = []envVar{"https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"}
+
 // Returns the entry that sets the variable to the value.
 func (v envVar) entry[S ~string](value S) envEntry { return envEntry{v, string(value)} }
 

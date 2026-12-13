@@ -305,8 +305,8 @@ secrets-dispatcher run --profile work --secret-env GH_TOKEN=github -- gh api use
 ```
 
 `run` does what step 3 above does by hand on a remote. It sets `HTTPS_PROXY`,
-and writes the proxy's CAs to a directory that `SSL_CERT_DIR` and
-`GIT_SSL_CAPATH` name. A directory adds to the system's roots, where
+removes the other proxy variables, and writes the proxy's CAs to a directory
+that `SSL_CERT_DIR` and `GIT_SSL_CAPATH` name. A directory adds to the system's roots, where
 `SSL_CERT_FILE` would replace them. It reads each `--secret-env` secret from
 the Secret Service, where rules gate it as any other read.
 

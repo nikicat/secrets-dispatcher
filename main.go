@@ -713,13 +713,12 @@ func (d dispatcher) serveRemotes(apiServer *api.Server) error {
 	return nil
 }
 
-// Opens each configured remote's HTTP proxy socket (ADR 0014) and each local
-// profile's namespace (ADR 0022) when HTTP APIs are configured, and logs each
-// failure. Nothing opens when the backend's bus does not connect. A listener
-// that fails affects only its remote or profile.
+// Serves the HTTP proxy to each remote (ADR 0014) and profile (ADR 0022) when
+// ServeSettings.ServesHTTPProxy. Logs each failure, which affects only its
+// remote or profile, or every one when the backend's bus does not connect.
 func (d dispatcher) serveProxies(apiServer *api.Server) {
 	s := d.settings.Serve
-	if len(s.HTTPAPIs) == 0 || len(s.Remotes)+len(s.Profiles) == 0 {
+	if !s.ServesHTTPProxy() {
 		return
 	}
 	conn, err := s.Upstream.Bus.Connect()

@@ -273,14 +273,14 @@ type ServeConfig struct {
 	ignoredKeys `yaml:",inline"`
 }
 
-// A remote host. The daemon serves it a signing socket (ADR 0011) and, when
-// HTTP APIs are configured, an HTTP proxy socket (ADR 0014).
+// A remote host. The daemon serves it a signing socket (ADR 0011), and an HTTP
+// proxy socket (ADR 0014) when ServeSettings.ServesHTTPProxy.
 type RemoteConfig struct {
 	Name approval.RemoteName `yaml:"name"`
 }
 
-// A local profile. When HTTP APIs are configured, the daemon serves it the HTTP
-// proxy in a network namespace of its own (ADR 0022).
+// A local profile. When ServeSettings.ServesHTTPProxy, the daemon serves it the
+// HTTP proxy in a network namespace of its own (ADR 0022).
 type ProfileConfig struct {
 	Name approval.ProfileName `yaml:"name"`
 }
@@ -353,6 +353,12 @@ func (s ServeSettings) ChainEnd() procutil.ChainEnd {
 		return procutil.ChainToSessionStarter
 	}
 	return procutil.ChainToInit
+}
+
+// Reports whether the daemon serves the HTTP proxy: when HTTP APIs are
+// configured and there is a remote (ADR 0014) or a profile (ADR 0022).
+func (s ServeSettings) ServesHTTPProxy() bool {
+	return len(s.HTTPAPIs) > 0 && len(s.Remotes)+len(s.Profiles) > 0
 }
 
 // Returns the settings of slow-call notifications, with Notifier unset.

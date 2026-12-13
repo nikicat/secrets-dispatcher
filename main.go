@@ -134,19 +134,20 @@ func helpVars() kong.Vars {
 }
 
 type commandLine struct {
-	Serve   serveCmd               `cmd:"" help:"Start the proxy server and API."`
-	Login   loginCmd               `cmd:"" help:"Generate a login URL for the web UI."`
-	List    listCmd                `cmd:"" help:"List pending approval requests."`
-	Show    showCmd                `cmd:"" help:"Show details of a request (pending or resolved)."`
-	Approve decideCmd[cli.Approve] `cmd:"" help:"Approve a pending request."`
-	Deny    decideCmd[cli.Deny]    `cmd:"" help:"Deny a pending request."`
-	History historyCmd             `cmd:"" help:"Show resolved requests."`
-	Config  configCmd              `cmd:"" help:"Show or manage configuration."`
-	Try     tryCmd                 `cmd:"" help:"Reversible trial: take over the Secret Service, Ctrl-C restores everything."`
-	Service serviceCmd             `cmd:"" help:"Manage the systemd user service."`
-	GPGSign gpgSignCmd             `cmd:"" name:"gpg-sign" help:"GPG signing proxy, which git runs as gpg.program."`
-	Run     runCmd                 `cmd:"" help:"Run a command in a profile's namespace, through the HTTP proxy."`
-	Version versionCmd             `cmd:"" help:"Print the version and exit."`
+	Serve        serveCmd               `cmd:"" help:"Start the proxy server and API."`
+	Login        loginCmd               `cmd:"" help:"Generate a login URL for the web UI."`
+	List         listCmd                `cmd:"" help:"List pending approval requests."`
+	Show         showCmd                `cmd:"" help:"Show details of a request (pending or resolved)."`
+	Approve      decideCmd[cli.Approve] `cmd:"" help:"Approve a pending request."`
+	Deny         decideCmd[cli.Deny]    `cmd:"" help:"Deny a pending request."`
+	History      historyCmd             `cmd:"" help:"Show resolved requests."`
+	Config       configCmd              `cmd:"" help:"Show or manage configuration."`
+	Try          tryCmd                 `cmd:"" help:"Reversible trial: take over the Secret Service, Ctrl-C restores everything."`
+	Service      serviceCmd             `cmd:"" help:"Manage the systemd user service."`
+	GPGSign      gpgSignCmd             `cmd:"" name:"gpg-sign" help:"GPG signing proxy, which git runs as gpg.program."`
+	Run          runCmd                 `cmd:"" help:"Run a command in a profile's namespace, through the HTTP proxy."`
+	ClientSecret clientSecretCmd        `cmd:"" name:"client-secret" help:"Print a client's secret for an API of the HTTP proxy."`
+	Version      versionCmd             `cmd:"" help:"Print the version and exit."`
 }
 
 type loginCmd struct {

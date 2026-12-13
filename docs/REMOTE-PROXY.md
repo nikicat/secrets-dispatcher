@@ -120,10 +120,11 @@ export HTTPS_PROXY=http://127.0.0.1:3128 SSL_CERT_FILE=~/proxy-roots.pem GIT_SSL
 
 The remote's first request to its proxy, such as the CA download in step 3,
 makes the remote's client secret for each API, and the daemon logs how to read
-it. Read it on the laptop:
+it. Read it on the laptop, or on the server over its forwarded session bus,
+which may read its own remote's client secrets without asking:
 
 ```bash
-secret-tool lookup application secrets-dispatcher purpose http-proxy-client client remote:myserver api github
+secrets-dispatcher client-secret remote:myserver github
 ```
 
 ```bash
@@ -304,7 +305,8 @@ secrets-dispatcher run --profile work --secret-env GH_TOKEN=github -- gh api use
 removes the other proxy variables, and writes the proxy's CAs to a directory
 that `SSL_CERT_DIR` and `GIT_SSL_CAPATH` name. A directory adds to the system's roots, where
 `SSL_CERT_FILE` would replace them. It reads each `--secret-env` secret from
-the Secret Service, where rules gate it as any other read.
+the Secret Service. The session bus may read every profile's client secrets
+without asking.
 
 A shim named `gh` earlier in `PATH` can send every `gh` call through the
 profile. It must name the real `gh` by its full path, because `run` looks its

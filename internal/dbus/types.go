@@ -94,17 +94,6 @@ func (a Attributes) String() string {
 	return strings.Join(pairs, ", ")
 }
 
-// Returns the attributes as secret-tool takes them on its command line. Each
-// key is followed by its value, the keys are sorted, and spaces separate them
-// all. Values are not quoted.
-func (a Attributes) SecretToolArgs() string {
-	args := make([]string, 0, 2*len(a))
-	for _, k := range slices.Sorted(maps.Keys(a)) {
-		args = append(args, k, a[k])
-	}
-	return strings.Join(args, " ")
-}
-
 // Checks whether the attributes hold every key of the given ones with the same
 // value. A missing key reads as the empty string.
 func (a Attributes) Contain(want Attributes) bool {

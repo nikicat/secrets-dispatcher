@@ -12,7 +12,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/netns"
-	"github.com/nikicat/secrets-dispatcher/internal/secretservice"
 )
 
 type runCmd struct {
@@ -122,19 +121,16 @@ func (c runCmd) secrets(ctx context.Context) ([]envEntry, error) {
 	if len(c.SecretEnv) == 0 {
 		return nil, nil
 	}
-	conn, err := config.SessionBus{}.Connect()
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	ss := secretservice.NewClient(conn)
 	var entries []envEntry
-	for v, api := range c.SecretEnv {
-		secret, err := httpproxy.ReadClientSecret(ctx, ss, c.Profile.Client(), api)
-		if err != nil {
-			return nil, fmt.Errorf("%s: the client secret for %s: %w", v, api, err)
+	err := withSecretService(func(ss httpproxy.Reader) error {
+		for v, api := range c.SecretEnv {
+			secret, err := httpproxy.ReadClientSecret(ctx, ss, c.Profile.Client(), api)
+			if err != nil {
+				return fmt.Errorf("%s: the client secret for %s: %w", v, api, err)
+			}
+			entries = append(entries, v.entry(secret))
 		}
-		entries = append(entries, v.entry(secret))
-	}
-	return entries, nil
+		return nil
+	})
+	return entries, err
 }

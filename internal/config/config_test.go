@@ -322,6 +322,18 @@ func TestWithDefaults(t *testing.T) {
 	assert.Equal(t, []BusConfig{{Bus: Sockets{Dir: "/run/user/1000/secrets-dispatcher/sockets"}}}, out.Serve.Downstream)
 }
 
+// Each remote's bus, and the session bus for each profile, may read its own
+// client secrets, after every configured rule.
+func TestManagerConfigAddsOwnClientSecretsRules(t *testing.T) {
+	own := approval.ConfigRule{Name: "own", Action: approval.RuleDeny}
+	s := ServeSettings{Rules: []approval.ConfigRule{own}, Remotes: []RemoteConfig{{Name: "zxc2"}}, Profiles: []ProfileConfig{{Name: "gh"}}}
+	assert.Equal(t, []approval.ConfigRule{
+		own,
+		httpproxy.OwnClientSecretsRule("zxc2", approval.RemoteName("zxc2").Client()),
+		httpproxy.OwnClientSecretsRule(approval.ClientLocal, approval.ProfileName("gh").Client()),
+	}, s.ManagerConfig().Rules)
+}
+
 func TestWithDefaultsSSH(t *testing.T) {
 	t.Run("empty fields", func(t *testing.T) {
 		t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")

@@ -26,6 +26,9 @@ for approval, and no rule approves a read of the `gh:github.com` item.
 - Rejected: a deny rule, or a built-in deny, on the items the proxy reads. A
   tool that reads its item around a login would fail. The default prompt
   gates such reads enough.
+- A client reads its own client secrets without asking, by a rule the daemon
+  adds, and `client-secret` reads one, so no other project names the item's
+  attributes (ADR 0022).
 - Rejected: matching rules on the process chain. Tools are told apart by the
   client secret they hold, a profile per tool where it matters (ADR 0022).
 
@@ -36,6 +39,10 @@ unknown one gets 403, a direct connection fails, and `--secret-env` reads the
 profile's client secret.
 
 ## Next
-- On the host: a `gh` shim that calls `run --profile … --secret-env
-  GH_TOKEN=github`, and the `gh-get-secret` approve rule removed from the
-  config. Reauth runs `/usr/bin/gh auth login` outside the shim.
+- On the host: a `gh` profile, a `gh` shim that calls `run --profile gh
+  --secret-env GH_TOKEN=github`, and the `gh-get-secret` approve rule removed
+  from the config. Reauth runs `/usr/bin/gh auth login` outside the shim.
+- In the config, drop the hand-written `*-proxy-tokens` rules, which the
+  built-in own-client-secrets rules replace.
+- After a release: zxc-fleet's `dev-proxy-tokens` calls `secrets-dispatcher
+  client-secret remote:<name> <api>` instead of `secret-tool lookup`.

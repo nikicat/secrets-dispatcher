@@ -116,7 +116,7 @@ func (p *Proxy) makeClientSecret(ctx context.Context, client approval.ClientName
 	if err := p.backend.Store(ctx, item, []byte(secret), "text/plain"); err != nil {
 		return "", err
 	}
-	slog.Warn("made a new HTTP proxy client secret; give it to its client", "item", item.Label, "secret_tool", "secret-tool lookup "+item.Attributes.SecretToolArgs())
+	slog.Warn("made a new HTTP proxy client secret; give it to its client", "item", item.Label, "read", "secrets-dispatcher client-secret "+string(client)+" "+string(api))
 	return ClientSecret(secret), nil
 }
 
@@ -125,7 +125,7 @@ const application = "secrets-dispatcher"
 const labelPrefix = application + " HTTP proxy"
 
 // Returns the attributes of the dispatcher's own item for the API and the
-// purpose (ADR 0014). Users type them into secret-tool, as
+// purpose (ADR 0014). Users type an upstream secret's into secret-tool, as
 // docs/REMOTE-PROXY.md shows, so they must not change.
 func itemAttributes(api approval.HTTPAPIName, purpose string) dbus.Attributes {
 	return dbus.Attributes{"application": application, "purpose": purpose, "api": string(api)}
@@ -153,10 +153,31 @@ func ReadClientSecret(ctx context.Context, r Reader, client approval.ClientName,
 }
 
 func clientSecretItem(client approval.ClientName, api approval.HTTPAPIName) dbus.ItemProperties {
-	attrs := itemAttributes(api, "http-proxy-client")
-	attrs["client"] = string(client)
+	attrs := clientSecretAttributes(client)
+	attrs["api"] = string(api)
 	return dbus.ItemProperties{
 		Label:      labelPrefix + " client secret: " + string(client) + ", " + string(api),
 		Attributes: attrs,
+	}
+}
+
+// Returns the attributes that every client secret item of the client has.
+func clientSecretAttributes(client approval.ClientName) dbus.Attributes {
+	return dbus.Attributes{"application": application, "purpose": "http-proxy-client", "client": string(client)}
+}
+
+// Returns the rule that lets the bus read the client's own client secrets
+// without asking, since they work only at the proxy (ADR 0022).
+func OwnClientSecretsRule(bus, client approval.ClientName) approval.ConfigRule {
+	params := map[approval.ParamName]approval.Globs{}
+	for key, value := range clientSecretAttributes(client) {
+		params[approval.AttributeParam(key)] = approval.Globs{approval.LiteralGlob(value)}
+	}
+	return approval.ConfigRule{
+		Name:      approval.RuleLabel("own client secrets: " + client),
+		Action:    approval.RuleApprove,
+		Client:    approval.LiteralGlob(string(bus)),
+		Operation: approval.Globs{approval.LiteralGlob(string(approval.OperationSecretRead))},
+		Params:    params,
 	}
 }

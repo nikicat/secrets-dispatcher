@@ -91,6 +91,20 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 	return out, nil
 }
 
+// Returns the rules that let each remote's forwarded bus, named like the
+// remote, and the session bus for each profile read their own client secrets
+// (ADR 0022).
+func (s ServeSettings) ownClientSecretsRules() []approval.ConfigRule {
+	var rules []approval.ConfigRule
+	for _, r := range s.Remotes {
+		rules = append(rules, httpproxy.OwnClientSecretsRule(approval.ClientName(r.Name), r.Name.Client()))
+	}
+	for _, p := range s.Profiles {
+		rules = append(rules, httpproxy.OwnClientSecretsRule(approval.ClientLocal, p.Name.Client()))
+	}
+	return rules
+}
+
 func orDefault[T any](v *T, def T) T {
 	if v == nil {
 		return def
@@ -343,14 +357,15 @@ type ServeSettings struct {
 	Operations              approval.OperationTemplates `yaml:"operations,omitempty"`
 }
 
-// Returns the approval manager's part of the settings.
+// Returns the approval manager's part of the settings. The rules that let a
+// client read its own client secrets come after the configured ones.
 func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 	return approval.ManagerConfig{
 		Timeout:           time.Duration(s.Timeout),
 		HistoryMax:        s.HistoryLimit,
 		ApprovalWindow:    time.Duration(s.ApprovalWindow),
 		IgnoreChromeDummy: s.IgnoreChromeDummySecret,
-		Rules:             s.Rules,
+		Rules:             slices.Concat(s.Rules, s.ownClientSecretsRules()),
 		Templates:         s.Operations,
 	}
 }

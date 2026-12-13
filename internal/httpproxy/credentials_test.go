@@ -137,3 +137,24 @@ func TestReadClientSecret(t *testing.T) {
 	_, err = ReadClientSecret(t.Context(), backend, approval.RemoteName("work").Client(), "github")
 	assert.ErrorIs(t, err, secretservice.ErrNoItem)
 }
+
+// A bus may read its own client's secrets unasked, and no other client's.
+func TestOwnClientSecretsRule(t *testing.T) {
+	zxc2 := approval.RemoteName("zxc2").Client()
+	mgr := approval.NewManagerForTest(approval.ManagerConfig{Rules: approval.ResolveRules([]approval.ConfigRule{
+		OwnClientSecretsRule("zxc2", zxc2),
+	})})
+	read := func(bus, owner approval.ClientName) bool {
+		item := approval.ItemInCollectionForTest("default", "1")
+		item.Attributes = clientSecretItem(owner, "github").Attributes
+		_, ok := mgr.CheckRules(approval.RequestInfo{
+			Payload:    approval.GetSecretPayload{Objects: approval.SecretObjects{item}},
+			SenderInfo: approval.SenderInfo{Client: bus},
+		})
+		return ok
+	}
+	assert.True(t, read("zxc2", zxc2))
+	assert.False(t, read("zxc2", approval.RemoteName("nb-home").Client()), "another remote's secret")
+	assert.False(t, read("nb-home", zxc2), "another remote's bus")
+	assert.False(t, read(approval.ClientLocal, zxc2), "the session bus")
+}

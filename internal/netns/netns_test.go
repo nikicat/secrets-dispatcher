@@ -39,9 +39,9 @@ func dial() int {
 	return 0
 }
 
-func create(t *testing.T) *Namespace {
+func create(t *testing.T, dir Dir) *Namespace {
 	t.Helper()
-	ns, err := Create()
+	ns, err := Create(dir)
 	if err != nil && errors.Is(err, os.ErrPermission) {
 		t.Skipf("no unprivileged user namespaces here: %v", err)
 	}
@@ -54,9 +54,8 @@ func TestJoinedProcessReachesTheListener(t *testing.T) {
 	if _, err := exec.LookPath("nsenter"); err != nil {
 		t.Skip("no nsenter")
 	}
-	ns := create(t)
 	dir := Dir(t.TempDir())
-	require.NoError(t, ns.Link(dir))
+	ns := create(t, dir)
 
 	argv := dir.EnterCommand(os.Args[0])
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -74,12 +73,45 @@ func TestJoinedProcessReachesTheListener(t *testing.T) {
 }
 
 func TestNamespaceIsNotOurs(t *testing.T) {
-	ns := create(t)
 	dir := Dir(t.TempDir())
-	require.NoError(t, ns.Link(dir))
+	create(t, dir)
 	theirs, err := dir.Net().ID()
 	require.NoError(t, err)
 	ours, err := SelfNet.ID()
 	require.NoError(t, err)
 	assert.NotEqual(t, ours, theirs)
+}
+
+func TestHandoffRoundTrip(t *testing.T) {
+	ours, theirs, err := socketPair()
+	require.NoError(t, err)
+	defer ours.Close()   //nolint:errcheck // the test is over
+	defer theirs.Close() //nolint:errcheck // the test is over
+	sent := handoffOf([]*os.File{tempFile(t), tempFile(t), tempFile(t)})
+
+	require.NoError(t, sent.send(theirs))
+	received, err := receiveHandoff(ours)
+	require.NoError(t, err)
+	defer received.close() //nolint:errcheck // the test is over
+
+	for i, f := range received.files() {
+		assert.True(t, sameFile(t, sent.files()[i], f), "file %d keeps its place", i)
+	}
+}
+
+func tempFile(t *testing.T) *os.File {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "")
+	require.NoError(t, err)
+	t.Cleanup(func() { f.Close() }) //nolint:errcheck // the test is over
+	return f
+}
+
+func sameFile(t *testing.T, a, b *os.File) bool {
+	t.Helper()
+	ai, err := a.Stat()
+	require.NoError(t, err)
+	bi, err := b.Stat()
+	require.NoError(t, err)
+	return os.SameFile(ai, bi)
 }

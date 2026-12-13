@@ -19,13 +19,25 @@ const ProxyURL = "http://" + ProxyAddr
 // ProxyAddr in it.
 type Namespace struct {
 	Listener net.Listener
-	user     *os.File
-	net      *os.File
+	files    nsFiles
 }
 
-// Creates a namespace through a helper process (ADR 0022). Errors when the
-// kernel refuses an unprivileged user namespace.
-func Create() (*Namespace, error) {
+// Creates a namespace through a helper process and links its files into dir
+// (ADR 0022). Errors with os.ErrPermission when the kernel refuses an
+// unprivileged user namespace.
+func Create(dir Dir) (*Namespace, error) {
+	ns, err := spawn()
+	if err != nil {
+		return nil, err
+	}
+	if err := ns.files.link(dir); err != nil {
+		return nil, errors.Join(err, ns.Listener.Close(), ns.Close())
+	}
+	return ns, nil
+}
+
+// Returns a namespace that a helper process made and handed back.
+func spawn() (*Namespace, error) {
 	ours, theirs, err := socketPair()
 	if err != nil {
 		return nil, err
@@ -46,25 +58,35 @@ func Create() (*Namespace, error) {
 	return h.namespace()
 }
 
-// Links the namespace files into dir. The links point into this process's
-// /proc, so they work while it runs.
-func (n *Namespace) Link(dir Dir) error {
+// Closes the namespace's files, and leaves Listener open.
+func (n *Namespace) Close() error { return n.files.close() }
+
+// The open files of a user and a network namespace.
+type nsFiles struct{ user, net *os.File }
+
+// Opens the files of the namespaces this process is in.
+func openSelf() (nsFiles, error) {
+	user, err := selfFile(userNS).open()
+	if err != nil {
+		return nsFiles{}, err
+	}
+	netFile, err := SelfNet.open()
+	if err != nil {
+		return nsFiles{}, errors.Join(err, user.Close())
+	}
+	return nsFiles{user, netFile}, nil
+}
+
+// Links the files into dir. The links point into this process's /proc, so they
+// work while it runs.
+func (f nsFiles) link(dir Dir) error {
 	if err := os.MkdirAll(string(dir), 0o700); err != nil {
 		return err
 	}
-	for link, f := range map[File]*os.File{dir.User(): n.user, dir.Net(): n.net} {
-		if err := os.Remove(string(link)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err := os.Symlink(string(fdFile(f)), string(link)); err != nil {
-			return err
-		}
+	if err := dir.User().linkTo(fdFile(f.user)); err != nil {
+		return err
 	}
-	return nil
+	return dir.Net().linkTo(fdFile(f.net))
 }
 
-// Closes the namespace files, but not the listener, which its server closes.
-// The namespace goes away once nothing holds it.
-func (n *Namespace) Close() error {
-	return errors.Join(n.user.Close(), n.net.Close())
-}
+func (f nsFiles) close() error { return errors.Join(f.user.Close(), f.net.Close()) }

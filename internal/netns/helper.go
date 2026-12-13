@@ -13,9 +13,8 @@ import (
 // before parsing the command line, so it is not a command.
 const HelperCommand = "__netns-helper"
 
-// Starts the helper in a new user and network namespace, with conn as its
-// fd 3. The namespace maps the caller's uid and gid to themselves, and the
-// helper keeps CAP_NET_ADMIN in it to bring its loopback up.
+// Starts the helper in a new user and network namespace (ADR 0022), with conn
+// as its fd 3.
 func startHelper(conn *os.File) (*exec.Cmd, error) {
 	cmd := exec.Command("/proc/self/exe", HelperCommand)
 	cmd.ExtraFiles = []*os.File{conn}

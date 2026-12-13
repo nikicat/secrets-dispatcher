@@ -87,25 +87,15 @@ type profileNamespace struct {
 func (p *profileNamespace) client() approval.ClientName { return p.proxied.Client() }
 
 func (p *profileNamespace) listen() (net.Listener, error) {
-	ns, err := netns.Create()
+	ns, err := netns.Create(p.dir)
 	if err != nil {
-		return nil, err
-	}
-	if err := ns.Link(p.dir); err != nil {
-		ns.Listener.Close() //nolint:errcheck // the link error is the one to report
-		ns.Close()          //nolint:errcheck // the link error is the one to report
 		return nil, err
 	}
 	p.ns = ns
 	return ns.Listener, nil
 }
 
-func (p *profileNamespace) Close() error {
-	if p.ns == nil {
-		return nil
-	}
-	return p.ns.Close()
-}
+func (p *profileNamespace) Close() error { return p.ns.Close() }
 
 type servedChannel struct {
 	channel

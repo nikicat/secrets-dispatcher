@@ -1,6 +1,7 @@
 package netns
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,14 @@ var SelfNet = selfFile(netNS)
 func fdFile(f *os.File) File { return File(fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), f.Fd())) }
 
 func (f File) open() (*os.File, error) { return os.Open(string(f)) }
+
+// Makes f a link to target, replacing a stale link.
+func (f File) linkTo(target File) error {
+	if err := os.Remove(string(f)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Symlink(string(target), string(f))
+}
 
 // Returns the identity of the namespace that the file names.
 func (f File) ID() (ID, error) {

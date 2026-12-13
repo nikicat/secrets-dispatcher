@@ -9,11 +9,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// What the helper sends the daemon: its listener and its namespace files.
+// The files the helper sends back over the socket pair (ADR 0022).
 type handoff struct {
 	listener *os.File
-	user     *os.File
-	net      *os.File
+	ns       nsFiles
 }
 
 // Returns the handoff of this process: a listener at ProxyAddr, and the files
@@ -27,26 +26,30 @@ func listenHere() (handoff, error) {
 	if err != nil {
 		return handoff{}, err
 	}
-	user, err := selfFile(userNS).open()
+	ns, err := openSelf()
 	if err != nil {
-		return handoff{}, err
+		return handoff{}, errors.Join(err, lf.Close())
 	}
-	netFile, err := SelfNet.open()
-	if err != nil {
-		return handoff{}, err
-	}
-	return handoff{lf, user, netFile}, nil
+	return handoff{lf, ns}, nil
 }
 
-func (h handoff) send(conn *os.File) error { return sendFiles(conn, h.listener, h.user, h.net) }
+// Returns the handoff's files in the order they cross the socket.
+func (h handoff) files() []*os.File { return []*os.File{h.listener, h.ns.user, h.ns.net} }
+
+// Returns the handoff whose files() are files.
+func handoffOf(files []*os.File) handoff {
+	return handoff{files[0], nsFiles{files[1], files[2]}}
+}
+
+func (h handoff) send(conn *os.File) error { return sendFiles(conn, h.files()...) }
 
 // Receives a handoff. Errors when the peer closed without sending one.
 func receiveHandoff(conn *os.File) (handoff, error) {
-	files, err := receiveFiles(conn, 3)
+	files, err := receiveFiles(conn, len(handoff{}.files()))
 	if err != nil {
 		return handoff{}, err
 	}
-	return handoff{files[0], files[1], files[2]}, nil
+	return handoffOf(files), nil
 }
 
 // Returns the namespace that the handoff holds. It takes the handoff's files.
@@ -54,12 +57,12 @@ func (h handoff) namespace() (*Namespace, error) {
 	listener, err := net.FileListener(h.listener)
 	h.listener.Close() //nolint:errcheck // FileListener made its own copy
 	if err != nil {
-		return nil, errors.Join(err, h.user.Close(), h.net.Close())
+		return nil, errors.Join(err, h.ns.close())
 	}
-	return &Namespace{Listener: listener, user: h.user, net: h.net}, nil
+	return &Namespace{Listener: listener, files: h.ns}, nil
 }
 
-func (h handoff) close() error { return closeAll([]*os.File{h.listener, h.user, h.net}) }
+func (h handoff) close() error { return closeAll(h.files()) }
 
 // Returns the two ends of a new unix socket pair.
 func socketPair() (*os.File, *os.File, error) {

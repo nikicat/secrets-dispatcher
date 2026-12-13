@@ -49,7 +49,7 @@ func lookupAPI(t *testing.T) APIConfig {
 		Lookups    map[LookupName]LookupConfig `yaml:"lookups"`
 		Operations []Operation                 `yaml:"operations"`
 	}
-	require.NoError(t, yaml.Unmarshal([]byte(lookupConfig), &extra))
+	require.NoError(t, unmarshalConfig(lookupConfig, &extra))
 	api := githubAPI()
 	api.Hosts = hosts("127.0.0.1")
 	api.Lookups = extra.Lookups
@@ -224,7 +224,7 @@ func TestLookupConfigIsChecked(t *testing.T) {
 		"Expected Name": "query {",
 	} {
 		var r LookupRequest
-		assert.ErrorContains(t, yaml.Unmarshal(fmt.Appendf(nil, "{graphql: %q}", document), &r), want)
+		assert.ErrorContains(t, unmarshalConfig(fmt.Sprintf("{graphql: %q}", document), &r), want)
 	}
 }
 
@@ -243,7 +243,7 @@ func TestLookupRequestRoundTrips(t *testing.T) {
 // Returns the lookup request that the YAML spells.
 func lookupRequest(t *testing.T, text string) LookupRequest {
 	var r LookupRequest
-	require.NoError(t, yaml.Unmarshal([]byte(text), &r))
+	require.NoError(t, unmarshalConfig(text, &r))
 	return r
 }
 

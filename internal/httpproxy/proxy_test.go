@@ -315,11 +315,11 @@ func loadDraft(t *testing.T, d *approval.HTTPDraft) Operation {
 	t.Helper()
 	require.NotNil(t, d)
 	var ops []Operation
-	require.NoError(t, yaml.Unmarshal([]byte(d.Operation), &ops))
+	require.NoError(t, unmarshalConfig(string(d.Operation), &ops))
 	require.Len(t, ops, 1)
 	require.NoError(t, ops[0].validate(hosts("127.0.0.1")))
 	var rules []approval.ConfigRule
-	require.NoError(t, yaml.Unmarshal([]byte(d.Rule), &rules))
+	require.NoError(t, unmarshalConfig(string(d.Rule), &rules))
 	require.Len(t, rules, 1)
 	assert.Equal(t, approval.Globs{approval.MustGlob("github.TODO")}, rules[0].Operation)
 	return ops[0]

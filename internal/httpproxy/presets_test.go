@@ -1,7 +1,6 @@
 package httpproxy
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net"
@@ -32,9 +31,7 @@ func loadPreset(t *testing.T, name string) (APIConfig, []approval.ConfigRule) {
 			Rules []approval.ConfigRule `yaml:"rules"`
 		} `yaml:"serve"`
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	require.NoError(t, dec.Decode(&preset))
+	require.NoError(t, unmarshalConfig(string(data), &preset))
 	require.Len(t, preset.Serve.APIs, 1)
 	return preset.Serve.APIs[0], approval.ResolveRules(preset.Serve.Rules)
 }

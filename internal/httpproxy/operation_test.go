@@ -18,7 +18,7 @@ import (
 // list does not load.
 func mustOperations(text string) []Operation {
 	var ops []Operation
-	if err := yaml.Unmarshal([]byte(text), &ops); err != nil {
+	if err := unmarshalConfig(text, &ops); err != nil {
 		panic(err)
 	}
 	return ops
@@ -165,15 +165,15 @@ func TestOperationRejects(t *testing.T) {
 // and through a variable, which a branch may shadow or assign.
 func TestOperationAcceptsNestedRead(t *testing.T) {
 	var op Operation
-	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`), &op))
-	assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .input}}{{$x.body}}"}`), &op))
+	assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`, &op))
+	assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .input}}{{$x.body}}"}`, &op))
 	for _, action := range []string{
 		`{{$y := .input}}{{with .title}}{{$y := .}}{{.}}{{else}}{{$y.body}}{{end}}`,
 		`{{$y := .title}}{{with .input}}{{$y = .}}{{end}}{{$y.body}}`,
 		`{{$y := .title}}{{if true}}{{$y = .input}}{{end}}{{$y.body}}`,
 		`{{template "t" $x := .input}}{{$x.body}}{{define "t"}}{{.body}}{{end}}`,
 	} {
-		assert.NoError(t, yaml.Unmarshal([]byte(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], action: '`+action+`'}`), &op), action)
+		assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], action: '`+action+`'}`, &op), action)
 	}
 }
 

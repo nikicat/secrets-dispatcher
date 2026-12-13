@@ -75,6 +75,7 @@ come from there).
 │   ├── api/                # HTTP API + embedded frontend + WebSocket
 │   ├── apiclient/          # Client for the daemon's HTTP API
 │   ├── approval/           # Approval engine + rules
+│   ├── certdir/            # A CA directory, as openssl rehash writes it, that tools read through SSL_CERT_DIR (ADR 0022)
 │   ├── cli/                # CLI commands (list, approve, deny, login, ...)
 │   ├── config/             # Configuration loading
 │   ├── dbus/               # D-Bus types of the Secret Service API
@@ -85,6 +86,7 @@ come from there).
 │   ├── httpproxy/          # HTTP proxy that attaches credentials after approval (ADR 0014)
 │   ├── keyringrelay/       # Relays gnome-keyring's session sockets to the backend (ADR 0027)
 │   ├── logging/            # Structured audit logging
+│   ├── netns/              # Network namespaces that local profiles' tools join (ADR 0022)
 │   ├── notification/       # Desktop notifications
 │   ├── poll/               # Wait for a condition; retry with backoff
 │   ├── procutil/           # Process chain detection

@@ -42,6 +42,7 @@ serve:
         - {name: issues.listForRepo, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues"}}
         - {name: issues.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}"}}
         - {name: issues.listComments, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/comments"}}
+        - {name: reactions.listForIssueComment, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues/comments/{comment_id}/reactions"}}
         - {name: pulls.list, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls"}}
         - {name: pulls.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}}
         - {name: pulls.listFiles, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/files"}}

@@ -986,7 +986,7 @@ serve:
         - {name: apps.createFromManifest, request: {method: POST, host: api.github.com, path: "/app-manifests/{code}/conversions"}, action: "Create GitHub App from manifest"}
         - {name: apps.deleteAuthorization, request: {method: DELETE, host: api.github.com, path: "/applications/{client_id}/grant"}, action: "Delete app authorization"}
         - {name: apps.deleteToken, request: {method: DELETE, host: api.github.com, path: "/applications/{client_id}/token"}, action: "Delete app token"}
-        - {name: credentials.revoke, request: {method: POST, host: api.github.com, path: "/credentials/revoke"}, action: "Revoke list of credentials", show: [credentials]}
+        - {name: credentials.revoke, request: {method: POST, host: api.github.com, path: "/credentials/revoke"}, action: "Revoke list of credentials"}
         - {name: actions.setActionsCacheRetentionLimitForEnterprise, request: {method: PUT, host: api.github.com, path: "/enterprises/{enterprise}/actions/cache/retention-limit"}, action: "Set GitHub Actions cache retention limit", show: [max_cache_retention_days]}
         - {name: actions.setActionsCacheStorageLimitForEnterprise, request: {method: PUT, host: api.github.com, path: "/enterprises/{enterprise}/actions/cache/storage-limit"}, action: "Set GitHub Actions cache storage limit", show: [max_cache_size_gb]}
         - {name: oidc.createOidcCustomPropertyInclusionForEnterprise, request: {method: POST, host: api.github.com, path: "/enterprises/{enterprise}/actions/oidc/customization/properties/repo"}, action: "Create OIDC custom property inclusion", show: [custom_property_name]}
@@ -1010,7 +1010,7 @@ serve:
         - {name: gists.unstar, request: {method: DELETE, host: api.github.com, path: "/gists/{gist_id}/star"}, action: "Unstar gist"}
         - {name: gists.star, request: {method: PUT, host: api.github.com, path: "/gists/{gist_id}/star"}, action: "Star gist"}
         - {name: apps.revokeInstallationAccessToken, request: {method: DELETE, host: api.github.com, path: "/installation/token"}, action: "Revoke installation access token"}
-        - {name: markdown.render, request: {method: POST, host: api.github.com, path: "/markdown"}, action: "Render Markdown document", show: [text, mode, context]}
+        - {name: markdown.render, request: {method: POST, host: api.github.com, path: "/markdown"}, action: "Render Markdown document", show: [mode, context]}
         - {name: markdown.renderRaw, request: {method: POST, host: api.github.com, path: "/markdown/raw"}, action: "Render Markdown document in raw mode"}
         - {name: activity.markNotificationsAsRead, request: {method: PUT, host: api.github.com, path: "/notifications"}, action: "Mark notifications as read", show: [last_read_at, read]}
         - {name: activity.markThreadAsDone, request: {method: DELETE, host: api.github.com, path: "/notifications/threads/{thread_id}"}, action: "Mark thread as done"}
@@ -1266,7 +1266,7 @@ serve:
         - {name: agents.createRepoVariable, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/agents/variables"}, action: "Create repo variable", show: [name, value]}
         - {name: agents.deleteRepoVariable, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/agents/variables/{name}"}, action: "Delete repo variable"}
         - {name: agents.updateRepoVariable, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/agents/variables/{name}"}, action: "Update repo variable", show: [name, value]}
-        - {name: repos.createAttestation, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/attestations"}, action: "Create attestation", show: [bundle]}
+        - {name: repos.createAttestation, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/attestations"}, action: "Create attestation"}
         - {name: repos.createAutolink, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/autolinks"}, action: "Create autolink reference", show: [key_prefix, url_template, is_alphanumeric]}
         - {name: repos.deleteAutolink, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/autolinks/{autolink_id}"}, action: "Delete autolink reference"}
         - {name: repos.disableAutomatedSecurityFixes, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/automated-security-fixes"}, action: "Disable Dependabot security updates"}
@@ -1295,8 +1295,8 @@ serve:
         - {name: repos.addUserAccessRestrictions, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/users"}, action: "Add user access restrictions", show: [users]}
         - {name: repos.setUserAccessRestrictions, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/users"}, action: "Set user access restrictions", show: [users]}
         - {name: repos.renameBranch, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/rename"}, action: "Rename branch", show: [new_name]}
-        - {name: checks.create, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs"}, action: "Create check run", show: [name, head_sha, details_url, external_id, status, started_at, conclusion, completed_at, output, actions]}
-        - {name: checks.update, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}"}, action: "Update check run", show: [name, details_url, external_id, started_at, status, conclusion, completed_at, output, actions]}
+        - {name: checks.create, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs"}, action: "Create check run", show: [name, head_sha, details_url, external_id, status, started_at, conclusion, completed_at, actions]}
+        - {name: checks.update, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}"}, action: "Update check run", show: [name, details_url, external_id, started_at, status, conclusion, completed_at, actions]}
         - {name: checks.rerequestRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}/rerequest"}, action: "Rerequest check run"}
         - {name: checks.createSuite, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/check-suites"}, action: "Create check suite", show: [head_sha]}
         - {name: checks.setSuitesPreferences, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/check-suites/preferences"}, action: "Update repo preferences for check suites", show: [auto_trigger_checks]}
@@ -1310,7 +1310,7 @@ serve:
         - {name: codeScanning.deleteCodeqlDatabase, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/codeql/databases/{language}"}, action: "Delete CodeQL database"}
         - {name: codeScanning.createVariantAnalysis, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/codeql/variant-analyses"}, action: "Create CodeQL variant analysis", show: [language, query_pack, repositories, repository_lists, repository_owners]}
         - {name: codeScanning.updateDefaultSetup, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/default-setup"}, action: "Update code scanning default setup", show: [state, runner_type, runner_label, query_suite, threat_model, languages]}
-        - {name: codeScanning.uploadSarif, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/sarifs"}, action: "Upload analysis as SARIF data", show: [commit_sha, ref, sarif, checkout_uri, started_at, tool_name, validate]}
+        - {name: codeScanning.uploadSarif, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/sarifs"}, action: "Upload analysis as SARIF data", show: [commit_sha, ref, checkout_uri, started_at, tool_name, validate]}
         - {name: codespaces.createWithRepoForAuthenticatedUser, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/codespaces"}, action: "Create codespace", show: [ref, location, geo, client_ip, machine, devcontainer_path, multi_repo_permissions_opt_out, working_directory, idle_timeout_minutes, display_name, retention_period_minutes]}
         - {name: codespaces.deleteRepoSecret, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/codespaces/secrets/{secret_name}"}, action: "Delete repo secret"}
         - {name: codespaces.createOrUpdateRepoSecret, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/codespaces/secrets/{secret_name}"}, action: "Create or update repo secret", show: [key_id]}
@@ -1346,7 +1346,7 @@ serve:
         - {name: actions.deleteEnvironmentVariable, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/environments/{environment_name}/variables/{name}"}, action: "Delete environment variable"}
         - {name: actions.updateEnvironmentVariable, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/environments/{environment_name}/variables/{name}"}, action: "Update environment variable", show: [name, value]}
         - {name: git.createBlob, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/blobs"}, action: "Create blob", show: [encoding]}
-        - {name: git.createCommit, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/commits"}, action: "Create commit", show: [message, parents, author, committer, signature]}
+        - {name: git.createCommit, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/commits"}, action: "Create commit", show: [message, parents, author, committer]}
         - {name: git.createRef, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs"}, action: "Create reference", show: [ref, sha]}
         - {name: git.updateRef, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref*}"}, action: "Update reference", show: [sha, force]}
         - {name: git.createTag, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/tags"}, action: "Create tag object", show: [tag, message, object, type, tagger]}

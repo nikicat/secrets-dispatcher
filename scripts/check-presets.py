@@ -436,9 +436,29 @@ HIDDEN_FIELDS: frozenset[FieldPath] = frozenset(
         FieldPath,
         [
             # Secrets, and the webhook config that holds one.
-            *["secret", "encrypted_value", "access_token", "vcs_password", "oidc_token", "password", "config"],
+            *[
+                "secret",
+                "encrypted_value",
+                "access_token",
+                "vcs_password",
+                "oidc_token",
+                "password",
+                "credentials",
+                "config",
+            ],
             # Bulk content.
-            *["content", "tree", "manifests", "armored_public_key", "key"],
+            *[
+                "content",
+                "tree",
+                "manifests",
+                "armored_public_key",
+                "key",
+                "signature",
+                "sarif",
+                "bundle",
+                "output",
+                "text",
+            ],
         ],
     )
 )

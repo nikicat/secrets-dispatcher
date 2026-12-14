@@ -44,11 +44,12 @@ all.
   that segment unescaped. A git ref that a client sends as `heads%2Ffix%2Fy`
   is then one parameter, `heads/fix/y`. This is how an operation at
   `/repos/{owner}/{repo}/git/refs/{ref}` names a whole ref.
-- **A `{name*}` parameter takes one or more segments.** It matches one or
-  more non-empty segments. The parameter holds them unescaped and joined with
-  slashes. It serves APIs that take a file path or a ref unescaped, such as
-  `/repos/{owner}/{repo}/contents/{path*}`. (Amended 2026-12-13.) When it takes
-  several segments, a segment that holds an escaped slash does not match.
+- **A `{name*}` parameter takes one or more segments, or none at the end of a
+  path.** Each segment it takes is non-empty. The parameter holds them
+  unescaped and joined with slashes. It serves APIs that take a file path or
+  a ref unescaped, such as `/repos/{owner}/{repo}/contents/{path*}`. (Amended
+  2026-12-13.) When it takes several segments, a segment that holds an
+  escaped slash does not match.
   Otherwise `a%2Fb/c` would give the same value as `a/b/c`, and a request
   built from the parameter would name another resource.
   (Amended 2026-12-14.) A path may hold one `{name*}` anywhere, which takes
@@ -58,6 +59,23 @@ all.
   does, so a client that escapes a ref is not refused. A single segment is not
   joined to another, so its value is not ambiguous. A request filled from it
   spells the slash plain, and GitHub routes that to the same ref.
+  (Amended 2026-12-14.) A `{name*}` at the end of a path also matches no
+  segment, with or without a trailing slash, and its value is then empty.
+  GitHub reads an empty file path or ref as the repo's root or default
+  branch, as in `/repos/{owner}/{repo}/contents/`. One in the middle still
+  takes at least one segment. Since the first match decides, an operation at
+  the bare prefix, such as `/repos/{owner}/{repo}/commits`, must come before
+  the one that ends in `/{ref*}`.
+- **An alias reads one path prefix as another.** (Amended 2026-12-14.) An
+  API's `aliases` map a prefix, such as `/repositories/{repository_id}`, to a
+  path that a lookup answers for the prefix's parameters, such as
+  `/repos/alice/app`. GitHub's pagination links name a repo by its id. An
+  alias lets those requests match the same operations as
+  `/repos/{owner}/{repo}`, so the same rules decide them and the approval
+  shows the same target. The new path is used only to match operations. The
+  request goes upstream unchanged. When the lookup fails, or answers a path
+  that the alias's `as` does not match, the proxy refuses the request with
+  502 and asks nobody, since it cannot tell what the request does.
 - **The protocol decoders feed operations, not rules.** The GraphQL decoder
   gives the operation type and the root fields that a document selects. A
   document that selects several root fields is one operation per root field.
@@ -70,12 +88,15 @@ all.
   closed, so no request reaches the API without its meaning.
 - **The approval shows the API, the operation, its parameters, its `show`
   fields and any field that a protocol decoder adds.** There is no generic
-  view of a request. (Amended 2026-12-14.) A GitHub REST write in the preset
-  shows fields of its body, which `scripts/check-presets.py --write` takes from
-  the spec. It never shows a secret or bulk field, such as a token or a file's
-  content, since a shown value reaches the prompt and the daemon log. A field
-  whose spec lists its allowed values stays shown, such as a reaction's
-  `content`.
+  view of a request. (Amended 2026-12-14.) A GitHub REST write or generated
+  mutation in the preset shows fields of its body or input, which
+  `scripts/check-presets.py --write` takes from the spec or the schema. It
+  never shows a secret or bulk field, such as a token or a file's content,
+  since a shown value reaches the prompt and the daemon log. A field is hidden
+  when the last word of its name, in snake_case or camelCase, is a secret word,
+  or when its name is listed. `SECRET_WORDS` and `HIDDEN_FIELDS` in
+  `scripts/presets/github/fields.py` hold the words and the names. A field whose
+  spec lists its allowed values stays shown, such as a reaction's `content`.
 - **An operation may set its approval's summary and description.** (Amended
   2026-12-09. Amended 2026-12-10: they are now its `action`, `target` and
   `description` templates, as
@@ -102,7 +123,15 @@ all.
   and GraphQL schemas give the first operations and are checked again from
   time to time. The catalog lives in the user's config for now. It is later
   split into a distributed part with prefilled operations and a part that the
-  user writes.
+  user writes. (Amended 2026-12-14.) `scripts/check-presets.py --write` also
+  declares each GitHub mutation whose input has a required ID field. The first
+  such field names the node that the mutation acts on. The target names that
+  node through the preset's lookup for that field, such as `repository` for
+  `repositoryId`, or else through its `node` lookup, which names any node
+  ([ADR 0021](0021-a-request-is-subject-action-target-description.md)). An
+  optional ID can name something else, such as an organization when a user
+  changes their own status. So a mutation whose ID fields are all optional, or
+  that has none, is declared by hand.
 - **A trust rule matches an `http_request` by API, operation and parameters
   only.** It no longer matches the method, the host, the path or a protocol
   field. A parameter with several values, such as the refs of a push or the

@@ -11,3 +11,6 @@ mock-secret-service
 # Python bytecode (e2e demo/harness helpers, e.g. rd_agent.py)
 __pycache__/
 *.pyc
+
+# uv run's environment (pyproject.toml)
+.venv/

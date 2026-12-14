@@ -70,10 +70,23 @@ type seen struct {
 	auth, path, query string
 }
 
+// Answers a request that an upstream receives, or returns false to leave it
+// to the upstream.
+type upstreamAnswer func(w http.ResponseWriter, r *http.Request) bool
+
 // Starts an upstream TLS server that records each request and answers "ok".
 func upstream(t *testing.T) (*httptest.Server, chan seen) {
+	return answeringUpstream(t, nil)
+}
+
+// Starts an upstream as upstream does, except that a non-nil answer gets each
+// request first.
+func answeringUpstream(t *testing.T, answer upstreamAnswer) (*httptest.Server, chan seen) {
 	got := make(chan seen, 10)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answer != nil && answer(w, r) {
+			return
+		}
 		got <- seen{r.Header.Get("Authorization"), r.URL.Path, r.URL.RawQuery}
 		io.WriteString(w, "ok")
 	}))

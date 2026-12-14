@@ -152,7 +152,12 @@ included, between those before and after it. So
 `/repos/{owner}/{repo}/contents/{path*}` matches
 `/repos/alice/x/contents/app/package.json`, and its `path` parameter holds
 `app/package.json`. A rule names that parameter `path`, without the star. A
-POST to a path that ends in `/graphql`, `/git-upload-pack` or
+`{name*}` at the end of the path also matches no segment, with or without a
+trailing slash, and then holds an empty value, so `/repos/alice/x/contents`
+matches too. An operation at the bare prefix, such as
+`/repos/{owner}/{repo}/commits`, must come before the one at
+`/repos/{owner}/{repo}/commits/{ref*}`. Otherwise the later one never matches
+the bare path. A POST to a path that ends in `/graphql`, `/git-upload-pack` or
 `/git-receive-pack` matches only operations with a `graphql` or `git` key. If
 its GraphQL document or its push commands do not parse, the proxy refuses it
 with 400. Each root field that a GraphQL document selects is its own operation,
@@ -215,6 +220,30 @@ changes only what the approval says.
 [ADR 0021](adr/0021-a-request-is-subject-action-target-description.md) gives
 the reasons.
 
+An API's `aliases` read one path prefix as another before the operations
+match, so that one operation serves both. GitHub's pagination links name a repo
+by its numeric id, and [presets/github.yaml](presets/github.yaml) reads them as
+`/repos/{owner}/{repo}`:
+
+```yaml
+      aliases:
+        - {host: api.github.com, prefix: "/repositories/{repository_id}", lookup: repositoryPath, as: "/repos/{owner}/{repo}"}
+      lookups:
+        repositoryPath:
+          params: [repository_id]          # the prefix's parameters, in order
+          request: {method: GET, host: api.github.com, path: "/repositories/{repository_id}"}
+          format: "/repos/{{.full_name}}"  # the path the prefix stands for
+```
+
+`GET /repositories/123/commits` then runs `github.repos.listCommits` with the
+owner and repo that the lookup names, and the same rules decide it. The request
+still goes upstream to `/repositories/123/commits`. The first alias whose
+`prefix` matches reads the request. Its prefix may not hold a `{name*}`, and
+its `host` may be left out to match every host of the API. When the lookup
+fails, or answers a path that `as` does not match, the proxy refuses the
+request with 502 and asks nobody
+([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)).
+
 A rule can match the operation and its parameters, naming the operation as
 `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)). For example, these
 rules let fetches through and ask about comments outside your own
@@ -252,9 +281,10 @@ daemon, it makes a new CA for that API, so run step 3 on the server again.
 [presets/grafana.yaml](presets/grafana.yaml) declare a GitHub API for gh and
 git, a Slack API for its Web API and a Grafana API for gcx, with rules. Reads
 pass unasked, and writes wait for your approval. The endpoints that make or
-reveal a token are denied. In the GitHub preset, secret scanning is denied
-whole, because its alerts hold the leaked secret values. The presets ship in the binary, so a config names one rather than
-copying it ([ADR 0023](adr/0023-presets-ship-in-the-binary.md)):
+reveal a token, or change how an enterprise's members sign in, are denied. In
+the GitHub preset, secret scanning is denied whole, because its alerts hold the
+leaked secret values. The presets ship in the binary, so a config names one
+rather than copying it ([ADR 0023](adr/0023-presets-ship-in-the-binary.md)):
 
 ```yaml
 serve:
@@ -273,17 +303,20 @@ your rules, and its other rules after them. `secrets-dispatcher config show --de
 gcx takes the client secret as `GRAFANA_TOKEN` and your Grafana's URL as
 `GRAFANA_SERVER`.
 
-The GitHub preset declares every operation of GitHub's REST spec, and the
-Slack and Grafana presets a hand-picked set. A GitHub REST operation is named by
-its operation id in GitHub's REST spec, so `repos/get-latest-release` is
-`repos.getLatestRelease`. A Slack operation is named by its Web API method. A
+The GitHub preset declares every operation of GitHub's REST spec and every
+mutation of its GraphQL schema, and the Slack and Grafana presets a hand-picked
+set. A GitHub REST operation is named by its operation id in GitHub's REST
+spec, so `repos/get-latest-release` is `repos.getLatestRelease`, and a mutation
+by its field, so `addStar` is `graphql.addStar`. A Slack operation is named by its Web API method. A
 Grafana operation is named by its API area and what it does, since Grafana's
 Kubernetes-style `/apis` paths are declared once for every resource.
 To add an operation, take it from a refused request's draft in the web UI's
 history. To add it to a preset, put it in the preset's file in `docs/presets/`.
 Then run `scripts/check-presets.py` to check it against the services' published
 specs. It checks the GitHub and Slack presets, and reports the GitHub REST
-operations that the preset lacks. `scripts/check-presets.py --write` adds them.
+operations and mutations that the preset lacks. `scripts/check-presets.py --write`
+adds them, except a mutation whose input has no required ID, which you declare
+by hand.
 To add an operation only for your config, put it under the entry's `operations`.
 
 ## Local tools through the same proxy

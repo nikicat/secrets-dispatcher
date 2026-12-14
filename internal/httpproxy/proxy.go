@@ -59,9 +59,12 @@ func (p HostPattern) admits(host approval.HTTPHost) bool {
 	return p.IsZero() || p.HTTPHost == host
 }
 
-// Checks whether the pattern matches only hosts among the API's hosts.
-func (p HostPattern) in(hosts []approval.HTTPHost) bool {
-	return p.IsZero() || slices.Contains(hosts, p.HTTPHost)
+// Errors when the pattern names a host that is not among the API's hosts.
+func (p HostPattern) checkIn(hosts []approval.HTTPHost) error {
+	if p.IsZero() || slices.Contains(hosts, p.HTTPHost) {
+		return nil
+	}
+	return fmt.Errorf("host %s is not one of the API's hosts", p.HTTPHost)
 }
 
 // A set of requests to an API that authenticate the same way (ADR 0014).
@@ -91,12 +94,14 @@ type APIConfig struct {
 	Operations []Operation     `yaml:"operations,omitempty"`
 	// The requests that the operations' templates may call (ADR 0021).
 	Lookups map[LookupName]LookupConfig `yaml:"lookups,omitempty"`
+	// Read before the operations match a request (ADR 0019).
+	Aliases Aliases `yaml:"aliases,omitempty"`
 }
 
 // Errors when a field is missing, when a route or an operation names a host
-// the API does not list, when two operations share a name, or as resolve and
-// Operation.checkLookups do. Each field's type checks its own value when the
-// config is read.
+// the API does not list, when two operations share a name, or as resolve,
+// Operation.checkLookups and Aliases.checkLookups do. Each field's type checks
+// its own value when the config is read.
 func (c APIConfig) Validate() error {
 	switch {
 	case c.Name == "":
@@ -107,11 +112,11 @@ func (c APIConfig) Validate() error {
 		return fmt.Errorf("%s: no routes", c.Name)
 	}
 	for i, r := range c.Routes {
-		switch {
-		case r.Auth == "":
+		if r.Auth == "" {
 			return fmt.Errorf("%s: routes[%d]: no auth", c.Name, i)
-		case !r.Host.in(c.Hosts):
-			return fmt.Errorf("%s: routes[%d]: host %s is not one of the API's hosts", c.Name, i, r.Host)
+		}
+		if err := r.Host.checkIn(c.Hosts); err != nil {
+			return fmt.Errorf("%s: routes[%d]: %w", c.Name, i, err)
 		}
 	}
 	if i := strs.FirstRepeat(c.Operations, func(o Operation) OperationName { return o.Name }); i >= 0 {
@@ -126,6 +131,9 @@ func (c APIConfig) Validate() error {
 			return fmt.Errorf("%s: operations[%d]: %w", c.Name, i, err)
 		}
 	}
+	if err := c.Aliases.checkLookups(resolved.lookups); err != nil {
+		return fmt.Errorf("%s: %w", c.Name, err)
+	}
 	return nil
 }
 
@@ -134,11 +142,14 @@ type resolvedAPI struct {
 	lookups   lookupSet
 }
 
-// Errors as resolveLookups does.
+// Errors as Aliases.validate and resolveLookups do.
 func (c APIConfig) resolve() (resolvedAPI, error) {
 	ops := make([]servedOperation, len(c.Operations))
 	for i, o := range c.Operations {
 		ops[i] = o.withDefaults(c.Name)
+	}
+	if err := c.Aliases.validate(c.Hosts); err != nil {
+		return resolvedAPI{}, err
 	}
 	protocols := protocolsOf(ops)
 	lookups, err := c.resolveLookups(protocols)
@@ -157,10 +168,8 @@ func (c APIConfig) host(p HostPattern) (approval.HTTPHost, error) {
 		return p.HTTPHost, errors.New("no host, and the API has several")
 	case p.IsZero():
 		return c.Hosts[0], nil
-	case !p.in(c.Hosts):
-		return p.HTTPHost, fmt.Errorf("host %s is not one of the API's hosts", p.HTTPHost)
 	}
-	return p.HTTPHost, nil
+	return p.HTTPHost, p.checkIn(c.Hosts)
 }
 
 // Returns the route that decides a request to the host and path, or false.
@@ -399,10 +408,11 @@ func (h clientHandler) forward(req *http.Request) (*http.Request, []approval.Req
 	if err == nil {
 		payloads, err = api.payloads(r, apiLookups{h, api})
 	}
-	var none noOperationError
+	var refusing refusingError
 	switch {
-	case errors.As(err, &none):
-		return nil, []approval.RequestID{h.refuse(r, api, none.draft)}, &refusal{status: http.StatusForbidden, reason: string(api.Name) + ": " + none.Error()}
+	case errors.As(err, &refusing):
+		status, ids := refusing.refuse(h, r, api)
+		return nil, ids, &refusal{status: status, reason: string(api.Name) + ": " + refusing.Error()}
 	case err != nil:
 		return nil, nil, &refusal{status: http.StatusBadRequest, reason: err.Error()}
 	}
@@ -506,11 +516,24 @@ func (r refusal) text() string {
 	return "secrets-dispatcher: " + r.reason
 }
 
+// An error that refuses the HTTP request before anyone is asked.
+type refusingError interface {
+	error
+	// Returns the refusal's HTTP status, and the IDs of the approval requests
+	// that record it.
+	refuse(h clientHandler, r httpRequest, api *API) (status int, ids []approval.RequestID)
+}
+
+var _, _ refusingError = noOperationError{}, aliasError{}
+
 // Returns one approval payload for each operation that the HTTP request runs
-// (ADR 0019). The operations' templates send their lookup calls to l. Errors
-// as the API's protocols do when the body does not decode, or when the HTTP
-// request runs something that is none of the API's operations.
-func (a *API) payloads(r httpRequest, l texttmpl.Lookuper) ([]approval.HTTPRequestPayload, error) {
+// once the API's aliases read it (ADR 0019). Errors as Aliases.read and
+// protocolSet.invocations do.
+func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload, error) {
+	r, err := a.Aliases.read(r, answeredBy(l))
+	if err != nil {
+		return nil, err
+	}
 	invs, err := a.protocols.invocations(r)
 	if err != nil {
 		return nil, err

@@ -122,13 +122,15 @@ func (t Template) parse(name string) (*template.Template, error) {
 	return tmpl, nil
 }
 
-// Returns a template that writes each named value, joined by sep.
+// Returns a template that writes each named value that is not empty, joined
+// by sep.
 func Joined[N ~string](names []N, sep string) Template {
-	var parts []string
+	var b strings.Builder
+	b.WriteString(`{{$sep := ""}}`)
 	for _, n := range names {
-		parts = append(parts, "{{"+Name(n).index()+"}}")
+		fmt.Fprintf(&b, "{{with (%s)}}{{$sep}}{{.}}{{$sep = %s}}{{end}}", Name(n).index(), strconv.Quote(sep))
 	}
-	return mustParse(strings.Join(parts, sep))
+	return mustParse(b.String())
 }
 
 // Returns a template that writes a "label: value" line for each named value

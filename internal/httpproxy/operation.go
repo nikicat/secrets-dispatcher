@@ -136,11 +136,11 @@ func (w operationWire) operation() (Operation, error) {
 // Errors when the name is missing, or when the host is not one of the API's
 // hosts.
 func (o Operation) validate(hosts []approval.HTTPHost) error {
-	switch {
-	case o.Name == "":
+	if o.Name == "" {
 		return fmt.Errorf("no name")
-	case !o.URL.Host.in(hosts):
-		return fmt.Errorf("%s: host %s is not one of the API's hosts", o.Name, o.URL.Host)
+	}
+	if err := o.URL.Host.checkIn(hosts); err != nil {
+		return fmt.Errorf("%s: %w", o.Name, err)
 	}
 	return nil
 }

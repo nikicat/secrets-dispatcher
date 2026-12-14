@@ -22,16 +22,22 @@ func TestCallsLookup(t *testing.T) {
 	}
 }
 
+// A value that is empty is left out with its separator.
 func TestJoined(t *testing.T) {
-	tmpl := Joined([]Name{"a", "b.c"}, "/")
-	assert.Equal(t, `{{index . "a"}}/{{index . "b" "c"}}`, tmpl.String())
-
-	data := Values{}
-	data.Set("a", "x")
-	data.Set("b.c", "y")
-	got, err := tmpl.Render(data, NoLookups{})
-	require.NoError(t, err)
-	assert.Equal(t, "x/y", got)
+	tmpl := Joined([]Name{"a", "b.c", "d"}, "/")
+	for _, tc := range []struct{ a, c, d, want string }{
+		{"x", "y", "z", "x/y/z"},
+		{"x", "y", "", "x/y"},
+		{"", "y", "z", "y/z"},
+	} {
+		data := Values{}
+		data.Set("a", tc.a)
+		data.Set("b.c", tc.c)
+		data.Set("d", tc.d)
+		got, err := tmpl.Render(data, NoLookups{})
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, got)
+	}
 }
 
 func TestLabelled(t *testing.T) {

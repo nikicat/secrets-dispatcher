@@ -1,0 +1,28 @@
+# The Python scripts: check-presets.py and the e2e helpers (make check-python).
+[project]
+name = "secrets-dispatcher-scripts"
+version = "0"
+requires-python = ">=3.14"
+dependencies = ["graphql-core==3.3.2", "httpx==0.29.0", "pydantic==2.14.4", "pyyaml==6.0.4"]
+
+[dependency-groups]
+dev = ["mypy==2.4.1", "ruff==0.17.6", "types-PyYAML==6.0.12.20261206"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# The defaults, plus imports, modern syntax, likely bugs, simpler forms, and
+# missing annotations, which ruff reports in the editor before mypy runs.
+extend-select = ["W", "I", "UP", "B", "FURB", "SIM", "ANN"]
+
+[tool.mypy]
+# Checks the preset models' fields and constructors.
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true

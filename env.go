@@ -15,7 +15,11 @@ const (
 	httpsProxyVar envVar = "HTTPS_PROXY"
 	sslCertDirVar envVar = "SSL_CERT_DIR"
 	gitCAPathVar  envVar = "GIT_SSL_CAPATH"
+	sessionBusVar envVar = "DBUS_SESSION_BUS_ADDRESS"
 )
+
+// A session bus address that no D-Bus library connects to (ADR 0022).
+const noSessionBus = "disabled:"
 
 // Names the namespace that the outer invocation joined (ADR 0022).
 const joinedNetnsVar netnsVar = "SECRETS_DISPATCHER_NETNS"

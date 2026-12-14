@@ -35,6 +35,10 @@ all.
       request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}
   ```
 
+- **The first operation that matches a request decides.** (Amended
+  2026-12-14.) An API's operations are tried in the order the config declares
+  them. The first one that matches a request decides what the request is. A
+  preset's operations come before the config's own.
 - **A `{name}` parameter is one segment, unescaped.** A `{name}` segment
   matches one segment of the request's escaped path, and the parameter holds
   that segment unescaped. A git ref that a client sends as `heads%2Ffix%2Fy`

@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"context"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/nikicat/secrets-dispatcher/docs/presets"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
@@ -238,28 +240,46 @@ func TestReadsAreApproved(t *testing.T) {
 	}
 }
 
-// A preset's request is decoded to the first operation that it matches
-// (ADR 0019), so no operation may sit behind an earlier one that matches its
-// requests too.
-func TestPresetOperationsAreReachable(t *testing.T) {
-	for _, name := range []string{"github", "slack", "grafana"} {
+// Returns the names of the presets that the binary embeds.
+func presetNames(t *testing.T) []string {
+	t.Helper()
+	files, err := fs.Glob(presets.Files, "*.yaml")
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	var names []string
+	for _, f := range files {
+		names = append(names, strings.TrimSuffix(f, ".yaml"))
+	}
+	return names
+}
+
+// Returns a request that the operation matches, with x for each path parameter.
+func exampleRequest(t *testing.T, cfg APIConfig, o plainOperation) httpRequest {
+	t.Helper()
+	host, err := cfg.host(o.URL.Host)
+	require.NoError(t, err)
+	var params approval.Params
+	for _, p := range o.URL.Path.params() {
+		params = append(params, approval.Param{Name: p, Values: []string{"x"}})
+	}
+	path, err := o.URL.Path.fill(params)
+	require.NoError(t, err)
+	return httpRequest{method: o.method, url: approval.HTTPURL{URL: url.URL{Scheme: "https", Host: host.String()}}, path: path}
+}
+
+// No operation with a method sits behind an earlier one that takes all its
+// requests, since the first match decides (ADR 0019).
+func TestPresetPlainOperationsAreReachable(t *testing.T) {
+	for _, name := range presetNames(t) {
 		t.Run(name, func(t *testing.T) {
 			cfg, _ := loadPreset(t, name)
 			resolved, err := cfg.resolve()
 			require.NoError(t, err)
 			for _, o := range resolved.protocols.plain.ops {
-				host, err := cfg.host(o.URL.Host)
-				require.NoError(t, err)
-				var params approval.Params
-				for _, p := range o.URL.Path.params() {
-					params = append(params, approval.Param{Name: p, Values: []string{"x"}})
-				}
-				path, err := o.URL.Path.fill(params)
-				require.NoError(t, err)
-				r := httpRequest{method: o.method, url: approval.HTTPURL{URL: url.URL{Scheme: "https", Host: host.String()}}, path: path}
-				got, _, ok := firstOperation(resolved.protocols.plain.ops, r, func(p plainOperation) bool { return p.method == r.method })
-				require.True(t, ok, o.fullName)
-				assert.Equal(t, o.fullName, got.fullName, "%s %s", o.method, path)
+				r := exampleRequest(t, cfg, o)
+				invs, _, err := resolved.protocols.plain.invocations(r)
+				require.NoError(t, err, o.fullName)
+				assert.Equal(t, o.fullName, invs[0].op.fullName, "%s %s", r.method, r.path)
 			}
 		})
 	}

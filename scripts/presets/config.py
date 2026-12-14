@@ -1,7 +1,6 @@
 """Models of a preset file's operations and rules, as httpproxy.APIConfig,
 httpproxy.Operation and approval.ConfigRule in internal define them."""
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Annotated, Self
 
 import yaml
+from graphql import DocumentNode, GraphQLSyntaxError, parse
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainValidator, TypeAdapter
 
 from .actions import Action
@@ -20,8 +20,6 @@ PRESETS = Path(__file__).resolve().parents[2] / "docs" / "presets"
 
 
 STRING = TypeAdapter(str)
-# A fragment of a GraphQL query, by the type it names, such as "... on Issue".
-FRAGMENT = re.compile(r"\.\.\. on (\w+)")
 
 
 def text[T: str](kind: Callable[[str], T]) -> PlainValidator:
@@ -29,6 +27,14 @@ def text[T: str](kind: Callable[[str], T]) -> PlainValidator:
 
     Errors when YAML gives other than a string, as it does for an unquoted on or 1."""
     return PlainValidator(lambda value: kind(STRING.validate_python(value)))
+
+
+def graphql_document(source: str) -> DocumentNode:
+    """Errors when the source is not GraphQL, as a ValueError that pydantic reports."""
+    try:
+        return parse(source)
+    except GraphQLSyntaxError as e:
+        raise ValueError(e.message) from e
 
 
 def listed(value: object) -> object:
@@ -85,8 +91,9 @@ class PlainLookupRequest(Model):
     path: Annotated[TemplatePath, text(TemplatePath)]
     query: tuple[str, ...] = ()
 
-    def fragment_types(self) -> tuple[str, ...]:
-        return ()
+    def document(self) -> DocumentNode:
+        """Returns an empty document, which selects no type."""
+        return DocumentNode(definitions=())
 
 
 class GraphQLLookupRequest(Model):
@@ -95,11 +102,10 @@ class GraphQLLookupRequest(Model):
     model_config = ConfigDict(extra="forbid")
 
     host: Annotated[Host, text(Host)] | None = None
-    graphql: str
+    graphql: Annotated[DocumentNode, text(graphql_document)]
 
-    def fragment_types(self) -> tuple[str, ...]:
-        """Returns the types that the query's fragments name, such as Issue for "... on Issue"."""
-        return tuple(FRAGMENT.findall(self.graphql))
+    def document(self) -> DocumentNode:
+        return self.graphql
 
 
 class Lookup(Model):

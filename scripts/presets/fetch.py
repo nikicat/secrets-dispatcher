@@ -17,13 +17,17 @@ class Fetcher:
 
     client: httpx.Client
 
+    def body(self, url: str) -> bytes:
+        """Errors when the URL does not answer 2xx."""
+        response = self.client.get(url)
+        response.raise_for_status()
+        return response.content
+
     def document[M: BaseModel](self, url: str, model: type[M]) -> M:
         """Returns the JSON document at the URL as the model.
 
         Errors when the URL does not answer 2xx, or the document does not fit the model."""
-        response = self.client.get(url)
-        response.raise_for_status()
-        return model.model_validate_json(response.content)
+        return model.model_validate_json(self.body(url))
 
     def page(self, url: str) -> httpx.Response:
         """Returns the URL's answer, after its redirects."""

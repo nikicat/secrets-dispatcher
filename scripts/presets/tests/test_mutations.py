@@ -3,31 +3,29 @@
 import re
 
 from ..actions import Description
-from ..config import GraphQLLookupRequest, Lookup, Preset
+from ..config import Lookup, Preset
 from ..github.mutations import NodeLookup, TargetField
 from ..github.request import GraphQLRoot
 from ..names import FieldPath, RootType
-from .schema import ID, STRING, mutation, named, required, schema
+from .schema import mutation, schema
 
 LONG = "Updates the setting that says whether members of the enterprise can do it."
 github = schema(
-    mutation("addStar", "Adds a star to a Starrable.", ("starrableId", ID)),
-    mutation(
-        "closeIssue", "Closes an issue. It stays.", ("issueId", ID), ("reason", named("ENUM", "MigrationSourceType"))
-    ),
-    mutation("acceptTopicSuggestion", "Applies a suggested topic to the repository.", ("repositoryId", ID)),
+    mutation("addStar", "Adds a star to a Starrable.", "starrableId: ID!"),
+    mutation("closeIssue", "Closes an issue. It stays.", "issueId: ID!", "reason: MigrationSourceType"),
+    mutation("acceptTopicSuggestion", "Applies a suggested topic to the repository.", "repositoryId: ID!"),
     mutation(
         "createMigrationSource",
         "Creates an Octoshift migration source.",
-        ("name", required(STRING)),
-        ("accessToken", STRING),
-        ("type", required(named("ENUM", "MigrationSourceType"))),
-        ("ownerId", ID),
-        ("githubPat", STRING),
+        "name: String!",
+        "accessToken: String",
+        "type: MigrationSourceType!",
+        "ownerId: ID!",
+        "githubPat: String",
     ),
-    mutation("startOrganizationMigration", "Starts a migration.", ("sourceAccessToken", STRING), ("targetId", ID)),
-    mutation("updateEnterpriseMembersCanDoItSettingForAllTheThings", LONG, ("enterpriseId", ID)),
-    mutation("createUserList", "Creates a new user list.", ("name", STRING)),
+    mutation("startOrganizationMigration", "Starts a migration.", "sourceAccessToken: String", "targetId: ID!"),
+    mutation("updateEnterpriseMembersCanDoItSettingForAllTheThings", LONG, "enterpriseId: ID!"),
+    mutation("createUserList", "Creates a new user list.", "name: String"),
 )
 found = {m.request.field: m for m in github.mutations().values()}
 
@@ -58,17 +56,31 @@ assert found["createMigrationSource"].shown == tuple(map(FieldPath, ["input.name
 assert found["startOrganizationMigration"].shown == (FieldPath("input.targetId"),)
 
 
-def node_lookup(query: str) -> Lookup:
-    return Lookup(params=("id",), request=GraphQLLookupRequest(graphql=query), format="")
+def unnamed(query: str) -> list[str]:
+    """Returns what the check reports of a node lookup with the query."""
+    return list(
+        github.unnamed_nodes(Lookup.model_validate({"params": ["id"], "request": {"graphql": query}, "format": ""}))
+    )
 
 
-# The node lookup names every node with a url, and only types of the schema.
-query = "query($id: ID!) { node(id: $id) { ... on UniformResourceLocatable { url } ... on Label { url } ... on Gone { url } } }"
-assert list(github.unnamed_nodes(node_lookup(query))) == [
-    "lookup node: no type Gone",
-    "lookup node: selects no url of License",
-], list(github.unnamed_nodes(node_lookup(query)))
+# The node lookup names every node with a url, through an interface or by name.
+assert unnamed(
+    "query($id: ID!) { node(id: $id) { ... on UniformResourceLocatable { url } ... on Label { url } } }"
+) == ["lookup node: selects no url of License"]
 assert list(github.unnamed_nodes(None)) == ["no lookup node"]
+# Its query follows the schema: it names only the schema's types, and no two of its fields differ in type.
+problems = unnamed(
+    "query($id: ID!) { node(id: $id) { ... on Gone { url } ... on Issue { url } ... on License { url } } }"
+)
+assert problems == [
+    (
+        "lookup node: Fields 'url' conflict because they return conflicting types 'String!' and 'String'."
+        " Use different aliases on the fields to fetch both if this was intentional."
+    ),
+    "lookup node: Unknown type 'Gone'. Did you mean 'Node'?",
+    "lookup node: selects no url of Label",
+], problems
+
 
 # No write of the GitHub preset shows a secret, whoever wrote it.
 SECRET = re.compile(r"token|secret|password|pat", re.IGNORECASE)

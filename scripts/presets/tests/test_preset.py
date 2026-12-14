@@ -11,7 +11,7 @@ from ..github.request import RestRequest
 from ..github.spec import GitHubSpec, SpecOperation
 from ..names import OperationName
 from ..paths import TemplatePath
-from .schema import ID, STRING, mutation, schema
+from .schema import mutation, schema
 
 LABELS = "/repos/{owner}/{repo}/issues/{issue_number}/labels"
 REMOVE_LABEL = f'        - {{name: issues.removeLabel, request: {{method: DELETE, host: api.github.com, path: "{LABELS}/{{name*}}"}}, action: "Remove label"}}\n'
@@ -110,7 +110,7 @@ HAND_STAR = (
 )
 stars = spec_of(
     remove_all,
-    graphql=schema(mutation("addStar", "Adds a star to a Starrable.", ("starrableId", ID), ("note", STRING))),
+    graphql=schema(mutation("addStar", "Adds a star to a Starrable.", "starrableId: ID!", "note: String")),
 )
 github = preset(REMOVE_ALL)
 assert github.add_missing(stars) == 1

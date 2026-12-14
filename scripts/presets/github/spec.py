@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Self
 from ..actions import MAX_ACTION, Action, Summary
 from ..config import Operation
 from ..fetch import Fetcher
-from ..introspection import Introspection
 from ..names import FieldName, FieldPath, OperationName
 from ..openapi import Components, Endpoint, Spec
 from ..paths import TemplatePath
@@ -105,7 +104,7 @@ class GitHubSpec:
     def fetch(cls, fetcher: Fetcher) -> Self:
         rest = fetcher.document(GITHUB_REST, Spec)
         ops = (SpecOperation.of(e, rest.components) for e in rest.endpoints())
-        schema = GitHubSchema(fetcher.document(GITHUB_GRAPHQL, Introspection).graphql_schema)
+        schema = GitHubSchema.parse(fetcher.body(GITHUB_GRAPHQL))
         return cls({o.request.key(): o for o in ops}, schema)
 
     @cached_property

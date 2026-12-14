@@ -1,7 +1,6 @@
 package config
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 )
 
@@ -16,44 +17,17 @@ func TestLookupStateDir(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", "/home/u/.state")
 	dir, err := LookupStateDir()
 	require.NoError(t, err)
-	assert.Equal(t, "/home/u/.state/secrets-dispatcher/.cookie", dir.Cookie())
+	assert.Equal(t, SecretFile[AuthToken]("/home/u/.state/secrets-dispatcher/.cookie"), dir.Cookie())
 }
 
-// Returns a state directory whose cookie file holds content.
-func stateDirWithCookie(t *testing.T, content string) StateDir {
-	t.Helper()
-	dir := StateDir(t.TempDir())
-	require.NoError(t, os.WriteFile(dir.Cookie(), []byte(content), 0o600))
-	return dir
-}
-
-func TestReadToken(t *testing.T) {
-	token, err := stateDirWithCookie(t, "my-secret-token\n").ReadToken()
-	require.NoError(t, err)
-	assert.Equal(t, AuthToken("my-secret-token"), token)
-}
-
-func TestReadTokenMissing(t *testing.T) {
-	_, err := StateDir(t.TempDir()).ReadToken()
-	assert.ErrorIs(t, err, fs.ErrNotExist)
-}
-
-func TestReadTokenEmpty(t *testing.T) {
-	dir := stateDirWithCookie(t, "\n")
-	_, err := dir.ReadToken()
-	require.Error(t, err)
-	require.NotErrorIs(t, err, fs.ErrNotExist)
-	assert.ErrorContains(t, err, dir.Cookie())
-}
-
-func TestWriteTokenRoundTrip(t *testing.T) {
+func TestCookieRoundTrip(t *testing.T) {
 	dir := StateDir(filepath.Join(t.TempDir(), "nested", "state"))
-	require.NoError(t, dir.WriteToken("my-secret-token"))
-	token, err := dir.ReadToken()
+	require.NoError(t, dir.Cookie().Write("my-secret-token"))
+	token, err := dir.Cookie().Read()
 	require.NoError(t, err)
 	assert.Equal(t, AuthToken("my-secret-token"), token)
 	testutil.AssertPerm(t, string(dir), 0o700)
-	testutil.AssertPerm(t, dir.Cookie(), 0o600)
+	testutil.AssertPerm(t, string(dir.Cookie()), 0o600)
 }
 
 func TestStateDirOrDefault(t *testing.T) {
@@ -88,4 +62,54 @@ func TestLoadStateDir(t *testing.T) {
 			assert.Equal(t, tc.want, cfg.StateDir)
 		})
 	}
+}
+
+// A kept client secret reads back as written, and a missing or empty one as
+// os.ErrNotExist. Only the owner may read the file or enter its directory.
+func TestSecretFile(t *testing.T) {
+	kept := StateDir(t.TempDir()).ClientSecret(httpproxy.ClientSecretID{Client: approval.ProfileName("work").Client(), API: "github"})
+	_, err := kept.Read()
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, kept.Write("sdp_1"))
+	got, err := kept.Read()
+	require.NoError(t, err)
+	assert.Equal(t, httpproxy.ClientSecret("sdp_1"), got)
+	testutil.AssertPerm(t, string(kept), 0o600)
+	testutil.AssertPerm(t, filepath.Dir(string(kept)), 0o700)
+	require.NoError(t, kept.Write(""))
+	_, err = kept.Read()
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// A secret file fetches only when it keeps no secret, and keeps what it fetched.
+func TestSecretFileReadOr(t *testing.T) {
+	kept := SecretFile[AuthToken](filepath.Join(t.TempDir(), "secret"))
+	fetches := 0
+	fetch := func() (AuthToken, error) {
+		fetches++
+		return "fetched", nil
+	}
+	for range 2 {
+		got, err := kept.ReadOr(fetch)
+		require.NoError(t, err)
+		assert.Equal(t, AuthToken("fetched"), got)
+	}
+	assert.Equal(t, 1, fetches)
+}
+
+// A secret that cannot be kept is still returned.
+func TestSecretFileReadOrUnwritable(t *testing.T) {
+	readOnly := t.TempDir()
+	require.NoError(t, os.Chmod(readOnly, 0o500))
+	kept := SecretFile[AuthToken](filepath.Join(readOnly, "secret"))
+	got, err := kept.ReadOr(func() (AuthToken, error) { return "fetched", nil })
+	require.NoError(t, err)
+	assert.Equal(t, AuthToken("fetched"), got)
+}
+
+// The paths REMOTE-PROXY.md and ADR 0022 give users.
+func TestProfilePaths(t *testing.T) {
+	id := httpproxy.ClientSecretID{Client: approval.ProfileName("work").Client(), API: "github"}
+	assert.Equal(t, "/state/profile/work/github.token", string(StateDir("/state").ClientSecret(id)))
+	assert.Equal(t, "/run/profile/work", string(RuntimeDir("/run").Profile("work")))
 }

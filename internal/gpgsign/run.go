@@ -122,7 +122,7 @@ func (c thinClient) locateLocalDaemon() (apiclient.Client, error) {
 		return apiclient.Client{}, fmt.Errorf("cannot find the daemon's auth token: %w", err)
 	}
 	c.debugf("state dir=%s", stateDir)
-	token, err := stateDir.ReadToken()
+	token, err := stateDir.Cookie().Read()
 	if errors.Is(err, os.ErrNotExist) {
 		return apiclient.Client{}, fmt.Errorf("daemon not running (cannot read auth token): %w", err)
 	}

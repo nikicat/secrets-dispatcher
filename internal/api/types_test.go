@@ -12,7 +12,7 @@ import (
 
 // The web UI reads a remote requester's name as its client name.
 func TestPendingRequestRemoteRequesterWireFormat(t *testing.T) {
-	sender := approval.SenderInfo{Client: approval.RemoteName("laptop").Client()}
+	sender := approval.SenderInfo{Client: approval.ClientName(approval.RemoteName("laptop").Client())}
 	data, err := json.Marshal(PendingRequest{Requester: sender.Requester()})
 	require.NoError(t, err)
 	var wire struct {

@@ -1,18 +1,25 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
 )
 
-// The directory where the daemon keeps what survives its restarts, such as the
-// API auth token. Holds an absolute path, or is empty for the default.
+// The per-user directory that keeps what must survive a reboot, such as the
+// API's auth token and each profile's client secrets. Holds an absolute path,
+// or is empty for the default.
 type StateDir string
 
 // The auth token's file name in the state directory.
 const cookieName = ".cookie"
+
+// The extension of a kept client secret's file name.
+const clientSecretExt = ".token"
 
 // Parses a state directory. An empty text is unset (ARCHITECTURE.md, "Command
 // line and settings"). Errors when text is a relative path.
@@ -49,28 +56,52 @@ func (d StateDir) OrDefault() (StateDir, error) {
 }
 
 // Returns the file that holds the API's auth token.
-func (d StateDir) Cookie() string { return filepath.Join(string(d), cookieName) }
-
-// Reads the API's auth token from the cookie file. The error wraps
-// os.ErrNotExist when the daemon has never written one.
-func (d StateDir) ReadToken() (AuthToken, error) {
-	path := d.Cookie()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	token := strings.TrimSpace(string(data))
-	if token == "" {
-		return "", fmt.Errorf("cookie file %s is empty", path)
-	}
-	return AuthToken(token), nil
+func (d StateDir) Cookie() SecretFile[AuthToken] {
+	return SecretFile[AuthToken](filepath.Join(string(d), cookieName))
 }
 
-// Writes the API's auth token to the cookie file, readable by the owner only.
-// Creates the state directory, also owner-only, when it does not exist.
-func (d StateDir) WriteToken(token AuthToken) error {
-	if err := os.MkdirAll(string(d), 0o700); err != nil {
+// Returns the file that keeps the client secret, so that it is read from the
+// Secret Service, with approval, only once (ADR 0022).
+func (d StateDir) ClientSecret(id httpproxy.ClientSecretID) SecretFile[httpproxy.ClientSecret] {
+	return SecretFile[httpproxy.ClientSecret](filepath.Join(string(d), id.Client.Dir(), string(id.API)+clientSecretExt))
+}
+
+// A file that keeps a secret, which only its owner may read.
+type SecretFile[T ~string] string
+
+// Returns the secret. Errors with os.ErrNotExist when the file is missing or
+// empty.
+func (f SecretFile[T]) Read() (T, error) {
+	data, err := os.ReadFile(string(f))
+	if err == nil && len(data) == 0 {
+		err = fmt.Errorf("%s is empty: %w", f, os.ErrNotExist)
+	}
+	return T(data), err
+}
+
+// Writes the secret, readable by the owner only. Creates the file's missing
+// directories, also owner-only.
+func (f SecretFile[T]) Write(secret T) error {
+	if err := os.MkdirAll(filepath.Dir(string(f)), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(d.Cookie(), []byte(token), 0o600)
+	return os.WriteFile(string(f), []byte(secret), 0o600)
+}
+
+// Returns the secret that the file keeps. When it keeps none, returns what
+// fetch returns and keeps that. A failure to write the file is logged, not
+// returned, so the next ReadOr calls fetch again.
+func (f SecretFile[T]) ReadOr(fetch func() (T, error)) (T, error) {
+	secret, err := f.Read()
+	if !errors.Is(err, os.ErrNotExist) {
+		return secret, err
+	}
+	secret, err = fetch()
+	if err != nil {
+		return secret, err
+	}
+	if err := f.Write(secret); err != nil {
+		slog.Warn("cannot keep the secret; the next read fetches it again", "file", f, "error", err)
+	}
+	return secret, nil
 }

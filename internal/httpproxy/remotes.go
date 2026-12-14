@@ -23,7 +23,7 @@ func NewLazy(cfg Config) LazyProxy {
 // Returns the handler of the client's proxy listener. The handler loads
 // the client's secrets at its first request, and answers 503 until
 // they and the proxy's CAs load (ADR 0014).
-func (p LazyProxy) Handler(client approval.ClientName) http.Handler {
+func (p LazyProxy) Handler(client approval.ProxyClientName) http.Handler {
 	return lazyHandler{client, lazy.New(func(ctx context.Context) (http.Handler, error) {
 		proxy, err := p.proxy.Get(ctx)
 		if err != nil {
@@ -36,7 +36,7 @@ func (p LazyProxy) Handler(client approval.ClientName) http.Handler {
 var unloaded = refusal{status: http.StatusServiceUnavailable, reason: "the proxy's credentials are not loaded"}
 
 type lazyHandler struct {
-	client  approval.ClientName
+	client  approval.ProxyClientName
 	handler *lazy.Value[http.Handler]
 }
 

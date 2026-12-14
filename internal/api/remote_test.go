@@ -154,7 +154,7 @@ func TestRemoteSign_ServesNothingButSigning(t *testing.T) {
 // Answers each request with the client it serves.
 type clientEchoProxy struct{}
 
-func (clientEchoProxy) Handler(client approval.ClientName) http.Handler {
+func (clientEchoProxy) Handler(client approval.ProxyClientName) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, client)
 	})

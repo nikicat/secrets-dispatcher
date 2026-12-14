@@ -91,28 +91,6 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 	return out, nil
 }
 
-// Returns the HTTP proxy's clients: each remote, then each profile.
-func (s ServeSettings) proxyClients() []approval.ProxyClient {
-	var clients []approval.ProxyClient
-	for _, r := range s.Remotes {
-		clients = append(clients, r.Name)
-	}
-	for _, p := range s.Profiles {
-		clients = append(clients, p.Name)
-	}
-	return clients
-}
-
-// Returns the rules that let each remote and each profile read its own client
-// secrets without asking (ADR 0022).
-func (s ServeSettings) ownClientSecretsRules() []approval.ConfigRule {
-	var rules []approval.ConfigRule
-	for _, c := range s.proxyClients() {
-		rules = append(rules, httpproxy.OwnClientSecretsRule(c))
-	}
-	return rules
-}
-
 func orDefault[T any](v *T, def T) T {
 	if v == nil {
 		return def
@@ -365,16 +343,14 @@ type ServeSettings struct {
 	Operations              approval.OperationTemplates `yaml:"operations,omitempty"`
 }
 
-// Returns the approval manager's part of the settings. The built-in rules that
-// let each client read its own client secrets come after the configured rules,
-// so a configured deny wins (ADR 0022).
+// Returns the approval manager's part of the settings.
 func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 	return approval.ManagerConfig{
 		Timeout:           time.Duration(s.Timeout),
 		HistoryMax:        s.HistoryLimit,
 		ApprovalWindow:    time.Duration(s.ApprovalWindow),
 		IgnoreChromeDummy: s.IgnoreChromeDummySecret,
-		Rules:             slices.Concat(s.Rules, s.ownClientSecretsRules()),
+		Rules:             s.Rules,
 		Templates:         s.Operations,
 	}
 }

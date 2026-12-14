@@ -39,18 +39,17 @@ func newAuth(token config.AuthToken) *Auth {
 	return &Auth{token: token}
 }
 
-// Returns the Auth for the master token in dir. Reuses the token that dir
-// already holds when it is non-empty. Otherwise generates a new token and
-// writes it with config.StateDir.WriteToken.
+// Returns the Auth for the master token in dir, and creates and stores a new
+// token when dir holds none.
 func NewAuth(dir config.StateDir) (*Auth, error) {
-	if token, err := dir.ReadToken(); err == nil {
+	if token, err := dir.Cookie().Read(); err == nil {
 		return newAuth(token), nil
 	}
 	token, err := config.NewAuthToken()
 	if err != nil {
 		return nil, err
 	}
-	if err := dir.WriteToken(token); err != nil {
+	if err := dir.Cookie().Write(token); err != nil {
 		return nil, err
 	}
 	return newAuth(token), nil
@@ -111,9 +110,9 @@ func (a *Auth) Token() config.AuthToken {
 }
 
 // Returns the Auth for the master token that dir already holds.
-// Errors as config.StateDir.ReadToken does.
+// Errors as config.SecretFile.Read does.
 func LoadAuth(dir config.StateDir) (*Auth, error) {
-	token, err := dir.ReadToken()
+	token, err := dir.Cookie().Read()
 	if err != nil {
 		return nil, err
 	}

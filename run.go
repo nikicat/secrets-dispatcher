@@ -116,20 +116,25 @@ func proxyEnv(cas certdir.Dir) []envEntry {
 }
 
 // Returns the entries that set the requested variables to the profile's
-// client secrets.
+// client secrets. Keeps each secret it reads in the state directory.
 func (c runCmd) secrets(ctx context.Context) ([]envEntry, error) {
 	if len(c.SecretEnv) == 0 {
 		return nil, nil
 	}
-	return withSecretService(func(ss httpproxy.Reader) ([]envEntry, error) {
-		var entries []envEntry
-		for v, api := range c.SecretEnv {
-			secret, err := httpproxy.ReadClientSecret(ctx, ss, httpproxy.ClientSecretID{Client: c.Profile.Client(), API: api})
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", v, err)
-			}
-			entries = append(entries, v.entry(secret))
+	state, err := config.LookupStateDir()
+	if err != nil {
+		return nil, err
+	}
+	var entries []envEntry
+	for v, api := range c.SecretEnv {
+		id := httpproxy.ClientSecretID{Client: c.Profile.Client(), API: api}
+		secret, err := state.ClientSecret(id).ReadOr(func() (httpproxy.ClientSecret, error) {
+			return readClientSecret(ctx, id)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", v, err)
 		}
-		return entries, nil
-	})
+		entries = append(entries, v.entry(secret))
+	}
+	return entries, nil
 }

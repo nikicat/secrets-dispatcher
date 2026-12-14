@@ -91,28 +91,6 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 	return out, nil
 }
 
-// Returns the HTTP proxy's clients: each remote, then each profile.
-func (s ServeSettings) proxyClients() []approval.ProxyClient {
-	var clients []approval.ProxyClient
-	for _, r := range s.Remotes {
-		clients = append(clients, r.Name)
-	}
-	for _, p := range s.Profiles {
-		clients = append(clients, p.Name)
-	}
-	return clients
-}
-
-// Returns the rules that let each remote and each profile read its own client
-// secrets without asking (ADR 0022).
-func (s ServeSettings) ownClientSecretsRules() []approval.ConfigRule {
-	var rules []approval.ConfigRule
-	for _, c := range s.proxyClients() {
-		rules = append(rules, httpproxy.OwnClientSecretsRule(c))
-	}
-	return rules
-}
-
 func orDefault[T any](v *T, def T) T {
 	if v == nil {
 		return def
@@ -374,7 +352,7 @@ func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 		HistoryMax:        s.HistoryLimit,
 		ApprovalWindow:    time.Duration(s.ApprovalWindow),
 		IgnoreChromeDummy: s.IgnoreChromeDummySecret,
-		Rules:             slices.Concat(s.Rules, s.ownClientSecretsRules()),
+		Rules:             s.Rules,
 		Templates:         s.Operations,
 	}
 }

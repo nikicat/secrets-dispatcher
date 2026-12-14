@@ -15,11 +15,12 @@ type clientSecretCmd struct {
 	API    approval.HTTPAPIName `arg:"" name:"api" help:"The API the secret is for."`
 }
 
-// A proxy client named on the command line.
-type proxyClientArg struct{ approval.ProxyClient }
+// A proxy client's name on the command line.
+type proxyClientArg approval.ClientName
 
-func (a *proxyClientArg) UnmarshalText(text []byte) (err error) {
-	a.ProxyClient, err = approval.ParseProxyClient(string(text))
+func (a *proxyClientArg) UnmarshalText(text []byte) error {
+	c, err := approval.ParseProxyClient(string(text))
+	*a = proxyClientArg(c)
 	return err
 }
 
@@ -36,7 +37,7 @@ func (c clientSecretCmd) Run(ctx context.Context) error {
 }
 
 func (c clientSecretCmd) id() httpproxy.ClientSecretID {
-	return httpproxy.ClientSecretID{Client: c.Client.Client(), API: c.API}
+	return httpproxy.ClientSecretID{Client: approval.ClientName(c.Client), API: c.API}
 }
 
 // Calls f with the Secret Service on the session bus.

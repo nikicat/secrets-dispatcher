@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -121,15 +122,34 @@ func (c runCmd) secrets(ctx context.Context) ([]envEntry, error) {
 	if len(c.SecretEnv) == 0 {
 		return nil, nil
 	}
-	return withSecretService(func(ss httpproxy.Reader) ([]envEntry, error) {
-		var entries []envEntry
-		for v, api := range c.SecretEnv {
-			secret, err := httpproxy.ReadClientSecret(ctx, ss, httpproxy.ClientSecretID{Client: c.Profile.Client(), API: api})
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", v, err)
-			}
-			entries = append(entries, v.entry(secret))
+	state, err := config.LookupStateDir()
+	if err != nil {
+		return nil, err
+	}
+	var entries []envEntry
+	for v, api := range c.SecretEnv {
+		id := httpproxy.ClientSecretID{Client: c.Profile.Client(), API: api}
+		secret, err := keptClientSecret(ctx, state.ClientSecret(c.Profile, api), id)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", v, err)
 		}
-		return entries, nil
+		entries = append(entries, v.entry(secret))
+	}
+	return entries, nil
+}
+
+// Returns the client secret that the file keeps. When it keeps none, reads it
+// from the Secret Service, which asks for approval, and keeps it (ADR 0022).
+func keptClientSecret(ctx context.Context, kept config.KeptSecret, id httpproxy.ClientSecretID) (httpproxy.ClientSecret, error) {
+	secret, err := kept.Read()
+	if !errors.Is(err, os.ErrNotExist) {
+		return httpproxy.ClientSecret(secret), err
+	}
+	read, err := withSecretService(func(ss httpproxy.Reader) (httpproxy.ClientSecret, error) {
+		return httpproxy.ReadClientSecret(ctx, ss, id)
 	})
+	if err != nil {
+		return "", err
+	}
+	return read, kept.Write(string(read))
 }

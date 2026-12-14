@@ -89,3 +89,21 @@ func TestLoadStateDir(t *testing.T) {
 		})
 	}
 }
+
+// A kept secret reads back as written, and a missing or empty one as
+// os.ErrNotExist.
+func TestKeptSecret(t *testing.T) {
+	kept := StateDir(t.TempDir()).ClientSecret("work", "github")
+	_, err := kept.Read()
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, kept.Write("sdp_1"))
+	got, err := kept.Read()
+	require.NoError(t, err)
+	assert.Equal(t, "sdp_1", got)
+	info, err := os.Stat(string(kept))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	require.NoError(t, kept.Write(""))
+	_, err = kept.Read()
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}

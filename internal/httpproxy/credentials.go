@@ -221,12 +221,3 @@ func clientSecretAttributes(client approval.ClientName) dbus.Attributes {
 	attrs[clientAttribute] = string(client)
 	return attrs
 }
-
-// Returns the rule that lets the client read its own client secrets without
-// asking (ADR 0022).
-func OwnClientSecretsRule(client approval.ProxyClient) approval.ConfigRule {
-	return approval.ConfigRule{
-		Name: approval.RuleLabel("own client secrets: " + client.Client()),
-		Rule: approval.ExactApproveRule(client.Bus(), approval.OperationSecretRead, approval.AttributeParams(clientSecretAttributes(client.Client()))),
-	}
-}

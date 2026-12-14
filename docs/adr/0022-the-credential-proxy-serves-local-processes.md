@@ -71,13 +71,10 @@ proxy. A profile is a client of the proxy as a remote is.**
   carries no process chain. What tells two tools apart is the client secret
   each holds, as for remotes: a tool that should be told apart gets a profile
   of its own.
-- **A client reads its own client secrets without asking.** For each remote,
-  the daemon adds a rule that lets the remote's bus read that remote's client
-  secrets. A remote's bus is the bus tunneled from it whose socket is named
-  like the remote. For each profile, it adds a rule that lets the session bus
-  read that profile's client secrets. These rules come after the configured
-  ones, so a configured deny wins. A client secret works only at the proxy,
-  whose rules and prompts still gate each request.
+- **A client secret is read once, with approval, and then kept in a file.** A
+  remote keeps its own, and `run` keeps a profile's in the state directory, so
+  a profile's tools and a remote's work alike. No rule lets a client secret be
+  read unasked.
 - **`secrets-dispatcher client-secret <client> <api>` reads a client secret.**
   A tool outside this repository reads a client secret with this command, and
   never names its item's attributes.

@@ -33,10 +33,10 @@ func TestClientFromSocket(t *testing.T) {
 	}
 }
 
-// A proxy client parses back from its Client text, and nothing else parses.
+// A proxy client's name parses back, and nothing else parses.
 func TestParseProxyClient(t *testing.T) {
-	for _, c := range []ProxyClient{RemoteName("alice-laptop"), ProfileName("work")} {
-		got, err := ParseProxyClient(string(c.Client()))
+	for _, c := range []ClientName{RemoteName("alice-laptop").Client(), ProfileName("work").Client()} {
+		got, err := ParseProxyClient(string(c))
 		require.NoError(t, err, c)
 		assert.Equal(t, c, got)
 	}
@@ -44,11 +44,6 @@ func TestParseProxyClient(t *testing.T) {
 		_, err := ParseProxyClient(text)
 		assert.Error(t, err, text)
 	}
-}
-
-func TestProxyClientBus(t *testing.T) {
-	assert.Equal(t, ClientName("alice-laptop"), RemoteName("alice-laptop").Bus())
-	assert.Equal(t, ClientLocal, ProfileName("work").Bus())
 }
 
 // A null or empty param value in config decodes to the zero Glob, which

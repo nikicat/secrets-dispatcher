@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
 // The directory where the daemon keeps what survives its restarts, such as the
@@ -73,4 +75,31 @@ func (d StateDir) WriteToken(token AuthToken) error {
 		return err
 	}
 	return os.WriteFile(d.Cookie(), []byte(token), 0o600)
+}
+
+// Returns the file that keeps the profile's client secret for the API, so that
+// it is read from the Secret Service, with approval, only once (ADR 0022).
+func (d StateDir) ClientSecret(profile approval.ProfileName, api approval.HTTPAPIName) KeptSecret {
+	return KeptSecret(filepath.Join(string(d), profilesName, string(profile), string(api)+".token"))
+}
+
+// A file that keeps a secret, readable by the owner only.
+type KeptSecret string
+
+// Returns the kept secret. The error wraps os.ErrNotExist when the file is
+// missing or empty.
+func (k KeptSecret) Read() (string, error) {
+	data, err := os.ReadFile(string(k))
+	if err == nil && len(data) == 0 {
+		err = fmt.Errorf("%s is empty: %w", k, os.ErrNotExist)
+	}
+	return string(data), err
+}
+
+// Writes the secret, creating its directories owner-only.
+func (k KeptSecret) Write(secret string) error {
+	if err := os.MkdirAll(filepath.Dir(string(k)), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(string(k), []byte(secret), 0o600)
 }

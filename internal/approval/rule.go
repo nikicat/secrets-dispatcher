@@ -1,7 +1,7 @@
 package approval
 
 import (
-	"cmp"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -21,10 +21,10 @@ type RuleID string
 // and parameter values it matches (docs/ARCHITECTURE.md, Terms; ADR 0020).
 // ConfigRule and MadeRule say where a rule comes from and how long it lasts.
 type Rule struct {
-	Action RuleAction `yaml:"action,omitempty" json:"action,omitempty"`
+	Action RuleAction `yaml:"action,omitempty" json:"action"`
 	// Matched against the client the request came through. The session bus is
 	// ClientLocal, and ClientFromSocket names a forwarded bus.
-	Client  Glob            `yaml:"client,omitempty" json:"client,omitzero"`
+	Client  Globs           `yaml:"client,omitempty" json:"client"`
 	Process *ProcessMatcher `yaml:"process,omitempty" json:"process,omitempty"`
 	// The operations that the rule decides. Empty means every operation.
 	Operation Globs `yaml:"operation,omitempty" json:"operation,omitempty"`
@@ -34,10 +34,7 @@ type Rule struct {
 	Params map[ParamName]Globs `yaml:"params,omitempty" json:"params,omitempty"`
 }
 
-// A rule from the config file, which lasts until the config changes. As
-// decoded, an empty Action means RuleApprove, and an empty Client matches
-// every client for a deny rule and only the session bus for any other;
-// Resolve fills them in.
+// A rule from the config file, which lasts until the config changes.
 type ConfigRule struct {
 	Name RuleLabel `yaml:"name,omitempty" json:"name,omitempty"`
 	Rule `yaml:",inline"`
@@ -77,15 +74,17 @@ func (r MadeRule) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("rule", string(r.ID)), slog.Any("operation", r.Operation), slog.Time("expires_at", r.ExpiresAt))
 }
 
+var errNoAction = errors.New("action: required; say " + actionChoices)
+
 var (
-	anyClient   = MustGlob("*")
-	localClient = MustGlob(string(ClientLocal))
+	anyClient   = MustGlobs("*")
+	localClient = MustGlobs(string(ClientLocal))
 )
 
-// Returns the rule with its defaults resolved.
+// Returns the rule with an omitted client filled in. A deny rule gets every
+// client, and any other rule gets only the session bus.
 func (c ConfigRule) Resolve() ConfigRule {
-	c.Action = cmp.Or(c.Action, RuleApprove)
-	if c.Client.IsZero() {
+	if len(c.Client) == 0 {
 		c.Client = localClient
 		if c.Action == RuleDeny {
 			c.Client = anyClient
@@ -103,15 +102,24 @@ func ResolveRules(rules []ConfigRule) []ConfigRule {
 	return out
 }
 
-// Errors when the rule holds an empty glob, or when it ignores a request other
-// than a secret write (ADR 0018).
+// Errors when the rule states no action (ADR 0019), holds an empty glob, or
+// ignores a request other than a secret write (ADR 0018).
 func (r Rule) Validate() error {
-	if slices.ContainsFunc(r.Operation, Glob.IsZero) {
-		return fmt.Errorf("operation: %w", errEmptyGlob)
+	if r.Action == "" {
+		return errNoAction
+	}
+	if err := r.Client.check(); err != nil {
+		return fmt.Errorf("client: %w", err)
+	}
+	if err := r.Operation.check(); err != nil {
+		return fmt.Errorf("operation: %w", err)
 	}
 	for name, gs := range r.Params {
-		if len(gs) == 0 || slices.ContainsFunc(gs, Glob.IsZero) {
+		if len(gs) == 0 {
 			return fmt.Errorf("params: %s: %w", name, errEmptyGlob)
+		}
+		if err := gs.check(); err != nil {
+			return fmt.Errorf("params: %s: %w", name, err)
 		}
 	}
 	if r.Action == RuleIgnore && (len(r.Operation) == 0 || slices.ContainsFunc(r.Operation, func(g Glob) bool {
@@ -177,9 +185,9 @@ func (r *Request) EarnedRule() (Rule, error) {
 	}
 	return Rule{
 		Action:    RuleApprove,
-		Client:    LiteralGlob(string(r.SenderInfo.Client)),
+		Client:    LiteralGlobs(string(r.SenderInfo.Client)),
 		Process:   &ProcessMatcher{Invoker: LiteralGlob(string(exe))},
-		Operation: Globs{LiteralGlob(string(r.Payload.Operation()))},
+		Operation: LiteralGlobs(string(r.Payload.Operation())),
 		Params:    literalParams(r.Payload.Params().without(ParamItem, ParamLabel)),
 	}, nil
 }
@@ -213,13 +221,15 @@ const (
 	RuleDeny   RuleAction = "deny"
 )
 
+var actionChoices = fmt.Sprintf("%q, %q or %q", RuleApprove, RuleIgnore, RuleDeny)
+
 // Errors when text names an unknown action. Empty text leaves the action empty.
 func (a *RuleAction) UnmarshalText(text []byte) error {
 	switch v := RuleAction(text); v {
 	case "", RuleApprove, RuleIgnore, RuleDeny:
 		*a = v
 	default:
-		return fmt.Errorf("action must be %q, %q or %q, got %q", RuleApprove, RuleIgnore, RuleDeny, v)
+		return fmt.Errorf("action must be %s, got %q", actionChoices, v)
 	}
 	return nil
 }

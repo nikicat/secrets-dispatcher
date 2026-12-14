@@ -47,8 +47,8 @@ func TestAPIWire(t *testing.T) {
 		Invoker:       &procutil.Invoker{Name: "git", PID: 42},
 		SystemdUnit:   "app.service",
 	}
-	rule := approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/git")},
-		Operation: approval.Globs{approval.MustGlob("gpg.sign.commit")}, Params: map[approval.ParamName]approval.Globs{approval.ParamRepo: {approval.MustGlob("repo")}}}
+	rule := approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlobs("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/git")},
+		Operation: approval.MustGlobs("gpg.sign.commit"), Params: map[approval.ParamName]approval.Globs{approval.ParamRepo: approval.MustGlobs("repo")}}
 	choices := []approval.Choice{approval.ApproveChoice(), approval.AddRuleChoice(rule), approval.DenyChoice()}
 
 	for _, client := range []approval.ClientName{approval.ClientLocal, approval.ClientSSHAgent, "remote:laptop"} {

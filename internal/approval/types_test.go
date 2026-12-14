@@ -51,7 +51,7 @@ func TestProxyClientNameUnmarshalText(t *testing.T) {
 func TestValidateRejectsEmptyParamGlob(t *testing.T) {
 	for _, doc := range []string{"params: {attributes.service: null}\n", "params: {attributes.service: ''}\n", "params:\n  owner: []\n"} {
 		var c ConfigRule
-		require.NoError(t, yaml.Unmarshal([]byte(doc), &c), doc)
+		require.NoError(t, yaml.Unmarshal([]byte("action: approve\n"+doc), &c), doc)
 		assert.ErrorIs(t, c.Resolve().Validate(), errEmptyGlob, doc)
 	}
 }
@@ -92,8 +92,8 @@ func TestRuleMatchesOperationAndParams(t *testing.T) {
 // parameters.
 func TestRuleMatchesHTTPOperations(t *testing.T) {
 	remote := SenderInfo{Client: "remote:laptop"}
-	r := ConfigRule{Action: RuleApprove, Client: MustGlob("remote:*"), Operation: Globs{MustGlob("github.repos.*")},
-		Params: map[ParamName]Globs{"owner": {MustGlob("alice")}}}.Resolve()
+	r := ConfigRule{Action: RuleApprove, Client: MustGlobs("remote:*"), Operation: MustGlobs("github.repos.*"),
+		Params: map[ParamName]Globs{"owner": MustGlobs("alice")}}.Resolve()
 	req := func(op OperationName, owner ...string) RequestInfo {
 		p := HTTPRequestPayload{Op: op}
 		if owner != nil {
@@ -115,20 +115,24 @@ func TestRuleMatchesHTTPOperations(t *testing.T) {
 func TestRuleParamWithSeveralValues(t *testing.T) {
 	push := HTTPRequestPayload{Op: "github.git.push", Parameters: Params{{Name: ParamRef, Values: []string{"refs/tags/v1", "refs/heads/main"}}}}
 	matches := func(action RuleAction) bool {
-		r := ConfigRule{Action: action, Client: MustGlob("*"), Params: map[ParamName]Globs{ParamRef: {MustGlob("refs/heads/main")}}}.Resolve()
+		r := ConfigRule{Action: action, Client: MustGlobs("*"), Params: map[ParamName]Globs{ParamRef: MustGlobs("refs/heads/main")}}.Resolve()
 		return r.matches(RequestInfo{Payload: push})
 	}
 	assert.False(t, matches(RuleApprove), "approve needs every value")
 	assert.True(t, matches(RuleDeny), "deny needs any value")
 }
 
-// Config spells a rule's operation and params, and still refuses an unknown
-// key inside a rule.
+// Config spells a rule's client, operation and params, and still refuses an
+// unknown key inside a rule. A request from any listed client matches.
 func TestRuleYAML(t *testing.T) {
-	r, err := decodeRule("action: approve\noperation: github.git.push\nparams: {ref: [refs/heads/main, refs/heads/dev]}\n")
+	r, err := decodeRule("action: approve\nclient: [remote:laptop, remote:ci]\noperation: github.git.push\nparams: {ref: [refs/heads/main, refs/heads/dev]}\n")
 	require.NoError(t, err)
-	assert.Equal(t, ConfigRule{Action: RuleApprove, Operation: Globs{MustGlob("github.git.push")},
-		Params: map[ParamName]Globs{ParamRef: {MustGlob("refs/heads/main"), MustGlob("refs/heads/dev")}}}, r)
+	assert.Equal(t, ConfigRule{Action: RuleApprove, Client: MustGlobs("remote:laptop", "remote:ci"), Operation: MustGlobs("github.git.push"),
+		Params: map[ParamName]Globs{ParamRef: MustGlobs("refs/heads/main", "refs/heads/dev")}}, r)
+	push := HTTPRequestPayload{Op: "github.git.push", Parameters: Params{{Name: ParamRef, Values: []string{"refs/heads/main"}}}}
+	for _, client := range []ClientName{"remote:laptop", "remote:ci"} {
+		assert.True(t, r.matches(RequestInfo{Payload: push, SenderInfo: SenderInfo{Client: client}}), client)
+	}
 
 	_, err = decodeRule("action: approve\noperaton: x\n")
 	assert.ErrorContains(t, err, "operaton")
@@ -173,10 +177,8 @@ func decodeRule(doc string) (ConfigRule, error) {
 	return r, dec.Decode(&r)
 }
 
-// An omitted action approves, and an omitted client is every client for a deny
-// rule and the session bus for any other.
 func TestConfigRuleResolve(t *testing.T) {
-	assert.Equal(t, ConfigRule{Action: RuleApprove, Client: MustGlob("local")}, ConfigRule{}.Resolve())
-	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlob("*")}, ConfigRule{Action: RuleDeny}.Resolve())
-	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlob("remote:*")}, ConfigRule{Action: RuleDeny, Client: MustGlob("remote:*")}.Resolve())
+	assert.Equal(t, ConfigRule{Action: RuleApprove, Client: MustGlobs("local")}, ConfigRule{Action: RuleApprove}.Resolve())
+	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlobs("*")}, ConfigRule{Action: RuleDeny}.Resolve())
+	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlobs("remote:*")}, ConfigRule{Action: RuleDeny, Client: MustGlobs("remote:*")}.Resolve())
 }

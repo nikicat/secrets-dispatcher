@@ -81,7 +81,9 @@ export const pendingList: PendingListResponse = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -156,7 +158,9 @@ export const pendingList: PendingListResponse = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "ssh-agent",
+            "client": [
+              "ssh-agent"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -261,7 +265,9 @@ export const pendingList: PendingListResponse = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -329,7 +335,9 @@ export const pendingList: PendingListResponse = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "ssh-agent",
+            "client": [
+              "ssh-agent"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -431,7 +439,9 @@ export const pendingList: PendingListResponse = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -502,7 +512,9 @@ export const pendingList: PendingListResponse = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "ssh-agent",
+            "client": [
+              "ssh-agent"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -612,7 +624,9 @@ export const pendingList: PendingListResponse = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -705,7 +719,9 @@ export const pendingList: PendingListResponse = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "ssh-agent",
+            "client": [
+              "ssh-agent"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -798,7 +814,9 @@ export const snapshot: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -873,7 +891,9 @@ export const snapshot: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "ssh-agent",
+            "client": [
+              "ssh-agent"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -978,7 +998,9 @@ export const snapshot: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -1046,7 +1068,9 @@ export const snapshot: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "ssh-agent",
+            "client": [
+              "ssh-agent"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -1148,7 +1172,9 @@ export const snapshot: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -1219,7 +1245,9 @@ export const snapshot: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "ssh-agent",
+            "client": [
+              "ssh-agent"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -1329,7 +1357,9 @@ export const snapshot: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -1422,7 +1452,9 @@ export const snapshot: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "ssh-agent",
+            "client": [
+              "ssh-agent"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -1514,7 +1546,9 @@ export const snapshot: WSMessage = {
             "id": "add_rule",
             "rule": {
               "action": "approve",
-              "client": "local",
+              "client": [
+                "local"
+              ],
               "process": {
                 "invoker": "/usr/bin/gh"
               },
@@ -1597,7 +1631,9 @@ export const snapshot: WSMessage = {
             "id": "add_rule",
             "rule": {
               "action": "approve",
-              "client": "ssh-agent",
+              "client": [
+                "ssh-agent"
+              ],
               "process": {
                 "invoker": "/usr/bin/gh"
               },
@@ -1718,7 +1754,9 @@ export const snapshot: WSMessage = {
             "id": "add_rule",
             "rule": {
               "action": "approve",
-              "client": "local",
+              "client": [
+                "local"
+              ],
               "process": {
                 "invoker": "/usr/bin/gh"
               },
@@ -1794,7 +1832,9 @@ export const snapshot: WSMessage = {
             "id": "add_rule",
             "rule": {
               "action": "approve",
-              "client": "ssh-agent",
+              "client": [
+                "ssh-agent"
+              ],
               "process": {
                 "invoker": "/usr/bin/gh"
               },
@@ -1912,7 +1952,9 @@ export const snapshot: WSMessage = {
             "id": "add_rule",
             "rule": {
               "action": "approve",
-              "client": "local",
+              "client": [
+                "local"
+              ],
               "process": {
                 "invoker": "/usr/bin/gh"
               },
@@ -1991,7 +2033,9 @@ export const snapshot: WSMessage = {
             "id": "add_rule",
             "rule": {
               "action": "approve",
-              "client": "ssh-agent",
+              "client": [
+                "ssh-agent"
+              ],
               "process": {
                 "invoker": "/usr/bin/gh"
               },
@@ -2117,7 +2161,9 @@ export const snapshot: WSMessage = {
             "id": "add_rule",
             "rule": {
               "action": "approve",
-              "client": "local",
+              "client": [
+                "local"
+              ],
               "process": {
                 "invoker": "/usr/bin/gh"
               },
@@ -2218,7 +2264,9 @@ export const snapshot: WSMessage = {
             "id": "add_rule",
             "rule": {
               "action": "approve",
-              "client": "ssh-agent",
+              "client": [
+                "ssh-agent"
+              ],
               "process": {
                 "invoker": "/usr/bin/gh"
               },
@@ -2256,7 +2304,9 @@ export const snapshot: WSMessage = {
     {
       "name": "gh-token",
       "action": "approve",
-      "client": "local",
+      "client": [
+        "local"
+      ],
       "process": {
         "exe": "/usr/bin/gh",
         "name": "gh",
@@ -2281,7 +2331,9 @@ export const snapshot: WSMessage = {
     },
     {
       "action": "deny",
-      "client": "*",
+      "client": [
+        "*"
+      ],
       "operation": [
         "secret.search"
       ],
@@ -2293,7 +2345,9 @@ export const snapshot: WSMessage = {
     },
     {
       "action": "approve",
-      "client": "remote:*",
+      "client": [
+        "remote:*"
+      ],
       "operation": [
         "github.git.push"
       ],
@@ -2309,14 +2363,18 @@ export const snapshot: WSMessage = {
     },
     {
       "action": "deny",
-      "client": "*"
+      "client": [
+        "*"
+      ]
     }
   ],
   "made_rules": [
     {
       "id": "rule-0",
       "action": "approve",
-      "client": "local",
+      "client": [
+        "local"
+      ],
       "process": {
         "invoker": "/usr/bin/ssh"
       },
@@ -2391,7 +2449,9 @@ export const requestCreated: WSMessage = {
         "id": "add_rule",
         "rule": {
           "action": "approve",
-          "client": "local",
+          "client": [
+            "local"
+          ],
           "process": {
             "invoker": "/usr/bin/gh"
           },
@@ -2471,7 +2531,9 @@ export const historyEntry: WSMessage = {
           "id": "add_rule",
           "rule": {
             "action": "approve",
-            "client": "local",
+            "client": [
+              "local"
+            ],
             "process": {
               "invoker": "/usr/bin/gh"
             },
@@ -2508,7 +2570,9 @@ export const ruleAdded: WSMessage = {
   "rule": {
     "id": "rule-0",
     "action": "approve",
-    "client": "local",
+    "client": [
+      "local"
+    ],
     "process": {
       "invoker": "/usr/bin/ssh"
     },
@@ -2572,7 +2636,7 @@ export const historyEntryRefused: WSMessage = {
         "draft": {
           "api": "github",
           "operation": "- name: TODO\n  request:\n    host: api.github.com\n    method: GET\n    path: /user\n",
-          "rule": "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n"
+          "rule": "- action: approve\n  client:\n    - remote:laptop\n  operation:\n    - github.TODO\n"
         },
         "action": "GET",
         "target": "https://api.github.com/user"

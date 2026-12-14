@@ -799,13 +799,13 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 			{
 				Name:      "deny-search",
 				Action:    approval.RuleDeny,
-				Operation: approval.Globs{approval.MustGlob("secret.search")},
-				Params:    map[approval.ParamName]approval.Globs{"attributes.xdg:schema": {approval.MustGlob(deniedSchema)}},
+				Operation: approval.MustGlobs("secret.search"),
+				Params:    map[approval.ParamName]approval.Globs{"attributes.xdg:schema": approval.MustGlobs(deniedSchema)},
 			},
 			{
 				Name:      "deny-unlock",
 				Action:    approval.RuleDeny,
-				Operation: approval.Globs{approval.MustGlob("secret.unlock")},
+				Operation: approval.MustGlobs("secret.unlock"),
 			},
 		}),
 	})
@@ -848,15 +848,15 @@ func TestPassthroughCallsAgainstTrustRules(t *testing.T) {
 // Trust rules see the collection that an alias points to, so a deny rule on
 // that collection cannot be bypassed through an alias path.
 func TestTrustRulesSeeAliasedCollection(t *testing.T) {
-	ops := approval.Globs{approval.MustGlob("secret.read"), approval.MustGlob("secret.write")}
+	ops := approval.MustGlobs("secret.read", "secret.write")
 	in := func(collection string) map[approval.ParamName]approval.Globs {
-		return map[approval.ParamName]approval.Globs{approval.ParamCollection: {approval.MustGlob(collection)}}
+		return map[approval.ParamName]approval.Globs{approval.ParamCollection: approval.MustGlobs(collection)}
 	}
 	env := newTestEnv(t)
 	ap := env.startApprovalProxy(approval.ManagerConfig{
 		Rules: approval.ResolveRules([]approval.ConfigRule{
 			{Name: "deny-login", Action: approval.RuleDeny, Operation: ops, Params: in("login")},
-			{Name: "approve-default", Action: approval.RuleApprove, Operation: ops, Client: approval.MustGlob(string(testClient)), Params: in("default")},
+			{Name: "approve-default", Action: approval.RuleApprove, Operation: ops, Client: approval.MustGlobs(string(testClient)), Params: in("default")},
 		}),
 	})
 	ap.mock.SetAlias("default", dbus.CollectionRef{Name: "login"}.Path())

@@ -417,7 +417,7 @@ func TestEarnedRule_JSONAndLog(t *testing.T) {
 	data, err := json.Marshal(rule)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
-		"id": "`+string(rule.ID)+`", "action": "approve", "client": "local",
+		"id": "`+string(rule.ID)+`", "action": "approve", "client": ["local"],
 		"process": {"invoker": "/usr/bin/gh"},
 		"operation": ["secret.read"],
 		"params": {"collection": ["login"], "attributes.service": ["gh"]},
@@ -482,26 +482,21 @@ func TestEarnedRule_HTTPCoversOperationAndParams(t *testing.T) {
 }
 
 func TestRuleValidate(t *testing.T) {
-	ops := func(names ...string) Globs {
-		gs := make(Globs, len(names))
-		for i, n := range names {
-			gs[i] = MustGlob(n)
-		}
-		return gs
-	}
 	tests := []struct {
 		name    string
 		rule    ConfigRule
 		wantErr string
 	}{
-		{name: "approve every operation", rule: ConfigRule{}.Resolve()},
-		{name: "deny a search", rule: ConfigRule{Action: RuleDeny, Operation: ops("secret.search")}.Resolve()},
-		{name: "ignore a write", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write")}.Resolve()},
+		{name: "approve every operation", rule: ConfigRule{Action: RuleApprove}.Resolve()},
+		{name: "no action", rule: ConfigRule{}.Resolve(), wantErr: "action: required"},
+		{name: "deny a search", rule: ConfigRule{Action: RuleDeny, Operation: MustGlobs("secret.search")}.Resolve()},
+		{name: "ignore a write", rule: ConfigRule{Action: RuleIgnore, Operation: MustGlobs("secret.write")}.Resolve()},
 		{name: "ignore every operation", rule: ConfigRule{Action: RuleIgnore}.Resolve(), wantErr: `requires operation "secret.write"`},
-		{name: "ignore a delete", rule: ConfigRule{Action: RuleIgnore, Operation: ops("secret.write", "secret.delete")}.Resolve(), wantErr: `requires operation "secret.write"`},
-		{name: "empty operation glob", rule: ConfigRule{Operation: Globs{{}}}.Resolve(), wantErr: "operation: empty glob"},
-		{name: "empty param glob", rule: ConfigRule{Params: map[ParamName]Globs{"attributes.service": {{}}}}.Resolve(), wantErr: "params: attributes.service: empty glob"},
-		{name: "param without globs", rule: ConfigRule{Params: map[ParamName]Globs{"owner": {}}}.Resolve(), wantErr: "params: owner: empty glob"},
+		{name: "ignore a delete", rule: ConfigRule{Action: RuleIgnore, Operation: MustGlobs("secret.write", "secret.delete")}.Resolve(), wantErr: `requires operation "secret.write"`},
+		{name: "empty operation glob", rule: ConfigRule{Action: RuleApprove, Operation: Globs{{}}}.Resolve(), wantErr: "operation: empty glob"},
+		{name: "empty client glob", rule: ConfigRule{Action: RuleApprove, Client: Globs{{}}}.Resolve(), wantErr: "client: empty glob"},
+		{name: "empty param glob", rule: ConfigRule{Action: RuleApprove, Params: map[ParamName]Globs{"attributes.service": {{}}}}.Resolve(), wantErr: "params: attributes.service: empty glob"},
+		{name: "param without globs", rule: ConfigRule{Action: RuleApprove, Params: map[ParamName]Globs{"owner": {}}}.Resolve(), wantErr: "params: owner: empty glob"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

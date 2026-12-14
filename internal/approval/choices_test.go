@@ -9,14 +9,14 @@ import (
 )
 
 func TestChoiceJSON(t *testing.T) {
-	rule := Rule{Action: RuleApprove, Client: MustGlob("local"), Process: &ProcessMatcher{Invoker: MustGlob("/usr/bin/gh")},
-		Operation: Globs{MustGlob("ssh.sign")}, Params: map[ParamName]Globs{ParamHost: {LiteralGlob("")}}}
+	rule := Rule{Action: RuleApprove, Client: MustGlobs("local"), Process: &ProcessMatcher{Invoker: MustGlob("/usr/bin/gh")},
+		Operation: MustGlobs("ssh.sign"), Params: map[ParamName]Globs{ParamHost: LiteralGlobs("")}}
 	for _, tc := range []struct {
 		choice Choice
 		json   string
 	}{
 		{ApproveChoice(), `{"id":"approve"}`},
-		{AddRuleChoice(rule), `{"id":"add_rule","rule":{"action":"approve","client":"local","process":{"invoker":"/usr/bin/gh"},"operation":["ssh.sign"],"params":{"host":[""]}}}`},
+		{AddRuleChoice(rule), `{"id":"add_rule","rule":{"action":"approve","client":["local"],"process":{"invoker":"/usr/bin/gh"},"operation":["ssh.sign"],"params":{"host":[""]}}}`},
 		{DenyChoice(), `{"id":"deny"}`},
 	} {
 		t.Run(string(tc.choice.ID()), func(t *testing.T) {

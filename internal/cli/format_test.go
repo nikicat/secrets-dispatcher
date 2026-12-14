@@ -134,7 +134,7 @@ func TestFormatEntry_UnknownKinds(t *testing.T) {
 	var entry PendingEntry
 	require.NoError(t, json.Unmarshal([]byte(`{"id":"abc","type":"http","action":"GET","target":"api.github.com",
 		"requester":{"type":"robot","name":"r2","connection_pid":7},"description":"","data":{"host":"api.github.com"},
-		"choices":[{"id":"approve"},{"id":"add_rule","rule":{"action":"approve","client":"local","operation":["curl.get"]}},{"id":"maybe"}],
+		"choices":[{"id":"approve"},{"id":"add_rule","rule":{"action":"approve","client":["local"],"operation":["curl.get"]}},{"id":"maybe"}],
 		"expires_at":"2999-01-01T00:00:00Z"}`), &entry))
 	out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 	assert.Contains(t, out, "Type:      http\n")

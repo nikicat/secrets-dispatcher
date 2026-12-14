@@ -174,7 +174,7 @@ func send(t *testing.T, c *http.Client, req *http.Request) (int, string) {
 // Returns the rule that decides the operations of the API that the glob
 // matches, for the remote client.
 func rule(action approval.RuleAction, operation string) approval.ConfigRule {
-	return approval.ConfigRule{Action: action, Client: approval.MustGlob(string(remote)), Operation: approval.Globs{approval.MustGlob(operation)}}.Resolve()
+	return approval.ConfigRule{Action: action, Client: approval.MustGlobs(string(remote)), Operation: approval.MustGlobs(operation)}
 }
 
 // Returns a manager whose one rule approves every operation that only reads.
@@ -339,7 +339,7 @@ func loadDraft(t *testing.T, d *approval.HTTPDraft) Operation {
 	var rules []approval.ConfigRule
 	require.NoError(t, unmarshalConfig(string(d.Rule), &rules))
 	require.Len(t, rules, 1)
-	assert.Equal(t, approval.Globs{approval.MustGlob("github.TODO")}, rules[0].Operation)
+	assert.Equal(t, approval.MustGlobs("github.TODO"), rules[0].Operation)
 	return ops[0]
 }
 
@@ -363,7 +363,7 @@ func TestUnknownOperationIsRefused(t *testing.T) {
 	assert.Equal(t, &approval.HTTPDraft{
 		API:       "github",
 		Operation: "- name: TODO\n  request:\n    host: 127.0.0.1\n    path: /api/unknown\n    method: GET\n",
-		Rule:      "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n",
+		Rule:      "- action: approve\n  client:\n    - remote:laptop\n  operation:\n    - github.TODO\n",
 	}, payload.Draft)
 	op := loadDraft(t, payload.Draft)
 	assert.Equal(t, plainPattern{"GET"}, op.pattern)

@@ -356,7 +356,7 @@ export function historyEntry(
 export function addedRuleOf(invoker: string): Rule {
   return {
     action: "approve",
-    client: "local",
+    client: ["local"],
     process: { invoker: `/usr/bin/${invoker}` },
     operation: ["secret.read"],
     params: { collection: ["default"] },

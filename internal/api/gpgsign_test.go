@@ -231,8 +231,8 @@ func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) gpgsign.R
 var testSignature = gpgsign.Ran{Signature: []byte("FAKE_SIG"), Status: []byte("[GNUPG:] SIG_CREATED D")}
 
 // Approves every gpg.sign operation from any client and invoker.
-var anyInvokerSignRule = approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
-	Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign.*")}}
+var anyInvokerSignRule = approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlobs("*"),
+	Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.MustGlobs("gpg.sign.*")}
 
 // A gpg_sign request whose invoker's exe cannot be resolved stays pending, even
 // under a gpg_sign rule. The podman E2E suite covers a matching exe.

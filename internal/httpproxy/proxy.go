@@ -477,8 +477,8 @@ func (h clientHandler) refuse(r httpRequest, api *API, op Operation) approval.Re
 func (a *API) draft(client approval.ProxyClientName, op Operation) *approval.HTTPDraft {
 	rule := approval.Rule{
 		Action:    approval.RuleApprove,
-		Client:    approval.MustGlob(string(client)),
-		Operation: approval.Globs{approval.MustGlob(string(op.Name.in(a.Name)))},
+		Client:    approval.LiteralGlobs(string(client)),
+		Operation: approval.LiteralGlobs(string(op.Name.in(a.Name))),
 	}
 	return &approval.HTTPDraft{
 		API:       a.Name,

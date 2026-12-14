@@ -25,6 +25,12 @@ func yamlFile(t *testing.T, text string) File {
 	return f
 }
 
+// Writes a config.yaml whose only content is one rule.
+func ruleFile(t *testing.T, rule string) File {
+	t.Helper()
+	return yamlFile(t, "serve:\n  rules:\n    - "+rule+"\n")
+}
+
 func topology(up Upstream, down ...Bus) TopologyConfig {
 	topo := TopologyConfig{Upstream: UpstreamConfig{Bus: up}}
 	for _, b := range down {
@@ -197,7 +203,7 @@ func TestLoadRejectsInvalidGlob(t *testing.T) {
 		"search_attributes: {service: '['}",
 	} {
 		t.Run(field, func(t *testing.T) {
-			_, err := yamlFile(t, "serve:\n  rules:\n    - "+field+"\n").Load()
+			_, err := ruleFile(t, field).Load()
 			assert.ErrorIs(t, err, path.ErrBadPattern)
 		})
 	}
@@ -205,21 +211,20 @@ func TestLoadRejectsInvalidGlob(t *testing.T) {
 
 func TestLoadRejectsEmptyGlob(t *testing.T) {
 	for _, field := range []string{
-		"client: ''",
 		"process: {unit: ''}",
 		"secret: {label: ''}",
 		"secret: {attributes: {service: ''}}",
 		"search_attributes: {service: ''}",
 	} {
 		t.Run(field, func(t *testing.T) {
-			_, err := yamlFile(t, "serve:\n  rules:\n    - "+field+"\n").Load()
+			_, err := ruleFile(t, field).Load()
 			assert.ErrorContains(t, err, "empty glob; omit the key")
 		})
 	}
 }
 
 func TestLoadReadsNullScalarGlobAsOmitted(t *testing.T) {
-	cfg, err := yamlFile(t, "serve:\n  rules:\n    - process: {unit: , exe: null}\n").Load()
+	cfg, err := ruleFile(t, "process: {unit: , exe: null}").Load()
 	require.NoError(t, err)
 	assert.Equal(t, approval.ProcessMatcher{}, *cfg.Serve.Rules[0].Process)
 }
@@ -289,23 +294,20 @@ serve:
 	}
 }
 
-func TestRuleActionDefaultsToApprove(t *testing.T) {
-	cfg, err := yamlFile(t, `
-serve:
-  rules:
-    - name: no-action
-      process:
-        exe: /usr/bin/git
-    - name: empty-action
-      action: ""
-`).Load()
-	require.NoError(t, err)
+// A config whose rule has no action, or an empty client glob, loads but fails
+// to resolve (ADR 0019).
+func TestResolveRejectsRule(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-	out, err := cfg.WithDefaults()
-	require.NoError(t, err)
-	for i, r := range out.Serve.Rules {
-		assert.Equal(t, approval.RuleApprove, r.Action, "rules[%d]", i)
-		assert.Empty(t, cfg.Serve.Rules[i].Action, "WithDefaults changed the loaded config's rules[%d] in place", i)
+	for rule, wantErr := range map[string]string{
+		"{name: no-action, process: {exe: /usr/bin/git}}": "rules[0]: action: required",
+		"{name: empty-action, action: ''}":                "rules[0]: action: required",
+		"{action: approve, client: ''}":                   "rules[0]: client: empty glob",
+		"{action: approve, client: [local, '']}":          "rules[0]: client: empty glob",
+	} {
+		cfg, err := ruleFile(t, rule).Load()
+		require.NoError(t, err, rule)
+		_, err = cfg.Resolve()
+		assert.ErrorContains(t, err, wantErr, rule)
 	}
 }
 

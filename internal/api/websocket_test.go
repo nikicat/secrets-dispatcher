@@ -282,7 +282,7 @@ func TestConvertRequest_EncodesChoices(t *testing.T) {
 		{"local process with exe", ghSecretRequest(), []any{
 			map[string]any{"id": "approve"},
 			map[string]any{"id": "add_rule", "rule": map[string]any{
-				"action": "approve", "client": "local", "process": map[string]any{"invoker": "/usr/bin/gh"},
+				"action": "approve", "client": []any{"local"}, "process": map[string]any{"invoker": "/usr/bin/gh"},
 				"operation": []any{"secret.read"}, "params": map[string]any{"collection": []any{"default"}},
 			}},
 			map[string]any{"id": "deny"},

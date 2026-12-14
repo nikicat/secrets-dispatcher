@@ -134,28 +134,32 @@ func TestOperationYAMLRoundTrip(t *testing.T) {
 // An operation fails to load as Operation.UnmarshalYAML says.
 func TestOperationRejects(t *testing.T) {
 	for text, want := range map[string]string{
-		`{name: a, request: {method: POST, git: push}}`:                 "a: the request must name one of [git graphql method], and names [git method]",
-		`{name: a, request: {host: github.com}}`:                        "a: the request must name one of [git graphql method], and names []",
-		`{name: a, request: {other: x}}`:                                "field other not found",
-		`{name: a, request: {graphql: {query: a, mutation: b}}}`:        "one operation type",
-		`{name: a, request: {graphql: {}}}`:                             "one operation type",
-		`{name: a, request: {method: GET}}`:                             "no path",
-		`{name: a, request: {method: get, path: /}}`:                    "not in upper case",
-		`{name: a, request: {method: , path: /}}`:                       "names []",
-		`{name: a, request: {git: pull}}`:                               "unknown git service",
-		`{name: a, request: {graphql: {read: a}}}`:                      "unknown GraphQL operation type",
-		`{name: a, request: {method: GET, path: /x}, action: "{{.y}}"}`: `checking "action" at <.y>: can't use field y`,
-		`{name: a, request: {method: GET, path: /x}, action: "{{"}`:     "unclosed action",
-		`{name: a, request: {method: GET, path: /x}, show: [a], description: "{{with .a}}{{.}}{{else}}{{.typo}}{{end}}"}`: "can't use field typo",
-		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{with .input}}{{.typo}}{{end}}"}`:      "can't use field typo",
-		`{name: a, request: {method: GET, path: /x}, show: [title], action: "{{with .title}}{{.x}}{{end}}"}`:              "can't use field x in type string",
-		`{name: a, request: {method: GET, path: /x}, action: "{{define \"t\"}}{{.typo}}{{end}}{{template \"t\" .}}"}`:     "can't use field typo",
-		`{name: a, request: {method: GET, path: /x}, action: "{{block \"t\" .}}{{.typo}}{{end}}"}`:                        "can't use field typo",
-		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .input}}{{$x.typo}}"}`:          "can't use field typo",
-		`{name: a, request: {method: GET, path: /x}, show: [title], action: "{{cut \"x\" .title}}"}`:                      "expected int",
-		`{name: a, request: {method: GET, path: /x}, action: "{{template \"nope\"}}"}`:                                    "template \"nope\" not defined",
-		`{name: a, request: {method: GET, path: /x}, summary: "a"}`:                                                       "field summary not found",
-		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{range .input}}{{.}}{{end}}"}`:         "range can't iterate",
+		`{name: a, request: {method: POST, git: push}}`:                                                                        "a: the request must name one of [git graphql method], and names [git method]",
+		`{name: a, request: {host: github.com}}`:                                                                               "a: the request must name one of [git graphql method], and names []",
+		`{name: a, request: {other: x}}`:                                                                                       "field other not found",
+		`{name: a, request: {graphql: {query: a, mutation: b}}}`:                                                               "one operation type",
+		`{name: a, request: {graphql: {}}}`:                                                                                    "one operation type",
+		`{name: a, request: {method: GET}}`:                                                                                    "no path",
+		`{name: a, request: {method: GET, path: "/x/{body}"}, show: [title]}`:                                                  "a: shown field title: templates read it under path parameter body",
+		`{name: a, request: {path: "/{owner}/graphql", graphql: {mutation: x}}, show: [owner]}`:                                "a: shown field owner: templates read it under path parameter owner",
+		`{name: a, request: {path: "/{input}/graphql", graphql: {mutation: x}}, show: [input.body]}`:                           "a: shown field input.body: templates read it under path parameter input",
+		`{name: a, request: {method: get, path: /}}`:                                                                           "not in upper case",
+		`{name: a, request: {method: , path: /}}`:                                                                              "names []",
+		`{name: a, request: {git: pull}}`:                                                                                      "unknown git service",
+		`{name: a, request: {graphql: {read: a}}}`:                                                                             "unknown GraphQL operation type",
+		`{name: a, request: {method: GET, path: /x}, action: "{{.y}}"}`:                                                        `checking "action" at <.y>: can't use field y`,
+		`{name: a, request: {method: GET, path: /x}, action: "{{"}`:                                                            "unclosed action",
+		`{name: a, request: {method: GET, path: /x}, show: [a], description: "{{with .body.a}}{{.}}{{else}}{{.typo}}{{end}}"}`: "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [title], action: "{{.title}}"}`:                                     "can't use field title",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{with .body.input}}{{.typo}}{{end}}"}`:      "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [title], action: "{{with .body.title}}{{.x}}{{end}}"}`:              "can't use field x in type string",
+		`{name: a, request: {method: GET, path: /x}, action: "{{define \"t\"}}{{.typo}}{{end}}{{template \"t\" .}}"}`:          "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, action: "{{block \"t\" .}}{{.typo}}{{end}}"}`:                             "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .body.input}}{{$x.typo}}"}`:          "can't use field typo",
+		`{name: a, request: {method: GET, path: /x}, show: [title], action: "{{cut \"x\" .body.title}}"}`:                      "expected int",
+		`{name: a, request: {method: GET, path: /x}, action: "{{template \"nope\"}}"}`:                                         "template \"nope\" not defined",
+		`{name: a, request: {method: GET, path: /x}, summary: "a"}`:                                                            "field summary not found",
+		`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{range .body.input}}{{.}}{{end}}"}`:         "range can't iterate",
 	} {
 		var op Operation
 		assert.ErrorContains(t, unmarshalConfig(text, &op), want, text)
@@ -186,13 +190,13 @@ func assertKeysAreTags[W, T any](t *testing.T, keys []variantKey[T]) {
 // and through a variable, which a branch may shadow or assign.
 func TestOperationAcceptsNestedRead(t *testing.T) {
 	var op Operation
-	assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{with .input}}{{.body}}{{$.input.body}}{{end}}"}`, &op))
-	assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .input}}{{$x.body}}"}`, &op))
+	assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{with .body.input}}{{.body}}{{$.body.input.body}}{{end}}"}`, &op))
+	assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body], action: "{{$x := .body.input}}{{$x.body}}"}`, &op))
 	for _, action := range []string{
-		`{{$y := .input}}{{with .title}}{{$y := .}}{{.}}{{else}}{{$y.body}}{{end}}`,
-		`{{$y := .title}}{{with .input}}{{$y = .}}{{end}}{{$y.body}}`,
-		`{{$y := .title}}{{if true}}{{$y = .input}}{{end}}{{$y.body}}`,
-		`{{template "t" $x := .input}}{{$x.body}}{{define "t"}}{{.body}}{{end}}`,
+		`{{$y := .body.input}}{{with .body.title}}{{$y := .}}{{.}}{{else}}{{$y.body}}{{end}}`,
+		`{{$y := .body.title}}{{with .body.input}}{{$y = .}}{{end}}{{$y.body}}`,
+		`{{$y := .body.title}}{{if true}}{{$y = .body.input}}{{end}}{{$y.body}}`,
+		`{{template "t" $x := .body.input}}{{$x.body}}{{define "t"}}{{.body}}{{end}}`,
 	} {
 		assert.NoError(t, unmarshalConfig(`{name: a, request: {method: GET, path: /x}, show: [input.body, title], action: '`+action+`'}`, &op), action)
 	}
@@ -212,13 +216,13 @@ func TestOperationRender(t *testing.T) {
 - name: pulls.update
   request: {method: PATCH, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
   show: [title, body, input.state]
-  action: "Edit PR{{with .title}}: {{.}}{{end}}"
+  action: "Edit PR{{with .body.title}}: {{.}}{{end}}"
   target: "{{.owner}}/{{.repo}}#{{.pull_number}}\n"
-  description: "{{with .input.state}}State: {{.}}\n{{end}}{{cut 5 .body}}"
+  description: "{{with .body.input.state}}State: {{.}}\n{{end}}{{cut 5 .body.body}}"
 - name: pulls.get
   request: {method: GET, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
   show: [title]
-  action: "{{with .title}}Get {{.}}{{end}}\n"
+  action: "{{with .body.title}}Get {{.}}{{end}}\n"
 - name: pulls.delete
   request: {method: DELETE, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
   show: [title, body, input.state]

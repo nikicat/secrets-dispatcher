@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 // An HTTP request to an API's host, with its whole body.
@@ -167,6 +168,9 @@ type requestPattern interface {
 	// Returns the pattern in words, without a path, such as "git push",
 	// "GraphQL mutation addComment" or "POST".
 	describe() string
+	// Returns the name by which the operation's templates read the shown
+	// field, such as body.title (ADR 0019).
+	shownName(f approval.FieldPath) texttmpl.Name
 }
 
 // An API's operations, each kept by its protocol.

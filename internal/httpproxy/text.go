@@ -13,10 +13,20 @@ func (o Operation) templateValues() texttmpl.Values {
 	for _, name := range o.URL.Path.params() {
 		d.Set(texttmpl.Name(name), "")
 	}
-	for _, path := range o.Show {
-		d.Set(texttmpl.Name(path), "")
+	for _, n := range o.shownNames() {
+		d.Set(n.Name, "")
 	}
 	return d
+}
+
+// Returns the name under which the operation's templates read each shown field
+// (ADR 0019), with the field's path as its label.
+func (o Operation) shownNames() []texttmpl.LabelledName {
+	names := make([]texttmpl.LabelledName, len(o.Show))
+	for i, path := range o.Show {
+		names[i] = texttmpl.LabelledName{Label: string(path), Name: o.pattern.shownName(path)}
+	}
+	return names
 }
 
 // Errors when a template reads a name that the operation does not declare.
@@ -37,7 +47,7 @@ func (inv invocation) templateValues() texttmpl.Values {
 		d.Set(texttmpl.Name(p.Name), p.Text())
 	}
 	for _, f := range inv.shown {
-		d.Set(texttmpl.Name(f.Path), f.Text())
+		d.Set(inv.op.pattern.shownName(f.Path), f.Text())
 	}
 	return d
 }

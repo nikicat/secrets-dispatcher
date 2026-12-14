@@ -5,14 +5,16 @@ For GitHub, it checks that the REST spec has each operation's method and path,
 and that a path parameter the spec marks x-multi-segment is written {name*}.
 It also checks that the spec's operation id for them matches the operation's
 name, that the GraphQL schema has each mutation, and that the preset declares
-every operation of the REST spec. The git and OAuth endpoints on github.com,
-GraphQL queries and the names of graphql.* operations are not checked. For
-Slack, it checks that each method has a page in Slack's method reference and
-that the name is the method.
+every operation of the REST spec, and that each REST write whose spec gives
+it a JSON body shows some of its fields (ADR 0019). The git and OAuth
+endpoints on github.com, GraphQL queries and the names of graphql.*
+operations are not checked. For Slack, it checks that each method has a page
+in Slack's method reference and that the name is the method.
 
 Prints each problem and exits 1 when it prints any. With --write, it first adds
-the REST operations that the GitHub preset lacks. Needs network access and
-PyYAML.
+the REST operations that the GitHub preset lacks, and sets each one-line REST
+write's show list to the fields of its body, except secret and bulk ones. Needs
+network access and PyYAML.
 
     scripts/check-presets.py [--write]
 """
@@ -28,10 +30,11 @@ import urllib.request
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum, IntEnum, StrEnum, auto
-from functools import cached_property
+from functools import cached_property, reduce
 from http import HTTPMethod
+from operator import getitem
 from pathlib import Path
-from typing import Any, NamedTuple, NotRequired, Self, TypedDict
+from typing import Any, Literal, NamedTuple, NotRequired, Self, TypedDict, TypeIs, cast
 
 import yaml
 
@@ -42,6 +45,10 @@ GITHUB_GRAPHQL = "https://raw.githubusercontent.com/octokit/graphql-schema/main/
 GITHUB_API = "api.github.com"
 SLACK_METHOD_PAGE = "https://docs.slack.dev/reference/methods/"
 PRESETS = Path(__file__).resolve().parent.parent / "docs" / "presets"
+
+
+class FieldPath(str):
+    """A field that an approval shows, such as title or input.body (approval.FieldPath)."""
 
 
 # The keys of a preset that this script reads. httpproxy.APIConfig,
@@ -56,6 +63,7 @@ class Request(TypedDict):
 class Operation(TypedDict):
     name: str
     request: Request
+    show: NotRequired[list[FieldPath]]
 
 
 class HTTPAPI(TypedDict):
@@ -392,6 +400,8 @@ class SpecOperation:
     name: OperationName
     # The spec's summary, such as "Create a deployment".
     summary: str
+    # The top-level fields of its JSON body that an approval may show.
+    shown: tuple[FieldPath, ...]
 
     def action(self) -> str:
         """Returns the approval's action: the summary shortened, such as
@@ -410,12 +420,86 @@ class SpecOperation:
     def entry(self, section: Section) -> PresetEntry:
         """Returns the operation as an entry of the section."""
         op: Operation = {"name": self.name, "request": self.request.config()}
-        fields = {**op, "action": Quoted(self.action())} if section is Section.WRITES else op
-        return PresetEntry([Indent.ITEM.item(flow(fields))], op)
+        if not section.asks:
+            return PresetEntry.of(FlowLine.of(op, ()), op)
+        return PresetEntry.of(FlowLine.of({**op, "action": Quoted(self.action())}, self.shown), op)
 
 
-# How the spec's parameter refers to one of its components.
-PARAMETER_REF = "#/components/parameters/"
+# Keys that combine schemas. A body may hold the properties of each schema they
+# list, shown in this order.
+COMBINATIONS: tuple[Literal["allOf", "oneOf", "anyOf"], ...] = ("allOf", "oneOf", "anyOf")
+# Secret and bulk body fields, which a generated write shows only when the spec
+# lists their values (ADR 0019).
+HIDDEN_FIELDS: frozenset[FieldPath] = frozenset(
+    map(
+        FieldPath,
+        [
+            # Secrets, and the webhook config that holds one.
+            *[
+                "secret",
+                "encrypted_value",
+                "access_token",
+                "vcs_password",
+                "oidc_token",
+                "password",
+                "credentials",
+                "config",
+            ],
+            # Bulk content.
+            *[
+                "content",
+                "tree",
+                "manifests",
+                "armored_public_key",
+                "key",
+                "signature",
+                "sarif",
+                "bundle",
+                "output",
+                "text",
+            ],
+        ],
+    )
+)
+
+
+# The parts of GitHub's REST spec that this script reads, as OpenAPI names them.
+Reference = TypedDict("Reference", {"$ref": str})
+
+
+class Schema(TypedDict, total=False):
+    properties: dict[str, Schema | Reference]
+    enum: list[object]
+    allOf: list[Schema | Reference]
+    oneOf: list[Schema | Reference]
+    anyOf: list[Schema | Reference]
+
+
+class MediaType(TypedDict, total=False):
+    schema: Schema | Reference
+
+
+class RequestBody(TypedDict, total=False):
+    content: dict[str, MediaType]
+
+
+SpecParameter = TypedDict("SpecParameter", {"name": str, "in": str, "x-multi-segment": NotRequired[bool]})
+
+
+class SpecOp(TypedDict):
+    operationId: str
+    summary: NotRequired[str]
+    parameters: NotRequired[list[SpecParameter | Reference]]
+    requestBody: NotRequired[RequestBody | Reference]
+
+
+def is_reference(value: object) -> TypeIs[Reference]:
+    return isinstance(value, dict) and "$ref" in value
+
+
+def is_operation(value: object) -> TypeIs[SpecOp]:
+    """Checks whether a value of a path item is an operation, not one of its other keys."""
+    return isinstance(value, dict) and "operationId" in value
 
 
 @dataclass(frozen=True)
@@ -424,22 +508,49 @@ class RestSpec:
 
     doc: dict[str, Any]
 
-    def parameter(self, p: dict[str, Any]) -> dict[str, Any]:
-        """Returns the parameter, or the component that its $ref names."""
-        ref: str | None = p.get("$ref")
-        return p if ref is None else self.doc["components"]["parameters"][ref.removeprefix(PARAMETER_REF)]
+    def resolved[T](self, value: T | Reference) -> T:
+        """Returns the value, or the component that its $ref names."""
+        if not is_reference(value):
+            return value
+        component = reduce(getitem, value["$ref"].removeprefix("#/").split("/"), self.doc)
+        return self.resolved(cast("T | Reference", component))
 
-    def multi_segment(self, op: dict[str, Any]) -> frozenset[str]:
+    def multi_segment(self, op: SpecOp) -> frozenset[str]:
         """Returns the names of the operation's path parameters that take
         several segments, which GitHub marks x-multi-segment."""
-        params = map(self.parameter, op.get("parameters", []))
+        params = map(self.resolved, op.get("parameters", []))
         return frozenset(p["name"] for p in params if p["in"] == "path" and p.get("x-multi-segment"))
 
-    def operation(self, path: str, method: str, op: dict[str, Any]) -> SpecOperation:
+    def shows(self, name: FieldPath, field: Schema | Reference) -> bool:
+        """Checks whether an approval may show the body field. A field in HIDDEN_FIELDS
+        is shown only when the spec lists its values, as a reaction's content does."""
+        return name not in HIDDEN_FIELDS or "enum" in self.resolved(field)
+
+    def properties(self, schema: Schema | Reference) -> Iterator[FieldPath]:
+        """Yields the names of the schema's properties that an approval may show,
+        with those of the schemas it combines. A name may repeat."""
+        resolved = self.resolved(schema)
+        for name, field in resolved.get("properties", {}).items():
+            if self.shows(FieldPath(name), field):
+                yield FieldPath(name)
+        for key in COMBINATIONS:
+            for combined in resolved.get(key, []):
+                yield from self.properties(combined)
+
+    def shown_fields(self, op: SpecOp) -> tuple[FieldPath, ...]:
+        """Returns the top-level fields of the operation's JSON body that an
+        approval may show, or none when it has no JSON body."""
+        match self.resolved(op.get("requestBody", RequestBody())):
+            case {"content": {"application/json": {"schema": schema}}}:
+                return tuple(dict.fromkeys(self.properties(schema)))
+        return ()
+
+    def operation(self, path: str, method: str, op: SpecOp) -> SpecOperation:
         return SpecOperation(
             RestRequest(HTTPMethod(method.upper()), TemplatePath.from_spec(path, self.multi_segment(op))),
             OperationName.from_spec(op["operationId"]),
             op.get("summary", "").strip().removesuffix("."),
+            self.shown_fields(op),
         )
 
     def operations(self) -> dict[RequestKey, SpecOperation]:
@@ -448,7 +559,7 @@ class RestSpec:
             self.operation(path, method, op)
             for path, methods in self.doc["paths"].items()
             for method, op in methods.items()
-            if isinstance(op, dict) and "operationId" in op
+            if is_operation(op)
         )
         return {o.request.key(): o for o in ops}
 
@@ -476,18 +587,33 @@ class GitHubSpec:
     def fetch(cls) -> Self:
         return cls(RestSpec(json.loads(fetch(GITHUB_REST))).operations(), graphql_mutations())
 
+    def found(self, e: PresetEntry) -> SpecOperation | None:
+        """Returns the spec's operation for the REST entry."""
+        return self.rest.get(e.rest.key()) if e.rest else None
+
+    def unshown(self, e: PresetEntry) -> tuple[FieldPath, ...]:
+        """Returns the fields that the spec gives the REST entry's body, when the
+        entry shows none."""
+        found = self.found(e)
+        return found.shown if found and e.show is None else ()
+
     def missing(self, declared: set[RequestKey]) -> list[SpecOperation]:
         """Returns the spec's REST operations that are not declared."""
         return [o for key, o in self.rest.items() if key not in declared]
 
-    def problems(self, ops: list[Operation]) -> Iterator[str]:
+    def problems(self, preset: GitHubPreset) -> Iterator[str]:
         """Yields where the GitHub preset's operations disagree with the spec,
-        then each REST operation that the preset lacks."""
+        then each REST operation that the preset lacks, then each write that
+        shows none of its body's fields."""
+        ops = preset.operations()
         for o in ops:
             if r := github_request(o["request"]):
                 yield from r.problems(o["name"], self)
         for found in self.missing(declared_keys(ops)):
             yield f"{found.name}: not declared, the spec has {found.request.method} {found.request.path}"
+        for e in preset.writes():
+            if fields := self.unshown(e):
+                yield f"{e.op['name']}: shows no field of its body, the spec has {', '.join(fields)}"
 
 
 def check_slack(ops: list[Operation]) -> Iterator[str]:
@@ -515,10 +641,58 @@ FlowDumper.add_multi_representer(str, yaml.SafeDumper.represent_str)
 FlowDumper.add_representer(Quoted, lambda d, v: d.represent_scalar("tag:yaml.org,2002:str", v, style='"'))
 
 
-def flow(fields: Mapping[str, object]) -> str:
-    """Returns the fields as a YAML flow mapping on one line."""
+def flow_keys(fields: Mapping[str, object]) -> str:
+    """Returns the fields as the keys of a YAML flow mapping on one line, without its braces."""
     text = yaml.dump(fields, Dumper=FlowDumper, default_flow_style=True, sort_keys=False, width=sys.maxsize)
-    return text.removesuffix("\n")
+    return text.removesuffix("\n").removeprefix("{").removesuffix("}")
+
+
+@dataclass(frozen=True)
+class FlowLine:
+    """An operation's line as --write writes it: a YAML flow mapping on one line, with the show key last."""
+
+    # The mapping's keys before show, as the line spells them.
+    head: str
+    show: tuple[FieldPath, ...]
+
+    @classmethod
+    def of(cls, fields: Mapping[str, object], show: tuple[FieldPath, ...]) -> Self:
+        return cls(flow_keys(fields), show)
+
+    @classmethod
+    def parse(cls, line: str, show: tuple[FieldPath, ...] | None) -> Self | None:
+        """Returns the operation's line, given the show list that the preset gives
+        it, or None when the line is not a flow mapping on one line.
+
+        Errors when the show key is not last."""
+        text = line.strip()
+        if not (text.startswith("- {") and text.endswith("}")):
+            return None
+        keys = text.removeprefix("- {").removesuffix("}")
+        if show is None:
+            return cls(keys, ())
+        if not keys.endswith(tail := f", {cls.show_key(show)}"):
+            raise SystemExit(f"{text}: --write needs the show key last")
+        return cls(keys.removesuffix(tail), show)
+
+    @staticmethod
+    def show_key(show: tuple[FieldPath, ...]) -> str:
+        return flow_keys({"show": list(show)})
+
+    def showing(self, show: tuple[FieldPath, ...]) -> FlowLine:
+        return FlowLine(self.head, show)
+
+    def operation(self, op: Operation) -> Operation:
+        """Returns the operation with the line's show list, or with no show key when the list is empty."""
+        shown = op.copy()
+        shown.pop("show", None)
+        if self.show:
+            shown["show"] = list(self.show)
+        return shown
+
+    def render(self) -> str:
+        keys = [self.head, self.show_key(self.show)] if self.show else [self.head]
+        return Indent.ITEM.item(f"{{{', '.join(keys)}}}")
 
 
 class Section(Enum):
@@ -531,6 +705,12 @@ class Section(Enum):
     @classmethod
     def headed_by(cls, line: str) -> Section | None:
         return next((s for s in cls if s.value == line.strip()), None)
+
+    @property
+    def asks(self) -> bool:
+        """Whether its operations wait for the user, so that their approvals
+        name their action and show their body."""
+        return self is Section.WRITES
 
 
 class Rule(StrEnum):
@@ -580,14 +760,43 @@ def block_end(lines: list[str], start: int, indent: Indent) -> int:
     return end
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class PresetEntry:
     lines: list[str]
     op: Operation
 
+    @classmethod
+    def of(cls, line: FlowLine, op: Operation) -> Self:
+        """Returns a new entry of the line, whose operation shows what the line shows."""
+        return cls([line.render()], line.operation(op))
+
     @cached_property
     def rest(self) -> RestRequest | None:
         return RestRequest.of(self.op["request"])
+
+    @cached_property
+    def show(self) -> tuple[FieldPath, ...] | None:
+        """Returns the operation's show list, or None when it has no show key."""
+        return tuple(self.op["show"]) if "show" in self.op else None
+
+    @cached_property
+    def item(self) -> int:
+        """Returns the index of the line that starts the operation, after its comments."""
+        return next(i for i, line in enumerate(self.lines) if Indent.ITEM.starts_item(line))
+
+    def respecified(self, found: SpecOperation) -> PresetEntry | None:
+        """Returns the entry with the show list that the spec gives it, or None
+        when it already shows that list or is not on one line.
+
+        Errors when its show key is not last."""
+        if (self.show or ()) == found.shown:
+            return None
+        if (parsed := FlowLine.parse(self.lines[self.item], self.show)) is None:
+            return None
+        line = parsed.showing(found.shown)
+        lines = self.lines.copy()
+        lines[self.item] = line.render()
+        return PresetEntry(lines, line.operation(self.op))
 
 
 @dataclass(frozen=True)
@@ -639,6 +848,10 @@ class PresetSection:
             raise SystemExit(f"{o.name} {o.request.method} {o.request.path}: no place where the first match decides")
         return before
 
+    def replace(self, changed: Mapping[PresetEntry, PresetEntry]) -> None:
+        """Replaces each entry that changed maps to its new entry."""
+        self.entries[:] = [changed.get(e, e) for e in self.entries]
+
     def lines(self) -> list[str]:
         return [*self.heading, *(line for e in self.entries for line in e.lines)]
 
@@ -677,6 +890,9 @@ class GitHubPreset:
     def operations(self) -> list[Operation]:
         return [e.op for s in self.sections.values() for e in s.entries]
 
+    def writes(self) -> list[PresetEntry]:
+        return [e for section, s in self.sections.items() if section.asks for e in s.entries]
+
     def matches(self, rule: Rule, name: OperationName) -> bool:
         return any(fnmatch.fnmatchcase(self.api.qualify(name), g) for g in self.rules[rule])
 
@@ -707,6 +923,20 @@ class GitHubPreset:
             self.add(o)
         return len(missing)
 
+    def respecified(self, spec: GitHubSpec) -> dict[PresetEntry, PresetEntry]:
+        """Returns each one-line REST write whose show list differs from the
+        spec's, mapped to the entry with the spec's list."""
+        return {e: new for e in self.writes() if (found := spec.found(e)) and (new := e.respecified(found))}
+
+    def show_bodies(self, spec: GitHubSpec) -> int:
+        """Sets the show list of each one-line REST write to the body fields that
+        the spec lets it show, replacing or removing a different one, and returns
+        how many it changed."""
+        changed = self.respecified(spec)
+        for s in self.sections.values():
+            s.replace(changed)
+        return len(changed)
+
     def approve_read(self, name: OperationName) -> None:
         """Adds the read to the rule github-reads by its name."""
         start = self.after.index(Rule.READS.heading_line()) + 1
@@ -718,23 +948,30 @@ class GitHubPreset:
         self.path.write_text("".join(self.before + text + self.after))
 
 
-parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--write", action="store_true", help="Adds the REST operations that the GitHub preset lacks")
-args = parser.parse_args()
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--write",
+        action="store_true",
+        help="Adds the REST operations that the GitHub preset lacks and sets the show lists of one-line writes",
+    )
+    args = parser.parse_args()
 
-github_spec = GitHubSpec.fetch()
-files = {preset: preset.load() for preset in Preset}
-operations = {preset: f.operations for preset, f in files.items()}
-if args.write:
-    github = GitHubPreset(files[Preset.GITHUB])
-    print(f"github: added {github.add_missing(github_spec)} operations", file=sys.stderr)
-    github.write()
-    operations[Preset.GITHUB] = github.operations()
-CHECKS: dict[Preset, Callable[[list[Operation]], Iterator[str]]] = {
-    Preset.GITHUB: github_spec.problems,
-    Preset.SLACK: check_slack,
-}
-problems = [f"{preset} {problem}" for preset, check in CHECKS.items() for problem in check(operations[preset])]
-if problems:
-    print("\n".join(problems))
-    sys.exit(1)
+    github_spec = GitHubSpec.fetch()
+    if args.write:
+        github = GitHubPreset(Preset.GITHUB.load())
+        print(f"github: added {github.add_missing(github_spec)} operations", file=sys.stderr)
+        print(f"github: showed the body of {github.show_bodies(github_spec)} operations", file=sys.stderr)
+        github.write()
+    checks: dict[Preset, Callable[[PresetFile], Iterator[str]]] = {
+        Preset.GITHUB: lambda f: github_spec.problems(GitHubPreset(f)),
+        Preset.SLACK: lambda f: check_slack(f.operations),
+    }
+    problems = [f"{preset} {problem}" for preset, check in checks.items() for problem in check(preset.load())]
+    if problems:
+        print("\n".join(problems))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

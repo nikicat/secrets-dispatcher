@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 var _ protocol = (*plainProtocol)(nil)
@@ -43,6 +44,14 @@ func (p plainPattern) MarshalText() ([]byte, error) { return []byte(p.method), n
 func (p plainPattern) setIn(w *requestWire) { w.Method = &p }
 
 func (p plainPattern) describe() string { return string(p.method) }
+
+// The name under which templates read a plain request's shown body fields
+// (ADR 0019).
+const bodyName texttmpl.Name = "body"
+
+func (p plainPattern) shownName(f approval.FieldPath) texttmpl.Name {
+	return bodyName.Nested(texttmpl.Name(f))
+}
 
 // Returns what the HTTP request runs, among the operations of its method.
 // Claims every HTTP request.

@@ -16,7 +16,7 @@ import (
 // The socket identifies the remote (ADR 0011), so it takes no token and serves
 // only gpgsign.RemoteSignPath. Errors as serveRemoteSocket does.
 func (s *Server) ServeRemote(name approval.RemoteName) (unixsock.Path, error) {
-	sender := approval.SenderInfo{Client: name.Client()}
+	sender := approval.SenderInfo{Client: approval.ClientName(name.Client())}
 	mux := http.NewServeMux()
 	mux.HandleFunc(gpgsign.RemoteSignPath, func(w http.ResponseWriter, r *http.Request) {
 		s.handlers.signer.serve(w, r, sender)
@@ -26,7 +26,7 @@ func (s *Server) ServeRemote(name approval.RemoteName) (unixsock.Path, error) {
 
 // The credential proxy (ADR 0014, ADR 0022).
 type HTTPProxy interface {
-	Handler(approval.ClientName) http.Handler
+	Handler(approval.ProxyClientName) http.Handler
 }
 
 // Opens the named remote's HTTP proxy socket (ADR 0014), which serves px.
@@ -59,7 +59,7 @@ func (s *Server) ServeProfileProxy(name approval.ProfileName, px HTTPProxy) (net
 // A place where the server serves one client. The place identifies the client
 // (ADR 0011, ADR 0022).
 type channel interface {
-	client() approval.ClientName
+	client() approval.ProxyClientName
 	listen() (net.Listener, error)
 	// Releases what listen made besides the listener, which its server closes.
 	io.Closer
@@ -70,7 +70,7 @@ type remoteSocket struct {
 	path unixsock.Path
 }
 
-func (r remoteSocket) client() approval.ClientName { return r.name.Client() }
+func (r remoteSocket) client() approval.ProxyClientName { return r.name.Client() }
 
 func (r remoteSocket) listen() (net.Listener, error) { return r.path.ListenPrivate() }
 
@@ -83,7 +83,7 @@ type profileNamespace struct {
 	ns *netns.Namespace
 }
 
-func (p *profileNamespace) client() approval.ClientName { return p.name.Client() }
+func (p *profileNamespace) client() approval.ProxyClientName { return p.name.Client() }
 
 func (p *profileNamespace) listen() (net.Listener, error) {
 	ns, err := netns.Create(p.dir)

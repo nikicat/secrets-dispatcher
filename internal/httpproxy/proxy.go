@@ -261,19 +261,19 @@ func New(ctx context.Context, cfg Config) (*Proxy, error) {
 // client, so every request is filed under it (ADR 0014, ADR 0022).
 type clientHandler struct {
 	*Proxy
-	client  approval.ClientName
+	client  approval.ProxyClientName
 	logger  *logging.Logger
 	secrets ClientSecrets
 }
 
 // Returns the handler for one client's proxy listener (ADR 0014, ADR 0022).
 // Errors as clientSecrets does.
-func (p *Proxy) Handler(ctx context.Context, client approval.ClientName) (http.Handler, error) {
+func (p *Proxy) Handler(ctx context.Context, client approval.ProxyClientName) (http.Handler, error) {
 	secrets, err := p.clientSecrets(ctx, client)
 	if err != nil {
 		return nil, err
 	}
-	h := clientHandler{Proxy: p, client: client, logger: logging.New(client), secrets: secrets}
+	h := clientHandler{Proxy: p, client: client, logger: logging.New(approval.ClientName(client)), secrets: secrets}
 	server := goproxy.NewProxyHttpServer()
 	server.Tr = p.transport
 	server.OnRequest().HandleConnectFunc(func(host string, _ *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
@@ -450,7 +450,7 @@ func (h clientHandler) approve(ctx context.Context, payloads []approval.HTTPRequ
 // Returns the payload as a request from the handler's client (ADR 0014,
 // ADR 0022).
 func (h clientHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo {
-	return approval.RequestInfo{Payload: p, SenderInfo: approval.SenderInfo{Client: h.client}}
+	return approval.RequestInfo{Payload: p, SenderInfo: approval.SenderInfo{Client: approval.ClientName(h.client)}}
 }
 
 // Records in History that the HTTP request is refused unasked, with a draft
@@ -464,7 +464,7 @@ func (h clientHandler) refuse(r httpRequest, api *API, op Operation) approval.Re
 
 // Returns the draft that declares the operation and a rule that approves it
 // for the client.
-func (a *API) draft(client approval.ClientName, op Operation) *approval.HTTPDraft {
+func (a *API) draft(client approval.ProxyClientName, op Operation) *approval.HTTPDraft {
 	rule := approval.Rule{
 		Action:    approval.RuleApprove,
 		Client:    approval.MustGlob(string(client)),

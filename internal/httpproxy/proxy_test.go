@@ -482,7 +482,7 @@ func TestRequestWaitsForUser(t *testing.T) {
 		payload := p.Payload.(approval.HTTPRequestPayload)
 		assert.Equal(t, approval.OperationName("github.chat.post"), payload.Op)
 		assert.Equal(t, approval.ShownFields{{Path: "text", Value: []byte(`"hi"`)}}, payload.Shown)
-		assert.Equal(t, remote, p.SenderInfo.Client)
+		assert.Equal(t, approval.ClientName(remote), p.SenderInfo.Client)
 		assert.NoError(t, mgr.Decide(p.ID, approval.Approval(approval.SurfaceCLI)))
 	}()
 	req, err := http.NewRequest("POST", srv.URL+"/api/chat.postMessage", strings.NewReader("channel=C1&text=hi"))

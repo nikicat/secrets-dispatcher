@@ -34,15 +34,15 @@ func TestClientFromSocket(t *testing.T) {
 }
 
 // A proxy client's name parses back, and nothing else parses.
-func TestParseProxyClient(t *testing.T) {
-	for _, c := range []ClientName{RemoteName("alice-laptop").Client(), ProfileName("work").Client()} {
-		got, err := ParseProxyClient(string(c))
-		require.NoError(t, err, c)
+func TestProxyClientNameUnmarshalText(t *testing.T) {
+	for _, c := range []ProxyClientName{RemoteName("alice-laptop").Client(), ProfileName("work").Client()} {
+		var got ProxyClientName
+		require.NoError(t, got.UnmarshalText([]byte(c)), c)
 		assert.Equal(t, c, got)
 	}
 	for _, text := range []string{"local", "ssh-agent", "alice-laptop", "remote:", "remote:Not A Slug", "profile:", "host:work"} {
-		_, err := ParseProxyClient(text)
-		assert.Error(t, err, text)
+		var got ProxyClientName
+		assert.Error(t, got.UnmarshalText([]byte(text)), text)
 	}
 }
 

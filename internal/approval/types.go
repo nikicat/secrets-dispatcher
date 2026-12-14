@@ -48,23 +48,27 @@ const (
 	profilePrefix = "profile:"
 )
 
-// Parses the client name of an HTTP proxy client, a remote or a profile
-// (ADR 0022). Errors when the text is not remote: or profile: followed by a
-// valid name.
-func ParseProxyClient(text string) (ClientName, error) {
-	if name, ok := strings.CutPrefix(text, remotePrefix); ok {
-		return parseProxyClientName[RemoteName](name)
+// The client name of a remote or a profile, written remote:NAME or
+// profile:NAME. The HTTP proxy serves only these two kinds of client (ADR 0022).
+type ProxyClientName ClientName
+
+// Errors when the text is not remote: or profile: followed by a valid name.
+func (n *ProxyClientName) UnmarshalText(text []byte) (err error) {
+	if name, ok := strings.CutPrefix(string(text), remotePrefix); ok {
+		*n, err = parseProxyClientName[RemoteName](name)
+		return err
 	}
-	if name, ok := strings.CutPrefix(text, profilePrefix); ok {
-		return parseProxyClientName[ProfileName](name)
+	if name, ok := strings.CutPrefix(string(text), profilePrefix); ok {
+		*n, err = parseProxyClientName[ProfileName](name)
+		return err
 	}
-	return "", fmt.Errorf("invalid proxy client %q: must be %sNAME or %sNAME", text, remotePrefix, profilePrefix)
+	return fmt.Errorf("invalid proxy client %q: must be %sNAME or %sNAME", text, remotePrefix, profilePrefix)
 }
 
-func parseProxyClientName[T interface{ Client() ClientName }, P interface {
+func parseProxyClientName[T interface{ Client() ProxyClientName }, P interface {
 	*T
 	encoding.TextUnmarshaler
-}](name string) (ClientName, error) {
+}](name string) (ProxyClientName, error) {
 	var n T
 	if err := P(&n).UnmarshalText([]byte(name)); err != nil {
 		return "", err
@@ -78,7 +82,7 @@ type RemoteName string
 
 // Returns the approval client that every request from the remote is filed
 // under (ADR 0011).
-func (n RemoteName) Client() ClientName { return ClientName(remotePrefix + n) }
+func (n RemoteName) Client() ProxyClientName { return ProxyClientName(remotePrefix + n) }
 
 func (n *RemoteName) UnmarshalText(text []byte) (err error) {
 	*n, err = strs.ParseSlug[RemoteName]("remote name", string(text))
@@ -91,7 +95,7 @@ type ProfileName string
 
 // Returns the approval client that every request from the profile is filed
 // under (ADR 0022).
-func (n ProfileName) Client() ClientName { return ClientName(profilePrefix + n) }
+func (n ProfileName) Client() ProxyClientName { return ProxyClientName(profilePrefix + n) }
 
 func (n *ProfileName) UnmarshalText(text []byte) (err error) {
 	*n, err = strs.ParseSlug[ProfileName]("profile name", string(text))

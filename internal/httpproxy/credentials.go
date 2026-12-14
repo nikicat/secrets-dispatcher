@@ -85,7 +85,7 @@ type ClientSecrets map[approval.HTTPAPIName]ClientSecret
 
 // Returns the client's secret for each API. Errors when the backend
 // cannot be read or written, as when it is locked.
-func (p *Proxy) clientSecrets(ctx context.Context, client approval.ClientName) (ClientSecrets, error) {
+func (p *Proxy) clientSecrets(ctx context.Context, client approval.ProxyClientName) (ClientSecrets, error) {
 	secrets := ClientSecrets{}
 	for _, a := range p.apis {
 		secret, err := p.clientSecret(ctx, ClientSecretID{Client: client, API: a.Name})
@@ -174,7 +174,7 @@ func upstreamAttributes(api approval.HTTPAPIName) dbus.Attributes {
 
 // One client's secret for one API (ADR 0022).
 type ClientSecretID struct {
-	Client approval.ClientName
+	Client approval.ProxyClientName
 	API    approval.HTTPAPIName
 }
 
@@ -216,7 +216,7 @@ func ReadClientSecret(ctx context.Context, r Reader, id ClientSecretID) (ClientS
 }
 
 // Returns the attributes that every client secret item of the client has.
-func clientSecretAttributes(client approval.ClientName) dbus.Attributes {
+func clientSecretAttributes(client approval.ProxyClientName) dbus.Attributes {
 	attrs := purposeClient.attributes()
 	attrs[clientAttribute] = string(client)
 	return attrs

@@ -57,10 +57,10 @@ type presetProxy struct {
 	got chan seen
 }
 
-// Starts the proxy as servePreset does, in front of an upstream that records
-// each request in got.
-func startPreset(t *testing.T, name string) presetProxy {
-	srv, got := upstream(t)
+// Starts the proxy as servePreset does. got holds each request that answer
+// leaves.
+func startPreset(t *testing.T, name string, answer upstreamAnswer) presetProxy {
+	srv, got := answeringUpstream(t, answer)
 	p := servePreset(t, name, srv)
 	p.got = got
 	return p
@@ -152,7 +152,7 @@ const jsonType = "application/json"
 // which operation it runs and whether it passes, waits or is denied.
 func checkPreset(t *testing.T, name string, cases []presetCase) {
 	t.Helper()
-	p := startPreset(t, name)
+	p := startPreset(t, name, nil)
 	for _, tc := range cases {
 		p.check(t, tc)
 	}
@@ -204,33 +204,24 @@ func TestGitHubPreset(t *testing.T) {
 	})
 }
 
-// An upstream for the GitHub preset that answers the lookup of repo 123 with
-// alice/app, of any other repo id with 404, and records every other request.
-// A lookup sends no query.
-func repositoryIDUpstream(t *testing.T) (*httptest.Server, chan seen) {
-	got := make(chan seen, 10)
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		lookup := r.URL.RawQuery == "" && strings.Count(r.URL.Path, "/") == 2 && strings.HasPrefix(r.URL.Path, "/repositories/")
-		switch {
-		case lookup && r.URL.Path == "/repositories/123":
-			io.WriteString(w, `{"id": 123, "full_name": "alice/app"}`)
-		case lookup:
-			http.NotFound(w, r)
-		default:
-			got <- seen{r.Header.Get("Authorization"), r.URL.Path, r.URL.RawQuery}
-			io.WriteString(w, "ok")
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv, got
+// Answers a GitHub lookup of repo 123 with alice/app, and of any other repo id
+// with 404. A request with a query is no lookup.
+func answerRepositoryID(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.RawQuery != "" || strings.Count(r.URL.Path, "/") != 2 || !strings.HasPrefix(r.URL.Path, "/repositories/") {
+		return false
+	}
+	if r.URL.Path == "/repositories/123" {
+		io.WriteString(w, `{"id": 123, "full_name": "alice/app"}`)
+	} else {
+		http.NotFound(w, r)
+	}
+	return true
 }
 
 // The github preset's alias reads /repositories/{repository_id} as Alias says
 // (ADR 0019).
 func TestGitHubPresetReadsRepositoryIDs(t *testing.T) {
-	srv, got := repositoryIDUpstream(t)
-	p := servePreset(t, "github", srv)
-	p.got = got
+	p := startPreset(t, "github", answerRepositoryID)
 	auth := tokenHeader(string(clientSecret))
 	for _, tc := range []presetCase{
 		{op: "github.repos.listCommits", method: "GET", url: "https://api.github.com/repositories/123/commits?page=2", auth: auth, text: presetText{"github.repos.listCommits", "alice/app", ""}},
@@ -245,7 +236,7 @@ func TestGitHubPresetReadsRepositoryIDs(t *testing.T) {
 	req.Header.Set("Authorization", auth)
 	status, _ := send(t, p.client, req)
 	require.Equal(t, http.StatusOK, status)
-	assert.Equal(t, seen{tokenHeader(token), "/repositories/123/pulls", "page=3"}, <-got, "the request goes upstream as it came")
+	assert.Equal(t, seen{tokenHeader(token), "/repositories/123/pulls", "page=3"}, <-p.got, "the request goes upstream as it came")
 
 	before := len(p.mgr.History())
 	req = newRequest(t, "GET", "https://api.github.com/repositories/999/commits")
@@ -254,7 +245,7 @@ func TestGitHubPresetReadsRepositoryIDs(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, status)
 	assert.Contains(t, body, `cannot read /repositories/{repository_id} as /repos/{owner}/{repo}: lookup "repositoryPath" failed: upstream answered 404 Not Found`)
 	assert.Len(t, p.mgr.History(), before, "nobody is asked")
-	assert.Empty(t, got)
+	assert.Empty(t, p.got)
 }
 
 // Returns the operations of the preset's API under the heading comment, up to
@@ -321,8 +312,8 @@ func presetNames(t *testing.T) []string {
 	return names
 }
 
-// Returns a request that the operation matches, with x for each path parameter
-// but those that empty names.
+// Returns a request that the operation matches. Each path parameter is x,
+// except that each one named in empty is empty.
 func exampleRequest(t *testing.T, cfg APIConfig, o plainOperation, empty ...approval.ParamName) httpRequest {
 	t.Helper()
 	host, err := cfg.host(o.URL.Host)
@@ -349,7 +340,7 @@ func plainOperationOf(t *testing.T, plain *plainProtocol, r httpRequest) approva
 }
 
 // No operation with a method sits behind an earlier one that takes all its
-// requests, with or without an empty trailing {name*} (ADR 0019).
+// requests (ADR 0019).
 func TestPresetPlainOperationsAreReachable(t *testing.T) {
 	for _, name := range presetNames(t) {
 		t.Run(name, func(t *testing.T) {
@@ -360,24 +351,31 @@ func TestPresetPlainOperationsAreReachable(t *testing.T) {
 			for _, o := range plain.ops {
 				r := exampleRequest(t, cfg, o)
 				assert.Equal(t, o.fullName, plainOperationOf(t, plain, r), "%s %s", r.method, r.path)
-
-				rest, ok := o.URL.Path.rest()
-				if !ok || !rest.trailing() {
-					continue
-				}
-				bare := exampleRequest(t, cfg, o, rest.name)
-				slash := bare
-				slash.path = append(slices.Clone(bare.path), "")
-				assert.Equal(t, o.fullName, plainOperationOf(t, plain, slash), "%s %s/", slash.method, bare.path)
-				want := o.fullName
-				prefix := o.URL.Path.segments[:len(o.URL.Path.segments)-1]
-				if i := slices.IndexFunc(plain.ops, func(s plainOperation) bool { return s.method == o.method && slices.Equal(s.URL.Path.segments, prefix) }); i >= 0 {
-					want = plain.ops[i].fullName
-				}
-				assert.Equal(t, want, plainOperationOf(t, plain, bare), "%s %s", bare.method, bare.path)
+				checkTrailingRestReachable(t, cfg, plain, o)
 			}
 		})
 	}
+}
+
+// Checks that a request ending in a slash, which gives the operation's trailing
+// {name*} no segment, runs that operation. Without the slash, the operation at
+// the bare prefix runs it when the preset has one (ADR 0019).
+func checkTrailingRestReachable(t *testing.T, cfg APIConfig, plain *plainProtocol, o plainOperation) {
+	t.Helper()
+	rest, ok := o.URL.Path.rest()
+	if !ok || !rest.trailing() {
+		return
+	}
+	bare := exampleRequest(t, cfg, o, rest.name)
+	slash := bare
+	slash.path = append(slices.Clone(bare.path), "")
+	assert.Equal(t, o.fullName, plainOperationOf(t, plain, slash), "%s %s/", slash.method, bare.path)
+	want := o.fullName
+	prefix := o.URL.Path.segments[:len(o.URL.Path.segments)-1]
+	if i := slices.IndexFunc(plain.ops, func(s plainOperation) bool { return s.method == o.method && slices.Equal(s.URL.Path.segments, prefix) }); i >= 0 {
+		want = plain.ops[i].fullName
+	}
+	assert.Equal(t, want, plainOperationOf(t, plain, bare), "%s %s", bare.method, bare.path)
 }
 
 // Each GitHub section's operations, and no others, match the section's rule.

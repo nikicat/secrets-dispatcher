@@ -10,7 +10,8 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
-// An alias fails to load for each error that Alias.validate names.
+// An alias fails to load for each error that Alias.validate and
+// Alias.checkLookup name.
 func TestAliasConfigIsChecked(t *testing.T) {
 	for want, edit := range map[string]func(*Alias){
 		"aliases[0]: no prefix":                          func(a *Alias) { a.Prefix = PathTemplate{} },
@@ -29,35 +30,35 @@ func TestAliasConfigIsChecked(t *testing.T) {
 	}
 }
 
-// A lookup's own request is checked through the aliases, so one under an
-// alias's prefix runs the operation that the alias reads it as.
+// The check at load reads a lookup's request through the aliases. Without them,
+// the repositoryPath lookup's request matches no operation.
 func TestLookupIsCheckedThroughAliases(t *testing.T) {
 	cfg, _ := loadPreset(t, "github")
 	cfg.Aliases = nil
 	assert.ErrorContains(t, cfg.Validate(), "github: lookups.repositoryPath: no operation matches GET /repositories/x")
 }
 
-// A lookup that answers a path which the alias's as does not match, or that
-// fails, refuses the request.
+// An alias reads its prefix as the path that its lookup answers.
+func TestAliasReadsTheAnswer(t *testing.T) {
+	cfg, _ := loadPreset(t, "github")
+	path, err := cfg.Aliases[0].answer(fakeLookup{text: "/repos/alice/app"}, repositoryIDParams)
+	require.NoError(t, err)
+	assert.Equal(t, requestPath{"repos", "alice", "app"}, path)
+}
+
 func TestAliasRefusesABadAnswer(t *testing.T) {
 	cfg, _ := loadPreset(t, "github")
-	a := cfg.Aliases[0]
-	params := approval.Params{{Name: "repository_id", Values: []string{"123"}}}
 	for answer, want := range map[fakeLookup]string{
-		{text: "/repos/alice/app"}:     "",
 		{text: "/repos/alice/app/x"}:   `answered "/repos/alice/app/x", which /repos/{owner}/{repo} does not match`,
 		{text: "alice/app"}:            `does not start with /`,
 		{err: errors.New("timed out")}: `lookup "repositoryPath" failed: timed out`,
 	} {
-		path, err := a.answer(answer, params)
-		if want == "" {
-			require.NoError(t, err)
-			assert.Equal(t, requestPath{"repos", "alice", "app"}, path)
-			continue
-		}
+		_, err := cfg.Aliases[0].answer(answer, repositoryIDParams)
 		assert.ErrorContains(t, err, want, answer.text)
 	}
 }
+
+var repositoryIDParams = approval.Params{{Name: "repository_id", Values: []string{"123"}}}
 
 // A lookuper that answers every lookup alike.
 type fakeLookup struct {

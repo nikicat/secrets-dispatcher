@@ -225,10 +225,8 @@ func repositoryIDUpstream(t *testing.T) (*httptest.Server, chan seen) {
 	return srv, got
 }
 
-// A request under /repositories/{repository_id}, as GitHub's pagination links
-// send, runs the operation of its /repos/{owner}/{repo} path, so the same rules
-// decide it and its approval names the same target. It goes upstream as it
-// came. When the repo's lookup fails, it is refused (ADR 0019).
+// The github preset's alias reads /repositories/{repository_id} as Alias says
+// (ADR 0019).
 func TestGitHubPresetReadsRepositoryIDs(t *testing.T) {
 	srv, got := repositoryIDUpstream(t)
 	p := servePreset(t, "github", srv)

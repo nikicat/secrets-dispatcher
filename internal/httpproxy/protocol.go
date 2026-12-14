@@ -20,6 +20,8 @@ import (
 type httpRequest struct {
 	method approval.HTTPMethod
 	url    approval.HTTPURL
+	// The path that the operations match. An alias may read it as another
+	// path, and the URL keeps the path as it came (ADR 0019).
 	path   requestPath
 	header http.Header
 	body   []byte
@@ -211,6 +213,11 @@ type noOperationError struct {
 
 func (e noOperationError) Error() string {
 	return "no operation matches " + e.draft.pattern.describe() + " " + e.draft.URL.Path.String()
+}
+
+// Returns 403, and records the refusal in History with the draft.
+func (e noOperationError) refuse(h clientHandler, r httpRequest, api *API) (int, []approval.RequestID) {
+	return http.StatusForbidden, []approval.RequestID{h.refuse(r, api, e.draft)}
 }
 
 // Returns the noOperationError for the HTTP request. Its draft declares the

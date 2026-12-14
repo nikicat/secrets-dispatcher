@@ -1,6 +1,7 @@
 package expiring
 
 import (
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -75,4 +76,28 @@ func TestMapGetExpires(t *testing.T) {
 		_, ok = m.Get("a")
 		assert.False(t, ok)
 	})
+}
+
+func TestGetOrComputeReusesUntilExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var m Map[string, int]
+		calls := 0
+		compute := func() (int, error) { calls++; return calls, nil }
+		v, err := m.GetOrCompute("a", time.Minute, compute)
+		assert.NoError(t, err)
+		assert.Equal(t, 1, v)
+		v, _ = m.GetOrCompute("a", time.Minute, compute)
+		assert.Equal(t, 1, v)
+		time.Sleep(time.Minute)
+		v, _ = m.GetOrCompute("a", time.Minute, compute)
+		assert.Equal(t, 2, v)
+	})
+}
+
+func TestGetOrComputeKeepsNoError(t *testing.T) {
+	var m Map[string, int]
+	_, err := m.GetOrCompute("a", time.Minute, func() (int, error) { return 1, errors.New("failed") })
+	assert.EqualError(t, err, "failed")
+	_, ok := m.Get("a")
+	assert.False(t, ok)
 }

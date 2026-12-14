@@ -336,21 +336,21 @@ func parseParamName(text string) (approval.ParamName, error) {
 // Returns the path's parameters, in the template's order, or false when the
 // template does not match it.
 func (t PathTemplate) match(p requestPath) (approval.Params, bool) {
-	params, rest, ok := t.matchPrefix(p)
-	return params, ok && len(rest) == 0
+	m, ok := t.matchPrefix(p)
+	return m.params, ok && len(m.rest) == 0
 }
 
 // Returns the parameters of the start of the path that the template matches,
 // and the rest of the path, or false.
-func (t PathTemplate) matchPrefix(p requestPath) (approval.Params, requestPath, bool) {
+func (t PathTemplate) matchPrefix(p requestPath) (pathMatch, bool) {
 	m := pathMatch{rest: p}
 	for _, segment := range t.segments {
 		var ok bool
 		if m, ok = segment.match(m); !ok {
-			return nil, nil, false
+			return pathMatch{}, false
 		}
 	}
-	return m.params, m.rest, true
+	return m, true
 }
 
 // Reports whether the template holds a {name*}.

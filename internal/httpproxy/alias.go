@@ -34,12 +34,12 @@ func (a Alias) at(r httpRequest) (pathMatch, bool) {
 // Errors when Prefix or As is missing, when Prefix holds a {name*}, or when the
 // host is not one of the API's.
 func (a Alias) validate(hosts []approval.HTTPHost) error {
-	switch {
+	switch _, holdsRest := a.Prefix.rest(); {
 	case a.Prefix.IsZero():
 		return errors.New("no prefix")
 	case a.As.IsZero():
 		return errors.New("no as")
-	case a.Prefix.holdsRest():
+	case holdsRest:
 		return fmt.Errorf("prefix %s holds a {name*}, which leaves no path after it", a.Prefix)
 	}
 	return a.Host.checkIn(hosts)

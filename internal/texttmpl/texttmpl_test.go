@@ -22,8 +22,7 @@ func TestCallsLookup(t *testing.T) {
 	}
 }
 
-// A value that is empty, such as a trailing {name*} that matched none, is left
-// out with its separator.
+// A value that is empty is left out with its separator.
 func TestJoined(t *testing.T) {
 	tmpl := Joined([]Name{"a", "b.c", "d"}, "/")
 	for _, tc := range []struct{ a, c, d, want string }{

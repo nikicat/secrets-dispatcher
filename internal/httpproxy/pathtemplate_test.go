@@ -58,7 +58,7 @@ func TestPathTemplateMatchesEscapedSlash(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// Pins ADR 0019's {name*} parameter, which matches no segment when trailing.
+// Pins ADR 0019's {name*} parameter.
 func TestPathTemplateMatchesRest(t *testing.T) {
 	tmpl := pathTemplate("/repos/{owner}/{repo}/contents/{path*}")
 	for path, want := range map[string]string{
@@ -121,7 +121,8 @@ func TestRequestPathKeepsRawPath(t *testing.T) {
 }
 
 // A filled {name} value with a slash stays one segment, a {name*} value splits
-// at its slashes, and an empty, . or .. segment is refused.
+// at its slashes, and an empty, . or .. segment is refused, except that an
+// empty trailing {name*} fills none.
 func TestPathTemplateFills(t *testing.T) {
 	tmpl := pathTemplate("/repos/{owner}/{ref}/{path*}")
 	fill := func(owner, ref, path string) (requestPath, error) {
@@ -147,15 +148,21 @@ func TestPathTemplateFills(t *testing.T) {
 	assert.Equal(t, requestPath{"repos", "alice", "x"}, p, "a trailing {name*} that is empty fills no segment")
 }
 
-// Filling the parameters that a path matched gives the path back (ADR 0019).
+// Filling the parameters that a path matched gives the path back, less a
+// trailing slash that an empty {name*} matched (ADR 0019).
 func TestPathTemplateFillInvertsMatch(t *testing.T) {
 	tmpl := pathTemplate("/repos/{owner}/{ref}/contents/{path*}")
-	for _, path := range []string{"/repos/alice/heads%2Ffix/contents/README.md", "/repos/alice/x/contents/app/src/main.go"} {
+	for path, want := range map[string]string{
+		"/repos/alice/heads%2Ffix/contents/README.md": "/repos/alice/heads%2Ffix/contents/README.md",
+		"/repos/alice/x/contents/app/src/main.go":     "/repos/alice/x/contents/app/src/main.go",
+		"/repos/alice/x/contents":                     "/repos/alice/x/contents",
+		"/repos/alice/x/contents/":                    "/repos/alice/x/contents",
+	} {
 		params, ok := tmpl.match(mustPath(path))
 		require.True(t, ok, path)
 		p, err := tmpl.fill(params)
 		require.NoError(t, err, path)
-		assert.Equal(t, mustPath(path), p, path)
+		assert.Equal(t, mustPath(want), p, path)
 	}
 }
 

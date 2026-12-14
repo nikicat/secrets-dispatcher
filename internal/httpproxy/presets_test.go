@@ -340,15 +340,6 @@ func exampleRequest(t *testing.T, cfg APIConfig, o plainOperation, empty ...appr
 	return httpRequest{method: o.method, url: approval.HTTPURL{URL: url.URL{Scheme: "https", Host: host.String()}}, path: path}
 }
 
-// Returns the name of the template's trailing {name*}, or false.
-func trailingRest(p PathTemplate) (approval.ParamName, bool) {
-	if len(p.segments) == 0 {
-		return "", false
-	}
-	r, ok := p.segments[len(p.segments)-1].(restSegment)
-	return r.name, ok
-}
-
 // Returns the operation that the plain request runs.
 func plainOperationOf(t *testing.T, plain *plainProtocol, r httpRequest) approval.OperationName {
 	t.Helper()
@@ -358,9 +349,7 @@ func plainOperationOf(t *testing.T, plain *plainProtocol, r httpRequest) approva
 }
 
 // No operation with a method sits behind an earlier one that takes all its
-// requests, since the first match decides (ADR 0019). A trailing {name*} that
-// matches nothing, with or without a trailing slash, still runs its operation,
-// except that one at the bare prefix takes the request without the slash.
+// requests, with or without an empty trailing {name*} (ADR 0019).
 func TestPresetPlainOperationsAreReachable(t *testing.T) {
 	for _, name := range presetNames(t) {
 		t.Run(name, func(t *testing.T) {
@@ -372,17 +361,17 @@ func TestPresetPlainOperationsAreReachable(t *testing.T) {
 				r := exampleRequest(t, cfg, o)
 				assert.Equal(t, o.fullName, plainOperationOf(t, plain, r), "%s %s", r.method, r.path)
 
-				rest, ok := trailingRest(o.URL.Path)
-				if !ok {
+				rest, ok := o.URL.Path.rest()
+				if !ok || !rest.trailing() {
 					continue
 				}
-				bare := exampleRequest(t, cfg, o, rest)
+				bare := exampleRequest(t, cfg, o, rest.name)
 				slash := bare
 				slash.path = append(slices.Clone(bare.path), "")
 				assert.Equal(t, o.fullName, plainOperationOf(t, plain, slash), "%s %s/", slash.method, bare.path)
 				want := o.fullName
-				prefix := strings.TrimSuffix(o.URL.Path.String(), "/{"+string(rest)+"*}")
-				if i := slices.IndexFunc(plain.ops, func(s plainOperation) bool { return s.method == o.method && s.URL.Path.String() == prefix }); i >= 0 {
+				prefix := o.URL.Path.segments[:len(o.URL.Path.segments)-1]
+				if i := slices.IndexFunc(plain.ops, func(s plainOperation) bool { return s.method == o.method && slices.Equal(s.URL.Path.segments, prefix) }); i >= 0 {
 					want = plain.ops[i].fullName
 				}
 				assert.Equal(t, want, plainOperationOf(t, plain, bare), "%s %s", bare.method, bare.path)

@@ -6,9 +6,9 @@ tags: [refactor, cli, split-protocol]
 
 ## Goal
 `clientsecret.go:14`: the help text of `client-secret`'s client argument spells
-the forms literally ("remote:NAME or profile:NAME"), while `ParseProxyClient`'s
+the forms literally ("remote:NAME or profile:NAME"), while `ProxyClientName.UnmarshalText`'s
 error builds the same forms from `remotePrefix` and `profilePrefix`
-(`internal/approval/types.go:46-49`, `:61`). A change to a prefix leaves the help
+(`internal/approval/types.go:49-50`, `:67`). A change to a prefix leaves the help
 wrong. Done when the help is built from approval's prefixes.
 Found by unsmell run 20261214-020517 (b1-5).
 

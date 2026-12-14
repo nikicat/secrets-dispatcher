@@ -5,7 +5,7 @@ tags: [refactor, run, unparsed-input]
 # run ignores the configured state directory
 
 ## Goal
-`run.go:28` and `run.go:125`: `run` finds its directories with
+`run.go:27` and `run.go:124`: `run` finds its directories with
 `config.LookupRuntimeDir` and `config.LookupStateDir`, and reads neither the
 config file nor the flags. So it keeps client secrets in the default state
 directory even when `state_dir` or `--state-dir` names another, where every

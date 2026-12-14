@@ -25,8 +25,9 @@ serve:
           params: [id]
           request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on IssueComment { issue { number repository { nameWithOwner } } } ... on PullRequestReviewThread { pullRequest { number repository { nameWithOwner } } } ... on DiscussionComment { discussion { number repository { nameWithOwner } } } } }"}
           format: '{{with or (index .data.node "issue") (index .data.node "pullRequest") (index .data.node "discussion")}}{{.repository.nameWithOwner}}#{{.number}}{{end}}'
-        # Names any node by its url, or else by its type and id. A url that may be
-        # null is read as link, since GraphQL refuses one name for two types.
+        # Names any node by its url, or else by its type and id. Types whose url
+        # may be null select it as link. GraphQL refuses one field name with two
+        # types across fragments.
         node:
           params: [id]
           request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { __typename id ... on UniformResourceLocatable { url } ... on App { url } ... on CheckSuite { url } ... on CommitComment { url } ... on Discussion { url } ... on DiscussionComment { url } ... on Enterprise { url } ... on EnterpriseUserAccount { url } ... on IssueComment { url } ... on Label { url } ... on MarketplaceCategory { url } ... on MarketplaceListing { url } ... on MergeQueue { url } ... on MigrationSource { url } ... on Project { url } ... on ProjectCard { url } ... on ProjectColumn { url } ... on ProjectV2 { url } ... on PullRequestReview { url } ... on PullRequestReviewComment { url } ... on ReleaseAsset { url } ... on SponsorsListing { url } ... on Team { url } ... on CodeOfConduct { link: url } ... on License { link: url } ... on PackageFile { link: url } } }"}
@@ -44,13 +45,13 @@ serve:
           params: [owner, repo, pull_number]
           request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
           format: "{{.title}}"
-        # Names a repo's path from its numeric id, as GitHub's pagination links give it.
+        # Names a repo's /repos path from its numeric id.
         repositoryPath:
           params: [repository_id]
           request: {method: GET, host: api.github.com, path: "/repositories/{repository_id}"}
           format: "/repos/{{.full_name}}"
       aliases:
-        # GitHub's pagination links name a repo by its numeric id.
+        # Pagination links name a repo by id (ADR 0019).
         - {host: api.github.com, prefix: "/repositories/{repository_id}", lookup: repositoryPath, as: "/repos/{owner}/{repo}"}
       operations:
         # Reads
@@ -1829,7 +1830,7 @@ serve:
         - {name: graphql.updateUserListsForItem, request: {host: api.github.com, graphql: {mutation: updateUserListsForItem}}, action: "Update user lists for item", target: '{{lookup "node" .input.itemId}}', show: [input.itemId, input.listIds, input.suggestedListIds]}
         - {name: graphql.verifyVerifiableDomain, request: {host: api.github.com, graphql: {mutation: verifyVerifiableDomain}}, action: "Verify verifiable domain", target: '{{lookup "node" .input.id}}', show: [input.id]}
 
-        # New tokens and keys
+        # New tokens, keys and sign-in
         - {name: graphql.regenerateEnterpriseIdentityProviderRecoveryCodes, request: {host: api.github.com, graphql: {mutation: regenerateEnterpriseIdentityProviderRecoveryCodes}}, action: "Regenerate IdP recovery codes", target: '{{lookup "node" .input.enterpriseId}}', show: [input.enterpriseId]}
         - {name: graphql.setEnterpriseIdentityProvider, request: {host: api.github.com, graphql: {mutation: setEnterpriseIdentityProvider}}, action: "Create or update identity provider", target: '{{lookup "node" .input.enterpriseId}}', show: [input.enterpriseId, input.ssoUrl, input.issuer, input.signatureMethod, input.digestMethod]}
         - {name: graphql.removeEnterpriseIdentityProvider, request: {host: api.github.com, graphql: {mutation: removeEnterpriseIdentityProvider}}, action: "Remove identity provider", target: '{{lookup "node" .input.enterpriseId}}', show: [input.enterpriseId]}

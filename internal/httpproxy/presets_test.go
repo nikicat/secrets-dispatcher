@@ -397,8 +397,8 @@ func TestPresetPlainOperationsAreReachable(t *testing.T) {
 func TestGitHubSectionsMatchTheirRules(t *testing.T) {
 	cfg, rules := loadPreset(t, "github")
 	for heading, rule := range map[string]approval.RuleLabel{
-		"# Reads":               "github-reads",
-		"# New tokens and keys": "github-new-tokens",
+		"# Reads":                        "github-reads",
+		"# New tokens, keys and sign-in": "github-new-tokens",
 	} {
 		section := presetSection(t, "github", heading)
 		matches := ruleNamed(t, rules, rule).Operation

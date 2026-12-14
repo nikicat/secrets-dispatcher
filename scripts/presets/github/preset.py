@@ -63,7 +63,7 @@ class Section(Enum):
 
     READS = "# Reads"
     WRITES = "# Writes"
-    NEW_TOKENS = "# New tokens and keys"
+    NEW_TOKENS = "# New tokens, keys and sign-in"
 
     @classmethod
     def headed_by(cls, line: str) -> Section | None:

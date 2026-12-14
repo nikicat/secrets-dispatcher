@@ -151,12 +151,13 @@ hold one segment written `{name*}`, which takes one or more segments, slashes
 included, between those before and after it. So
 `/repos/{owner}/{repo}/contents/{path*}` matches
 `/repos/alice/x/contents/app/package.json`, and its `path` parameter holds
-`app/package.json`. A `{name*}` at the end of the path also matches no segment,
-with or without a trailing slash, and then holds an empty value, so
-`/repos/alice/x/contents` matches too. Declare an operation at the bare prefix,
-such as `/repos/{owner}/{repo}/commits`, before the one that ends in `/{ref*}`,
-or that one takes its requests. A rule names that parameter `path`, without the star. A
-POST to a path that ends in `/graphql`, `/git-upload-pack` or
+`app/package.json`. A rule names that parameter `path`, without the star. A
+`{name*}` at the end of the path also matches no segment, with or without a
+trailing slash, and then holds an empty value, so `/repos/alice/x/contents`
+matches too. An operation at the bare prefix, such as
+`/repos/{owner}/{repo}/commits`, must come before the one at
+`/repos/{owner}/{repo}/commits/{ref*}`. Otherwise the later one never matches
+the bare path. A POST to a path that ends in `/graphql`, `/git-upload-pack` or
 `/git-receive-pack` matches only operations with a `graphql` or `git` key. If
 its GraphQL document or its push commands do not parse, the proxy refuses it
 with 400. Each root field that a GraphQL document selects is its own operation,
@@ -280,9 +281,10 @@ daemon, it makes a new CA for that API, so run step 3 on the server again.
 [presets/grafana.yaml](presets/grafana.yaml) declare a GitHub API for gh and
 git, a Slack API for its Web API and a Grafana API for gcx, with rules. Reads
 pass unasked, and writes wait for your approval. The endpoints that make or
-reveal a token are denied. In the GitHub preset, secret scanning is denied
-whole, because its alerts hold the leaked secret values. The presets ship in the binary, so a config names one rather than
-copying it ([ADR 0023](adr/0023-presets-ship-in-the-binary.md)):
+reveal a token, or change how an enterprise's members sign in, are denied. In
+the GitHub preset, secret scanning is denied whole, because its alerts hold the
+leaked secret values. The presets ship in the binary, so a config names one
+rather than copying it ([ADR 0023](adr/0023-presets-ship-in-the-binary.md)):
 
 ```yaml
 serve:
@@ -313,7 +315,8 @@ history. To add it to a preset, put it in the preset's file in `docs/presets/`.
 Then run `scripts/check-presets.py` to check it against the services' published
 specs. It checks the GitHub and Slack presets, and reports the GitHub REST
 operations and mutations that the preset lacks. `scripts/check-presets.py --write`
-adds them, except a mutation whose input has no ID, which you declare by hand.
+adds them, except a mutation whose input has no required ID, which you declare
+by hand.
 To add an operation only for your config, put it under the entry's `operations`.
 
 ## Local tools through the same proxy

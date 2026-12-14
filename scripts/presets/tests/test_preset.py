@@ -36,7 +36,7 @@ TEXT = """serve:
 
         # Writes
 WRITES
-        # New tokens and keys
+        # New tokens, keys and sign-in
         - {name: apps.resetToken, request: {method: PATCH, host: api.github.com, path: "/applications/{client_id}/token"}}
   rules:
     - name: github-new-tokens

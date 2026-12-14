@@ -247,10 +247,11 @@ check-frontend-lint: deps-frontend
 
 # The Python tools, pinned and run through uvx
 RUFF = uvx ruff@0.17.6
-# The scripts' dependencies, as check-presets.py pins them
+# The scripts' dependencies, as check-presets.py pins them. uv run takes the
+# Python version from .python-version, and mypy checks for the one it runs on.
 PY_DEPS = --with-requirements scripts/check-presets.py
-# --python-version matches target-version in ruff.toml; mypy.ini loads the pydantic plugin
-MYPY = uvx --with types-PyYAML==6.0.12.20261206 $(PY_DEPS) mypy@2.4.1 --python-version 3.14
+PY_RUN = uv run --no-project $(PY_DEPS)
+MYPY = $(PY_RUN) --with mypy==2.4.1 --with types-PyYAML==6.0.12.20261206 mypy
 
 # All Python checks (ruff.toml)
 check-python: $(if $(PY_FILES),check-python-lint check-python-fmt check-python-types check-python-test)
@@ -266,7 +267,7 @@ check-python-types:
 
 # The scripts' own checks
 check-python-test:
-	PYTHONPATH=scripts uv run --no-project --python 3.14 $(PY_DEPS) python3 -m presets.tests
+	PYTHONPATH=scripts $(PY_RUN) python3 -m presets.tests
 
 # --- Auto-formatters ---
 

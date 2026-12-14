@@ -29,7 +29,7 @@ from graphql import (
     visit,
 )
 
-from ..actions import MAX_ACTION, Action, Description
+from ..actions import Action, Description, TypeNames
 from ..config import Lookup, Operation
 from ..editing import FlowLine
 from ..names import FieldName, FieldPath, LookupName, OperationName, RootType, Template
@@ -112,11 +112,10 @@ class SpecMutation:
     shown: tuple[FieldPath, ...]
     target: TargetField
 
-    def action(self) -> Action | None:
-        """Returns the description's first sentence shortened, or else the
-        name in words, or None when neither fits."""
-        candidates = (self.description.summary().action(), Action.of_name(self.request.field))
-        return next((a for a in candidates if a.fits()), None)
+    def action(self) -> Action:
+        """Returns the description's first sentence shortened when it fits, or else the name in words."""
+        action = self.description.summary().action()
+        return action if action.fits() else Action.of_name(self.request.field)
 
     def operation(self) -> Operation:
         """Returns the mutation as a preset declares one that runs unasked."""
@@ -125,13 +124,8 @@ class SpecMutation:
     def asking(self) -> Operation:
         """Returns the mutation as a preset declares a write.
 
-        Errors when no action fits."""
-        if (action := self.action()) is None:
-            raise SystemExit(
-                f"{self.name}: neither the description nor the name fits an action of {MAX_ACTION} characters;"
-                " declare the mutation by hand"
-            )
-        return self.operation().asking(action, self.shown)
+        Errors when neither the description nor the name fits an action."""
+        return self.operation().asking(self.action().fitting(self.name), self.shown)
 
     def reads(self) -> bool:
         return False
@@ -146,9 +140,7 @@ class SpecMutation:
     def generated(self, e: PresetEntry) -> bool:
         """Checks whether --write wrote the entry: its line, show list aside, is
         the one --write writes. Other entries were written by hand."""
-        if self.action() is None:
-            return False
-        return e.lines[e.item] == FlowLine.of(self.asking()).showing(e.op.show).render()
+        return self.action().fits() and e.lines[e.item] == FlowLine.of(self.asking()).showing(e.op.show).render()
 
     def respecified(self, e: PresetEntry) -> PresetEntry | None:
         """Sets the show list of a generated entry only."""
@@ -220,10 +212,12 @@ class GitHubSchema:
     def mutations(self) -> dict[GraphQLRoot, SpecMutation]:
         """Returns the mutations whose input has an ID, by their root field."""
         found: dict[GraphQLRoot, SpecMutation] = {}
+        types = TypeNames(self.schema.type_map)
         for name, f in self.mutation_fields().items():
             if target := self.target(f):
                 root = GraphQLRoot(RootType.MUTATION, name)
-                found[root] = SpecMutation(root, root.name(), Description(f.description or ""), self.shown(f), target)
+                description = Description.of(f.description or "", types)
+                found[root] = SpecMutation(root, root.name(), description, self.shown(f), target)
         return found
 
     def untargeted(self) -> frozenset[GraphQLRoot]:

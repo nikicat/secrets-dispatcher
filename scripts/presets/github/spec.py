@@ -8,7 +8,7 @@ from functools import cached_property
 from http import HTTPMethod
 from typing import TYPE_CHECKING, Self
 
-from ..actions import MAX_ACTION, Action, Summary
+from ..actions import Summary
 from ..config import Operation
 from ..fetch import Fetcher
 from ..names import FieldPath, OperationName
@@ -47,23 +47,13 @@ class SpecOperation:
             tuple(dict.fromkeys(f.path() for f in op.body_fields(components) if shows(f))),
         )
 
-    def action(self) -> Action:
-        """Errors when the action is longer than MAX_ACTION characters."""
-        action = self.summary.action()
-        if not action.fits():
-            raise SystemExit(
-                f"{self.name}: the action {action!r} is longer than {MAX_ACTION} characters;"
-                " declare the operation by hand with a shorter action"
-            )
-        return action
-
     def operation(self) -> Operation:
         """Returns the operation as a preset declares an operation that runs unasked."""
         return Operation(name=self.name, request=self.request.config())
 
     def asking(self) -> Operation:
         """Returns the operation as a preset declares a write, whose approval names its action and shows its body."""
-        return self.operation().asking(self.action(), self.shown)
+        return self.operation().asking(self.summary.action().fitting(self.name), self.shown)
 
     def reads(self) -> bool:
         return self.request.method is HTTPMethod.GET

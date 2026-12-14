@@ -54,7 +54,7 @@ assert put.request.path == TemplatePath("/repos/{owner}/{repo}/contents/{path*}"
 assert put.request.key() == RequestKey(HTTPMethod.PUT, TemplatePath("/repos/{o}/{r}/contents/{p}").shape())
 # A hidden field is shown only where the spec lists its values; a name shows once.
 assert put.shown == (FieldPath("message"), FieldPath("content")), put.shown
-assert put.action() == "Create or update file contents"
+assert put.asking().action == "Create or update file contents"
 assert post.shown == ()
-assert post.action() == "Create org repo"
+assert post.asking().action == "Create org repo"
 assert post.asking().show == ()

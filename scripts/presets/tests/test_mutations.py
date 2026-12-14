@@ -2,7 +2,7 @@
 
 import re
 
-from ..actions import Description
+from ..actions import Action, Description, TypeNames
 from ..config import Lookup, Preset
 from ..github.mutations import NodeLookup, TargetField
 from ..github.request import GraphQLRoot
@@ -37,10 +37,10 @@ assert found["acceptTopicSuggestion"].operation().target == '{{lookup "repositor
 assert github.untargeted() == {GraphQLRoot(RootType.MUTATION, "createUserList")}
 
 # The action is the description's first sentence, or else the name in words.
-assert found["addStar"].action() == "Add star to Starrable"
+assert found["addStar"].action() == "Add star"
 assert found["closeIssue"].action() == "Close issue"
 assert found["acceptTopicSuggestion"].action() == "Apply suggested topic to repo"
-assert found["updateEnterpriseMembersCanDoItSettingForAllTheThings"].action() is None
+assert not found["updateEnterpriseMembersCanDoItSettingForAllTheThings"].action().fits()
 try:
     found["updateEnterpriseMembersCanDoItSettingForAllTheThings"].asking()
 except SystemExit:
@@ -92,3 +92,22 @@ for op in Preset.GITHUB.load().operations:
 assert Description("Creates or updates the identity provider for an enterprise.").summary().action() == (
     "Create or update identity provider"
 )
+
+# A type name reads as words, and words that name no object are left out.
+TYPES = TypeNames(["Issue", "IssueComment", "ProjectColumn", "PullRequest", "Ref"])
+for description, action in {
+    "Adds a card to a ProjectColumn.": "Add card to project column",
+    "Deletes an IssueComment object.": "Delete issue comment",
+    "Adds a comment to an Issue or Pull Request.": "Add comment to issue or PR",
+    "Create a new Git Ref.": "Create Git ref",
+    "Updates an existing label.": "Update label",
+    "Adds a sub-issue to a given issue.": "Add sub-issue to issue",
+    "Adds assignees to an assignable object.": "Add assignees",
+    "Removes a reaction from a subject.": "Remove reaction",
+}.items():
+    assert Description.of(description, TYPES).summary().action() == action, description
+
+# An action that stops before its object does not fit.
+assert not Action.of_name("addRelatesTo").fits()
+assert not Action("Lock").fits()
+assert not Action("").fits()

@@ -56,7 +56,7 @@ def preset(*writes: str) -> GitHubPreset:
 
 
 def spec_operation(method: HTTPMethod, name: str, path: str) -> SpecOperation:
-    return SpecOperation(RestRequest(method, TemplatePath(path)), OperationName(name), Summary(name), ())
+    return SpecOperation(RestRequest(method, TemplatePath(path)), OperationName(name), Summary(f"Call {name}"), ())
 
 
 def spec_of(*ops: SpecOperation, graphql: GitHubSchema | None = None) -> GitHubSpec:
@@ -102,7 +102,7 @@ STAR_TARGET = "target: '{{lookup \"node\" .input.starrableId}}'"
 
 
 def star(show: str) -> str:
-    return f'        - {{name: graphql.addStar, {STAR_REQUEST}, action: "Add star to Starrable", {STAR_TARGET}, show: [{show}]}}\n'
+    return f'        - {{name: graphql.addStar, {STAR_REQUEST}, action: "Add star", {STAR_TARGET}, show: [{show}]}}\n'
 
 
 HAND_STAR = (

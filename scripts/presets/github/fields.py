@@ -16,6 +16,9 @@ HIDDEN_FIELDS = frozenset(
             "password",
             "credentials",
             "config",
+            # A migration archive's url may be pre-signed, so it works as a credential.
+            "git_archive_url",
+            "metadata_archive_url",
         ],
         # Bulk content.
         *[

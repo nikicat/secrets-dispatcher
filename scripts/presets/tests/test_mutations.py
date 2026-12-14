@@ -2,6 +2,7 @@
 
 import re
 
+from ..actions import Description
 from ..config import GraphQLLookupRequest, Lookup, Preset
 from ..github.mutations import NodeLookup, TargetField
 from ..github.request import GraphQLRoot
@@ -75,3 +76,8 @@ for op in Preset.GITHUB.load().operations:
     for field in op.show or ():
         last = re.split(r"[._]|(?<=[a-z0-9])(?=[A-Z])", field)[-1]
         assert not SECRET.fullmatch(last), f"{op.name} shows {field}"
+
+# A second verb joined by "or" loses its ending too.
+assert Description("Creates or updates the identity provider for an enterprise.").summary().action() == (
+    "Create or update identity provider"
+)

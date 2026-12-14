@@ -16,6 +16,8 @@ ARTICLE = re.compile(r"\b(?:an?|the) ")
 # A leading verb in the third person, such as Updates, Applies or Dismisses,
 # by its stem and whether it ends in ies.
 THIRD_PERSON = re.compile(r"^(?P<stem>\w+?)(?:(?P<ies>ies)|(?<=ss|sh|ch|.x|.z)es|(?<!s)s)\b")
+# A second verb joined to the first, such as updates in "Create or updates".
+COORDINATED_VERB = re.compile(r"^(?P<first>\w+ (?:or|and) )(?P<verb>\w+)")
 # Where a description's first sentence ends.
 SENTENCE_END = re.compile(r"(?<=\.)\s|\n")
 # The words that open some mutations' descriptions, before the verb.
@@ -51,6 +53,11 @@ class Action(str):
         return 0 < len(self) <= MAX_ACTION
 
 
+def plain_verb(third_person: re.Match[str]) -> str:
+    """Returns the plain form of a verb that THIRD_PERSON matched, such as Apply for Applies."""
+    return third_person["stem"] + ("y" if third_person["ies"] else "")
+
+
 class Summary(str):
     """An operation's summary in GitHub's spec, such as "Create a deployment"."""
 
@@ -62,7 +69,8 @@ class Summary(str):
     def action(self) -> Action:
         """Returns the summary shortened, such as "Create deployment" for "Create a deployment"."""
         action = ARTICLE.sub("", SUMMARY_SCOPE.sub("", self))
-        action = THIRD_PERSON.sub(lambda m: m["stem"] + ("y" if m["ies"] else ""), action)
+        action = THIRD_PERSON.sub(plain_verb, action)
+        action = COORDINATED_VERB.sub(lambda m: m["first"] + THIRD_PERSON.sub(plain_verb, m["verb"]), action)
         return Action.of(ABBREVIATED.sub(lambda m: ABBREVIATIONS[m[0]], action))
 
 

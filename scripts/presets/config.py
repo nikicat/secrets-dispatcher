@@ -1,6 +1,7 @@
 """Models of a preset file's operations and rules, as httpproxy.APIConfig,
 httpproxy.Operation and approval.ConfigRule in internal define them."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -12,13 +13,15 @@ import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainValidator, TypeAdapter
 
 from .actions import Action
-from .names import APIName, FieldPath, Host, LookupName, OperationName, RootType
+from .names import APIName, FieldPath, Host, LookupName, OperationName, RootType, Template
 from .paths import TemplatePath
 
 PRESETS = Path(__file__).resolve().parents[2] / "docs" / "presets"
 
 
 STRING = TypeAdapter(str)
+# A fragment of a GraphQL query, by the type it names, such as "... on Issue".
+FRAGMENT = re.compile(r"\.\.\. on (\w+)")
 
 
 def text[T: str](kind: Callable[[str], T]) -> PlainValidator:
@@ -58,10 +61,11 @@ class Operation(Shown):
     name: Annotated[OperationName, text(OperationName)]
     request: Request
     action: Annotated[Action, text(Action)] | None = None
+    target: Annotated[Template, text(Template)] | None = None
 
     def showing(self, show: tuple[FieldPath, ...]) -> Operation:
         """Returns the operation with the show list, or with none when the list is empty."""
-        return Operation(name=self.name, request=self.request, action=self.action, show=show or None)
+        return self.model_copy(update={"show": show or None})
 
 
 class RuleConfig(Model):
@@ -81,6 +85,9 @@ class PlainLookupRequest(Model):
     path: Annotated[TemplatePath, text(TemplatePath)]
     query: tuple[str, ...] = ()
 
+    def fragment_types(self) -> tuple[str, ...]:
+        return ()
+
 
 class GraphQLLookupRequest(Model):
     """A lookup's GraphQL query, as its document."""
@@ -89,6 +96,10 @@ class GraphQLLookupRequest(Model):
 
     host: Annotated[Host, text(Host)] | None = None
     graphql: str
+
+    def fragment_types(self) -> tuple[str, ...]:
+        """Returns the types that the query's fragments name, such as Issue for "... on Issue"."""
+        return tuple(FRAGMENT.findall(self.graphql))
 
 
 class Lookup(Model):

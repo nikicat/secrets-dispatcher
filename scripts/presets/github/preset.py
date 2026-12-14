@@ -6,14 +6,14 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 from functools import cached_property
-from http import HTTPMethod
 from typing import Self
 
 from ..config import Operation, PresetFile
 from ..editing import EntryText, FlowLine, Indent, block_end, entry_texts
 from ..names import FieldPath, OperationName
-from .request import RestRequest, declared_keys, github_request
-from .spec import GitHubSpec, SpecOperation
+from .mutations import node_lookup
+from .request import RestRequest, SpecKey, declared_keys, github_request
+from .spec import Declarable, GitHubSpec
 
 # The line that starts the API's operations, which --write splits into sections.
 OPERATIONS_LINE = Indent.KEY.line("operations:")
@@ -34,26 +34,25 @@ class PresetEntry:
         return RestRequest.of(self.op.request)
 
     @cached_property
+    def key(self) -> SpecKey | None:
+        """Returns what names its operation in GitHub's specs, or None for a request to another host."""
+        return r.spec_key() if (r := github_request(self.op.request)) else None
+
+    @cached_property
     def item(self) -> int:
         """Returns the index of the line that starts the operation, after its comments."""
         return next(i for i, line in enumerate(self.lines) if Indent.ITEM.starts_item(line))
 
-    def unshown(self, spec: GitHubSpec) -> tuple[FieldPath, ...]:
-        """Returns the fields that the spec gives the REST entry's body, when the
-        entry shows none."""
-        found = spec.found(self.rest)
-        return found.shown if found and self.op.show is None else ()
-
-    def respecified(self, found: SpecOperation) -> PresetEntry | None:
-        """Returns the entry with the show list that the spec gives it, or None
-        when it already shows that list or is not on one line.
+    def showing(self, shown: tuple[FieldPath, ...]) -> PresetEntry | None:
+        """Returns the entry with the show list, or None when it already shows
+        that list or is not on one line.
 
         Errors when its show key is not last."""
-        if (self.op.show or ()) == found.shown:
+        if (self.op.show or ()) == shown:
             return None
         if (parsed := FlowLine.parse(self.lines[self.item], self.op.show)) is None:
             return None
-        line = parsed.showing(found.shown)
+        line = parsed.showing(shown)
         lines = self.lines.copy()
         lines[self.item] = line.render()
         return PresetEntry(lines, line.operation(self.op))
@@ -81,7 +80,7 @@ class Section(Enum):
         name their action and show their body."""
         return self is Section.WRITES
 
-    def entry(self, o: SpecOperation) -> PresetEntry:
+    def entry(self, o: Declarable) -> PresetEntry:
         """Returns the spec's operation as a new entry of the section."""
         return PresetEntry.of(o.asking() if self.asks else o.operation())
 
@@ -103,17 +102,17 @@ class PresetSection:
     heading: list[str]
     entries: list[PresetEntry]
 
-    def place(self, o: SpecOperation) -> int:
+    def place(self, o: Declarable) -> int:
         """Returns where among the entries the operation goes: after every
         entry whose requests it takes, and before the first entry that takes
-        its own. TestPresetPlainOperationsAreReachable checks the whole file.
+        its own, or else last. TestPresetPlainOperationsAreReachable checks the
+        whole file.
 
         Errors when there is no such place."""
-        rests = [e.rest for e in self.entries]
-        after = max((i + 1 for i, r in enumerate(rests) if r and o.request.takes(r)), default=0)
-        before = next((i for i, r in enumerate(rests) if r and r.takes(o.request)), len(rests))
+        after = max((i + 1 for i, e in enumerate(self.entries) if o.takes(e)), default=0)
+        before = next((i for i, e in enumerate(self.entries) if o.taken_by(e)), len(self.entries))
         if after > before:
-            raise SystemExit(f"{o.name} {o.request.method} {o.request.path}: no place where the first match decides")
+            raise SystemExit(f"{o.name} {o.request}: no place where the first match decides")
         return before
 
     def replace(self, changed: Mapping[PresetEntry, PresetEntry]) -> None:
@@ -141,7 +140,7 @@ class GitHubPreset:
     and the lines around them."""
 
     def __init__(self, file: PresetFile) -> None:
-        self.path, self.api = file.path, file.api.name
+        self.path, self.api, self.lookups = file.path, file.api.name, file.api.lookups
         lines = file.text.splitlines(keepends=True)
         start = lines.index(OPERATIONS_LINE) + 1
         end = block_end(lines, start, Indent.ITEM)
@@ -174,9 +173,10 @@ class GitHubPreset:
         return [e for section, s in self.sections.items() if section.asks for e in s.entries]
 
     def problems(self, spec: GitHubSpec) -> Iterator[str]:
-        """Yields where the operations disagree with the spec, then each REST
-        operation that an earlier one hides, then each one that the preset
-        lacks, then each write that shows none of its body's fields."""
+        """Yields where the operations disagree with the specs, then each REST
+        operation that an earlier one hides, then each operation that the
+        preset lacks, then each write whose show list disagrees with the specs,
+        then what the node lookup does not name."""
         ops = self.operations()
         for o in ops:
             if r := github_request(o.request):
@@ -184,20 +184,21 @@ class GitHubPreset:
         yield from hidden(ops)
         yield from spec.lacking(declared_keys(ops))
         for e in self.writes():
-            if fields := e.unshown(spec):
-                yield f"{e.op.name}: shows no field of its body, the spec has {', '.join(fields)}"
+            if (found := spec.found(e.key)) and (problem := found.show_problem(e)):
+                yield problem
+        yield from spec.schema.unnamed_nodes(node_lookup(self.lookups))
 
     def matches(self, rule: Rule, name: OperationName) -> bool:
         return any(fnmatch.fnmatchcase(self.api.qualify(name), g) for g in self.rules[rule])
 
-    def section_for(self, o: SpecOperation) -> Section:
-        if o.request.method is HTTPMethod.GET or self.matches(Rule.READS, o.name):
+    def section_for(self, o: Declarable) -> Section:
+        if o.reads() or self.matches(Rule.READS, o.name):
             return Section.READS
         if self.matches(Rule.NEW_TOKENS, o.name):
             return Section.NEW_TOKENS
         return Section.WRITES
 
-    def add(self, o: SpecOperation) -> None:
+    def add(self, o: Declarable) -> None:
         """Adds the operation to its section where the first match still
         decides (ADR 0019). A read that github-reads does not match is also
         added to that rule by name, so that it is approved.
@@ -210,22 +211,23 @@ class GitHubPreset:
             self.approve_read(o.name)
 
     def add_missing(self, spec: GitHubSpec) -> int:
-        """Adds the spec's REST operations that the preset lacks, and returns
-        how many it added."""
+        """Adds the specs' operations that the preset lacks, but the mutations
+        left to be declared by hand, and returns how many it added."""
         missing = spec.missing(declared_keys(self.operations()))
         for o in missing:
             self.add(o)
         return len(missing)
 
     def respecified(self, spec: GitHubSpec) -> dict[PresetEntry, PresetEntry]:
-        """Returns each one-line REST write whose show list differs from the
-        spec's, mapped to the entry with the spec's list."""
-        return {e: new for e in self.writes() if (found := spec.found(e.rest)) and (new := e.respecified(found))}
+        """Returns each one-line write whose show list differs from the spec's,
+        mapped to the entry with the spec's list. Of the mutations, only the
+        generated ones."""
+        return {e: new for e in self.writes() if (found := spec.found(e.key)) and (new := found.respecified(e))}
 
     def show_bodies(self, spec: GitHubSpec) -> int:
-        """Sets the show list of each one-line REST write to the body fields that
-        the spec lets it show, replacing or removing a different one, and returns
-        how many it changed."""
+        """Sets the show list of each one-line write to the body or input fields
+        that the spec lets it show, replacing or removing a different one, and
+        returns how many it changed."""
         changed = self.respecified(spec)
         for s in self.sections.values():
             s.replace(changed)

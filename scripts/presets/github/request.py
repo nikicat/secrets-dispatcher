@@ -12,6 +12,8 @@ if TYPE_CHECKING:
     from .spec import GitHubSpec
 
 GITHUB_API = Host("api.github.com")
+# How the name of an operation that calls a GraphQL root field starts.
+GRAPHQL_PREFIX = "graphql."
 # The first path segments of GitHub APIs in preview, which the REST spec does not
 # have yet, such as event streams (docs.github.com/integrations/how-tos/using-github-event-streams).
 PREVIEW_ROOTS = frozenset({"event-subscriptions"})
@@ -38,6 +40,9 @@ class RestRequest(NamedTuple):
             return None
         return cls(r.method, r.path)
 
+    def __str__(self) -> str:
+        return f"{self.method} {self.path}"
+
     def key(self) -> RequestKey:
         return RequestKey(self.method, self.path.shape())
 
@@ -49,8 +54,8 @@ class RestRequest(NamedTuple):
         """Checks whether the other request, whatever its parameters hold, matches this one."""
         return self.method is other.method and self.path.takes(other.path)
 
-    def rest_keys(self) -> frozenset[RequestKey]:
-        return frozenset({self.key()})
+    def spec_key(self) -> SpecKey:
+        return self.key()
 
     def problems(self, name: OperationName, spec: GitHubSpec) -> Iterator[str]:
         """Yields where the spec disagrees with the operation of this name. A path
@@ -79,13 +84,28 @@ class GraphQLRoot(NamedTuple):
         ((op_type, field),) = r.graphql.items()
         return cls(op_type, field)
 
-    def rest_keys(self) -> frozenset[RequestKey]:
-        return frozenset()
+    def __str__(self) -> str:
+        return f"{self.type} {self.field}"
+
+    def name(self) -> OperationName:
+        """Returns the name of the operation that calls it, such as graphql.addStar."""
+        return OperationName(f"{GRAPHQL_PREFIX}{self.field}")
+
+    def config(self) -> Request:
+        """Returns the request as the preset declares it."""
+        return Request(host=GITHUB_API, graphql={self.type: self.field})
+
+    def spec_key(self) -> SpecKey:
+        return self
 
     def problems(self, name: OperationName, spec: GitHubSpec) -> Iterator[str]:
         """Yields where the schema disagrees with the operation of this name. Queries are not checked."""
-        if self.type is RootType.MUTATION and self.field not in spec.mutations:
-            yield f"{name}: no mutation {self.field}"
+        if self.type is RootType.MUTATION and not spec.has_mutation(self):
+            yield f"{name}: no {self}"
+
+
+# What names an operation of GitHub's REST spec or GraphQL schema, whatever the preset calls it.
+type SpecKey = RequestKey | GraphQLRoot
 
 
 def github_request(r: Request) -> RestRequest | GraphQLRoot | None:
@@ -94,6 +114,6 @@ def github_request(r: Request) -> RestRequest | GraphQLRoot | None:
     return GraphQLRoot.of(r) or RestRequest.of(r)
 
 
-def declared_keys(ops: Iterable[Operation]) -> set[RequestKey]:
-    """Returns the REST operations that the GitHub preset's operations declare."""
-    return {k for o in ops if (r := github_request(o.request)) for k in r.rest_keys()}
+def declared_keys(ops: Iterable[Operation]) -> set[SpecKey]:
+    """Returns the operations of the specs that the GitHub preset's operations declare."""
+    return {r.spec_key() for o in ops if (r := github_request(o.request))}

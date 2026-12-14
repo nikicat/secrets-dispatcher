@@ -1,62 +1,30 @@
 """GitHub's REST spec and GraphQL schema, as the operations and mutations that the GitHub preset follows."""
 
+from __future__ import annotations
+
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Self
+from functools import cached_property
+from http import HTTPMethod
+from typing import TYPE_CHECKING, Self
 
 from ..actions import MAX_ACTION, Action, Summary
 from ..config import Operation
 from ..fetch import Fetcher
 from ..introspection import Introspection
-from ..names import FieldPath, OperationName
-from ..openapi import Components, Endpoint, Property, Spec
+from ..names import FieldName, FieldPath, OperationName
+from ..openapi import Components, Endpoint, Spec
 from ..paths import TemplatePath
-from .request import RequestKey, RestRequest
+from .fields import shows
+from .mutations import GITHUB_GRAPHQL, GitHubSchema, SpecMutation
+from .request import GraphQLRoot, RequestKey, RestRequest, SpecKey
+
+if TYPE_CHECKING:
+    from .preset import PresetEntry
 
 GITHUB_REST = (
     "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json"
 )
-GITHUB_GRAPHQL = "https://raw.githubusercontent.com/octokit/graphql-schema/main/schema.json"
-
-# Secret and bulk body fields, which a generated write shows only when the spec
-# lists their values (ADR 0019).
-HIDDEN_FIELDS: frozenset[FieldPath] = frozenset(
-    map(
-        FieldPath,
-        [
-            # Secrets, and the webhook config that holds one.
-            *[
-                "secret",
-                "encrypted_value",
-                "access_token",
-                "vcs_password",
-                "oidc_token",
-                "password",
-                "credentials",
-                "config",
-            ],
-            # Bulk content.
-            *[
-                "content",
-                "tree",
-                "manifests",
-                "armored_public_key",
-                "key",
-                "signature",
-                "sarif",
-                "bundle",
-                "output",
-                "text",
-            ],
-        ],
-    )
-)
-
-
-def shows(field: Property) -> bool:
-    """Checks whether an approval may show the body field. A field in HIDDEN_FIELDS
-    is shown only when the spec lists its values, as a reaction's content does."""
-    return field.name not in HIDDEN_FIELDS or field.lists_values()
 
 
 @dataclass(frozen=True)
@@ -77,7 +45,9 @@ class SpecOperation:
             RestRequest(endpoint.method, path),
             OperationName.from_operation_id(op.operation_id),
             Summary.of(op.summary),
-            tuple(dict.fromkeys(f.name for f in op.body_fields(components) if shows(f))),
+            tuple(
+                dict.fromkeys(f.name for f in op.body_fields(components) if shows(FieldName(f.name), f.lists_values()))
+            ),
         )
 
     def action(self) -> Action:
@@ -98,15 +68,30 @@ class SpecOperation:
         """Returns the operation as a preset declares a write, whose approval names its action and shows its body."""
         return Operation(name=self.name, request=self.request.config(), action=self.action(), show=self.shown or None)
 
+    def reads(self) -> bool:
+        return self.request.method is HTTPMethod.GET
 
-def mutations(doc: Introspection) -> frozenset[str]:
-    """Returns the names of the schema's mutations.
+    def takes(self, e: PresetEntry) -> bool:
+        """Checks whether it matches every request of the entry."""
+        return e.rest is not None and self.request.takes(e.rest)
 
-    Errors when the schema has no mutation type."""
-    schema = doc.graphql_schema
-    if (root := schema.mutation_root()) is None:
-        raise SystemExit(f"{GITHUB_GRAPHQL} has no mutation type {schema.mutation_type.name}")
-    return root.field_names()
+    def taken_by(self, e: PresetEntry) -> bool:
+        """Checks whether the entry matches every request of it."""
+        return e.rest is not None and e.rest.takes(self.request)
+
+    def respecified(self, e: PresetEntry) -> PresetEntry | None:
+        """Sets the show list of any one-line entry."""
+        return e.showing(self.shown)
+
+    def show_problem(self, e: PresetEntry) -> str | None:
+        """Reports an entry that shows none of its body's fields."""
+        if e.op.show is None and self.shown:
+            return f"{e.op.name}: shows no field of its body, the spec has {', '.join(self.shown)}"
+        return None
+
+
+# An operation of GitHub's specs that --write can add to the preset.
+type Declarable = SpecOperation | SpecMutation
 
 
 @dataclass(frozen=True)
@@ -114,23 +99,44 @@ class GitHubSpec:
     """GitHub's REST spec and GraphQL schema, which the GitHub preset follows."""
 
     rest: dict[RequestKey, SpecOperation]
-    mutations: frozenset[str]
+    schema: GitHubSchema
 
     @classmethod
     def fetch(cls, fetcher: Fetcher) -> Self:
         rest = fetcher.document(GITHUB_REST, Spec)
         ops = (SpecOperation.of(e, rest.components) for e in rest.endpoints())
-        return cls({o.request.key(): o for o in ops}, mutations(fetcher.document(GITHUB_GRAPHQL, Introspection)))
+        schema = GitHubSchema(fetcher.document(GITHUB_GRAPHQL, Introspection).graphql_schema)
+        return cls({o.request.key(): o for o in ops}, schema)
 
-    def found(self, request: RestRequest | None) -> SpecOperation | None:
-        """Returns the spec's operation for the REST request."""
-        return self.rest.get(request.key()) if request else None
+    @cached_property
+    def mutations(self) -> dict[GraphQLRoot, SpecMutation]:
+        return self.schema.mutations()
 
-    def missing(self, declared: set[RequestKey]) -> list[SpecOperation]:
-        """Returns the spec's REST operations that are not declared."""
-        return [o for key, o in self.rest.items() if key not in declared]
+    @cached_property
+    def untargeted(self) -> frozenset[GraphQLRoot]:
+        """Returns the mutations whose input has no ID, which --write leaves to be declared by hand."""
+        return self.schema.untargeted()
 
-    def lacking(self, declared: set[RequestKey]) -> Iterator[str]:
-        """Yields each REST operation that is not declared."""
+    @cached_property
+    def declarable(self) -> dict[SpecKey, Declarable]:
+        """Returns the operations that --write can add, by their key."""
+        ops: list[tuple[SpecKey, Declarable]] = [*self.rest.items(), *self.mutations.items()]
+        return dict(ops)
+
+    def has_mutation(self, root: GraphQLRoot) -> bool:
+        return root in self.mutations or root in self.untargeted
+
+    def found(self, key: SpecKey | None) -> Declarable | None:
+        """Returns the spec's operation for the key."""
+        return self.declarable.get(key) if key else None
+
+    def missing(self, declared: set[SpecKey]) -> list[Declarable]:
+        """Returns the spec's operations that are not declared, but those left to be declared by hand."""
+        return [o for key, o in self.declarable.items() if key not in declared]
+
+    def lacking(self, declared: set[SpecKey]) -> Iterator[str]:
+        """Yields each operation that is not declared, then each mutation without an ID input."""
         for found in self.missing(declared):
-            yield f"{found.name}: not declared, the spec has {found.request.method} {found.request.path}"
+            yield f"{found.name}: not declared, the spec has {found.request}"
+        for root in sorted(self.untargeted - declared):
+            yield f"{root.name()}: not declared, the spec has {root}, whose input has no ID; declare it by hand"

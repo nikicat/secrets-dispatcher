@@ -6,10 +6,30 @@ from typing import Self
 
 # A dash and the character that the camel-cased name capitalizes in its place.
 DASHED = re.compile(r"-([a-z0-9])")
+# Where a camelCase name starts a word, such as before Token in accessToken.
+CAMEL_HUMP = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def words(name: str) -> list[str]:
+    """Returns the lowercase words of a camelCase or snake_case name, such as
+    [access, token] for accessToken and access_token."""
+    return CAMEL_HUMP.sub("_", name).lower().split("_")
 
 
 class FieldPath(str):
     """A field that an approval shows, such as title or input.body (approval.FieldPath)."""
+
+
+class FieldName(str):
+    """A field's own name in a REST body or a GraphQL input, such as access_token or accessToken."""
+
+    def snake(self) -> str:
+        """Returns the name in snake_case, as GitHub's REST spec spells it."""
+        return "_".join(words(self))
+
+
+class Template(str):
+    """A Go text/template that an operation's approval renders, such as its target (ADR 0024)."""
 
 
 class Host(str):

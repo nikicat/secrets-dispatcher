@@ -26,7 +26,7 @@ def main(doc: str | None) -> None:
     parser.add_argument(
         "--write",
         action="store_true",
-        help="Adds the REST operations that the GitHub preset lacks and sets the show lists of one-line writes",
+        help="Adds the REST operations and mutations that the GitHub preset lacks and sets the show lists of one-line writes",
     )
     write: bool = parser.parse_args().write
 

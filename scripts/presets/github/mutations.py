@@ -1,0 +1,202 @@
+"""GitHub's GraphQL mutations, as the GitHub preset declares them, and the node lookup that names what they act on."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Self
+
+from ..actions import MAX_ACTION, Action, Description
+from ..config import Lookup, Operation
+from ..editing import FlowLine
+from ..introspection import GraphQLField, GraphQLType, InputValue, Schema, TypeKind
+from ..names import FieldName, FieldPath, LookupName, OperationName, RootType, Template
+from .fields import shows
+from .request import GraphQLRoot
+
+if TYPE_CHECKING:
+    from .preset import PresetEntry
+
+GITHUB_GRAPHQL = "https://raw.githubusercontent.com/octokit/graphql-schema/main/schema.json"
+# The input field that GraphQL only echoes back in the payload, which no approval needs.
+CLIENT_MUTATION_ID = FieldName("clientMutationId")
+# The interface of every object that the node lookup may name, and the field that it names it by.
+NODE_INTERFACE = "Node"
+URL_FIELD = "url"
+
+
+class NodeLookup(StrEnum):
+    """A lookup of the GitHub preset that names a node by its id (ADR 0021)."""
+
+    REPOSITORY = "repository"
+    ISSUE = "issue"
+    COMMENT = "comment"
+    # Any node, by its url, or else by its type and id.
+    NODE = "node"
+
+
+# The lookup that names the node of a mutation's first ID, by the ID's name.
+# NODE names any other, subjectId too, since it may be a release or a commit.
+ID_LOOKUPS: dict[FieldName, NodeLookup] = {
+    FieldName("repositoryId"): NodeLookup.REPOSITORY,
+    # An Issue, a PullRequest or a Discussion, or what only they are.
+    **dict.fromkeys(
+        map(
+            FieldName,
+            ["issueId", "pullRequestId", "discussionId", "duplicateId", "labelableId", "assignableId", "lockableId"],
+        ),
+        NodeLookup.ISSUE,
+    ),
+    # An IssueComment, a PullRequestReviewThread or a DiscussionComment.
+    **dict.fromkeys(map(FieldName, ["issueCommentId", "threadId", "commentId"]), NodeLookup.COMMENT),
+}
+
+
+@dataclass(frozen=True)
+class TargetField:
+    """The input field whose node a mutation acts on, and the lookup that names it."""
+
+    path: FieldPath
+    lookup: NodeLookup
+
+    @classmethod
+    def of(cls, arg: str, field: FieldName) -> Self:
+        return cls(FieldPath(f"{arg}.{field}"), ID_LOOKUPS.get(field, NodeLookup.NODE))
+
+    def template(self) -> Template:
+        return Template(f'{{{{lookup "{self.lookup}" .{self.path}}}}}')
+
+
+@dataclass(frozen=True)
+class SpecMutation:
+    """A mutation of GitHub's GraphQL schema whose input names a node by its ID."""
+
+    request: GraphQLRoot
+    name: OperationName
+    description: Description
+    # The top-level fields of its input that an approval may show.
+    shown: tuple[FieldPath, ...]
+    target: TargetField
+
+    def action(self) -> Action | None:
+        """Returns the description's first sentence shortened, or else the
+        name in words, or None when neither fits."""
+        candidates = (self.description.summary().action(), Action.of_name(self.request.field))
+        return next((a for a in candidates if a.fits()), None)
+
+    def operation(self) -> Operation:
+        """Returns the mutation as a preset declares one that runs unasked."""
+        return Operation(name=self.name, request=self.request.config(), target=self.target.template())
+
+    def asking(self) -> Operation:
+        """Returns the mutation as a preset declares a write.
+
+        Errors when no action fits."""
+        if (action := self.action()) is None:
+            raise SystemExit(
+                f"{self.name}: neither the description nor the name fits an action of {MAX_ACTION} characters;"
+                " declare the mutation by hand"
+            )
+        return self.operation().model_copy(update={"action": action, "show": self.shown or None})
+
+    def reads(self) -> bool:
+        return False
+
+    def takes(self, e: PresetEntry) -> bool:
+        """A mutation takes no other operation's requests, so it goes last."""
+        return False
+
+    def taken_by(self, e: PresetEntry) -> bool:
+        return False
+
+    def generated(self, e: PresetEntry) -> bool:
+        """Checks whether --write wrote the entry: its line, show list aside, is
+        the one --write writes. Other entries were written by hand."""
+        if self.action() is None:
+            return False
+        return e.lines[e.item] == FlowLine.of(self.asking()).showing(e.op.show or ()).render()
+
+    def respecified(self, e: PresetEntry) -> PresetEntry | None:
+        """Sets the show list of a generated entry only."""
+        return e.showing(self.shown) if self.generated(e) else None
+
+    def show_problem(self, e: PresetEntry) -> str | None:
+        """Reports a generated entry whose show list differs from the schema's."""
+        if self.generated(e) and (e.op.show or ()) != self.shown:
+            return f"{e.op.name}: shows [{', '.join(e.op.show or ())}], the schema has [{', '.join(self.shown)}]"
+        return None
+
+
+@dataclass(frozen=True)
+class GitHubSchema:
+    """GitHub's GraphQL schema, as the mutations that the GitHub preset declares."""
+
+    schema: Schema
+
+    def mutation_fields(self) -> tuple[GraphQLField, ...]:
+        """Errors when the schema has no mutation type."""
+        if (root := self.schema.mutation_root()) is None:
+            raise SystemExit(f"{GITHUB_GRAPHQL} has no mutation type {self.schema.mutation_type.name}")
+        return root.fields or ()
+
+    def type_of(self, value: InputValue) -> GraphQLType:
+        return self.schema.by_name[value.type.named()]
+
+    def input(self, field: GraphQLField) -> tuple[str, tuple[InputValue, ...]]:
+        """Returns the name of the mutation's one argument and the fields of its input type.
+
+        Errors when the mutation takes other than one argument."""
+        (arg,) = field.args
+        return arg.name, self.type_of(arg).input_fields or ()
+
+    def target(self, field: GraphQLField) -> TargetField | None:
+        """Returns the first ID field of the mutation's input, or None when it has none."""
+        arg, inputs = self.input(field)
+        return next((TargetField.of(arg, FieldName(f.name)) for f in inputs if f.type.is_id()), None)
+
+    def shown(self, field: GraphQLField) -> tuple[FieldPath, ...]:
+        """Returns the input's fields that an approval may show, but clientMutationId."""
+        arg, inputs = self.input(field)
+        return tuple(
+            FieldPath(f"{arg}.{f.name}")
+            for f in inputs
+            if f.name != CLIENT_MUTATION_ID and shows(FieldName(f.name), self.type_of(f).kind is TypeKind.ENUM)
+        )
+
+    def mutations(self) -> dict[GraphQLRoot, SpecMutation]:
+        """Returns the mutations whose input has an ID, by their root field."""
+        found: dict[GraphQLRoot, SpecMutation] = {}
+        for f in self.mutation_fields():
+            if target := self.target(f):
+                root = GraphQLRoot(RootType.MUTATION, f.name)
+                found[root] = SpecMutation(root, root.name(), Description(f.description or ""), self.shown(f), target)
+        return found
+
+    def untargeted(self) -> frozenset[GraphQLRoot]:
+        """Returns the mutations whose input has no ID, which are declared by hand."""
+        return frozenset(GraphQLRoot(RootType.MUTATION, f.name) for f in self.mutation_fields() if not self.target(f))
+
+    def url_nodes(self) -> frozenset[str]:
+        """Returns the object types that are nodes and have a url."""
+        return frozenset(
+            t.name
+            for t in self.schema.types
+            if t.kind is TypeKind.OBJECT and t.implements(NODE_INTERFACE) and t.field(URL_FIELD)
+        )
+
+    def unnamed_nodes(self, lookup: Lookup | None) -> Iterator[str]:
+        """Yields each type that the node lookup's fragments name but the schema
+        lacks, then each node with a url that no fragment selects."""
+        if lookup is None:
+            yield f"no lookup {NodeLookup.NODE}"
+            return
+        fragments = lookup.request.fragment_types()
+        known = [self.schema.by_name[t] for t in fragments if t in self.schema.by_name]
+        yield from (f"lookup {NodeLookup.NODE}: no type {t}" for t in fragments if t not in self.schema.by_name)
+        selected = frozenset[str]().union(*(t.selected_by_fragment() for t in known))
+        yield from (f"lookup {NodeLookup.NODE}: selects no url of {t}" for t in sorted(self.url_nodes() - selected))
+
+
+def node_lookup(lookups: dict[LookupName, Lookup]) -> Lookup | None:
+    return lookups.get(LookupName(NodeLookup.NODE))

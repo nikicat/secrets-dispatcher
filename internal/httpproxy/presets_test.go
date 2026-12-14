@@ -456,18 +456,25 @@ func TestPresetActionsFit(t *testing.T) {
 // The GitHub preset's lookups read the fields that GitHub's answers hold.
 func TestGitHubLookupFormats(t *testing.T) {
 	cfg, _ := loadPreset(t, "github")
-	for name, tc := range map[LookupName]struct{ answer, want string }{
-		"issue":             {`{"data":{"node":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}`, "alice/app#35"},
-		"comment":           {`{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`, "alice/app#35"},
-		"pullTitle":         {`{"data":{"node":{"title":"Fix the build"}}}`, "Fix the build"},
-		"pullTitleByNumber": {`{"number":35,"title":"Fix the build"}`, "Fix the build"},
-		"eventSubscription": {`{"id":"s1","resource_url":"https://github.com/alice/app/pull/7"}`, "https://github.com/alice/app/pull/7"},
-		"repositoryPath":    {`{"id":123,"full_name":"alice/app"}`, "/repos/alice/app"},
+	for name, tc := range map[string]struct {
+		lookup       LookupName
+		answer, want string
+	}{
+		"issue":             {"issue", `{"data":{"node":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}`, "alice/app#35"},
+		"comment":           {"comment", `{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`, "alice/app#35"},
+		"node by url":       {"node", `{"data":{"node":{"__typename":"Label","id":"L1","url":"https://github.com/alice/app/labels/bug"}}}`, "https://github.com/alice/app/labels/bug"},
+		"node by link":      {"node", `{"data":{"node":{"__typename":"License","id":"L2","link":"https://choosealicense.com/licenses/mit/"}}}`, "https://choosealicense.com/licenses/mit/"},
+		"node by null link": {"node", `{"data":{"node":{"__typename":"PackageFile","id":"P1","link":null}}}`, "PackageFile P1"},
+		"node without url":  {"node", `{"data":{"node":{"__typename":"Ref","id":"R1"}}}`, "Ref R1"},
+		"pullTitle":         {"pullTitle", `{"data":{"node":{"title":"Fix the build"}}}`, "Fix the build"},
+		"pullTitleByNumber": {"pullTitleByNumber", `{"number":35,"title":"Fix the build"}`, "Fix the build"},
+		"eventSubscription": {"eventSubscription", `{"id":"s1","resource_url":"https://github.com/alice/app/pull/7"}`, "https://github.com/alice/app/pull/7"},
+		"repositoryPath":    {"repositoryPath", `{"id":123,"full_name":"alice/app"}`, "/repos/alice/app"},
 	} {
 		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.answer))})
-		require.NoError(t, err)
-		text, err := cfg.Lookups[name].Format.Render(values, texttmpl.NoLookups{})
-		require.NoError(t, err)
+		require.NoError(t, err, name)
+		text, err := cfg.Lookups[tc.lookup].Format.Render(values, texttmpl.NoLookups{})
+		require.NoError(t, err, name)
 		assert.Equal(t, tc.want, text, name)
 	}
 }

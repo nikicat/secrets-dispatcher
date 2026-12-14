@@ -9,8 +9,10 @@ For GitHub, it checks that the REST spec has each operation's method and path,
 and that a path parameter the spec marks x-multi-segment is written {name*}.
 It also checks that the spec's operation id for them matches the operation's
 name, that the GraphQL schema has each mutation, and that the preset declares
-every operation of the REST spec, and that each REST write whose spec gives
-it a JSON body shows some of its fields. It reports a REST operation that an
+every operation of the REST spec and every mutation of the schema. Each REST
+write whose spec gives it a JSON body must show some of its fields, and each
+generated mutation its input's fields. The node lookup must select the url of
+every node that has one. It reports a REST operation that an
 earlier one takes all the requests of, since the first match decides, as a
 trailing {name*} does a bare prefix's (ADR 0019). The git and OAuth
 endpoints on github.com, GraphQL queries and the names of graphql.*
@@ -19,9 +21,10 @@ does not have yet. For Slack, it checks that each method has a page
 in Slack's method reference and that the name is the method.
 
 Prints each problem and exits 1 when it prints any. With --write, it first adds
-the REST operations that the GitHub preset lacks, and sets each one-line REST
-write's show list to the fields of its body, except secret and bulk ones. Needs
-network access and uv.
+the REST operations and the mutations that the GitHub preset lacks, but a
+mutation whose input has no ID, and sets the show list of each one-line REST
+write and each generated mutation to the fields of its body or input, except
+secret and bulk ones. Needs network access and uv.
 
     scripts/check-presets.py [--write]
 """

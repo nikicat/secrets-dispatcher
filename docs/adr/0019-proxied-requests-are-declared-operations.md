@@ -118,7 +118,9 @@ all.
   and GraphQL schemas give the first operations and are checked again from
   time to time. The catalog lives in the user's config for now. It is later
   split into a distributed part with prefilled operations and a part that the
-  user writes.
+  user writes. (Amended 2026-12-14.) `scripts/check-presets.py --write` also
+  declares each GitHub mutation whose input has an ID, whose target names the
+  first ID's node through the lookup for that field's name, or else `node`.
 - **A trust rule matches an `http_request` by API, operation and parameters
   only.** It no longer matches the method, the host, the path or a protocol
   field. A parameter with several values, such as the refs of a push or the

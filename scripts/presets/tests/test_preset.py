@@ -1,15 +1,17 @@
-"""Checks where --write places an operation in the GitHub preset, and what the check reports of their order."""
+"""Checks where --write places REST operations and mutations in the GitHub preset, which show lists it sets, and what the check reports of them."""
 
 from http import HTTPMethod
 from pathlib import Path
 
 from ..actions import Summary
 from ..config import PresetFile
+from ..github.mutations import GitHubSchema
 from ..github.preset import GitHubPreset, Section
 from ..github.request import RestRequest
 from ..github.spec import GitHubSpec, SpecOperation
 from ..names import OperationName
 from ..paths import TemplatePath
+from .schema import ID, STRING, mutation, schema
 
 LABELS = "/repos/{owner}/{repo}/issues/{issue_number}/labels"
 REMOVE_LABEL = f'        - {{name: issues.removeLabel, request: {{method: DELETE, host: api.github.com, path: "{LABELS}/{{name*}}"}}, action: "Remove label"}}\n'
@@ -18,6 +20,10 @@ TEXT = """serve:
   http_apis:
     - name: github
       lookups:
+        node:
+          params: [id]
+          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on UniformResourceLocatable { url } ... on Label { url } ... on License { link: url } } }"}
+          format: "{{.data.node.id}}"
         repositoryPath:
           params: [repository_id]
           request: {method: GET, host: api.github.com, path: "/repositories/{repository_id}"}
@@ -53,9 +59,9 @@ def spec_operation(method: HTTPMethod, name: str, path: str) -> SpecOperation:
     return SpecOperation(RestRequest(method, TemplatePath(path)), OperationName(name), Summary(name), ())
 
 
-def spec_of(*ops: SpecOperation) -> GitHubSpec:
+def spec_of(*ops: SpecOperation, graphql: GitHubSchema | None = None) -> GitHubSpec:
     """Returns a spec of the operations and those that TEXT declares besides writes."""
-    return GitHubSpec({o.request.key(): o for o in (*declared, *ops)}, frozenset())
+    return GitHubSpec({o.request.key(): o for o in (*declared, *ops)}, graphql or schema())
 
 
 def writes(github: GitHubPreset) -> list[str]:
@@ -89,3 +95,34 @@ assert [str(a.prefix) for a in file().api.aliases] == ["/repositories/{repositor
 github = preset(REMOVE_LABEL)
 assert list(github.problems(spec_of(remove_label))) == []
 assert github.add_missing(spec_of(remove_label)) == 0
+
+# A mutation goes last among the writes, and --write sets the show list of only those it wrote.
+STAR_REQUEST = "request: {host: api.github.com, graphql: {mutation: addStar}}"
+STAR_TARGET = "target: '{{lookup \"node\" .input.starrableId}}'"
+
+
+def star(show: str) -> str:
+    return f'        - {{name: graphql.addStar, {STAR_REQUEST}, action: "Add star to Starrable", {STAR_TARGET}, show: [{show}]}}\n'
+
+
+HAND_STAR = (
+    f'        - {{name: graphql.addStar, {STAR_REQUEST}, action: "Star", {STAR_TARGET}, show: [input.starrableId]}}\n'
+)
+stars = spec_of(
+    remove_all,
+    graphql=schema(mutation("addStar", "Adds a star to a Starrable.", ("starrableId", ID), ("note", STRING))),
+)
+github = preset(REMOVE_ALL)
+assert github.add_missing(stars) == 1
+assert github.sections[Section.WRITES].entries[-1].lines == [star("input.starrableId, input.note")]
+problems = list(github.problems(stars))
+assert problems == [], problems
+github = preset(REMOVE_ALL, star("input.starrableId"))
+problems = list(github.problems(stars))
+assert problems == ["graphql.addStar: shows [input.starrableId], the schema has [input.starrableId, input.note]"], (
+    problems
+)
+assert github.show_bodies(stars) == 1
+github = preset(REMOVE_ALL, HAND_STAR)
+assert list(github.problems(stars)) == []
+assert github.show_bodies(stars) == 0

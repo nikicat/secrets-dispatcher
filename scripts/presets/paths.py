@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import ClassVar, Self
 
+from .names import Text
+
 
 class AnyParam(Enum):
     """Stands for a parameter in a PathShape, whatever its name, and whether it
@@ -127,7 +129,7 @@ def parse_segment(text: str, after: int) -> Segment:
     return LiteralSegment(text)
 
 
-class TemplatePath(str):
+class TemplatePath(Text):
     """A path whose {name} segments are parameters, in a preset or in GitHub's spec."""
 
     segments: Segments

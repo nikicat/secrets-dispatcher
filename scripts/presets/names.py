@@ -1,6 +1,10 @@
+import fnmatch
 import re
 from enum import StrEnum
 from typing import Self
+
+from pydantic import GetCoreSchemaHandler
+from pydantic_core import CoreSchema, core_schema
 
 # A dash and the character that the camel-cased name capitalizes in its place.
 DASHED = re.compile(r"-([a-z0-9])")
@@ -14,11 +18,21 @@ def words(name: str) -> list[str]:
     return CAMEL_HUMP.sub("_", name).lower().split("_")
 
 
-class FieldPath(str):
+class Text(str):
+    """A string of a preset or a spec, which a model reads strictly.
+
+    Errors when YAML gives other than a string, as it does for an unquoted on or 1."""
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source: object, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema(strict=True))
+
+
+class FieldPath(Text):
     """A field that an approval shows, such as title or input.body (approval.FieldPath)."""
 
 
-class FieldName(str):
+class FieldName(Text):
     """A field's own name in a REST body or a GraphQL input, such as access_token or accessToken."""
 
     def snake(self) -> str:
@@ -26,15 +40,15 @@ class FieldName(str):
         return "_".join(words(self))
 
 
-class Template(str):
-    """A Go text/template that an operation's approval renders, such as its target (ADR 0024)."""
+class Template(Text):
+    """A Go text/template, such as an operation's target (ADR 0024) or a lookup's format (ADR 0021)."""
 
 
-class Host(str):
+class Host(Text):
     """A host that a request goes to, such as api.github.com."""
 
 
-class OperationName(str):
+class OperationName(Text):
     """An operation's name in its API, such as repos.getLatestRelease."""
 
     @classmethod
@@ -43,16 +57,26 @@ class OperationName(str):
         return cls(".".join(DASHED.sub(lambda m: m[1].upper(), p) for p in operation_id.split("/")))
 
 
-class LookupName(str):
+class LookupName(Text):
     """The name of an API's lookup, such as repository (ADR 0021)."""
 
 
-class APIName(str):
+class APIName(Text):
     """The name of a preset's API, such as github."""
 
-    def qualify(self, name: OperationName) -> str:
-        """Returns the name that a rule matches, such as github.repos.getLatestRelease (ADR 0020)."""
-        return f"{self}.{name}"
+    def qualify(self, name: OperationName) -> QualifiedName:
+        return QualifiedName(f"{self}.{name}")
+
+
+class QualifiedName(Text):
+    """The name of an operation that a rule matches, such as github.repos.getLatestRelease (ADR 0020)."""
+
+
+class OperationGlob(Text):
+    """A glob of a rule over qualified names, such as github.repos.* (approval.Glob)."""
+
+    def matches(self, name: QualifiedName) -> bool:
+        return fnmatch.fnmatchcase(name, self)
 
 
 class RootType(StrEnum):

@@ -90,6 +90,18 @@ class TargetField:
 
 
 @dataclass(frozen=True)
+class InputField:
+    """A field of a mutation's input, by its name."""
+
+    name: FieldName
+    field: GraphQLInputField
+
+    def lists_values(self) -> bool:
+        """Checks whether the schema lists the values that the field may hold."""
+        return is_enum_type(get_named_type(self.field.type))
+
+
+@dataclass(frozen=True)
 class SpecMutation:
     """A mutation of GitHub's GraphQL schema whose input names a node by its ID."""
 
@@ -119,7 +131,7 @@ class SpecMutation:
                 f"{self.name}: neither the description nor the name fits an action of {MAX_ACTION} characters;"
                 " declare the mutation by hand"
             )
-        return self.operation().model_copy(update={"action": action, "show": self.shown or None})
+        return self.operation().asking(action, self.shown)
 
     def reads(self) -> bool:
         return False
@@ -136,7 +148,7 @@ class SpecMutation:
         the one --write writes. Other entries were written by hand."""
         if self.action() is None:
             return False
-        return e.lines[e.item] == FlowLine.of(self.asking()).showing(e.op.show or ()).render()
+        return e.lines[e.item] == FlowLine.of(self.asking()).showing(e.op.show).render()
 
     def respecified(self, e: PresetEntry) -> PresetEntry | None:
         """Sets the show list of a generated entry only."""
@@ -144,8 +156,8 @@ class SpecMutation:
 
     def show_problem(self, e: PresetEntry) -> str | None:
         """Reports a generated entry whose show list differs from the schema's."""
-        if self.generated(e) and (e.op.show or ()) != self.shown:
-            return f"{e.op.name}: shows [{', '.join(e.op.show or ())}], the schema has [{', '.join(self.shown)}]"
+        if self.generated(e) and e.op.show != self.shown:
+            return f"{e.op.name}: shows [{', '.join(e.op.show)}], the schema has [{', '.join(self.shown)}]"
         return None
 
 
@@ -202,11 +214,8 @@ class GitHubSchema:
     def shown(self, field: GraphQLField) -> tuple[FieldPath, ...]:
         """Returns the input's fields that an approval may show, but clientMutationId."""
         arg, inputs = self.input(field)
-        return tuple(
-            FieldPath(f"{arg}.{name}")
-            for name, f in inputs.items()
-            if name != CLIENT_MUTATION_ID and shows(FieldName(name), is_enum_type(get_named_type(f.type)))
-        )
+        fields = (InputField(FieldName(name), f) for name, f in inputs.items())
+        return tuple(FieldPath(f"{arg}.{f.name}") for f in fields if f.name != CLIENT_MUTATION_ID and shows(f))
 
     def mutations(self) -> dict[GraphQLRoot, SpecMutation]:
         """Returns the mutations whose input has an ID, by their root field."""

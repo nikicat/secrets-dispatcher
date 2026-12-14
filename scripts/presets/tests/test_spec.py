@@ -57,4 +57,4 @@ assert put.shown == (FieldPath("message"), FieldPath("content")), put.shown
 assert put.action() == "Create or update file contents"
 assert post.shown == ()
 assert post.action() == "Create org repo"
-assert post.asking().show is None
+assert post.asking().show == ()

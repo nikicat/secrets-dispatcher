@@ -5,9 +5,11 @@ from enum import StrEnum
 from http import HTTPMethod
 from typing import Annotated, ClassVar, NamedTuple
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue, RootModel, Tag, model_validator
+from pydantic import AfterValidator, Discriminator, Field, JsonValue, RootModel, Tag, model_validator
 
-from .names import FieldPath
+from .actions import Summary
+from .model import Model
+from .names import FieldName, FieldPath, OperationName
 
 REF = "$ref"
 JSON = "application/json"
@@ -28,10 +30,6 @@ def form(value: object) -> Form:
         case ComponentRef():
             return Form.REF
     return Form.INLINE
-
-
-class Model(BaseModel):
-    model_config = ConfigDict(frozen=True)
 
 
 class ComponentRef(Model):
@@ -56,8 +54,12 @@ class ComponentRef(Model):
 class Property(NamedTuple):
     """A property of a body's schema, by its name."""
 
-    name: FieldPath
+    name: FieldName
     schema: Schema
+
+    def path(self) -> FieldPath:
+        """Returns the path of the property at the top of a body."""
+        return FieldPath(self.name)
 
     def lists_values(self) -> bool:
         """Checks whether the spec lists the values that the property may hold."""
@@ -65,7 +67,7 @@ class Property(NamedTuple):
 
 
 class Schema(Model):
-    properties: dict[str, SchemaOrRef] = {}
+    properties: dict[FieldName, SchemaOrRef] = Field(default_factory=dict)
     enum: list[JsonValue] | None = None
     # The schemas that it combines, whose properties a body may hold too.
     all_of: tuple[SchemaOrRef, ...] = Field((), alias="allOf")
@@ -78,7 +80,7 @@ class Schema(Model):
     def body_fields(self, components: Components) -> Iterator[Property]:
         """Yields the schema's properties, then those of the schemas it combines. A name may repeat."""
         for name, field in self.properties.items():
-            yield Property(FieldPath(name), field.resolve(components))
+            yield Property(name, field.resolve(components))
         for combined in (*self.all_of, *self.one_of, *self.any_of):
             yield from combined.resolve(components).body_fields(components)
 
@@ -131,8 +133,8 @@ type ParameterOrRef = Annotated[
 
 
 class Components(Model):
-    schemas: dict[str, SchemaOrRef] = {}
-    parameters: dict[str, ParameterOrRef] = {}
+    schemas: dict[str, SchemaOrRef] = Field(default_factory=dict)
+    parameters: dict[str, ParameterOrRef] = Field(default_factory=dict)
 
 
 class MediaType(Model):
@@ -149,8 +151,8 @@ class RequestBody(Model):
 
 
 class Operation(Model):
-    operation_id: str = Field(alias="operationId")
-    summary: str = ""
+    name: Annotated[OperationName, AfterValidator(OperationName.from_operation_id)] = Field(alias="operationId")
+    summary: Annotated[Summary, AfterValidator(Summary.of)] = Summary("")
     parameters: tuple[ParameterOrRef, ...] = ()
     request_body: RequestBody | None = Field(None, alias="requestBody")
 
@@ -185,7 +187,7 @@ class Method(StrEnum):
 class PathItem(RootModel[dict[Method, Operation]]):
     """A path's operations by method, without the item's other keys, such as its parameters."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = Model.model_config
 
     @model_validator(mode="before")
     @classmethod

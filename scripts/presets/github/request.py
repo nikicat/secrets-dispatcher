@@ -4,7 +4,7 @@ from collections.abc import Iterable, Iterator
 from http import HTTPMethod
 from typing import TYPE_CHECKING, NamedTuple, Self
 
-from ..config import Operation, Request
+from ..config import GitRequest, GraphQLRequest, Operation, PlainRequest, Request, RootField
 from ..names import Host, OperationName, RootType
 from ..paths import PathShape, TemplatePath
 
@@ -33,22 +33,23 @@ class RestRequest(NamedTuple):
     path: TemplatePath
 
     @classmethod
-    def of(cls, r: Request) -> Self | None:
+    def of(cls, r: Request) -> RestRequest | None:
         """Returns the operation's REST request, or None for a request to another
         host or protocol."""
-        if r.host != GITHUB_API or r.method is None or r.path is None:
-            return None
-        return cls(r.method, r.path)
+        return found.rest() if (found := github_request(r)) else None
 
     def __str__(self) -> str:
         return f"{self.method} {self.path}"
 
+    def rest(self) -> Self:
+        return self
+
     def key(self) -> RequestKey:
         return RequestKey(self.method, self.path.shape())
 
-    def config(self) -> Request:
+    def config(self) -> PlainRequest:
         """Returns the request as the preset declares it."""
-        return Request(method=self.method, host=GITHUB_API, path=self.path)
+        return PlainRequest(method=self.method, host=GITHUB_API, path=self.path)
 
     def takes(self, other: RestRequest) -> bool:
         """Checks whether the other request, whatever its parameters hold, matches this one."""
@@ -74,26 +75,19 @@ class GraphQLRoot(NamedTuple):
     type: RootType
     field: str
 
-    @classmethod
-    def of(cls, r: Request) -> Self | None:
-        """Returns the operation's root field, or None for a request of another protocol.
-
-        Errors when the request names other than one query or mutation."""
-        if r.graphql is None:
-            return None
-        ((op_type, field),) = r.graphql.items()
-        return cls(op_type, field)
-
     def __str__(self) -> str:
         return f"{self.type} {self.field}"
+
+    def rest(self) -> None:
+        return None
 
     def name(self) -> OperationName:
         """Returns the name of the operation that calls it, such as graphql.addStar."""
         return OperationName(f"{GRAPHQL_PREFIX}{self.field}")
 
-    def config(self) -> Request:
+    def config(self) -> GraphQLRequest:
         """Returns the request as the preset declares it."""
-        return Request(host=GITHUB_API, graphql={self.type: self.field})
+        return GraphQLRequest(host=GITHUB_API, graphql=RootField({self.type: self.field}))
 
     def spec_key(self) -> SpecKey:
         return self
@@ -106,12 +100,25 @@ class GraphQLRoot(NamedTuple):
 
 # What names an operation of GitHub's REST spec or GraphQL schema, whatever the preset calls it.
 type SpecKey = RequestKey | GraphQLRoot
+type GitHubRequest = RestRequest | GraphQLRoot
 
 
-def github_request(r: Request) -> RestRequest | GraphQLRoot | None:
-    """Returns the operation's request to GitHub's GraphQL or REST API, or None
-    for a request to another host."""
-    return GraphQLRoot.of(r) or RestRequest.of(r)
+class GitHubRequests:
+    """Reads an operation's request as one to GitHub's REST or GraphQL API, or
+    None for a plain request to another host or a git request."""
+
+    def plain(self, r: PlainRequest) -> GitHubRequest | None:
+        return RestRequest(r.method, r.path) if r.host == GITHUB_API else None
+
+    def graphql(self, r: GraphQLRequest) -> GitHubRequest | None:
+        return GraphQLRoot(r.graphql.type, r.graphql.field)
+
+    def git(self, r: GitRequest) -> GitHubRequest | None:
+        return None
+
+
+def github_request(r: Request) -> GitHubRequest | None:
+    return r.read(GitHubRequests())
 
 
 def declared_keys(ops: Iterable[Operation]) -> set[SpecKey]:

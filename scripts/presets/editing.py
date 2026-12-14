@@ -72,10 +72,10 @@ class FlowLine:
 
     @classmethod
     def of(cls, op: Operation) -> Self:
-        return cls(flow_keys(op.showing(()).model_dump(exclude_none=True)), op.show or ())
+        return cls(flow_keys(op.showing(()).model_dump(exclude_defaults=True)), op.show)
 
     @classmethod
-    def parse(cls, line: str, show: tuple[FieldPath, ...] | None) -> Self | None:
+    def parse(cls, line: str, show: tuple[FieldPath, ...]) -> Self | None:
         """Returns the operation's line, given the show list that the preset gives
         it, or None when the line is not a flow mapping on one line.
 
@@ -84,8 +84,8 @@ class FlowLine:
         if not (text.startswith(FLOW_START) and text.endswith(FLOW_END)):
             return None
         keys = text.removeprefix(FLOW_START).removesuffix(FLOW_END)
-        if show is None:
-            return cls(keys, ())
+        if not show:
+            return cls(keys, show)
         if not keys.endswith(tail := f", {cls.show_key(show)}"):
             raise SystemExit(f"{text}: --write needs the show key last")
         return cls(keys.removesuffix(tail), show)

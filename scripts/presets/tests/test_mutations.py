@@ -84,7 +84,7 @@ assert problems == [
 # No write of the GitHub preset shows a secret, whoever wrote it.
 SECRET = re.compile(r"token|secret|password|pat", re.IGNORECASE)
 for op in Preset.GITHUB.load().operations:
-    for field in op.show or ():
+    for field in op.show:
         last = re.split(r"[._]|(?<=[a-z0-9])(?=[A-Z])", field)[-1]
         assert not SECRET.fullmatch(last), f"{op.name} shows {field}"
 

@@ -1,7 +1,6 @@
 """The text of the GitHub preset, which --write adds operations to and whose
 write lines it sets the show lists of, without changing what is already there."""
 
-import fnmatch
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum, StrEnum
@@ -10,7 +9,7 @@ from typing import Self
 
 from ..config import Operation, PresetFile
 from ..editing import EntryText, FlowLine, Indent, block_end, entry_texts
-from ..names import FieldPath, OperationName
+from ..names import FieldPath, OperationGlob, OperationName
 from .mutations import node_lookup
 from .request import RestRequest, SpecKey, declared_keys, github_request
 from .spec import Declarable, GitHubSpec
@@ -48,7 +47,7 @@ class PresetEntry:
         that list or is not on one line.
 
         Errors when its show key is not last."""
-        if (self.op.show or ()) == shown:
+        if self.op.show == shown:
             return None
         if (parsed := FlowLine.parse(self.lines[self.item], self.op.show)) is None:
             return None
@@ -190,7 +189,7 @@ class GitHubPreset:
         yield from spec.schema.unnamed_nodes(node_lookup(self.lookups))
 
     def matches(self, rule: Rule, name: OperationName) -> bool:
-        return any(fnmatch.fnmatchcase(self.api.qualify(name), g) for g in self.rules[rule])
+        return any(g.matches(self.api.qualify(name)) for g in self.rules[rule])
 
     def section_for(self, o: Declarable) -> Section:
         if o.reads() or self.matches(Rule.READS, o.name):
@@ -236,9 +235,10 @@ class GitHubPreset:
 
     def approve_read(self, name: OperationName) -> None:
         """Adds the read to the rule github-reads by its name."""
+        qualified = self.api.qualify(name)
         start = self.after.index(Rule.READS.heading_line()) + 1
-        self.after.insert(block_end(self.after, start, Indent.KEY), Indent.ITEM.item(self.api.qualify(name)))
-        self.rules[Rule.READS].append(self.api.qualify(name))
+        self.after.insert(block_end(self.after, start, Indent.KEY), Indent.ITEM.item(qualified))
+        self.rules[Rule.READS].append(OperationGlob(qualified))
 
     def write(self) -> None:
         text = [line for s in self.sections.values() for line in s.lines()]

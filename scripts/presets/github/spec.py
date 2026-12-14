@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Self
 from ..actions import MAX_ACTION, Action, Summary
 from ..config import Operation
 from ..fetch import Fetcher
-from ..names import FieldName, FieldPath, OperationName
+from ..names import FieldPath, OperationName
 from ..openapi import Components, Endpoint, Spec
 from ..paths import TemplatePath
 from .fields import shows
@@ -42,11 +42,9 @@ class SpecOperation:
         path = TemplatePath.from_spec(endpoint.path, op.multi_segment(components))
         return cls(
             RestRequest(endpoint.method, path),
-            OperationName.from_operation_id(op.operation_id),
-            Summary.of(op.summary),
-            tuple(
-                dict.fromkeys(f.name for f in op.body_fields(components) if shows(FieldName(f.name), f.lists_values()))
-            ),
+            op.name,
+            op.summary,
+            tuple(dict.fromkeys(f.path() for f in op.body_fields(components) if shows(f))),
         )
 
     def action(self) -> Action:
@@ -65,7 +63,7 @@ class SpecOperation:
 
     def asking(self) -> Operation:
         """Returns the operation as a preset declares a write, whose approval names its action and shows its body."""
-        return Operation(name=self.name, request=self.request.config(), action=self.action(), show=self.shown or None)
+        return self.operation().asking(self.action(), self.shown)
 
     def reads(self) -> bool:
         return self.request.method is HTTPMethod.GET
@@ -84,7 +82,7 @@ class SpecOperation:
 
     def show_problem(self, e: PresetEntry) -> str | None:
         """Reports an entry that shows none of its body's fields."""
-        if e.op.show is None and self.shown:
+        if not e.op.show and self.shown:
             return f"{e.op.name}: shows no field of its body, the spec has {', '.join(self.shown)}"
         return None
 

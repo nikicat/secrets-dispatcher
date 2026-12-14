@@ -2,7 +2,7 @@
 
 import re
 
-from .names import words
+from .names import Text, words
 
 # The most characters of an action (ADR 0021).
 MAX_ACTION = 40
@@ -35,7 +35,7 @@ ABBREVIATIONS = {
 ABBREVIATED = re.compile(rf"\b(?:{'|'.join(ABBREVIATIONS)})\b")
 
 
-class Action(str):
+class Action(Text):
     """What an approval says the operation does, such as "Create deployment"."""
 
     @classmethod
@@ -58,7 +58,7 @@ def plain_verb(third_person: re.Match[str]) -> str:
     return third_person["stem"] + ("y" if third_person["ies"] else "")
 
 
-class Summary(str):
+class Summary(Text):
     """An operation's summary in GitHub's spec, such as "Create a deployment"."""
 
     @classmethod

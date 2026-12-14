@@ -101,7 +101,7 @@ func (p *Proxy) clientSecrets(ctx context.Context, client approval.ProxyClientNa
 // backend, and the log says how to read it (ADR 0014).
 func (p *Proxy) clientSecret(ctx context.Context, id ClientSecretID) (ClientSecret, error) {
 	secret, err := ReadClientSecret(ctx, p.backend, id)
-	if errors.Is(err, secretservice.ErrNoItem) || (err == nil && secret == "") {
+	if errors.Is(err, secretservice.ErrNoItem) {
 		return p.makeClientSecret(ctx, id)
 	}
 	return secret, err
@@ -205,10 +205,13 @@ func (id ClientSecretID) item() dbus.ItemProperties {
 }
 
 // Returns the client secret, which the client's tools send to the proxy
-// (ADR 0022). Errors with secretservice.ErrNoItem until the client's proxy
-// handler has loaded, as LazyProxy.Handler says.
+// (ADR 0022). Errors with secretservice.ErrNoItem when the item is empty, or
+// until the client's proxy handler has loaded, as LazyProxy.Handler says.
 func ReadClientSecret(ctx context.Context, r Reader, id ClientSecretID) (ClientSecret, error) {
 	secret, err := r.Read(ctx, id.item().Attributes)
+	if err == nil && len(secret) == 0 {
+		err = fmt.Errorf("the item is empty: %w", secretservice.ErrNoItem)
+	}
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", id, err)
 	}

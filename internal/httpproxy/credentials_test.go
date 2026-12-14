@@ -155,3 +155,11 @@ func TestReadClientSecret(t *testing.T) {
 	_, err = ReadClientSecret(t.Context(), backend, ClientSecretID{Client: approval.RemoteName("work").Client(), API: "github"})
 	assert.ErrorIs(t, err, secretservice.ErrNoItem)
 }
+
+// An empty item holds no client secret.
+func TestReadEmptyClientSecret(t *testing.T) {
+	id := ClientSecretID{Client: approval.ProfileName("work").Client(), API: "github"}
+	backend := &fakeBackend{items: map[string][]byte{id.item().Attributes.String(): {}}}
+	_, err := ReadClientSecret(t.Context(), backend, id)
+	assert.ErrorIs(t, err, secretservice.ErrNoItem)
+}

@@ -122,7 +122,7 @@ func TestAuthPersistsToken(t *testing.T) {
 
 	auth, err := NewAuth(dir)
 	require.NoError(t, err)
-	stored, err := dir.ReadToken()
+	stored, err := dir.Cookie().Read()
 	require.NoError(t, err)
 	require.Equal(t, auth.Token(), stored, "NewAuth persists its token")
 

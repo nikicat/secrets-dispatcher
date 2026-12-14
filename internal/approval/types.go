@@ -4,6 +4,7 @@ package approval
 import (
 	"encoding"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -63,6 +64,16 @@ func (n *ProxyClientName) UnmarshalText(text []byte) (err error) {
 		return err
 	}
 	return fmt.Errorf("invalid proxy client %q: must be %sNAME or %sNAME", text, remotePrefix, profilePrefix)
+}
+
+// Returns who sent a request that came through the client.
+func (n ProxyClientName) Sender() SenderInfo { return SenderInfo{Client: ClientName(n)} }
+
+// Returns the client's directory, such as profile/work, relative to a directory
+// that keeps files for each client.
+func (n ProxyClientName) Dir() string {
+	kind, name, _ := strings.Cut(string(n), ":")
+	return filepath.Join(kind, name)
 }
 
 func parseProxyClientName[T interface{ Client() ProxyClientName }, P interface {

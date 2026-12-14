@@ -16,7 +16,7 @@ import (
 // The socket identifies the remote (ADR 0011), so it takes no token and serves
 // only gpgsign.RemoteSignPath. Errors as serveRemoteSocket does.
 func (s *Server) ServeRemote(name approval.RemoteName) (unixsock.Path, error) {
-	sender := approval.SenderInfo{Client: approval.ClientName(name.Client())}
+	sender := name.Client().Sender()
 	mux := http.NewServeMux()
 	mux.HandleFunc(gpgsign.RemoteSignPath, func(w http.ResponseWriter, r *http.Request) {
 		s.handlers.signer.serve(w, r, sender)

@@ -450,7 +450,7 @@ func (h clientHandler) approve(ctx context.Context, payloads []approval.HTTPRequ
 // Returns the payload as a request from the handler's client (ADR 0014,
 // ADR 0022).
 func (h clientHandler) info(p approval.HTTPRequestPayload) approval.RequestInfo {
-	return approval.RequestInfo{Payload: p, SenderInfo: approval.SenderInfo{Client: approval.ClientName(h.client)}}
+	return approval.RequestInfo{Payload: p, SenderInfo: h.client.Sender()}
 }
 
 // Records in History that the HTTP request is refused unasked, with a draft

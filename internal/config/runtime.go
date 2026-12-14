@@ -32,7 +32,6 @@ const (
 	clientSocketsName     = "sockets"
 	remoteSocketsName     = "remote"
 	remoteProxiesName     = "http-proxy"
-	profilesName          = "profile"
 	profileCAsName        = "certs"
 	backendBusSocketName  = "backend-bus"
 	keyringControlDirName = "keyring"
@@ -84,7 +83,7 @@ func (d RuntimeDir) RemoteProxySocket(name approval.RemoteName) unixsock.Path {
 }
 
 func (d RuntimeDir) Profile(name approval.ProfileName) ProfileDir {
-	return ProfileDir(filepath.Join(string(d), profilesName, string(name)))
+	return ProfileDir(filepath.Join(string(d), name.Client().Dir()))
 }
 
 // A local profile's directory in the runtime directory (ADR 0022).

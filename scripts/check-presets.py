@@ -12,9 +12,9 @@ operations are not checked. For Slack, it checks that each method has a page
 in Slack's method reference and that the name is the method.
 
 Prints each problem and exits 1 when it prints any. With --write, it first adds
-the REST operations that the GitHub preset lacks, and lets each one-line
-REST write show the fields of its body, but for HIDDEN_FIELDS. Needs network
-access and PyYAML.
+the REST operations that the GitHub preset lacks, and sets each one-line REST
+write's show list to the fields of its body, except secret and bulk ones. Needs
+network access and PyYAML.
 
     scripts/check-presets.py [--write]
 """
@@ -48,7 +48,7 @@ PRESETS = Path(__file__).resolve().parent.parent / "docs" / "presets"
 
 
 class FieldPath(str):
-    """A field that an approval shows, such as body or input.body (approval.FieldPath)."""
+    """A field that an approval shows, such as title or input.body (approval.FieldPath)."""
 
 
 # The keys of a preset that this script reads. httpproxy.APIConfig,
@@ -425,8 +425,8 @@ class SpecOperation:
         return PresetEntry.of(FlowLine.of({**op, "action": Quoted(self.action())}, self.shown), op)
 
 
-# The keys of a schema whose schemas' properties a body may hold, in the order
-# that the body's fields are shown.
+# Keys that combine schemas. A body may hold the properties of each schema they
+# list, shown in this order.
 COMBINATIONS: tuple[Literal["allOf", "oneOf", "anyOf"], ...] = ("allOf", "oneOf", "anyOf")
 # Secret and bulk body fields, which a generated write shows only when the spec
 # lists their values (ADR 0019).
@@ -522,13 +522,13 @@ class RestSpec:
         return frozenset(p["name"] for p in params if p["in"] == "path" and p.get("x-multi-segment"))
 
     def shows(self, name: FieldPath, field: Schema | Reference) -> bool:
-        """Checks whether a body field may be shown: one of HIDDEN_FIELDS only
-        when it takes one of listed values, such as a reaction's content."""
+        """Checks whether an approval may show the body field. A field in HIDDEN_FIELDS
+        is shown only when the spec lists its values, as a reaction's content does."""
         return name not in HIDDEN_FIELDS or "enum" in self.resolved(field)
 
     def properties(self, schema: Schema | Reference) -> Iterator[FieldPath]:
-        """Yields the schema's property names that it shows, then those of each
-        schema that it combines, by COMBINATIONS. A name may repeat."""
+        """Yields the names of the schema's properties that an approval may show,
+        with those of the schemas it combines. A name may repeat."""
         resolved = self.resolved(schema)
         for name, field in resolved.get("properties", {}).items():
             if self.shows(FieldPath(name), field):
@@ -950,7 +950,11 @@ class GitHubPreset:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--write", action="store_true", help="Adds the REST operations that the GitHub preset lacks")
+    parser.add_argument(
+        "--write",
+        action="store_true",
+        help="Adds the REST operations that the GitHub preset lacks and sets the show lists of one-line writes",
+    )
     args = parser.parse_args()
 
     github_spec = GitHubSpec.fetch()

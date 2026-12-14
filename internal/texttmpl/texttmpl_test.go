@@ -35,16 +35,16 @@ func TestJoined(t *testing.T) {
 }
 
 func TestLabelled(t *testing.T) {
-	tmpl := Labelled([]LabelledName{{"a", "a"}, {"b.c", "b.c"}})
+	tmpl := Labelled([]LabelledName{{Label: "A", Name: "a"}, {Label: "C", Name: "b.c"}})
 	assert.Equal(t,
-		`{{with (index . "a")}}{{"a"}}: {{oneLine .}}`+"\n"+`{{end}}{{with (index . "b" "c")}}{{"b.c"}}: {{oneLine .}}`+"\n{{end}}",
+		`{{with (index . "a")}}{{"A"}}: {{oneLine .}}`+"\n"+`{{end}}{{with (index . "b" "c")}}{{"C"}}: {{oneLine .}}`+"\n{{end}}",
 		tmpl.String())
 
 	data := Values{}
 	data.Set("b.c", "two\n  lines")
 	got, err := tmpl.Render(data, NoLookups{})
 	require.NoError(t, err)
-	assert.Equal(t, "b.c: two lines\n", got)
+	assert.Equal(t, "C: two lines\n", got)
 }
 
 // A template calls the definitions, its own definition wins, and the check

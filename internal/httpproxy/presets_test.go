@@ -96,11 +96,12 @@ type presetCase struct {
 	contentType       string
 	auth              string
 	want              presetOutcome
-	text              presetText // unchecked when zero
+	text              presetText           // unchecked when zero
+	shown             approval.ShownFields // unchecked when nil
 }
 
-// The action and target that a request shows the user.
-type presetText struct{ action, target string }
+// The action, target and description that a request shows the user.
+type presetText struct{ action, target, description string }
 
 // Returns how the request of a case with this outcome ends in the history.
 func (o presetOutcome) resolution() approval.Resolution {
@@ -136,7 +137,10 @@ func (p presetProxy) check(t *testing.T, tc presetCase) {
 	assert.Equal(t, tc.op, entry.Request.Payload.Operation())
 	if tc.text != (presetText{}) {
 		text := entry.Request.Text
-		assert.Equal(t, tc.text, presetText{text.Action.String(), text.Target.String()}, tc.op)
+		assert.Equal(t, tc.text, presetText{text.Action.String(), text.Target.String(), text.Description.String()}, tc.op)
+	}
+	if tc.shown != nil {
+		assert.Equal(t, tc.shown, entry.Request.Payload.(approval.HTTPRequestPayload).Shown, tc.op)
 	}
 	assert.Equal(t, tc.want.resolution(), entry.Decision.Resolution(), tc.op)
 	assert.Empty(t, p.got, tc.op)
@@ -179,46 +183,21 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.git.refs", method: "GET", url: "https://github.com/alice/app.git/info/refs?service=git-upload-pack", auth: gitAuth},
 		{op: "github.git.fetch", method: "POST", url: "https://github.com/alice/app.git/git-upload-pack", body: "0000", auth: gitAuth},
 
-		{op: "github.issues.createComment", method: "POST", url: "https://api.github.com/repos/alice/app/issues/7/comments", body: `{"body":"hi"}`, contentType: jsonType, auth: tokenAuth, want: waits, text: presetText{"Comment", "alice/app#7"}},
+		{op: "github.issues.createComment", method: "POST", url: "https://api.github.com/repos/alice/app/issues/7/comments", body: `{"body":"hi"}`, contentType: jsonType, auth: tokenAuth, want: waits, text: presetText{"Comment", "alice/app#7", "hi"}},
 		{op: "github.repos.delete", method: "DELETE", url: "https://api.github.com/repos/alice/app", auth: tokenAuth, want: waits},
-		{op: "github.graphql.createPullRequest", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `mutation { createPullRequest(input: {title: "t"}) { clientMutationId } }`), contentType: jsonType, auth: tokenAuth, want: waits, text: presetText{"Open PR", ""}},
+		{op: "github.graphql.createPullRequest", method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, `mutation { createPullRequest(input: {title: "t"}) { clientMutationId } }`), contentType: jsonType, auth: tokenAuth, want: waits, text: presetText{"Open PR", "", "t\n→"}},
 		{op: "github.repos.createDeployKey", method: "POST", url: "https://api.github.com/repos/alice/app/keys", body: `{"key":"ssh-ed25519 AAAA"}`, contentType: jsonType, auth: tokenAuth, want: waits},
 		{op: "github.git.deleteRef", method: "DELETE", url: "https://api.github.com/repos/alice/app/git/refs/heads/fix/y", auth: tokenAuth, want: waits},
 		{op: "github.issues.removeLabel", method: "DELETE", url: "https://api.github.com/repos/alice/app/issues/7/labels/kind/bug", auth: tokenAuth, want: waits},
-		{op: "github.git.push", method: "POST", url: "https://github.com/alice/app.git/git-receive-pack", body: push, auth: gitAuth, want: waits, text: presetText{"Push", "alice/app.git"}},
+		{op: "github.git.push", method: "POST", url: "https://github.com/alice/app.git/git-receive-pack", body: push, auth: gitAuth, want: waits, text: presetText{"Push", "alice/app.git", ""}},
+		// A write that check-presets.py generated shows the body fields that the write sets, such as a repo made public.
+		{op: "github.repos.update", method: "PATCH", url: "https://api.github.com/repos/alice/app", body: `{"private": false}`, contentType: jsonType, auth: tokenAuth, want: waits, text: presetText{"Update repo", "alice/app", "private: false"}, shown: approval.ShownFields{{Path: "private", Value: json.RawMessage("false")}}},
+		// A body field named like a path parameter, such as a variable's new name, leaves the target naming what the request acts on (ADR 0019).
+		{op: "github.actions.updateRepoVariable", method: "PATCH", url: "https://api.github.com/repos/alice/app/actions/variables/FOO", body: `{"name": "BAR"}`, contentType: jsonType, auth: tokenAuth, want: waits, text: presetText{"Update repo variable", "alice/app/FOO", "name: BAR"}, shown: approval.ShownFields{{Path: "name", Value: json.RawMessage(`"BAR"`)}}},
 
 		{op: "github.actions.createRegistrationTokenForRepo", method: "POST", url: "https://api.github.com/repos/alice/app/actions/runners/registration-token", auth: tokenAuth, want: denied},
 		{op: "github.oauth.accessToken", method: "POST", url: "https://github.com/login/oauth/access_token", want: denied},
 	})
-}
-
-// A write that check-presets.py generated shows the body fields that it sets,
-// such as a repo made public.
-func TestGitHubGeneratedWriteShowsItsBody(t *testing.T) {
-	p := startPreset(t, "github")
-	p.check(t, presetCase{
-		op: "github.repos.update", method: "PATCH", url: "https://api.github.com/repos/o/r",
-		body: `{"private": false}`, contentType: jsonType, auth: tokenHeader(string(clientSecret)),
-		want: waits, text: presetText{"Update repo", "o/r"},
-	})
-	request := p.mgr.History()[0].Request
-	payload := request.Payload.(approval.HTTPRequestPayload)
-	assert.Equal(t, approval.ShownFields{{Path: "private", Value: json.RawMessage("false")}}, payload.Shown)
-	assert.Equal(t, "private: false", request.Text.Description.String())
-}
-
-// A body field named like a path parameter, such as a variable's new name,
-// leaves the target naming what the request acts on (ADR 0019).
-func TestGitHubBodyFieldKeepsTheTarget(t *testing.T) {
-	p := startPreset(t, "github")
-	p.check(t, presetCase{
-		op: "github.actions.updateRepoVariable", method: "PATCH", url: "https://api.github.com/repos/o/r/actions/variables/FOO",
-		body: `{"name": "BAR"}`, contentType: jsonType, auth: tokenHeader(string(clientSecret)),
-		want: waits, text: presetText{"Update repo variable", "o/r/FOO"},
-	})
-	request := p.mgr.History()[0].Request
-	assert.Equal(t, approval.ShownFields{{Path: "name", Value: json.RawMessage(`"BAR"`)}}, request.Payload.(approval.HTTPRequestPayload).Shown)
-	assert.Equal(t, "name: BAR", request.Text.Description.String())
 }
 
 // Returns the operations of the preset's API under the heading comment, up to
@@ -400,7 +379,7 @@ func TestSlackPreset(t *testing.T) {
 	checkPreset(t, "slack", []presetCase{
 		{op: "slack.conversations.history", method: "POST", url: "https://slack.com/api/conversations.history", body: "channel=C1", contentType: form, auth: auth},
 		{op: "slack.auth.test", method: "POST", url: "https://slack.com/api/auth.test", auth: auth},
-		{op: "slack.chat.postMessage", method: "POST", url: "https://slack.com/api/chat.postMessage", body: `{"channel":"C1","text":"hi"}`, contentType: jsonType, auth: auth, want: waits, text: presetText{"Post to Slack", "C1"}},
+		{op: "slack.chat.postMessage", method: "POST", url: "https://slack.com/api/chat.postMessage", body: `{"channel":"C1","text":"hi"}`, contentType: jsonType, auth: auth, want: waits, text: presetText{"Post to Slack", "C1", "hi"}},
 		{op: "slack.oauth.v2.access", method: "POST", url: "https://slack.com/api/oauth.v2.access", body: "code=x", contentType: form, auth: auth, want: denied},
 	})
 }

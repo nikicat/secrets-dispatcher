@@ -58,6 +58,13 @@ all.
   does, so a client that escapes a ref is not refused. A single segment is not
   joined to another, so its value is not ambiguous. A request filled from it
   spells the slash plain, and GitHub routes that to the same ref.
+  (Amended 2026-12-14.) A `{name*}` at the end of a path also matches no
+  segment, with or without a trailing slash, and its value is then empty.
+  GitHub reads an empty file path or ref as the repo's root or default
+  branch, as in `/repos/{owner}/{repo}/contents/`. One in the middle still
+  takes at least one segment. Since the first match decides, an operation at
+  the bare prefix, such as `/repos/{owner}/{repo}/commits`, must come before
+  the one that ends in `/{ref*}`.
 - **The protocol decoders feed operations, not rules.** The GraphQL decoder
   gives the operation type and the root fields that a document selects. A
   document that selects several root fields is one operation per root field.

@@ -13,7 +13,8 @@ import (
 
 // A URL path whose {name} segments are an operation's parameters, such as
 // /repos/{owner}/{repo}. A {name} takes one segment, and one {name*} anywhere
-// takes the segments between those before and after it (ADR 0019).
+// takes the segments between those before and after it, none when trailing
+// (ADR 0019).
 type PathTemplate struct {
 	text     string
 	segments []pathSegment
@@ -42,9 +43,16 @@ func (m pathMatch) bind(name approval.ParamName, n int) (pathMatch, bool) {
 	if len(m.rest) < n || slices.Contains(m.rest[:n], "") {
 		return m, false
 	}
-	value := strings.Join(m.rest[:n], "/")
-	return pathMatch{append(m.params, approval.Param{Name: name, Values: []string{value}}), m.rest[n:]}, true
+	return m.take(name, n, strings.Join(m.rest[:n], "/")), true
 }
+
+// Returns the match with the next n parts taken as the named parameter's value.
+func (m pathMatch) take(name approval.ParamName, n int, value string) pathMatch {
+	return pathMatch{append(m.params, approval.Param{Name: name, Values: []string{value}}), m.rest[n:]}
+}
+
+// The parts that a trailing slash leaves.
+var trailingSlash = requestPath{""}
 
 type literalSegment string
 
@@ -80,8 +88,12 @@ type restSegment struct {
 }
 
 // Takes all but the last after parts. Of several parts, refuses one that holds
-// an escaped slash, which the joined value could not tell from two (ADR 0019).
+// an escaped slash, which the joined value could not tell from two. A trailing
+// one also takes no part, or a trailing slash, as an empty value (ADR 0019).
 func (r restSegment) match(m pathMatch) (pathMatch, bool) {
+	if r.trailing() && (len(m.rest) == 0 || slices.Equal(m.rest, trailingSlash)) {
+		return m.take(r.name, len(m.rest), ""), true
+	}
 	n := len(m.rest) - r.after
 	if n < 1 || n > 1 && slices.ContainsFunc(m.rest[:n], holdsSlash) {
 		return m, false
@@ -93,8 +105,15 @@ func holdsSlash(part string) bool { return strings.Contains(part, "/") }
 
 func (r restSegment) param() (approval.ParamName, bool) { return r.name, true }
 
+func (r restSegment) trailing() bool { return r.after == 0 }
+
+// Fills a trailing one's empty value as no segment.
 func (r restSegment) fill(params approval.Params) (requestPath, error) {
-	return paramSegments(r.name, strings.Split(paramValue(params, r.name), "/"))
+	value := paramValue(params, r.name)
+	if r.trailing() && value == "" {
+		return nil, nil
+	}
+	return paramSegments(r.name, strings.Split(value, "/"))
 }
 
 // Returns the parameter's one value, or "" when params lacks it.
@@ -175,9 +194,9 @@ func literalPath(p requestPath) PathTemplate {
 }
 
 // Returns the path with a {name} value as one segment and a {name*} value
-// split at its slashes, even a slash that it matched escaped (ADR 0019).
-// Errors when a parameter's segment is empty, . or .., which a server may
-// resolve.
+// split at its slashes, even a slash that it matched escaped, and an empty
+// trailing {name*} as none (ADR 0019). Errors when a parameter's segment is
+// empty, . or .., which a server may resolve.
 func (t PathTemplate) fill(params approval.Params) (requestPath, error) {
 	var p requestPath
 	for _, segment := range t.segments {
@@ -317,12 +336,19 @@ func parseParamName(text string) (approval.ParamName, error) {
 // Returns the path's parameters, in the template's order, or false when the
 // template does not match it.
 func (t PathTemplate) match(p requestPath) (approval.Params, bool) {
+	params, rest, ok := t.matchPrefix(p)
+	return params, ok && len(rest) == 0
+}
+
+// Returns the parameters of the start of the path that the template matches,
+// and the rest of the path, or false.
+func (t PathTemplate) matchPrefix(p requestPath) (approval.Params, requestPath, bool) {
 	m := pathMatch{rest: p}
 	for _, segment := range t.segments {
 		var ok bool
 		if m, ok = segment.match(m); !ok {
-			return nil, false
+			return nil, nil, false
 		}
 	}
-	return m.params, len(m.rest) == 0
+	return m.params, m.rest, true
 }

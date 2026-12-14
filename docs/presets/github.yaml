@@ -849,6 +849,7 @@ serve:
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels"}
           show: [labels]
           action: "Add labels"
+        - {name: issues.removeAllLabels, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels"}, action: "Remove all labels from issue"}
         - {name: issues.removeLabel, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels/{name*}"}, action: "Remove label"}
         - name: issues.addAssignees
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/assignees"}
@@ -1403,7 +1404,6 @@ serve:
         - {name: issues.addIssueFieldValues, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/issue-field-values"}, action: "Add issue field values to issue", show: [issue_field_values]}
         - {name: issues.setIssueFieldValues, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/issue-field-values"}, action: "Set issue field values for issue", show: [issue_field_values]}
         - {name: issues.deleteIssueFieldValue, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/issue-field-values/{issue_field_id}"}, action: "Delete issue field value from issue"}
-        - {name: issues.removeAllLabels, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels"}, action: "Remove all labels from issue"}
         - {name: issues.setLabels, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/labels"}, action: "Set labels for issue", show: [labels]}
         - {name: issues.unlock, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/lock"}, action: "Unlock issue"}
         - {name: issues.lock, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/lock"}, action: "Lock issue", show: [lock_reason]}

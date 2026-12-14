@@ -58,19 +58,21 @@ func TestPathTemplateMatchesEscapedSlash(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// Pins ADR 0019's {name*} parameter.
+// Pins ADR 0019's {name*} parameter, which matches no segment when trailing.
 func TestPathTemplateMatchesRest(t *testing.T) {
 	tmpl := pathTemplate("/repos/{owner}/{repo}/contents/{path*}")
 	for path, want := range map[string]string{
 		"/repos/alice/x/contents/README.md":        "README.md",
 		"/repos/alice/x/contents/a%2Fb":            "a/b",
 		"/repos/alice/x/contents/app/package.json": "app/package.json",
+		"/repos/alice/x/contents":                  "",
+		"/repos/alice/x/contents/":                 "",
 	} {
 		params, ok := tmpl.match(mustPath(path))
 		require.True(t, ok, path)
 		assert.Equal(t, approval.Param{Name: "path", Values: []string{want}}, params[2], path)
 	}
-	for _, path := range []string{"/repos/alice/x/contents", "/repos/alice/x/contents/", "/repos/alice/x/contents/a//b", "/repos/alice/x/contents/a/", "/repos/alice/x/contents/a%2Fb/c"} {
+	for _, path := range []string{"/repos/alice/x", "/repos/alice/x/contents//", "/repos/alice/x/contents/a//b", "/repos/alice/x/contents/a/", "/repos/alice/x/contents/a%2Fb/c"} {
 		_, ok := tmpl.match(mustPath(path))
 		assert.False(t, ok, path)
 	}
@@ -91,7 +93,7 @@ func TestPathTemplateMatchesMidPathRest(t *testing.T) {
 		require.True(t, ok, path)
 		assert.Equal(t, approval.Param{Name: "ref", Values: []string{want}}, params[2], path)
 	}
-	for _, path := range []string{"/repos/alice/x/commits/status", "/repos/alice/x/commits/main", "/repos/alice/x/commits/main/statuses", "/repos/alice/x/commits/a%2Fb/c/status"} {
+	for _, path := range []string{"/repos/alice/x/commits/status", "/repos/alice/x/commits//status", "/repos/alice/x/commits/main", "/repos/alice/x/commits/main/statuses", "/repos/alice/x/commits/a%2Fb/c/status"} {
 		_, ok := tmpl.match(mustPath(path))
 		assert.False(t, ok, path)
 	}
@@ -136,10 +138,13 @@ func TestPathTemplateFills(t *testing.T) {
 		_, err := fill(v, "x", "x")
 		assert.ErrorContains(t, err, "cannot be a path segment", v)
 	}
-	for _, v := range []string{"", ".", "..", "a/", "a//b", "a/../b", "./a"} {
+	for _, v := range []string{".", "..", "a/", "a//b", "a/../b", "./a"} {
 		_, err := fill("alice", "x", v)
 		assert.ErrorContains(t, err, "cannot be a path segment", v)
 	}
+	p, err = fill("alice", "x", "")
+	require.NoError(t, err)
+	assert.Equal(t, requestPath{"repos", "alice", "x"}, p, "a trailing {name*} that is empty fills no segment")
 }
 
 // Filling the parameters that a path matched gives the path back (ADR 0019).

@@ -151,7 +151,11 @@ hold one segment written `{name*}`, which takes one or more segments, slashes
 included, between those before and after it. So
 `/repos/{owner}/{repo}/contents/{path*}` matches
 `/repos/alice/x/contents/app/package.json`, and its `path` parameter holds
-`app/package.json`. A rule names that parameter `path`, without the star. A
+`app/package.json`. A `{name*}` at the end of the path also matches no segment,
+with or without a trailing slash, and then holds an empty value, so
+`/repos/alice/x/contents` matches too. Declare an operation at the bare prefix,
+such as `/repos/{owner}/{repo}/commits`, before the one that ends in `/{ref*}`,
+or that one takes its requests. A rule names that parameter `path`, without the star. A
 POST to a path that ends in `/graphql`, `/git-upload-pack` or
 `/git-receive-pack` matches only operations with a `graphql` or `git` key. If
 its GraphQL document or its push commands do not parse, the proxy refuses it

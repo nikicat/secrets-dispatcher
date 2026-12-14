@@ -268,33 +268,71 @@ func presetNames(t *testing.T) []string {
 	return names
 }
 
-// Returns a request that the operation matches, with x for each path parameter.
-func exampleRequest(t *testing.T, cfg APIConfig, o plainOperation) httpRequest {
+// Returns a request that the operation matches, with x for each path parameter
+// but those that empty names.
+func exampleRequest(t *testing.T, cfg APIConfig, o plainOperation, empty ...approval.ParamName) httpRequest {
 	t.Helper()
 	host, err := cfg.host(o.URL.Host)
 	require.NoError(t, err)
 	var params approval.Params
 	for _, p := range o.URL.Path.params() {
-		params = append(params, approval.Param{Name: p, Values: []string{"x"}})
+		value := "x"
+		if slices.Contains(empty, p) {
+			value = ""
+		}
+		params = append(params, approval.Param{Name: p, Values: []string{value}})
 	}
 	path, err := o.URL.Path.fill(params)
 	require.NoError(t, err)
 	return httpRequest{method: o.method, url: approval.HTTPURL{URL: url.URL{Scheme: "https", Host: host.String()}}, path: path}
 }
 
+// Returns the name of the template's trailing {name*}, or false.
+func trailingRest(p PathTemplate) (approval.ParamName, bool) {
+	if len(p.segments) == 0 {
+		return "", false
+	}
+	r, ok := p.segments[len(p.segments)-1].(restSegment)
+	return r.name, ok
+}
+
+// Returns the operation that the plain request runs.
+func plainOperationOf(t *testing.T, plain *plainProtocol, r httpRequest) approval.OperationName {
+	t.Helper()
+	invs, _, err := plain.invocations(r)
+	require.NoError(t, err, "%s %s", r.method, r.path)
+	return invs[0].op.fullName
+}
+
 // No operation with a method sits behind an earlier one that takes all its
-// requests, since the first match decides (ADR 0019).
+// requests, since the first match decides (ADR 0019). A trailing {name*} that
+// matches nothing, with or without a trailing slash, still runs its operation,
+// except that one at the bare prefix takes the request without the slash.
 func TestPresetPlainOperationsAreReachable(t *testing.T) {
 	for _, name := range presetNames(t) {
 		t.Run(name, func(t *testing.T) {
 			cfg, _ := loadPreset(t, name)
 			resolved, err := cfg.resolve()
 			require.NoError(t, err)
-			for _, o := range resolved.protocols.plain.ops {
+			plain := resolved.protocols.plain
+			for _, o := range plain.ops {
 				r := exampleRequest(t, cfg, o)
-				invs, _, err := resolved.protocols.plain.invocations(r)
-				require.NoError(t, err, o.fullName)
-				assert.Equal(t, o.fullName, invs[0].op.fullName, "%s %s", r.method, r.path)
+				assert.Equal(t, o.fullName, plainOperationOf(t, plain, r), "%s %s", r.method, r.path)
+
+				rest, ok := trailingRest(o.URL.Path)
+				if !ok {
+					continue
+				}
+				bare := exampleRequest(t, cfg, o, rest)
+				slash := bare
+				slash.path = append(slices.Clone(bare.path), "")
+				assert.Equal(t, o.fullName, plainOperationOf(t, plain, slash), "%s %s/", slash.method, bare.path)
+				want := o.fullName
+				prefix := strings.TrimSuffix(o.URL.Path.String(), "/{"+string(rest)+"*}")
+				if i := slices.IndexFunc(plain.ops, func(s plainOperation) bool { return s.method == o.method && s.URL.Path.String() == prefix }); i >= 0 {
+					want = plain.ops[i].fullName
+				}
+				assert.Equal(t, want, plainOperationOf(t, plain, bare), "%s %s", bare.method, bare.path)
 			}
 		})
 	}

@@ -29,6 +29,11 @@ serve:
           params: [id]
           request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on PullRequest { title } } }"}
           format: "{{.data.node.title}}"
+        # Names an event subscription by the PR it watches.
+        eventSubscription:
+          params: [subscription_id]
+          request: {method: GET, host: api.github.com, path: "/event-subscriptions/{subscription_id}"}
+          format: "{{.resource_url}}"
         pullTitleByNumber:
           params: [owner, repo, pull_number]
           request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
@@ -38,6 +43,9 @@ serve:
         - {name: meta.root, request: {method: GET, host: api.github.com, path: /}}
         - {name: users.getAuthenticated, request: {method: GET, host: api.github.com, path: /user}}
         - {name: rateLimit.get, request: {method: GET, host: api.github.com, path: /rate_limit}}
+        - {name: eventSubscriptions.list, request: {method: GET, host: api.github.com, path: /event-subscriptions}}
+        - {name: eventSubscriptions.get, request: {method: GET, host: api.github.com, path: "/event-subscriptions/{subscription_id}"}}
+        - {name: eventSubscriptions.listEvents, request: {method: GET, host: api.github.com, path: "/event-subscriptions/{subscription_id}/events"}}
         - {name: repos.listForAuthenticatedUser, request: {method: GET, host: api.github.com, path: /user/repos}}
         - {name: repos.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}"}}
         - {name: repos.getBranchProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection"}}
@@ -715,6 +723,16 @@ serve:
         - {name: meta.getZen, request: {method: GET, host: api.github.com, path: "/zen"}}
 
         # Writes
+        - name: eventSubscriptions.create
+          request: {method: POST, host: api.github.com, path: /event-subscriptions}
+          show: [resource_url, event_types]
+          action: "Subscribe to PR events"
+          target: "{{.body.resource_url}}"
+          description: "Events: {{.body.event_types}}"
+        - name: eventSubscriptions.delete
+          request: {method: DELETE, host: api.github.com, path: "/event-subscriptions/{subscription_id}"}
+          action: "Delete event subscription"
+          target: '{{lookup "eventSubscription" .subscription_id}}'
         - name: issues.create
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues"}
           show: [title, body]

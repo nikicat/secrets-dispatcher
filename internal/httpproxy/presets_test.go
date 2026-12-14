@@ -165,6 +165,10 @@ func TestGitHubPreset(t *testing.T) {
 	checkPreset(t, "github", []presetCase{
 		{op: "github.users.getAuthenticated", method: "GET", url: "https://api.github.com/user", auth: tokenAuth},
 		{op: "github.pulls.listFiles", method: "GET", url: "https://api.github.com/repos/alice/app/pulls/7/files", auth: tokenAuth},
+		{op: "github.eventSubscriptions.list", method: "GET", url: "https://api.github.com/event-subscriptions", auth: tokenAuth},
+		{op: "github.eventSubscriptions.get", method: "GET", url: "https://api.github.com/event-subscriptions/s1", auth: tokenAuth},
+		{op: "github.eventSubscriptions.listEvents", method: "GET", url: "https://api.github.com/event-subscriptions/s1/events", auth: tokenAuth},
+		{op: "github.eventSubscriptions.create", method: "POST", url: "https://api.github.com/event-subscriptions", body: `{"resource_url": "https://github.com/alice/app/pull/7", "event_types": ["com.github.pull_request.state.changed.v1"]}`, contentType: jsonType, auth: tokenAuth, want: waits, text: presetText{"Subscribe to PR events", "https://github.com/alice/app/pull/7", `Events: ["com.github.pull_request.state.changed.v1"]`}},
 		{op: "github.pulls.getReview", method: "GET", url: "https://api.github.com/repos/alice/app/pulls/7/reviews/9", auth: tokenAuth},
 		{op: "github.reactions.listForIssueComment", method: "GET", url: "https://api.github.com/repos/alice/app/issues/comments/5/reactions", auth: tokenAuth},
 		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...fix/y", auth: tokenAuth},
@@ -364,6 +368,7 @@ func TestGitHubLookupFormats(t *testing.T) {
 		"comment":           {`{"data":{"node":{"parent":{"number":35,"repository":{"nameWithOwner":"alice/app"}}}}}`, "alice/app#35"},
 		"pullTitle":         {`{"data":{"node":{"title":"Fix the build"}}}`, "Fix the build"},
 		"pullTitleByNumber": {`{"number":35,"title":"Fix the build"}`, "Fix the build"},
+		"eventSubscription": {`{"id":"s1","resource_url":"https://github.com/alice/app/pull/7"}`, "https://github.com/alice/app/pull/7"},
 	} {
 		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.answer))})
 		require.NoError(t, err)

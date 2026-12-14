@@ -78,7 +78,7 @@ func AttributeParam(key dbus.AttributeName) ParamName {
 }
 
 // Returns one parameter per attribute, sorted by key.
-func AttributeParams(attrs dbus.Attributes) Params {
+func attributeParams(attrs dbus.Attributes) Params {
 	var ps Params
 	for _, k := range slices.Sorted(maps.Keys(attrs)) {
 		ps = append(ps, Param{Name: AttributeParam(k), Values: []string{attrs[k]}})
@@ -108,6 +108,11 @@ func (ps Params) Values(name ParamName) []string {
 		return nil
 	}
 	return ps[i].Values
+}
+
+// Returns the parameters other than the named ones.
+func (ps Params) without(names ...ParamName) Params {
+	return slices.DeleteFunc(slices.Clone(ps), func(p Param) bool { return slices.Contains(names, p.Name) })
 }
 
 // Returns the parameters as name=value words, values joined by commas.

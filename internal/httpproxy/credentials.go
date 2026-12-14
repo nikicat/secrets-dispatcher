@@ -196,8 +196,8 @@ func (id ClientSecretID) readCommand() string {
 }
 
 func (id ClientSecretID) item() dbus.ItemProperties {
-	attrs := clientSecretAttributes(id.Client)
-	attrs[apiAttribute] = string(id.API)
+	attrs := purposeClient.apiAttributes(id.API)
+	attrs[clientAttribute] = string(id.Client)
 	return dbus.ItemProperties{
 		Label:      labelPrefix + " client secret: " + string(id.Client) + ", " + string(id.API),
 		Attributes: attrs,
@@ -216,11 +216,4 @@ func ReadClientSecret(ctx context.Context, r Reader, id ClientSecretID) (ClientS
 		return "", fmt.Errorf("%s: %w", id, err)
 	}
 	return ClientSecret(secret), nil
-}
-
-// Returns the attributes that every client secret item of the client has.
-func clientSecretAttributes(client approval.ProxyClientName) dbus.Attributes {
-	attrs := purposeClient.attributes()
-	attrs[clientAttribute] = string(client)
-	return attrs
 }

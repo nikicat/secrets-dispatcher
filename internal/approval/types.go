@@ -43,7 +43,8 @@ func ClientFromSocket(socket unixsock.Path) (ClientName, error) {
 	return name, nil
 }
 
-// The prefixes that Client puts before a remote's and a profile's name.
+// The prefixes that RemoteName.Client and ProfileName.Client put before the
+// name.
 const (
 	remotePrefix  = "remote:"
 	profilePrefix = "profile:"

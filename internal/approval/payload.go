@@ -166,7 +166,7 @@ func (SearchPayload) shown() ShownFields { return nil }
 func (SearchPayload) Operation() OperationName { return OperationSecretSearch }
 
 // Returns one parameter per attribute searched for.
-func (p SearchPayload) Params() Params { return AttributeParams(p.Attributes) }
+func (p SearchPayload) Params() Params { return attributeParams(p.Attributes) }
 
 var _ Payload = SSHSignPayload{}
 

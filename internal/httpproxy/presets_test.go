@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -53,14 +54,13 @@ func readPreset(t *testing.T, name string) []byte {
 type presetProxy struct {
 	testProxy
 	mgr *approval.Manager
-	// What the upstream received. It is nil unless startPreset made the proxy.
+	// Nil unless startPreset made the proxy.
 	got chan seen
 }
 
-// Starts the proxy as servePreset does, in front of an upstream that records
-// each request in got.
-func startPreset(t *testing.T, name string) presetProxy {
-	srv, got := upstream(t)
+// Starts the proxy as servePreset does, in front of answeringUpstream.
+func startPreset(t *testing.T, name string, answer upstreamAnswer) presetProxy {
+	srv, got := answeringUpstream(t, answer)
 	p := servePreset(t, name, srv)
 	p.got = got
 	return p
@@ -152,7 +152,7 @@ const jsonType = "application/json"
 // which operation it runs and whether it passes, waits or is denied.
 func checkPreset(t *testing.T, name string, cases []presetCase) {
 	t.Helper()
-	p := startPreset(t, name)
+	p := startPreset(t, name, nil)
 	for _, tc := range cases {
 		p.check(t, tc)
 	}
@@ -204,35 +204,24 @@ func TestGitHubPreset(t *testing.T) {
 	})
 }
 
-// An upstream for the GitHub preset that answers the lookup of repo 123 with
-// alice/app, of any other repo id with 404, and records every other request.
-// A lookup sends no query.
-func repositoryIDUpstream(t *testing.T) (*httptest.Server, chan seen) {
-	got := make(chan seen, 10)
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		lookup := r.URL.RawQuery == "" && strings.Count(r.URL.Path, "/") == 2 && strings.HasPrefix(r.URL.Path, "/repositories/")
-		switch {
-		case lookup && r.URL.Path == "/repositories/123":
-			io.WriteString(w, `{"id": 123, "full_name": "alice/app"}`)
-		case lookup:
-			http.NotFound(w, r)
-		default:
-			got <- seen{r.Header.Get("Authorization"), r.URL.Path, r.URL.RawQuery}
-			io.WriteString(w, "ok")
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv, got
+// Answers a GitHub lookup of repo 123 with alice/app, and of any other repo id
+// with 404. A request with a query is no lookup.
+func answerRepositoryID(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.RawQuery != "" || strings.Count(r.URL.Path, "/") != 2 || !strings.HasPrefix(r.URL.Path, "/repositories/") {
+		return false
+	}
+	if r.URL.Path == "/repositories/123" {
+		io.WriteString(w, `{"id": 123, "full_name": "alice/app"}`)
+	} else {
+		http.NotFound(w, r)
+	}
+	return true
 }
 
-// A request under /repositories/{repository_id}, as GitHub's pagination links
-// send, runs the operation of its /repos/{owner}/{repo} path, so the same rules
-// decide it and its approval names the same target. It goes upstream as it
-// came. When the repo's lookup fails, it is refused (ADR 0019).
+// The github preset's alias reads /repositories/{repository_id} as Alias says
+// (ADR 0019).
 func TestGitHubPresetReadsRepositoryIDs(t *testing.T) {
-	srv, got := repositoryIDUpstream(t)
-	p := servePreset(t, "github", srv)
-	p.got = got
+	p := startPreset(t, "github", answerRepositoryID)
 	auth := tokenHeader(string(clientSecret))
 	for _, tc := range []presetCase{
 		{op: "github.repos.listCommits", method: "GET", url: "https://api.github.com/repositories/123/commits?page=2", auth: auth, text: presetText{"github.repos.listCommits", "alice/app", ""}},
@@ -247,7 +236,7 @@ func TestGitHubPresetReadsRepositoryIDs(t *testing.T) {
 	req.Header.Set("Authorization", auth)
 	status, _ := send(t, p.client, req)
 	require.Equal(t, http.StatusOK, status)
-	assert.Equal(t, seen{tokenHeader(token), "/repositories/123/pulls", "page=3"}, <-got, "the request goes upstream as it came")
+	assert.Equal(t, seen{tokenHeader(token), "/repositories/123/pulls", "page=3"}, <-p.got, "the request goes upstream as it came")
 
 	before := len(p.mgr.History())
 	req = newRequest(t, "GET", "https://api.github.com/repositories/999/commits")
@@ -256,7 +245,7 @@ func TestGitHubPresetReadsRepositoryIDs(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, status)
 	assert.Contains(t, body, `cannot read /repositories/{repository_id} as /repos/{owner}/{repo}: lookup "repositoryPath" failed: upstream answered 404 Not Found`)
 	assert.Len(t, p.mgr.History(), before, "nobody is asked")
-	assert.Empty(t, got)
+	assert.Empty(t, p.got)
 }
 
 // Returns the operations of the preset's API under the heading comment, up to
@@ -323,8 +312,8 @@ func presetNames(t *testing.T) []string {
 	return names
 }
 
-// Returns a request that the operation matches, with x for each path parameter
-// but those that empty names.
+// Returns a request that the operation matches. Each path parameter is x,
+// except that each one named in empty is empty.
 func exampleRequest(t *testing.T, cfg APIConfig, o plainOperation, empty ...approval.ParamName) httpRequest {
 	t.Helper()
 	host, err := cfg.host(o.URL.Host)
@@ -342,15 +331,6 @@ func exampleRequest(t *testing.T, cfg APIConfig, o plainOperation, empty ...appr
 	return httpRequest{method: o.method, url: approval.HTTPURL{URL: url.URL{Scheme: "https", Host: host.String()}}, path: path}
 }
 
-// Returns the name of the template's trailing {name*}, or false.
-func trailingRest(p PathTemplate) (approval.ParamName, bool) {
-	if len(p.segments) == 0 {
-		return "", false
-	}
-	r, ok := p.segments[len(p.segments)-1].(restSegment)
-	return r.name, ok
-}
-
 // Returns the operation that the plain request runs.
 func plainOperationOf(t *testing.T, plain *plainProtocol, r httpRequest) approval.OperationName {
 	t.Helper()
@@ -360,9 +340,7 @@ func plainOperationOf(t *testing.T, plain *plainProtocol, r httpRequest) approva
 }
 
 // No operation with a method sits behind an earlier one that takes all its
-// requests, since the first match decides (ADR 0019). A trailing {name*} that
-// matches nothing, with or without a trailing slash, still runs its operation,
-// except that one at the bare prefix takes the request without the slash.
+// requests (ADR 0019).
 func TestPresetPlainOperationsAreReachable(t *testing.T) {
 	for _, name := range presetNames(t) {
 		t.Run(name, func(t *testing.T) {
@@ -373,32 +351,39 @@ func TestPresetPlainOperationsAreReachable(t *testing.T) {
 			for _, o := range plain.ops {
 				r := exampleRequest(t, cfg, o)
 				assert.Equal(t, o.fullName, plainOperationOf(t, plain, r), "%s %s", r.method, r.path)
-
-				rest, ok := trailingRest(o.URL.Path)
-				if !ok {
-					continue
-				}
-				bare := exampleRequest(t, cfg, o, rest)
-				slash := bare
-				slash.path = append(slices.Clone(bare.path), "")
-				assert.Equal(t, o.fullName, plainOperationOf(t, plain, slash), "%s %s/", slash.method, bare.path)
-				want := o.fullName
-				prefix := strings.TrimSuffix(o.URL.Path.String(), "/{"+string(rest)+"*}")
-				if i := slices.IndexFunc(plain.ops, func(s plainOperation) bool { return s.method == o.method && s.URL.Path.String() == prefix }); i >= 0 {
-					want = plain.ops[i].fullName
-				}
-				assert.Equal(t, want, plainOperationOf(t, plain, bare), "%s %s", bare.method, bare.path)
+				checkTrailingRestReachable(t, cfg, plain, o)
 			}
 		})
 	}
+}
+
+// Checks that a request ending in the slash before the trailing {name*} runs
+// the operation. Without that slash, an operation at the bare prefix runs it
+// instead when the preset has one (ADR 0019).
+func checkTrailingRestReachable(t *testing.T, cfg APIConfig, plain *plainProtocol, o plainOperation) {
+	t.Helper()
+	rest, ok := o.URL.Path.rest()
+	if !ok || !rest.trailing() {
+		return
+	}
+	bare := exampleRequest(t, cfg, o, rest.name)
+	slash := bare
+	slash.path = append(slices.Clone(bare.path), "")
+	assert.Equal(t, o.fullName, plainOperationOf(t, plain, slash), "%s %s/", slash.method, bare.path)
+	want := o.fullName
+	prefix := o.URL.Path.segments[:len(o.URL.Path.segments)-1]
+	if i := slices.IndexFunc(plain.ops, func(s plainOperation) bool { return s.method == o.method && slices.Equal(s.URL.Path.segments, prefix) }); i >= 0 {
+		want = plain.ops[i].fullName
+	}
+	assert.Equal(t, want, plainOperationOf(t, plain, bare), "%s %s", bare.method, bare.path)
 }
 
 // Each GitHub section's operations, and no others, match the section's rule.
 func TestGitHubSectionsMatchTheirRules(t *testing.T) {
 	cfg, rules := loadPreset(t, "github")
 	for heading, rule := range map[string]approval.RuleLabel{
-		"# Reads":               "github-reads",
-		"# New tokens and keys": "github-new-tokens",
+		"# Reads":                        "github-reads",
+		"# New tokens, keys and sign-in": "github-new-tokens",
 	} {
 		section := presetSection(t, "github", heading)
 		matches := ruleNamed(t, rules, rule).Operation
@@ -417,6 +402,48 @@ func TestGitHubMutationsNameTheirTarget(t *testing.T) {
 		if strings.HasPrefix(string(op.Name), "graphql.") && op.Name != "graphql.query" {
 			assert.False(t, op.Target.IsZero(), op.Name)
 		}
+	}
+}
+
+// Answers GitHub's node lookup with a Node of the id asked for, its issue
+// lookup with alice/app#7, and its viewer lookup with alice.
+func answerGitHubLookups(w http.ResponseWriter, r *http.Request) bool {
+	var lookup struct {
+		Query     string
+		Variables struct{ ID string }
+	}
+	if err := json.NewDecoder(r.Body).Decode(&lookup); err != nil {
+		return false
+	}
+	switch {
+	case strings.Contains(lookup.Query, "viewer"):
+		io.WriteString(w, `{"data":{"viewer":{"login":"alice"}}}`)
+	case strings.Contains(lookup.Query, "UniformResourceLocatable"):
+		fmt.Fprintf(w, `{"data":{"node":{"__typename":"Node","id":%q}}}`, lookup.Variables.ID)
+	default:
+		io.WriteString(w, `{"data":{"node":{"number":7,"repository":{"nameWithOwner":"alice/app"}}}}`)
+	}
+	return true
+}
+
+// A hand-declared mutation target names what the request acts on from the
+// fields it gives, and changeUserStatus names the viewer (ADR 0021).
+func TestGitHubHandDeclaredTargets(t *testing.T) {
+	p := startPreset(t, "github", answerGitHubLookups)
+	auth := tokenHeader(string(clientSecret))
+	mutation := func(op approval.OperationName, query string, text presetText) presetCase {
+		return presetCase{op: op, method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, query), contentType: jsonType, auth: auth, want: waits, text: text}
+	}
+	for _, tc := range []presetCase{
+		mutation("github.graphql.submitPullRequestReview", `mutation { submitPullRequestReview(input: {pullRequestId: "P1", event: APPROVE}) { clientMutationId } }`, presetText{"Submit pending PR review", "alice/app#7", "input.pullRequestId: P1\ninput.event: APPROVE"}),
+		mutation("github.graphql.submitPullRequestReview", `mutation { submitPullRequestReview(input: {pullRequestReviewId: "R1", event: APPROVE}) { clientMutationId } }`, presetText{"Submit pending PR review", "Node R1", "input.pullRequestReviewId: R1\ninput.event: APPROVE"}),
+		mutation("github.graphql.createSponsorship", `mutation { createSponsorship(input: {sponsorableLogin: "bob"}) { clientMutationId } }`, presetText{"Create sponsorship", "bob", "input.sponsorableLogin: bob"}),
+		mutation("github.graphql.createSponsorship", `mutation { createSponsorship(input: {sponsorableId: "U1"}) { clientMutationId } }`, presetText{"Create sponsorship", "Node U1", "input.sponsorableId: U1"}),
+		mutation("github.graphql.createCommitOnBranch", `mutation { createCommitOnBranch(input: {branch: {repositoryNameWithOwner: "alice/app", branchName: "main"}, message: {headline: "h"}, expectedHeadOid: "0"}) { clientMutationId } }`, presetText{"Commit to branch", "alice/app:main", "h"}),
+		mutation("github.graphql.createCommitOnBranch", `mutation { createCommitOnBranch(input: {branch: {id: "B1"}, message: {headline: "h"}, expectedHeadOid: "0"}) { clientMutationId } }`, presetText{"Commit to branch", "Node B1", "h"}),
+		mutation("github.graphql.changeUserStatus", `mutation { changeUserStatus(input: {emoji: ":x:"}) { clientMutationId } }`, presetText{"Update your status on GitHub", "alice", "input.emoji: :x:"}),
+	} {
+		p.check(t, tc)
 	}
 }
 
@@ -468,6 +495,7 @@ func TestGitHubLookupFormats(t *testing.T) {
 		"node by link":          {"node", `{"data":{"node":{"__typename":"License","id":"L2","link":"https://choosealicense.com/licenses/mit/"}}}`, "https://choosealicense.com/licenses/mit/"},
 		"node by null link":     {"node", `{"data":{"node":{"__typename":"PackageFile","id":"P1","link":null}}}`, "PackageFile P1"},
 		"node without url":      {"node", `{"data":{"node":{"__typename":"Ref","id":"R1"}}}`, "Ref R1"},
+		"viewer":                {"viewer", `{"data":{"viewer":{"login":"alice"}}}`, "alice"},
 		"pullTitle":             {"pullTitle", `{"data":{"node":{"title":"Fix the build"}}}`, "Fix the build"},
 		"pullTitleByNumber":     {"pullTitleByNumber", `{"number":35,"title":"Fix the build"}`, "Fix the build"},
 		"eventSubscription":     {"eventSubscription", `{"id":"s1","resource_url":"https://github.com/alice/app/pull/7"}`, "https://github.com/alice/app/pull/7"},

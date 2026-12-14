@@ -13,8 +13,6 @@ TIMEOUT = httpx.Timeout(60)
 
 @dataclass(frozen=True)
 class Fetcher:
-    """Fetches over one client, which keeps its connections open between requests."""
-
     client: httpx.Client
 
     def body(self, url: str) -> bytes:
@@ -30,7 +28,7 @@ class Fetcher:
         return model.model_validate_json(self.body(url))
 
     def page(self, url: str) -> httpx.Response:
-        """Returns the URL's answer, after its redirects."""
+        """Returns the URL's answer, also when it is not 2xx, unlike body."""
         return self.client.get(url)
 
 

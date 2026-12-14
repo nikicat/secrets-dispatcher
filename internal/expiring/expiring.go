@@ -46,6 +46,22 @@ func (m *Map[K, V]) Get(key K) (V, bool) {
 	return m.get(key)
 }
 
+// Returns the key's value, or else the value that compute returns, which the
+// key then holds for ttl. Errors with compute's error, and puts nothing. Two
+// callers may both run compute for one key, since it runs unlocked.
+func (m *Map[K, V]) GetOrCompute(key K, ttl time.Duration, compute func() (V, error)) (V, error) {
+	if value, ok := m.Get(key); ok {
+		return value, nil
+	}
+	value, err := compute()
+	if err != nil {
+		var zero V
+		return zero, err
+	}
+	m.Put(key, value, time.Now().Add(ttl))
+	return value, nil
+}
+
 func (m *Map[K, V]) put(key K, value V, expires time.Time) {
 	now := time.Now()
 	maps.DeleteFunc(m.entries, func(_ K, e entry[V]) bool { return passed(e.expires, now) })

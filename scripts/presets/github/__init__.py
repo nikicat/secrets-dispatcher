@@ -1,1 +1,1 @@
-"""Checks the GitHub preset against GitHub's REST spec and GraphQL schema, and adds what it lacks."""
+"""The GitHub preset follows GitHub's REST spec and GraphQL schema, which fill it and refine it (ADR 0019)."""

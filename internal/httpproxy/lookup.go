@@ -266,8 +266,9 @@ func (s lookupSet) checkCall(c texttmpl.LookupCall) error {
 	return nil
 }
 
-// Returns the API's lookups, resolved. Errors when a lookup does not fit the
-// API's routes and operations, read through its aliases (ADR 0021).
+// Returns the API's lookups, resolved. Errors when a lookup's request does not
+// fit the API's routes and operations (ADR 0021). The operations match that
+// request as the API's aliases read it (ADR 0019).
 func (c APIConfig) resolveLookups(protocols protocolSet) (lookupSet, error) {
 	if len(c.Lookups) == 0 {
 		return nil, nil
@@ -319,7 +320,7 @@ func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, err
 	if err != nil {
 		return l, err
 	}
-	if r, err = aliases(api.Aliases).read(r, Alias.sample); err != nil {
+	if r, err = api.Aliases.read(r, Alias.sample); err != nil {
 		return l, err
 	}
 	invs, err := protocols.invocations(r)
@@ -332,9 +333,12 @@ func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, err
 	return l, nil
 }
 
-// Returns the lookup's request with every argument x, for the checks at load.
+// The value of every parameter in the requests that the checks at load match.
+const sampleArg = "x"
+
+// Returns the lookup's request with every argument sampleArg.
 func (l lookup) sampleRequest() (*http.Request, requestPath, error) {
-	return l.request(slices.Repeat(lookupArgs{"x"}, len(l.Params)))
+	return l.request(slices.Repeat(lookupArgs{sampleArg}, len(l.Params)))
 }
 
 // Returns the lookup's HTTP request for the arguments, with no Authorization,
@@ -364,6 +368,16 @@ func (l lookup) request(args lookupArgs) (*http.Request, requestPath, error) {
 
 // The arguments that a lookup is called with, in the order of its params.
 type lookupArgs []string
+
+// Returns the values of the named parameters, in the names' order. A parameter
+// that params lacks gets "".
+func argsOf(params approval.Params, names []approval.ParamName) lookupArgs {
+	args := make(lookupArgs, len(names))
+	for i, name := range names {
+		args[i] = paramValue(params, name)
+	}
+	return args
+}
 
 // Returns the arguments as the parameters' values. Errors when their count
 // differs from the params'.
@@ -404,6 +418,14 @@ type lookupKey struct {
 // they can pipe it into cut and oneLine.
 type lookupResult string
 
+// An API's lookups.
+type lookuper interface {
+	texttmpl.Lookuper
+	// Returns the text that the named lookup makes for the arguments. Errors
+	// when the lookup fails.
+	result(name LookupName, args lookupArgs) (lookupResult, error)
+}
+
 // An API's lookups, sent through a client's handler. A lookup that fails
 // returns its arguments joined by spaces and logs why (ADR 0021). A lookup with
 // an empty argument, from a field the request leaves out, is not sent.
@@ -427,18 +449,11 @@ func (l apiLookups) Lookup(name LookupName, values ...string) (string, error) {
 	return string(text), nil
 }
 
-// Returns the kept answer, or sends the lookup and keeps its answer.
+// Reuses each answer for lookupTTL (ADR 0021).
 func (l apiLookups) result(name LookupName, args lookupArgs) (lookupResult, error) {
-	key := lookupKey{l.api.Name, name, args.key()}
-	if text, ok := l.h.lookupResults.Get(key); ok {
-		return text, nil
-	}
-	text, err := l.send(name, args)
-	if err != nil {
-		return "", err
-	}
-	l.h.lookupResults.Put(key, text, time.Now().Add(lookupTTL))
-	return text, nil
+	return l.h.lookupResults.GetOrCompute(lookupKey{l.api.Name, name, args.key()}, lookupTTL, func() (lookupResult, error) {
+		return l.send(name, args)
+	})
 }
 
 // Sends the lookup upstream with the API's secret, and returns the text its

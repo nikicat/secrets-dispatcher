@@ -4,8 +4,9 @@ import itertools
 import re
 from dataclasses import dataclass
 from enum import Enum, auto
-from functools import cached_property
-from typing import Self
+from typing import ClassVar, Self
+
+from .names import Text
 
 
 class AnyParam(Enum):
@@ -24,13 +25,11 @@ class FreshValue:
 
 type RequestParts = tuple[str | FreshValue, ...]
 
-# The part after a trailing slash.
+# An empty segment of a request's path, as after a trailing slash or between two slashes.
 EMPTY_PART = ""
-# The parts that an empty trailing {name*} leaves: none, or a trailing slash.
-TRAILING_EMPTY: tuple[RequestParts, ...] = ((), (EMPTY_PART,))
 
 # A {name} or {name*} segment, with its name and its star.
-PARAM_SEGMENT = re.compile(r"\{([^{}*]+)(\*?)\}")
+PARAM_SEGMENT = re.compile(r"\{(?P<name>[^{}*]+)(?P<star>\*?)\}")
 
 
 class LiteralSegment(str):
@@ -62,8 +61,12 @@ class ParamSegment:
     name: str
     multi = False
 
+    @staticmethod
+    def spell(name: str) -> str:
+        return f"{{{name}}}"
+
     def __str__(self) -> str:
-        return f"{{{self.name}}}"
+        return self.spell(self.name)
 
     def shape(self) -> str | AnyParam:
         return AnyParam.PARAM
@@ -81,24 +84,25 @@ class ParamSegment:
 
 @dataclass(frozen=True)
 class RestSegment(ParamSegment):
-    """A {name*} segment of a path template, which takes one or more segments,
-    or none when trailing (ADR 0019)."""
+    """A {name*} segment of a path template, which takes one or more segments.
+    At the end of a path it also takes none, with or without a trailing slash (ADR 0019)."""
 
     # How many segments follow it in its path.
     after: int
     multi = True
+    EMPTY_VALUES: ClassVar[tuple[RequestParts, ...]] = ((), (EMPTY_PART,))
 
-    def __str__(self) -> str:
-        return f"{{{self.name}*}}"
+    @staticmethod
+    def spell(name: str) -> str:
+        return f"{{{name}*}}"
 
     @property
     def trailing(self) -> bool:
         return self.after == 0
 
     def match(self, left: RequestParts) -> RequestParts | None:
-        """Takes all but the last self.after parts, at least one and none empty.
-        A trailing one also takes no part, or a trailing slash's empty part."""
-        if self.trailing and left in TRAILING_EMPTY:
+        """Leaves the parts of the segments that follow it."""
+        if self.trailing and left in self.EMPTY_VALUES:
             return ()
         n = len(left) - self.after
         return left[n:] if n >= 1 and EMPTY_PART not in left[:n] else None
@@ -107,10 +111,9 @@ class RestSegment(ParamSegment):
         """Returns one sample for each count of segments in spans, and for a
         trailing one the empty values too."""
         counted: list[RequestParts] = [tuple(FreshValue() for _ in range(n)) for n in spans]
-        return [*TRAILING_EMPTY, *counted] if self.trailing else counted
+        return [*self.EMPTY_VALUES, *counted] if self.trailing else counted
 
     def follows(self, spec: Segment) -> bool:
-        """A {name*} may stand for a parameter that the spec leaves one segment."""
         return spec in (self, ParamSegment(self.name))
 
 
@@ -119,29 +122,33 @@ type Segments = tuple[Segment, ...]
 
 
 def parse_segment(text: str, after: int) -> Segment:
-    """Returns the segment, which the given number of segments follow in its path."""
+    """Returns the segment that the given text spells. The given after is how
+    many segments follow it in its path."""
     if m := PARAM_SEGMENT.fullmatch(text):
-        name, star = m.groups()
-        return RestSegment(name, after) if star else ParamSegment(name)
+        return RestSegment(m["name"], after) if m["star"] else ParamSegment(m["name"])
     return LiteralSegment(text)
 
 
-class TemplatePath(str):
+class TemplatePath(Text):
     """A path whose {name} segments are parameters, in a preset or in GitHub's spec."""
+
+    segments: Segments
+
+    def __new__(cls, path: str) -> Self:
+        """Errors when the path holds two {name*}, as httpproxy.PathTemplate does."""
+        self = super().__new__(cls, path)
+        parts = [s for s in path.split("/") if s]
+        self.segments = tuple(parse_segment(s, len(parts) - 1 - i) for i, s in enumerate(parts))
+        if sum(s.multi for s in self.segments) > 1:
+            raise ValueError(f"{path}: a path may hold only one {{name*}}")
+        return self
 
     @classmethod
     def from_spec(cls, path: str, multi_segment: frozenset[str]) -> Self:
         """Returns the spec's path with each parameter that takes several segments written {name*}."""
-        return cls(PARAM_SEGMENT.sub(lambda m: f"{{{m[1]}*}}" if m[1] in multi_segment else m[0], path))
-
-    @cached_property
-    def segments(self) -> Segments:
-        """Errors when the path holds two {name*}, as httpproxy.PathTemplate does."""
-        parts = [s for s in self.split("/") if s]
-        segments = tuple(parse_segment(s, len(parts) - 1 - i) for i, s in enumerate(parts))
-        if sum(s.multi for s in segments) > 1:
-            raise SystemExit(f"{self}: a path may hold only one {{name*}}")
-        return segments
+        return cls(
+            PARAM_SEGMENT.sub(lambda m: RestSegment.spell(m["name"]) if m["name"] in multi_segment else m[0], path)
+        )
 
     def root(self) -> str:
         """Returns the first segment as the path spells it, or an empty string for /."""

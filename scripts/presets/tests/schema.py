@@ -2,7 +2,7 @@
 
 from graphql import build_schema
 
-from ..github.mutations import GitHubSchema
+from ..github.schema import GitHubSchema
 
 # A few nodes, some with a url, and the node lookup's root field.
 NODES = """

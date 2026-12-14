@@ -15,12 +15,13 @@ func TestRunArgvDropsTheSeparator(t *testing.T) {
 
 func TestToolEnvironDropsOtherProxyVars(t *testing.T) {
 	inherited := environ{"PATH=/bin", "https_proxy=http://a", "ALL_PROXY=socks5://b", "NO_PROXY=api.github.com", "no_proxy=*", "HTTPS_PROXY=http://c"}
-	assert.Equal(t, environ{"PATH=/bin", "HTTPS_PROXY=http://127.0.0.1:1", "DBUS_SESSION_BUS_ADDRESS=disabled:"}, toolEnviron(inherited, httpsProxyVar.entry("http://127.0.0.1:1")))
+	assert.Equal(t, environ{"PATH=/bin", "HTTPS_PROXY=http://127.0.0.1:1"}, toolEnviron(inherited, httpsProxyVar.entry("http://127.0.0.1:1")).without(sessionBusVar))
 }
 
 func TestToolEnvironHidesTheSessionBus(t *testing.T) {
-	inherited := environ{"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"}
-	assert.Equal(t, environ{"DBUS_SESSION_BUS_ADDRESS=disabled:"}, toolEnviron(inherited))
+	hidden := environ{"DBUS_SESSION_BUS_ADDRESS=disabled:"}
+	assert.Equal(t, hidden, toolEnviron(environ{"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"}))
+	assert.Equal(t, hidden, toolEnviron(nil))
 }
 
 func TestRunParsesSecretEnv(t *testing.T) {

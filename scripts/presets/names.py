@@ -1,5 +1,3 @@
-"""Names that a preset gives its hosts, APIs, operations and shown fields."""
-
 import re
 from enum import StrEnum
 from typing import Self

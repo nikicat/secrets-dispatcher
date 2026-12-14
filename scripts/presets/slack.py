@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from .config import Operation, Preset, PresetFile
+from .config import Operation, Preset
 from .fetch import Fetcher
 from .names import OperationName
 
@@ -22,9 +22,9 @@ class SlackCheck:
     fetcher: Fetcher
     preset = Preset.SLACK
 
-    def problems(self, file: PresetFile) -> Iterator[str]:
+    def problems(self) -> Iterator[str]:
         """Yields each operation whose name is not its method, or whose method has no page in the reference."""
-        for o in file.operations:
+        for o in self.preset.load().operations:
             if (called := method(o)) != o.name:
                 yield f"{o.name}: the method is {called}"
             url = SLACK_METHOD_PAGE + called

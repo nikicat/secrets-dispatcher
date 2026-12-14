@@ -42,6 +42,15 @@ func MustGlob(s string) Glob {
 	return g
 }
 
+// Returns the globs for patterns written in code. Panics as MustGlob does.
+func MustGlobs(patterns ...string) Globs {
+	gs := make(Globs, len(patterns))
+	for i, p := range patterns {
+		gs[i] = MustGlob(p)
+	}
+	return gs
+}
+
 // Checks whether g is unset. The omitempty and omitzero tags use it to leave an
 // unset glob out of YAML and JSON.
 func (g Glob) IsZero() bool {

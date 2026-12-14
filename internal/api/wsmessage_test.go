@@ -36,8 +36,8 @@ func goldenEnd(d approval.Decision) []WSMessage {
 func TestWSMessage_JSON(t *testing.T) {
 	pending := approval.Pending{Request: goldenRequest(), ExpiresAt: goldenTime.Add(time.Minute)}
 	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Decision: approval.Approval(approval.SurfaceWeb), ResolvedAt: goldenTime})
-	rule := approval.MadeRule{ID: "rule-1", ExpiresAt: goldenTime, Action: approval.RuleApprove, Client: approval.Globs{approval.MustGlob("local")}, Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/gh")},
-		Operation: approval.Globs{approval.MustGlob("secret.read")}, Params: map[approval.ParamName]approval.Globs{approval.ParamCollection: {approval.MustGlob("default")}}}
+	rule := approval.MadeRule{ID: "rule-1", ExpiresAt: goldenTime, Action: approval.RuleApprove, Client: approval.MustGlobs("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/gh")},
+		Operation: approval.MustGlobs("secret.read"), Params: map[approval.ParamName]approval.Globs{approval.ParamCollection: approval.MustGlobs("default")}}
 	client := proxy.SocketClient("laptop", "/run/laptop.sock")
 
 	const (

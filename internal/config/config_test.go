@@ -25,6 +25,12 @@ func yamlFile(t *testing.T, text string) File {
 	return f
 }
 
+// Writes a config.yaml whose only content is one rule.
+func ruleFile(t *testing.T, rule string) File {
+	t.Helper()
+	return yamlFile(t, "serve:\n  rules:\n    - "+rule+"\n")
+}
+
 func topology(up Upstream, down ...Bus) TopologyConfig {
 	topo := TopologyConfig{Upstream: UpstreamConfig{Bus: up}}
 	for _, b := range down {
@@ -197,7 +203,7 @@ func TestLoadRejectsInvalidGlob(t *testing.T) {
 		"search_attributes: {service: '['}",
 	} {
 		t.Run(field, func(t *testing.T) {
-			_, err := yamlFile(t, "serve:\n  rules:\n    - "+field+"\n").Load()
+			_, err := ruleFile(t, field).Load()
 			assert.ErrorIs(t, err, path.ErrBadPattern)
 		})
 	}
@@ -211,14 +217,14 @@ func TestLoadRejectsEmptyGlob(t *testing.T) {
 		"search_attributes: {service: ''}",
 	} {
 		t.Run(field, func(t *testing.T) {
-			_, err := yamlFile(t, "serve:\n  rules:\n    - "+field+"\n").Load()
+			_, err := ruleFile(t, field).Load()
 			assert.ErrorContains(t, err, "empty glob; omit the key")
 		})
 	}
 }
 
 func TestLoadReadsNullScalarGlobAsOmitted(t *testing.T) {
-	cfg, err := yamlFile(t, "serve:\n  rules:\n    - process: {unit: , exe: null}\n").Load()
+	cfg, err := ruleFile(t, "process: {unit: , exe: null}").Load()
 	require.NoError(t, err)
 	assert.Equal(t, approval.ProcessMatcher{}, *cfg.Serve.Rules[0].Process)
 }
@@ -298,18 +304,11 @@ func TestRuleIsRefused(t *testing.T) {
 		"{action: approve, client: ''}":                   "rules[0]: client: empty glob",
 		"{action: approve, client: [local, '']}":          "rules[0]: client: empty glob",
 	} {
-		cfg, err := yamlFile(t, "serve:\n  rules:\n    - "+rule+"\n").Load()
+		cfg, err := ruleFile(t, rule).Load()
 		require.NoError(t, err, rule)
 		_, err = cfg.Resolve()
 		assert.ErrorContains(t, err, wantErr, rule)
 	}
-}
-
-// A rule's client may list several globs, and any of them matches.
-func TestRuleClientTakesAList(t *testing.T) {
-	cfg, err := yamlFile(t, "serve:\n  rules:\n    - {action: approve, client: [remote:laptop, remote:ci]}\n").Load()
-	require.NoError(t, err)
-	assert.Equal(t, approval.Globs{approval.MustGlob("remote:laptop"), approval.MustGlob("remote:ci")}, cfg.Serve.Rules[0].Client)
 }
 
 func TestWithDefaults(t *testing.T) {

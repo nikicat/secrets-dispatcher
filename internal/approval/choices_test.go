@@ -9,8 +9,8 @@ import (
 )
 
 func TestChoiceJSON(t *testing.T) {
-	rule := Rule{Action: RuleApprove, Client: Globs{MustGlob("local")}, Process: &ProcessMatcher{Invoker: MustGlob("/usr/bin/gh")},
-		Operation: Globs{MustGlob("ssh.sign")}, Params: map[ParamName]Globs{ParamHost: {LiteralGlob("")}}}
+	rule := Rule{Action: RuleApprove, Client: MustGlobs("local"), Process: &ProcessMatcher{Invoker: MustGlob("/usr/bin/gh")},
+		Operation: MustGlobs("ssh.sign"), Params: map[ParamName]Globs{ParamHost: LiteralGlobs("")}}
 	for _, tc := range []struct {
 		choice Choice
 		json   string

@@ -21,10 +21,10 @@ type RuleID string
 // and parameter values it matches (docs/ARCHITECTURE.md, Terms; ADR 0020).
 // ConfigRule and MadeRule say where a rule comes from and how long it lasts.
 type Rule struct {
-	Action RuleAction `yaml:"action,omitempty" json:"action,omitempty"`
+	Action RuleAction `yaml:"action,omitempty" json:"action"`
 	// Matched against the client the request came through, any glob matching.
 	// The session bus is ClientLocal, and ClientFromSocket names a forwarded bus.
-	Client  Globs           `yaml:"client,omitempty" json:"client,omitempty"`
+	Client  Globs           `yaml:"client,omitempty" json:"client"`
 	Process *ProcessMatcher `yaml:"process,omitempty" json:"process,omitempty"`
 	// The operations that the rule decides. Empty means every operation.
 	Operation Globs `yaml:"operation,omitempty" json:"operation,omitempty"`
@@ -76,11 +76,11 @@ func (r MadeRule) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("rule", string(r.ID)), slog.Any("operation", r.Operation), slog.Time("expires_at", r.ExpiresAt))
 }
 
-var errNoAction = errors.New("action: required; say approve, deny or ignore")
+var errNoAction = errors.New("action: required; say " + actionChoices)
 
 var (
-	anyClient   = Globs{MustGlob("*")}
-	localClient = Globs{MustGlob(string(ClientLocal))}
+	anyClient   = MustGlobs("*")
+	localClient = MustGlobs(string(ClientLocal))
 )
 
 // Returns the rule with its defaults resolved.
@@ -109,15 +109,18 @@ func (r Rule) Validate() error {
 	if r.Action == "" {
 		return errNoAction
 	}
-	if slices.ContainsFunc(r.Client, Glob.IsZero) {
-		return fmt.Errorf("client: %w", errEmptyGlob)
+	if err := r.Client.check(); err != nil {
+		return fmt.Errorf("client: %w", err)
 	}
-	if slices.ContainsFunc(r.Operation, Glob.IsZero) {
-		return fmt.Errorf("operation: %w", errEmptyGlob)
+	if err := r.Operation.check(); err != nil {
+		return fmt.Errorf("operation: %w", err)
 	}
 	for name, gs := range r.Params {
-		if len(gs) == 0 || slices.ContainsFunc(gs, Glob.IsZero) {
+		if len(gs) == 0 {
 			return fmt.Errorf("params: %s: %w", name, errEmptyGlob)
+		}
+		if err := gs.check(); err != nil {
+			return fmt.Errorf("params: %s: %w", name, err)
 		}
 	}
 	if r.Action == RuleIgnore && (len(r.Operation) == 0 || slices.ContainsFunc(r.Operation, func(g Glob) bool {
@@ -183,9 +186,9 @@ func (r *Request) EarnedRule() (Rule, error) {
 	}
 	return Rule{
 		Action:    RuleApprove,
-		Client:    Globs{LiteralGlob(string(r.SenderInfo.Client))},
+		Client:    LiteralGlobs(string(r.SenderInfo.Client)),
 		Process:   &ProcessMatcher{Invoker: LiteralGlob(string(exe))},
-		Operation: Globs{LiteralGlob(string(r.Payload.Operation()))},
+		Operation: LiteralGlobs(string(r.Payload.Operation())),
 		Params:    literalParams(r.Payload.Params().without(ParamItem, ParamLabel)),
 	}, nil
 }
@@ -219,13 +222,15 @@ const (
 	RuleDeny   RuleAction = "deny"
 )
 
+var actionChoices = fmt.Sprintf("%q, %q or %q", RuleApprove, RuleIgnore, RuleDeny)
+
 // Errors when text names an unknown action. Empty text leaves the action empty.
 func (a *RuleAction) UnmarshalText(text []byte) error {
 	switch v := RuleAction(text); v {
 	case "", RuleApprove, RuleIgnore, RuleDeny:
 		*a = v
 	default:
-		return fmt.Errorf("action must be %q, %q or %q, got %q", RuleApprove, RuleIgnore, RuleDeny, v)
+		return fmt.Errorf("action must be %s, got %q", actionChoices, v)
 	}
 	return nil
 }

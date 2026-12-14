@@ -2636,7 +2636,7 @@ export const historyEntryRefused: WSMessage = {
         "draft": {
           "api": "github",
           "operation": "- name: TODO\n  request:\n    host: api.github.com\n    method: GET\n    path: /user\n",
-          "rule": "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n"
+          "rule": "- action: approve\n  client:\n    - remote:laptop\n  operation:\n    - github.TODO\n"
         },
         "action": "GET",
         "target": "https://api.github.com/user"

@@ -136,6 +136,14 @@ func (gs Globs) Matches(s string) bool {
 // Checks whether gs is empty or matches s.
 func (gs Globs) Admits(s string) bool { return len(gs) == 0 || gs.Matches(s) }
 
+// Errors when a glob is unset.
+func (gs Globs) check() error {
+	if slices.ContainsFunc(gs, Glob.IsZero) {
+		return errEmptyGlob
+	}
+	return nil
+}
+
 // Errors when a glob is malformed. An empty one matches only the empty
 // string, as LiteralGlob makes it. Rule.Validate refuses it in config.
 func (gs *Globs) UnmarshalYAML(node *yaml.Node) error {
@@ -187,4 +195,13 @@ func LiteralGlob(s string) Glob {
 		b.WriteRune(r)
 	}
 	return Glob{pattern: b.String()}
+}
+
+// Returns the globs that match only the names, one glob per name.
+func LiteralGlobs(names ...string) Globs {
+	gs := make(Globs, len(names))
+	for i, n := range names {
+		gs[i] = LiteralGlob(n)
+	}
+	return gs
 }

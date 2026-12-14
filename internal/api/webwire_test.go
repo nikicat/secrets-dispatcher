@@ -135,34 +135,27 @@ func goldenValues() []goldenValue {
 		history = append(history, convertHistoryEntry(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb), ResolvedAt: at}))
 	}
 
-	globs := func(texts ...string) approval.Globs {
-		gs := make(approval.Globs, len(texts))
-		for i, t := range texts {
-			gs[i] = approval.MustGlob(t)
-		}
-		return gs
-	}
 	configRules := []approval.ConfigRule{
 		approval.ConfigRule{
-			Name: "gh-token", Action: approval.RuleApprove, Operation: globs("secret.read"),
+			Name: "gh-token", Action: approval.RuleApprove, Operation: approval.MustGlobs("secret.read"),
 			Process: &approval.ProcessMatcher{
 				Exe: approval.MustGlob("/usr/bin/gh"), Name: approval.MustGlob("gh"), Args: approval.MustGlob("gh auth *"),
 				CWD: approval.MustGlob("/home/*"), Unit: approval.MustGlob("app-*.scope"),
 			},
 			Params: map[approval.ParamName]approval.Globs{
-				approval.ParamCollection: globs("login"), approval.ParamLabel: globs("Token"), "attributes.service": globs("github.com"),
+				approval.ParamCollection: approval.MustGlobs("login"), approval.ParamLabel: approval.MustGlobs("Token"), "attributes.service": approval.MustGlobs("github.com"),
 			},
 		}.Resolve(),
-		approval.ConfigRule{Action: approval.RuleDeny, Operation: globs("secret.search"), Params: map[approval.ParamName]approval.Globs{"attributes.xdg:schema": globs("chrome*")}}.Resolve(),
+		approval.ConfigRule{Action: approval.RuleDeny, Operation: approval.MustGlobs("secret.search"), Params: map[approval.ParamName]approval.Globs{"attributes.xdg:schema": approval.MustGlobs("chrome*")}}.Resolve(),
 		approval.ConfigRule{
-			Action: approval.RuleApprove, Client: approval.Globs{approval.MustGlob("remote:*")}, Operation: globs("github.git.push"),
-			Params: map[approval.ParamName]approval.Globs{"owner": globs("alice"), approval.ParamRef: globs("refs/heads/main", "refs/heads/dev")},
+			Action: approval.RuleApprove, Client: approval.MustGlobs("remote:*"), Operation: approval.MustGlobs("github.git.push"),
+			Params: map[approval.ParamName]approval.Globs{"owner": approval.MustGlobs("alice"), approval.ParamRef: approval.MustGlobs("refs/heads/main", "refs/heads/dev")},
 		}.Resolve(),
 		approval.ConfigRule{Action: approval.RuleDeny}.Resolve(),
 	}
 	madeRule := approval.MadeRule{
-		ID: "rule-0", ExpiresAt: at, Action: approval.RuleApprove, Client: approval.Globs{approval.MustGlob("local")}, Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/ssh")},
-		Operation: globs("ssh.sign"), Params: map[approval.ParamName]approval.Globs{approval.ParamKey: globs("SHA256:abc"), approval.ParamHost: globs("github.com")},
+		ID: "rule-0", ExpiresAt: at, Action: approval.RuleApprove, Client: approval.MustGlobs("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/ssh")},
+		Operation: approval.MustGlobs("ssh.sign"), Params: map[approval.ParamName]approval.Globs{approval.ParamKey: approval.MustGlobs("SHA256:abc"), approval.ParamHost: approval.MustGlobs("github.com")},
 	}
 	clients := []proxy.ClientInfo{proxy.SessionBusClient(approval.ClientLocal), proxy.SocketClient("laptop", "/run/laptop.sock")}
 
@@ -189,7 +182,7 @@ func goldenValues() []goldenValue {
 		Draft: &approval.HTTPDraft{
 			API:       "github",
 			Operation: "- name: TODO\n  request:\n    host: api.github.com\n    method: GET\n    path: /user\n",
-			Rule:      "- action: approve\n  client: remote:laptop\n  operation:\n    - github.TODO\n",
+			Rule:      "- action: approve\n  client:\n    - remote:laptop\n  operation:\n    - github.TODO\n",
 		},
 	}})
 	values = append(values, goldenValue{"historyEntryRefused", "WSMessage", WSMessage{historyEntryMsg{

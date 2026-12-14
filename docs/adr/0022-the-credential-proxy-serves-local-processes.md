@@ -58,6 +58,10 @@ proxy. A profile is a client of the proxy as a remote is.**
     variables. curl reads `https_proxy` before `HTTPS_PROXY`, and `NO_PROXY`
     would send a host around the proxy. It puts each requested client secret in
     the tool's environment.
+  - It points `DBUS_SESSION_BUS_ADDRESS` at an address that does not connect.
+    (Amended 2026-12-14.) A tool in a profile needs no keyring, since the proxy
+    adds its token. Without this, `gh auth status` read the real token from the
+    keyring to check it, and a tool holding it could print it.
   - It fetches every API's CA from the proxy at once, at `/ca.pem`. It adds
     them to the tool's trust through a CA directory, named by `SSL_CERT_DIR`.
     It names the directory in `GIT_SSL_CAPATH` too, because git's curl sets its
@@ -90,6 +94,8 @@ proxy. A profile is a client of the proxy as a remote is.**
 - A tool that ignores `HTTPS_PROXY` fails rather than going around the proxy.
   So does `git` over ssh.
 - Every run of one profile shares its namespace and its `lo`.
+- A tool that connects to the bus socket by its path still reaches the
+  keyring, and every read it makes still waits for approval.
 - Any process of the daemon's user can join a namespace, and read a kept
   client secret from its file. A client secret grants nothing by itself: the
   proxy's rules and prompts still gate each request. As ADR 0026 says, that

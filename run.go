@@ -43,10 +43,11 @@ func (c runCmd) Run(ctx context.Context) error {
 	return execvpe(c.argv(), toolEnviron(currentEnviron(), env...))
 }
 
-// Returns the inherited environment with the entries, and without
-// otherProxyVars or joinedNetnsVar.
+// Returns the inherited environment with the entries, without otherProxyVars
+// or joinedNetnsVar, and with no session bus, so the tool cannot read the
+// keyring (ADR 0022).
 func toolEnviron(inherited environ, entries ...envEntry) environ {
-	return joinedNetnsVar.clear(inherited).without(otherProxyVars...).with(entries...)
+	return joinedNetnsVar.clear(inherited).without(otherProxyVars...).with(entries...).with(sessionBusVar.entry(noSessionBus))
 }
 
 // Returns the command without the "--" that kong passes through.

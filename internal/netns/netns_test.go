@@ -114,3 +114,12 @@ func TestIDTextRoundTrips(t *testing.T) {
 		assert.Error(t, parsed.UnmarshalText([]byte(bad)), bad)
 	}
 }
+
+// A helper that exits for want of capabilities reads as os.ErrPermission, so
+// that Create's caller can tell it apart.
+func TestHelperExitErr(t *testing.T) {
+	exit := func(code int) error { return exec.Command("sh", "-c", "exit "+strconv.Itoa(code)).Run() }
+	assert.ErrorIs(t, helperExitErr(exit(exitNoPermission)), os.ErrPermission)
+	assert.NotErrorIs(t, helperExitErr(exit(1)), os.ErrPermission)
+	assert.NoError(t, helperExitErr(nil))
+}

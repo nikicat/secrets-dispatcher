@@ -1,6 +1,7 @@
 package netns
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,13 +40,31 @@ func startHelper(conn unixsock.FileConn) (*exec.Cmd, error) {
 	return cmd, cmd.Start()
 }
 
+// The helper's exit status when its namespace grants no capabilities, as
+// AppArmor's restrict_unprivileged_userns leaves it.
+const exitNoPermission = 77
+
 // Runs the helper in its new namespace, and returns its exit status.
 func Helper() int {
 	if err := helper(unixsock.FileConn{File: os.NewFile(helperConnFD, "netns")}); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", helperArg, err)
+		if errors.Is(err, os.ErrPermission) {
+			return exitNoPermission
+		}
 		return 1
 	}
 	return 0
+}
+
+// Returns the error that the helper's exit stands for, given what Cmd.Wait
+// returned. It wraps os.ErrPermission when the namespace granted no
+// capabilities.
+func helperExitErr(err error) error {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == exitNoPermission {
+		return fmt.Errorf("%w: %w", os.ErrPermission, err)
+	}
+	return err
 }
 
 func helper(conn unixsock.FileConn) error {

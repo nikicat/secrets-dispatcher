@@ -51,7 +51,7 @@ func spawn() (*Namespace, error) {
 		return nil, fmt.Errorf("start the namespace helper: %w", startErr)
 	}
 	h, recvErr := receiveHandoff(pair.Ours)
-	if err := errors.Join(helper.Wait(), recvErr); err != nil {
+	if err := errors.Join(helperExitErr(helper.Wait()), recvErr); err != nil {
 		if recvErr == nil {
 			err = errors.Join(err, h.close())
 		}

@@ -70,7 +70,12 @@ all.
   closed, so no request reaches the API without its meaning.
 - **The approval shows the API, the operation, its parameters, its `show`
   fields and any field that a protocol decoder adds.** There is no generic
-  view of a request.
+  view of a request. (Amended 2026-12-14.) A GitHub REST write in the preset
+  shows fields of its body, which `scripts/check-presets.py --write` takes from
+  the spec. It never shows a secret or bulk field, such as a token or a file's
+  content, since a shown value reaches the prompt and the daemon log. A field
+  whose spec lists its allowed values stays shown, such as a reaction's
+  `content`.
 - **An operation may set its approval's summary and description.** (Amended
   2026-12-09. Amended 2026-12-10: they are now its `action`, `target` and
   `description` templates, as
@@ -83,10 +88,11 @@ all.
   2026-12-14.) They read the path's parameters by their bare names, such as
   `{{.owner}}`, and a plain request's shown body fields under `body.`, such as
   `{{.body.title}}`. A GraphQL field's shown arguments keep their names, such
-  as `{{.input.body}}`. No shown field may replace a path parameter in the
-  action or the target, whatever the protocol. An operation fails to load when
-  the first segment of a shown field's name in its templates is a path
-  parameter's name.
+  as `{{.input.body}}`. A git push's shown ref updates keep their bare name
+  too, since the daemon names that field, not the request. No shown field may
+  replace a path parameter in the action or the target, whatever the protocol.
+  An operation fails to load when the first segment of a shown field's name
+  in its templates is a path parameter's name.
 - **A request that matches no operation is refused unasked.** The daemon shows
   a desktop notification about the refusal. The web UI shows the request as a
   draft operation and rule to fill in. Finding out what the request means may

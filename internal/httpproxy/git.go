@@ -40,7 +40,8 @@ func (g gitService) setIn(w *requestWire) { w.Git = &g }
 
 func (g gitService) describe() string { return "git " + string(g) }
 
-// A push's shown field, its ref updates, is no request field of its own.
+// Returns the field's bare name, since the daemon, not the request, names a
+// push's ref updates (ADR 0019).
 func (g gitService) shownName(f approval.FieldPath) texttmpl.Name { return texttmpl.Name(f) }
 
 // Returns what the git request runs. A push has its refs as the ref parameter

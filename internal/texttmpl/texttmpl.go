@@ -141,7 +141,6 @@ func Labelled(names []LabelledName) Template {
 	return mustParse(b.String())
 }
 
-// A value's name, and the label that Labelled writes before its value.
 type LabelledName struct {
 	Label string
 	Name  Name
@@ -282,7 +281,8 @@ func (n Name) parts() []string { return strings.Split(string(n), ".") }
 // Returns the name's first segment, such as a for a.b.c.
 func (n Name) Root() Name { return Name(n.parts()[0]) }
 
-// Returns the name of the value at the path inside n's, such as b.c for b and c.
+// Returns the dotted name of the given path inside the value that the receiver
+// names, such as b.c for b and c.
 func (n Name) Nested(path Name) Name { return n + "." + path }
 
 // Returns a template expression that reads what Values.Set stored under the

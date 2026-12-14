@@ -19,8 +19,8 @@ func (o Operation) templateValues() texttmpl.Values {
 	return d
 }
 
-// Returns each shown field by the name that the operation's templates read it
-// by, labelled by its path.
+// Returns the name under which the operation's templates read each shown field
+// (ADR 0019), with the field's path as its label.
 func (o Operation) shownNames() []texttmpl.LabelledName {
 	names := make([]texttmpl.LabelledName, len(o.Show))
 	for i, path := range o.Show {

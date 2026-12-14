@@ -93,7 +93,7 @@ serve:
           show: [body]                     # body fields the approval shows
           action: "Comment"                # Go text/template over the path's parameters and shown fields
           target: "{{.owner}}/{{.repo}}#{{.number}}"
-          description: "{{.body.body}}"     # a plain request's shown fields sit under body.
+          description: "{{.body.body}}"    # shown body fields sit under body.
         - name: issues.addComment          # one root field of a GraphQL document
           request: {host: api.github.com, graphql: {mutation: addComment}}
           show: [input.body]               # read from the field's arguments
@@ -178,12 +178,13 @@ Besides the Go template builtins, a template may call these functions:
 A template that names a parameter or field the operation does not declare, or
 calls a function or template wrongly, stops the config from loading. The
 template reads a record of those names, not a map, so `index`, `len` and
-`range` do not apply to it. It reads the path's parameters by their names and
-a plain request's shown fields under `body.`, such as `{{.body.text}}`. A
-GraphQL field's shown arguments keep their names, such as `{{.input.body}}`. A
-shown field that a template would read under a path parameter's name stops the
-config from loading (ADR 0019). A shown field that the body lacks renders as
-empty.
+`range` do not apply to it. It reads the path's parameters by their names. When
+the operation has a `method` key, it reads the shown fields under `body.`, such
+as `{{.body.text}}` ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)).
+A GraphQL field's shown arguments and a git push's ref updates keep their
+names, such as `{{.input.body}}`. A shown field that a template would read
+under a path parameter's name stops the config from loading. A shown field
+that the body lacks renders as empty.
 
 Some requests name what they act on only by an id, such as a GraphQL node id or
 a Slack channel id. An API's `lookups` turn such an id into a name. A template

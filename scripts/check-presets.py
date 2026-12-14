@@ -428,7 +428,8 @@ class SpecOperation:
 # The keys of a schema whose schemas' properties a body may hold, in the order
 # that the body's fields are shown.
 COMBINATIONS: tuple[Literal["allOf", "oneOf", "anyOf"], ...] = ("allOf", "oneOf", "anyOf")
-# Secret or bulk body fields, never shown: a shown field reaches the prompt and the daemon log.
+# Secret and bulk body fields, which a generated write shows only when the spec
+# lists their values (ADR 0019).
 HIDDEN_FIELDS: frozenset[FieldPath] = frozenset(
     map(
         FieldPath,

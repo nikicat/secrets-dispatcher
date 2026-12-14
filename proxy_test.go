@@ -856,7 +856,7 @@ func TestTrustRulesSeeAliasedCollection(t *testing.T) {
 	ap := env.startApprovalProxy(approval.ManagerConfig{
 		Rules: approval.ResolveRules([]approval.ConfigRule{
 			{Name: "deny-login", Action: approval.RuleDeny, Operation: ops, Params: in("login")},
-			{Name: "approve-default", Action: approval.RuleApprove, Operation: ops, Client: approval.MustGlob(string(testClient)), Params: in("default")},
+			{Name: "approve-default", Action: approval.RuleApprove, Operation: ops, Client: approval.Globs{approval.MustGlob(string(testClient))}, Params: in("default")},
 		}),
 	})
 	ap.mock.SetAlias("default", dbus.CollectionRef{Name: "login"}.Path())

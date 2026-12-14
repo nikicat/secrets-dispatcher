@@ -155,13 +155,13 @@ func goldenValues() []goldenValue {
 		}.Resolve(),
 		approval.ConfigRule{Action: approval.RuleDeny, Operation: globs("secret.search"), Params: map[approval.ParamName]approval.Globs{"attributes.xdg:schema": globs("chrome*")}}.Resolve(),
 		approval.ConfigRule{
-			Action: approval.RuleApprove, Client: approval.MustGlob("remote:*"), Operation: globs("github.git.push"),
+			Action: approval.RuleApprove, Client: approval.Globs{approval.MustGlob("remote:*")}, Operation: globs("github.git.push"),
 			Params: map[approval.ParamName]approval.Globs{"owner": globs("alice"), approval.ParamRef: globs("refs/heads/main", "refs/heads/dev")},
 		}.Resolve(),
 		approval.ConfigRule{Action: approval.RuleDeny}.Resolve(),
 	}
 	madeRule := approval.MadeRule{
-		ID: "rule-0", ExpiresAt: at, Action: approval.RuleApprove, Client: approval.MustGlob("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/ssh")},
+		ID: "rule-0", ExpiresAt: at, Action: approval.RuleApprove, Client: approval.Globs{approval.MustGlob("local")}, Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/ssh")},
 		Operation: globs("ssh.sign"), Params: map[approval.ParamName]approval.Globs{approval.ParamKey: globs("SHA256:abc"), approval.ParamHost: globs("github.com")},
 	}
 	clients := []proxy.ClientInfo{proxy.SessionBusClient(approval.ClientLocal), proxy.SocketClient("laptop", "/run/laptop.sock")}

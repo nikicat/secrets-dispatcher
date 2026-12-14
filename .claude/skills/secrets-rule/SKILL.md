@@ -113,7 +113,7 @@ The HTTP proxy refuses a request that runs none of the operations of the request
 
 ## Config Format Reference
 
-Valid actions: `approve`, `deny`, `ignore` (ignore only valid for `operation: secret.write`)
+Every rule needs an action, or the config fails to load: `approve`, `deny`, `ignore` (ignore only valid for `operation: secret.write`). `client` takes one glob or a list, such as `client: [remote:laptop, remote:ci]`.
 Operations and their params (docs/TRUST-RULES.md):
 - `secret.read`, `secret.unlock`, `secret.write`, `secret.delete` — params `item`, `collection`, `label`, `attributes.<key>`
 - `secret.search` — params `attributes.<key>`, one per attribute searched for

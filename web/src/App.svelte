@@ -737,7 +737,7 @@
                   <PropsTable
                     rows={{
                       process: ruleProcess(rule),
-                      client: rule.client,
+                      client: rule.client.join(", "),
                       ...ruleParams(rule),
                     }}
                   />

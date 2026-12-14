@@ -231,7 +231,7 @@ func (f *fakeGPGRunner) Sign(approval.GPGKeyID, approval.SignedObject) gpgsign.R
 var testSignature = gpgsign.Ran{Signature: []byte("FAKE_SIG"), Status: []byte("[GNUPG:] SIG_CREATED D")}
 
 // Approves every gpg.sign operation from any client and invoker.
-var anyInvokerSignRule = approval.Rule{Action: approval.RuleApprove, Client: approval.MustGlob("*"),
+var anyInvokerSignRule = approval.Rule{Action: approval.RuleApprove, Client: approval.Globs{approval.MustGlob("*")},
 	Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("*")}, Operation: approval.Globs{approval.MustGlob("gpg.sign.*")}}
 
 // A gpg_sign request whose invoker's exe cannot be resolved stays pending, even

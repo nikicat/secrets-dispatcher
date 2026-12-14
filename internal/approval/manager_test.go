@@ -1306,11 +1306,11 @@ func TestResolution_Approves(t *testing.T) {
 func TestCheckTrustRules_Client(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{
 		Rules: ResolveRules([]ConfigRule{
-			{Name: "symbiosis", Action: RuleApprove, Operation: Globs{MustGlob("secret.read")}, Client: MustGlob("symbiosis")},
-			{Name: "dev-search", Action: RuleApprove, Operation: Globs{MustGlob("secret.search")}, Client: MustGlob("dev-*")},
+			{Name: "symbiosis", Action: RuleApprove, Operation: Globs{MustGlob("secret.read")}, Client: Globs{MustGlob("symbiosis")}},
+			{Name: "dev-search", Action: RuleApprove, Operation: Globs{MustGlob("secret.search")}, Client: Globs{MustGlob("dev-*")}},
 			{Name: "no-client", Action: RuleApprove, Operation: Globs{MustGlob("secret.delete")}},
 			{Name: "no-client-deny", Action: RuleDeny, Operation: Globs{MustGlob("secret.write")}},
-			{Name: "any-client", Action: RuleApprove, Operation: Globs{MustGlob("secret.unlock")}, Client: MustGlob("*")},
+			{Name: "any-client", Action: RuleApprove, Operation: Globs{MustGlob("secret.unlock")}, Client: Globs{MustGlob("*")}},
 		}),
 	})
 
@@ -1346,8 +1346,8 @@ func TestCheckTrustRules_Client(t *testing.T) {
 func TestCheckTrustRules_ProcessFailsClosedWithoutLocalProcess(t *testing.T) {
 	mgr := NewManagerForTest(ManagerConfig{
 		Rules: ResolveRules([]ConfigRule{
-			{Name: "any-unit", Action: RuleApprove, Client: MustGlob("*"), Operation: Globs{MustGlob("secret.read")}, Process: &ProcessMatcher{Unit: MustGlob("*")}},
-			{Name: "empty-process", Action: RuleApprove, Client: MustGlob("*"), Operation: Globs{MustGlob("secret.search")}, Process: &ProcessMatcher{}},
+			{Name: "any-unit", Action: RuleApprove, Client: Globs{MustGlob("*")}, Operation: Globs{MustGlob("secret.read")}, Process: &ProcessMatcher{Unit: MustGlob("*")}},
+			{Name: "empty-process", Action: RuleApprove, Client: Globs{MustGlob("*")}, Operation: Globs{MustGlob("secret.search")}, Process: &ProcessMatcher{}},
 		}),
 	})
 

@@ -205,7 +205,6 @@ func TestLoadRejectsInvalidGlob(t *testing.T) {
 
 func TestLoadRejectsEmptyGlob(t *testing.T) {
 	for _, field := range []string{
-		"client: ''",
 		"process: {unit: ''}",
 		"secret: {label: ''}",
 		"secret: {attributes: {service: ''}}",
@@ -289,24 +288,28 @@ serve:
 	}
 }
 
-func TestRuleActionDefaultsToApprove(t *testing.T) {
-	cfg, err := yamlFile(t, `
-serve:
-  rules:
-    - name: no-action
-      process:
-        exe: /usr/bin/git
-    - name: empty-action
-      action: ""
-`).Load()
-	require.NoError(t, err)
+// A rule without an action, or with an empty client glob, fails to load
+// (ADR 0019).
+func TestRuleIsRefused(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-	out, err := cfg.WithDefaults()
-	require.NoError(t, err)
-	for i, r := range out.Serve.Rules {
-		assert.Equal(t, approval.RuleApprove, r.Action, "rules[%d]", i)
-		assert.Empty(t, cfg.Serve.Rules[i].Action, "WithDefaults changed the loaded config's rules[%d] in place", i)
+	for rule, wantErr := range map[string]string{
+		"{name: no-action, process: {exe: /usr/bin/git}}": "rules[0]: action: required",
+		"{name: empty-action, action: ''}":                "rules[0]: action: required",
+		"{action: approve, client: ''}":                   "rules[0]: client: empty glob",
+		"{action: approve, client: [local, '']}":          "rules[0]: client: empty glob",
+	} {
+		cfg, err := yamlFile(t, "serve:\n  rules:\n    - "+rule+"\n").Load()
+		require.NoError(t, err, rule)
+		_, err = cfg.Resolve()
+		assert.ErrorContains(t, err, wantErr, rule)
 	}
+}
+
+// A rule's client may list several globs, and any of them matches.
+func TestRuleClientTakesAList(t *testing.T) {
+	cfg, err := yamlFile(t, "serve:\n  rules:\n    - {action: approve, client: [remote:laptop, remote:ci]}\n").Load()
+	require.NoError(t, err)
+	assert.Equal(t, approval.Globs{approval.MustGlob("remote:laptop"), approval.MustGlob("remote:ci")}, cfg.Serve.Rules[0].Client)
 }
 
 func TestWithDefaults(t *testing.T) {

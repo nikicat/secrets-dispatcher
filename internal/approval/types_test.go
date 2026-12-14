@@ -49,7 +49,7 @@ func TestProxyClientNameUnmarshalText(t *testing.T) {
 // A null or empty param value in config decodes to the zero Glob, which
 // Validate refuses.
 func TestValidateRejectsEmptyParamGlob(t *testing.T) {
-	for _, doc := range []string{"params: {attributes.service: null}\n", "params: {attributes.service: ''}\n", "params:\n  owner: []\n"} {
+	for _, doc := range []string{"action: approve\nparams: {attributes.service: null}\n", "action: approve\nparams: {attributes.service: ''}\n", "action: approve\nparams:\n  owner: []\n"} {
 		var c ConfigRule
 		require.NoError(t, yaml.Unmarshal([]byte(doc), &c), doc)
 		assert.ErrorIs(t, c.Resolve().Validate(), errEmptyGlob, doc)
@@ -92,7 +92,7 @@ func TestRuleMatchesOperationAndParams(t *testing.T) {
 // parameters.
 func TestRuleMatchesHTTPOperations(t *testing.T) {
 	remote := SenderInfo{Client: "remote:laptop"}
-	r := ConfigRule{Action: RuleApprove, Client: MustGlob("remote:*"), Operation: Globs{MustGlob("github.repos.*")},
+	r := ConfigRule{Action: RuleApprove, Client: Globs{MustGlob("remote:*")}, Operation: Globs{MustGlob("github.repos.*")},
 		Params: map[ParamName]Globs{"owner": {MustGlob("alice")}}}.Resolve()
 	req := func(op OperationName, owner ...string) RequestInfo {
 		p := HTTPRequestPayload{Op: op}
@@ -115,7 +115,7 @@ func TestRuleMatchesHTTPOperations(t *testing.T) {
 func TestRuleParamWithSeveralValues(t *testing.T) {
 	push := HTTPRequestPayload{Op: "github.git.push", Parameters: Params{{Name: ParamRef, Values: []string{"refs/tags/v1", "refs/heads/main"}}}}
 	matches := func(action RuleAction) bool {
-		r := ConfigRule{Action: action, Client: MustGlob("*"), Params: map[ParamName]Globs{ParamRef: {MustGlob("refs/heads/main")}}}.Resolve()
+		r := ConfigRule{Action: action, Client: Globs{MustGlob("*")}, Params: map[ParamName]Globs{ParamRef: {MustGlob("refs/heads/main")}}}.Resolve()
 		return r.matches(RequestInfo{Payload: push})
 	}
 	assert.False(t, matches(RuleApprove), "approve needs every value")
@@ -173,10 +173,10 @@ func decodeRule(doc string) (ConfigRule, error) {
 	return r, dec.Decode(&r)
 }
 
-// An omitted action approves, and an omitted client is every client for a deny
-// rule and the session bus for any other.
+// An omitted client is every client for a deny rule and the session bus for
+// any other.
 func TestConfigRuleResolve(t *testing.T) {
-	assert.Equal(t, ConfigRule{Action: RuleApprove, Client: MustGlob("local")}, ConfigRule{}.Resolve())
-	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlob("*")}, ConfigRule{Action: RuleDeny}.Resolve())
-	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlob("remote:*")}, ConfigRule{Action: RuleDeny, Client: MustGlob("remote:*")}.Resolve())
+	assert.Equal(t, ConfigRule{Action: RuleApprove, Client: Globs{MustGlob("local")}}, ConfigRule{Action: RuleApprove}.Resolve())
+	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: Globs{MustGlob("*")}}, ConfigRule{Action: RuleDeny}.Resolve())
+	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: Globs{MustGlob("remote:*")}}, ConfigRule{Action: RuleDeny, Client: Globs{MustGlob("remote:*")}}.Resolve())
 }

@@ -36,7 +36,7 @@ func goldenEnd(d approval.Decision) []WSMessage {
 func TestWSMessage_JSON(t *testing.T) {
 	pending := approval.Pending{Request: goldenRequest(), ExpiresAt: goldenTime.Add(time.Minute)}
 	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Decision: approval.Approval(approval.SurfaceWeb), ResolvedAt: goldenTime})
-	rule := approval.MadeRule{ID: "rule-1", ExpiresAt: goldenTime, Action: approval.RuleApprove, Client: approval.MustGlob("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/gh")},
+	rule := approval.MadeRule{ID: "rule-1", ExpiresAt: goldenTime, Action: approval.RuleApprove, Client: approval.Globs{approval.MustGlob("local")}, Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/gh")},
 		Operation: approval.Globs{approval.MustGlob("secret.read")}, Params: map[approval.ParamName]approval.Globs{approval.ParamCollection: {approval.MustGlob("default")}}}
 	client := proxy.SocketClient("laptop", "/run/laptop.sock")
 
@@ -45,7 +45,7 @@ func TestWSMessage_JSON(t *testing.T) {
 		recordJSON  = `{"id":"req-1","created_at":"2026-11-21T12:00:00Z","type":"get_secret","requester":{"type":"remote","name":"laptop"},"action":"Read secret","target":"Token","description":"Collection: default","data":{"objects":[{"path":"/org/freedesktop/secrets/collection/default/1","collection":"default","label":"Token"}]},"choices":[{"id":"approve"},{"id":"deny"}]`
 		pendingJSON = recordJSON + `,"expires_at":"2026-11-21T12:01:00Z"}`
 		entryJSON   = `{"request":` + recordJSON + `},"resolution":"approved","resolved_at":"2026-11-21T12:00:00Z","by":{"kind":"user","surface":"web","label":"via web"}}`
-		ruleJSON    = `{"id":"rule-1","action":"approve","client":"local","process":{"invoker":"/usr/bin/gh"},"operation":["secret.read"],"params":{"collection":["default"]},"expires_at":"2026-11-21T12:00:00Z"}`
+		ruleJSON    = `{"id":"rule-1","action":"approve","client":["local"],"process":{"invoker":"/usr/bin/gh"},"operation":["secret.read"],"params":{"collection":["default"]},"expires_at":"2026-11-21T12:00:00Z"}`
 		clientJSON  = `{"name":"laptop","transport":"socket","socket_path":"/run/laptop.sock"}`
 	)
 	tests := []struct {
@@ -64,7 +64,7 @@ func TestWSMessage_JSON(t *testing.T) {
 				MadeRules:           []approval.MadeRule{rule},
 				NotificationDelayMS: 500,
 			}},
-			want: `{"type":"snapshot","version":"v1","requests":[` + pendingJSON + `],"clients":[` + clientJSON + `],"history":[` + entryJSON + `],"config_rules":[{"name":"approve-local","action":"approve","client":"local"},{"action":"deny","client":"*"}],"made_rules":[` + ruleJSON + `],"notification_delay_ms":500}`,
+			want: `{"type":"snapshot","version":"v1","requests":[` + pendingJSON + `],"clients":[` + clientJSON + `],"history":[` + entryJSON + `],"config_rules":[{"name":"approve-local","action":"approve","client":["local"]},{"action":"deny","client":["*"]}],"made_rules":[` + ruleJSON + `],"notification_delay_ms":500}`,
 		},
 		{
 			name: "request_created",

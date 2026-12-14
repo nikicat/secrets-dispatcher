@@ -1,7 +1,7 @@
 package approval
 
 import (
-	"cmp"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -22,9 +22,9 @@ type RuleID string
 // ConfigRule and MadeRule say where a rule comes from and how long it lasts.
 type Rule struct {
 	Action RuleAction `yaml:"action,omitempty" json:"action,omitempty"`
-	// Matched against the client the request came through. The session bus is
-	// ClientLocal, and ClientFromSocket names a forwarded bus.
-	Client  Glob            `yaml:"client,omitempty" json:"client,omitzero"`
+	// Matched against the client the request came through, any glob matching.
+	// The session bus is ClientLocal, and ClientFromSocket names a forwarded bus.
+	Client  Globs           `yaml:"client,omitempty" json:"client,omitempty"`
 	Process *ProcessMatcher `yaml:"process,omitempty" json:"process,omitempty"`
 	// The operations that the rule decides. Empty means every operation.
 	Operation Globs `yaml:"operation,omitempty" json:"operation,omitempty"`
@@ -35,9 +35,8 @@ type Rule struct {
 }
 
 // A rule from the config file, which lasts until the config changes. As
-// decoded, an empty Action means RuleApprove, and an empty Client matches
-// every client for a deny rule and only the session bus for any other;
-// Resolve fills them in.
+// decoded, an empty Client matches every client for a deny rule and only the
+// session bus for any other; Resolve fills it in.
 type ConfigRule struct {
 	Name RuleLabel `yaml:"name,omitempty" json:"name,omitempty"`
 	Rule `yaml:",inline"`
@@ -77,15 +76,16 @@ func (r MadeRule) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("rule", string(r.ID)), slog.Any("operation", r.Operation), slog.Time("expires_at", r.ExpiresAt))
 }
 
+var errNoAction = errors.New("action: required; say approve, deny or ignore")
+
 var (
-	anyClient   = MustGlob("*")
-	localClient = MustGlob(string(ClientLocal))
+	anyClient   = Globs{MustGlob("*")}
+	localClient = Globs{MustGlob(string(ClientLocal))}
 )
 
 // Returns the rule with its defaults resolved.
 func (c ConfigRule) Resolve() ConfigRule {
-	c.Action = cmp.Or(c.Action, RuleApprove)
-	if c.Client.IsZero() {
+	if len(c.Client) == 0 {
 		c.Client = localClient
 		if c.Action == RuleDeny {
 			c.Client = anyClient
@@ -103,9 +103,15 @@ func ResolveRules(rules []ConfigRule) []ConfigRule {
 	return out
 }
 
-// Errors when the rule holds an empty glob, or when it ignores a request other
-// than a secret write (ADR 0018).
+// Errors when the rule states no action (ADR 0019), holds an empty glob, or
+// ignores a request other than a secret write (ADR 0018).
 func (r Rule) Validate() error {
+	if r.Action == "" {
+		return errNoAction
+	}
+	if slices.ContainsFunc(r.Client, Glob.IsZero) {
+		return fmt.Errorf("client: %w", errEmptyGlob)
+	}
 	if slices.ContainsFunc(r.Operation, Glob.IsZero) {
 		return fmt.Errorf("operation: %w", errEmptyGlob)
 	}
@@ -177,7 +183,7 @@ func (r *Request) EarnedRule() (Rule, error) {
 	}
 	return Rule{
 		Action:    RuleApprove,
-		Client:    LiteralGlob(string(r.SenderInfo.Client)),
+		Client:    Globs{LiteralGlob(string(r.SenderInfo.Client))},
 		Process:   &ProcessMatcher{Invoker: LiteralGlob(string(exe))},
 		Operation: Globs{LiteralGlob(string(r.Payload.Operation()))},
 		Params:    literalParams(r.Payload.Params().without(ParamItem, ParamLabel)),

@@ -56,7 +56,8 @@ func TestGlobUnmarshalRejectsEmpty(t *testing.T) {
 func TestRuleRoundTrip(t *testing.T) {
 	const yamlText = `name: r
 action: deny
-client: socket:*
+client:
+    - socket:*
 process:
     exe: /usr/bin/*
     unit: app.service
@@ -66,7 +67,7 @@ params:
     attributes.service:
         - gh*
 `
-	const jsonText = `{"name":"r","action":"deny","client":"socket:*","process":{"exe":"/usr/bin/*","unit":"app.service"},"operation":["secret.read"],"params":{"attributes.service":["gh*"]}}`
+	const jsonText = `{"name":"r","action":"deny","client":["socket:*"],"process":{"exe":"/usr/bin/*","unit":"app.service"},"operation":["secret.read"],"params":{"attributes.service":["gh*"]}}`
 
 	var fromYAML ConfigRule
 	require.NoError(t, yaml.Unmarshal([]byte("name: r\naction: deny\nclient: socket:*\nprocess: {exe: /usr/bin/*, unit: app.service}\noperation: secret.read\nparams: {attributes.service: gh*}\n"), &fromYAML))

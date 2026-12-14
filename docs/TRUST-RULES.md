@@ -207,10 +207,10 @@ signing must name that client
 
 | Field | Notes |
 |---|---|
-| `action` | `approve` · `deny` · `ignore` (`ignore` is valid only for `operation: secret.write`) |
+| `action` | required: `approve` · `deny` · `ignore` (`ignore` is valid only for `operation: secret.write`); a rule without it fails to load ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)) |
 | `operation` | glob or list of globs on the operation's name; omit to match every operation |
 | `params.<name>` | glob or list of globs on the parameter's values; see the table of operations above |
-| `client` | glob; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus, `remote:<name>` for a remote's signing socket ([ADR 0011](adr/0011-remote-signing-through-per-remote-sockets.md)) — omitted, `deny` matches every client and other actions only `local` |
+| `client` | glob or list of globs, any of which matches; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus, `remote:<name>` for a remote's signing socket ([ADR 0011](adr/0011-remote-signing-through-per-remote-sockets.md)) — omitted, `deny` matches every client and other actions only `local` |
 | `process.exe` | glob; kernel-resolved `/proc/PID/exe` of any process in the chain — **preferred** |
 | `process.invoker` | glob; kernel-resolved exe of the process that the dispatcher names as the requester. A temporary rule matches on it |
 | `process.name` | glob; `comm`, 15-char, spoofable — advisory |

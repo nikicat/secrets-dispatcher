@@ -44,7 +44,7 @@ test.describe("Config Rules", () => {
           action: "approve",
           operation: ["secret.search", "secret.read"],
           process: { name: "gh" },
-          client: "laptop",
+          client: ["remote:laptop", "remote:ci"],
           params: { collection: ["default"] },
         },
       ],
@@ -54,7 +54,7 @@ test.describe("Config Rules", () => {
     await expect(page.getByText("config", { exact: true })).toBeVisible();
     const props = page.locator(".rule-entry .props-table");
     await expect(
-      props.getByRole("row", { name: "client laptop" }),
+      props.getByRole("row", { name: "client remote:laptop, remote:ci" }),
     ).toBeVisible();
     await expect(
       props.getByRole("row", { name: "collection default" }),
@@ -67,19 +67,19 @@ test.describe("Config Rules", () => {
         {
           name: "Approve gh",
           action: "approve",
-          client: "local",
+          client: ["local"],
           operation: ["secret.search"],
         },
         {
           name: "Ignore Chrome",
           action: "ignore",
-          client: "local",
+          client: ["local"],
           operation: ["secret.write"],
         },
         {
           name: "Deny everyone",
           action: "deny",
-          client: "*",
+          client: ["*"],
         },
       ],
     });
@@ -95,8 +95,8 @@ test.describe("Config Rules", () => {
   test("two rules that share a name both show", async ({ page }) => {
     await openConfigRules(page, {
       config_rules: [
-        { name: "kubelogin", action: "approve", client: "local" },
-        { name: "kubelogin", action: "deny", client: "local" },
+        { name: "kubelogin", action: "approve", client: ["local"] },
+        { name: "kubelogin", action: "deny", client: ["local"] },
       ],
     });
 
@@ -126,7 +126,7 @@ test.describe("Config Rules", () => {
         {
           name: "Config rule",
           action: "approve",
-          client: "local",
+          client: ["local"],
           operation: ["secret.search"],
           process: { name: "gh" },
         },

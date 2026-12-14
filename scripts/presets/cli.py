@@ -8,6 +8,7 @@ from .fetch import fetching
 from .github.check import GitHubCheck
 from .github.preset import GitHubPreset
 from .github.spec import GitHubSpec
+from .problem import Problem
 from .slack import SlackCheck
 
 
@@ -15,13 +16,13 @@ class Check(Protocol):
     @property
     def preset(self) -> Preset: ...
 
-    def problems(self) -> Iterator[str]: ...
+    def problems(self) -> Iterator[Problem]: ...
 
 
 def write_github(spec: GitHubSpec) -> None:
-    github = GitHubPreset(Preset.GITHUB.load())
-    print(f"{Preset.GITHUB}: added {github.add_missing(spec)} operations", file=sys.stderr)
-    print(f"{Preset.GITHUB}: showed the body of {github.show_bodies(spec)} operations", file=sys.stderr)
+    github = GitHubPreset(Preset.GITHUB.load(), spec)
+    print(f"{Preset.GITHUB}: added {github.add_missing()} operations", file=sys.stderr)
+    print(f"{Preset.GITHUB}: showed the body of {github.show_bodies()} operations", file=sys.stderr)
     github.write()
 
 

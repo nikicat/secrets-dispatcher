@@ -1,18 +1,19 @@
 """The requests that a GitHub operation declares: a REST method and path, or a GraphQL root field."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from http import HTTPMethod
 from typing import TYPE_CHECKING, NamedTuple, Self
 
-from ..config import GitRequest, GraphQLRequest, Operation, PlainRequest, Request, RootField
+from ..config import GitRequest, GraphQLRequest, PlainRequest, Request, RootField
 from ..names import Host, OperationName, RootType
 from ..paths import PathShape, TemplatePath
+from ..problem import Problem
 
 if TYPE_CHECKING:
     from .spec import GitHubSpec
 
 GITHUB_API = Host("api.github.com")
-# How the name of an operation that calls a GraphQL root field starts.
+# The prefix of the name of an operation that calls a GraphQL root field.
 GRAPHQL_PREFIX = "graphql."
 # The first path segments of GitHub APIs in preview, which the REST spec does not
 # have yet, such as event streams (docs.github.com/integrations/how-tos/using-github-event-streams).
@@ -32,12 +33,6 @@ class RestRequest(NamedTuple):
     method: HTTPMethod
     path: TemplatePath
 
-    @classmethod
-    def of(cls, r: Request) -> RestRequest | None:
-        """Returns the operation's REST request, or None for a request to another
-        host or protocol."""
-        return found.rest() if (found := github_request(r)) else None
-
     def __str__(self) -> str:
         return f"{self.method} {self.path}"
 
@@ -55,18 +50,15 @@ class RestRequest(NamedTuple):
         """Checks whether the other request, whatever its parameters hold, matches this one."""
         return self.method is other.method and self.path.takes(other.path)
 
-    def spec_key(self) -> SpecKey:
-        return self.key()
-
-    def problems(self, name: OperationName, spec: GitHubSpec) -> Iterator[str]:
+    def problems(self, name: OperationName, spec: GitHubSpec) -> Iterator[Problem]:
         """Yields where the spec disagrees with the operation of this name. A path
         under PREVIEW_ROOTS may be missing from it."""
         found = spec.rest.get(self.key())
         if not found:
             if self.path.root() not in PREVIEW_ROOTS:
-                yield f"{name}: no {self.method} {self.path}"
+                yield Problem(name, f"no {self}")
         elif found.name != name or not self.path.follows(found.request.path):
-            yield f"{name} {self.path}: the spec has {found.name} {found.request.path}"
+            yield Problem(f"{name} {self.path}", f"the spec has {found.name} {found.request.path}")
 
 
 class GraphQLRoot(NamedTuple):
@@ -89,13 +81,13 @@ class GraphQLRoot(NamedTuple):
         """Returns the request as the preset declares it."""
         return GraphQLRequest(host=GITHUB_API, graphql=RootField({self.type: self.field}))
 
-    def spec_key(self) -> SpecKey:
+    def key(self) -> Self:
         return self
 
-    def problems(self, name: OperationName, spec: GitHubSpec) -> Iterator[str]:
+    def problems(self, name: OperationName, spec: GitHubSpec) -> Iterator[Problem]:
         """Yields where the schema disagrees with the operation of this name. Queries are not checked."""
         if self.type is RootType.MUTATION and not spec.has_mutation(self):
-            yield f"{name}: no {self}"
+            yield Problem(name, f"no {self}")
 
 
 # What names an operation of GitHub's REST spec or GraphQL schema, whatever the preset calls it.
@@ -119,8 +111,3 @@ class GitHubRequests:
 
 def github_request(r: Request) -> GitHubRequest | None:
     return r.read(GitHubRequests())
-
-
-def declared_keys(ops: Iterable[Operation]) -> set[SpecKey]:
-    """Returns the operations of the specs that the GitHub preset's operations declare."""
-    return {r.spec_key() for o in ops if (r := github_request(o.request))}

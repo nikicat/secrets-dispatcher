@@ -8,6 +8,7 @@ from ..github.mutations import TargetField
 from ..github.request import GraphQLRoot
 from ..github.spec import GitHubSpec
 from ..names import FieldPath, LookupName, RootType
+from ..problem import Problem
 from .schema import mutation, schema
 
 LONG = "Updates the setting that says whether members of the enterprise can do it."
@@ -65,7 +66,7 @@ def lookup(query: str) -> Lookup:
     return Lookup.model_validate({"params": ["id"], "request": {"graphql": query}, "format": ""})
 
 
-def unnamed(query: str) -> list[str]:
+def unnamed(query: str) -> list[Problem]:
     """Returns what the check reports of the node lookups, whose node lookup has the query."""
     named = lookup("query($id: ID!) { node(id: $id) { id } }")
     lookups = {LookupName(n): named for n in NodeLookup} | {LookupName(NodeLookup.NODE): lookup(query)}
@@ -75,20 +76,21 @@ def unnamed(query: str) -> list[str]:
 # The node lookup names every node with a url, through an interface or by name.
 assert unnamed(
     "query($id: ID!) { node(id: $id) { ... on UniformResourceLocatable { url } ... on Label { url } } }"
-) == ["lookup node: selects no url of License"]
+) == [Problem("lookup node", "selects no url of License")]
 # The preset has every lookup that a generated target names.
-assert list(github.lookup_problems({})) == [f"no lookup {n}" for n in NodeLookup]
+assert list(github.lookup_problems({})) == [Problem(f"lookup {n}", "not declared") for n in NodeLookup]
 # Its query follows the schema: it names only the schema's types, and no two of its fields differ in type.
 problems = unnamed(
     "query($id: ID!) { node(id: $id) { ... on Gone { url } ... on Issue { url } ... on License { url } } }"
 )
 assert problems == [
-    (
-        "lookup node: Fields 'url' conflict because they return conflicting types 'String!' and 'String'."
-        " Use different aliases on the fields to fetch both if this was intentional."
+    Problem(
+        "lookup node",
+        "Fields 'url' conflict because they return conflicting types 'String!' and 'String'."
+        " Use different aliases on the fields to fetch both if this was intentional.",
     ),
-    "lookup node: Unknown type 'Gone'. Did you mean 'Node'?",
-    "lookup node: selects no url of Label",
+    Problem("lookup node", "Unknown type 'Gone'. Did you mean 'Node'?"),
+    Problem("lookup node", "selects no url of Label"),
 ], problems
 
 

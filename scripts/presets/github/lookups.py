@@ -1,8 +1,6 @@
-"""The GitHub preset's lookups that name the node a mutation acts on, and their check against GitHub's GraphQL schema."""
-
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import ReprEnum
 from operator import attrgetter
 
 from graphql import (
@@ -19,13 +17,15 @@ from graphql import (
 
 from ..config import Lookup
 from ..names import FieldName, LookupName
+from ..problem import Problem
 
-# The interface of every object that the node lookup may name, and the field that it names it by.
+# The interface of every object that the node lookup may name.
 NODE_INTERFACE = "Node"
+# The field by which the node lookup names an object.
 URL_FIELD = "url"
 
 
-class NodeLookup(StrEnum):
+class NodeLookup(LookupName, ReprEnum):
     """A lookup of the GitHub preset that names a node by its id (ADR 0021)."""
 
     REPOSITORY = "repository"
@@ -74,29 +74,32 @@ class LookupCheck:
     schema: GraphQLSchema
     lookups: Mapping[LookupName, Lookup]
 
-    def problems(self) -> Iterator[str]:
-        """Yields where a lookup's query breaks the schema, then each node
-        lookup that the preset lacks, then each node with a url that the node
-        lookup does not select."""
+    def problems(self) -> Iterator[Problem]:
         yield from self.broken()
-        yield from (f"no lookup {name}" for name in NodeLookup if LookupName(name) not in self.lookups)
+        yield from self.undeclared()
         yield from self.unnamed_nodes()
 
-    def broken(self) -> Iterator[str]:
+    def broken(self) -> Iterator[Problem]:
         """Yields where each lookup's query breaks the schema, which GitHub refuses."""
         for name, lookup in self.lookups.items():
-            yield from (f"lookup {name}: {e.message}" for e in validate(self.schema, lookup.request.document()))
+            yield from (Problem.of_lookup(name, e.message) for e in validate(self.schema, lookup.request.document()))
 
-    def unnamed_nodes(self) -> Iterator[str]:
+    def undeclared(self) -> Iterator[Problem]:
+        """Yields each node lookup that the preset lacks."""
+        for n in NodeLookup:
+            if n not in self.lookups:
+                yield Problem.of_lookup(n, "not declared")
+
+    def unnamed_nodes(self) -> Iterator[Problem]:
         """Yields each node with a url that the node lookup's fragments do not
         select, through an interface or by name."""
-        if (lookup := self.lookups.get(LookupName(NodeLookup.NODE))) is None:
+        if (lookup := self.lookups.get(NodeLookup.NODE)) is None:
             return
         names = FragmentTypes.of(lookup.request.document())
         fragments = [t for name in names if (t := self.schema.get_type(name))]
         for node in self.url_nodes():
             if not any(is_type_sub_type_of(self.schema, node, f) for f in fragments):
-                yield f"lookup {NodeLookup.NODE}: selects no url of {node.name}"
+                yield Problem.of_lookup(NodeLookup.NODE, f"selects no url of {node.name}")
 
     def url_nodes(self) -> list[GraphQLObjectType]:
         """Returns the object types that are nodes and have a url, by name.

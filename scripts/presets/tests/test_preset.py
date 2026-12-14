@@ -5,12 +5,13 @@ from pathlib import Path
 
 from ..actions import Summary
 from ..config import PresetFile
-from ..github.preset import GitHubPreset, Section
+from ..github.preset import GitHubPreset
 from ..github.request import RestRequest
 from ..github.schema import GitHubSchema
 from ..github.spec import GitHubSpec, SpecOperation
 from ..names import OperationName
 from ..paths import TemplatePath
+from ..problem import Problem
 from .schema import mutation, schema
 
 LABELS = "/repos/{owner}/{repo}/issues/{issue_number}/labels"
@@ -54,8 +55,8 @@ def file(*writes: str) -> PresetFile:
     return PresetFile.parse(Path("github.yaml"), TEXT.replace("WRITES\n", "".join(writes)))
 
 
-def preset(*writes: str) -> GitHubPreset:
-    return GitHubPreset(file(*writes))
+def preset(spec: GitHubSpec, *writes: str) -> GitHubPreset:
+    return GitHubPreset(file(*writes), spec)
 
 
 def spec_operation(method: HTTPMethod, name: str, path: str) -> SpecOperation:
@@ -68,7 +69,7 @@ def spec_of(*ops: SpecOperation, graphql: GitHubSchema | None = None) -> GitHubS
 
 
 def writes(github: GitHubPreset) -> list[str]:
-    return [e.op.name for e in github.sections[Section.WRITES].entries]
+    return [e.op.name for e in github.writes()]
 
 
 declared = (
@@ -80,24 +81,26 @@ remove_label = spec_operation(HTTPMethod.DELETE, "issues.removeLabel", f"{LABELS
 spec = spec_of(remove_all, remove_label)
 
 # A trailing {name*} also matches the bare prefix, so --write puts that operation first.
-github = preset(REMOVE_LABEL)
+github = preset(spec, REMOVE_LABEL)
 github.add(remove_all)
 assert writes(github) == ["issues.removeAllLabels", "issues.removeLabel"], writes(github)
-github = preset(REMOVE_ALL)
+github = preset(spec, REMOVE_ALL)
 github.add(remove_label)
 assert writes(github) == ["issues.removeAllLabels", "issues.removeLabel"], writes(github)
-problems = list(preset(REMOVE_ALL, REMOVE_LABEL).problems(spec))
+problems = list(preset(spec, REMOVE_ALL, REMOVE_LABEL).problems())
 assert problems == [], problems
 
 # The check reports the bare-prefix operation after the {name*} one.
-problems = list(preset(REMOVE_LABEL, REMOVE_ALL).problems(spec))
-assert problems == ["issues.removeAllLabels: issues.removeLabel comes first and takes its requests"], problems
+problems = list(preset(spec, REMOVE_LABEL, REMOVE_ALL).problems())
+assert problems == [Problem("issues.removeAllLabels", "issues.removeLabel comes first and takes its requests")], (
+    problems
+)
 
 # The alias and the lookup declare no operation, so the check and --write read none of their paths.
 assert [str(a.prefix) for a in file().api.aliases] == ["/repositories/{repository_id}"]
-github = preset(REMOVE_LABEL)
-assert list(github.problems(spec_of(remove_label))) == []
-assert github.add_missing(spec_of(remove_label)) == 0
+github = preset(spec_of(remove_label), REMOVE_LABEL)
+assert list(github.problems()) == []
+assert github.add_missing() == 0
 
 # A mutation goes last among the writes, and --write sets the show list of only those it wrote.
 STAR_REQUEST = "request: {host: api.github.com, graphql: {mutation: addStar}}"
@@ -115,17 +118,17 @@ stars = spec_of(
     remove_all,
     graphql=schema(mutation("addStar", "Adds a star to a Starrable.", "starrableId: ID!", "note: String")),
 )
-github = preset(REMOVE_ALL)
-assert github.add_missing(stars) == 1
-assert github.sections[Section.WRITES].entries[-1].lines == [star("input.starrableId, input.note")]
-problems = list(github.problems(stars))
+github = preset(stars, REMOVE_ALL)
+assert github.add_missing() == 1
+assert github.writes()[-1].lines == [star("input.starrableId, input.note")]
+problems = list(github.problems())
 assert problems == [], problems
-github = preset(REMOVE_ALL, star("input.starrableId"))
-problems = list(github.problems(stars))
-assert problems == ["graphql.addStar: shows [input.starrableId], the schema has [input.starrableId, input.note]"], (
-    problems
-)
-assert github.show_bodies(stars) == 1
-github = preset(REMOVE_ALL, HAND_STAR)
-assert list(github.problems(stars)) == []
-assert github.show_bodies(stars) == 0
+github = preset(stars, REMOVE_ALL, star("input.starrableId"))
+problems = list(github.problems())
+assert problems == [
+    Problem("graphql.addStar", "shows [input.starrableId], the schema has [input.starrableId, input.note]")
+], problems
+assert github.show_bodies() == 1
+github = preset(stars, REMOVE_ALL, HAND_STAR)
+assert list(github.problems()) == []
+assert github.show_bodies() == 0

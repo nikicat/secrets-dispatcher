@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING, Self
 
 from ..actions import Action, Description
 from ..config import Operation
-from ..editing import FlowLine
 from ..names import FieldName, FieldPath, OperationName, Template
+from ..problem import Problem
 from .lookups import ID_LOOKUPS, NodeLookup
 from .request import GraphQLRoot
 
@@ -69,16 +69,17 @@ class SpecMutation:
         return False
 
     def generated(self, e: PresetEntry) -> bool:
-        """Checks whether --write wrote the entry: its line, show list aside, is
-        the one --write writes. Other entries were written by hand."""
-        return self.action().fits() and e.lines[e.item] == FlowLine.of(self.asking()).showing(e.op.show).render()
+        """Checks whether the entry was written from the mutation. Other entries
+        were written by hand."""
+        return self.action().fits() and e.written_from(self.asking())
 
     def respecified(self, e: PresetEntry) -> PresetEntry | None:
-        """Sets the show list of a generated entry only."""
+        """Returns the entry with the schema's show list, or None when the
+        entry was written by hand or already shows that list."""
         return e.showing(self.shown) if self.generated(e) else None
 
-    def show_problem(self, e: PresetEntry) -> str | None:
+    def show_problem(self, e: PresetEntry) -> Problem | None:
         """Reports a generated entry whose show list differs from the schema's."""
         if self.generated(e) and e.op.show != self.shown:
-            return f"{e.op.name}: shows [{', '.join(e.op.show)}], the schema has [{', '.join(self.shown)}]"
+            return Problem(e.op.name, f"shows [{', '.join(e.op.show)}], the schema has [{', '.join(self.shown)}]")
         return None

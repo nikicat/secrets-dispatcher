@@ -1,5 +1,3 @@
-"""GitHub's GraphQL schema, as the mutations that the GitHub preset declares and the lookups it checks."""
-
 import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -21,6 +19,7 @@ from graphql import (
 from ..actions import Description, TypeNames
 from ..config import Lookup
 from ..names import FieldName, FieldPath, LookupName, RootType
+from ..problem import Problem
 from .fields import shows
 from .lookups import LookupCheck
 from .mutations import SpecMutation, TargetField
@@ -72,7 +71,7 @@ class MutationInput:
 
 @dataclass(frozen=True)
 class GitHubSchema:
-    """GitHub's GraphQL schema, as the mutations that the GitHub preset declares."""
+    """GitHub's GraphQL schema, which the GitHub preset's mutations and lookups follow."""
 
     schema: GraphQLSchema
 
@@ -90,7 +89,7 @@ class GitHubSchema:
         return {GraphQLRoot(RootType.MUTATION, name): f for name, f in fields.items()}
 
     def mutations(self) -> dict[GraphQLRoot, SpecMutation]:
-        """Returns the mutations that --write declares, by their root field."""
+        """Returns the mutations that the preset can declare, by their root field."""
         found: dict[GraphQLRoot, SpecMutation] = {}
         types = TypeNames(self.schema.type_map)
         for root, f in self.mutation_fields().items():
@@ -98,5 +97,5 @@ class GitHubSchema:
                 found[root] = SpecMutation(root, Description.of(f.description or "", types), given.shown(), target)
         return found
 
-    def lookup_problems(self, lookups: Mapping[LookupName, Lookup]) -> Iterator[str]:
+    def lookup_problems(self, lookups: Mapping[LookupName, Lookup]) -> Iterator[Problem]:
         return LookupCheck(self.schema, lookups).problems()

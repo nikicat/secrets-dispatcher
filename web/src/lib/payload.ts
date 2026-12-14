@@ -84,7 +84,7 @@ export function secretObjects(request: RequestRecord): SecretObject[] {
   }
 }
 
-// Shows a parameter's several values in one table cell.
+// Shows several values, such as a list of globs, in one table cell.
 function listed(values: string[]): string {
   return values.join(", ");
 }
@@ -115,6 +115,11 @@ export function ruleProcess(rule: Rule): string | undefined {
   const p = rule.process;
   if (p?.invoker) return p.invoker.split("/").pop();
   return p?.name ?? p?.exe ?? p?.args ?? p?.cwd ?? p?.unit;
+}
+
+// Returns the client globs of a rule as one table cell.
+export function ruleClient(rule: Rule): string {
+  return listed(rule.client);
 }
 
 // Checks whether the rule that an approval made is the given rule, as Go

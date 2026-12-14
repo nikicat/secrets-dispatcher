@@ -23,7 +23,12 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
-  import { ruleProcess, ruleParams, secretObjects } from "./lib/payload";
+  import {
+    ruleClient,
+    ruleProcess,
+    ruleParams,
+    secretObjects,
+  } from "./lib/payload";
 
   let authState = $state<AuthState>("checking");
   let requests = $state<PendingRequest[]>([]);
@@ -737,7 +742,7 @@
                   <PropsTable
                     rows={{
                       process: ruleProcess(rule),
-                      client: rule.client.join(", "),
+                      client: ruleClient(rule),
                       ...ruleParams(rule),
                     }}
                   />

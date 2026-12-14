@@ -8,7 +8,8 @@ name, that the GraphQL schema has each mutation, and that the preset declares
 every operation of the REST spec, and that each REST write whose spec gives
 it a JSON body shows some of its fields (ADR 0019). The git and OAuth
 endpoints on github.com, GraphQL queries and the names of graphql.*
-operations are not checked. For Slack, it checks that each method has a page
+operations are not checked, nor are the REST APIs in preview, which the spec
+does not have yet. For Slack, it checks that each method has a page
 in Slack's method reference and that the name is the method.
 
 Prints each problem and exits 1 when it prints any. With --write, it first adds
@@ -43,9 +44,9 @@ GITHUB_REST = (
 )
 GITHUB_GRAPHQL = "https://raw.githubusercontent.com/octokit/graphql-schema/main/schema.json"
 GITHUB_API = "api.github.com"
-# The paths of GitHub APIs in preview, which the REST spec does not have yet, such
-# as event streams (docs.github.com/integrations/how-tos/using-github-event-streams).
-PREVIEW_PATHS = ("/event-subscriptions",)
+# The first path segments of GitHub APIs in preview, which the REST spec does not
+# have yet, such as event streams (docs.github.com/integrations/how-tos/using-github-event-streams).
+PREVIEW_ROOTS = frozenset({"event-subscriptions"})
 SLACK_METHOD_PAGE = "https://docs.slack.dev/reference/methods/"
 PRESETS = Path(__file__).resolve().parent.parent / "docs" / "presets"
 
@@ -263,6 +264,10 @@ class TemplatePath(str):
             raise SystemExit(f"{self}: a path may hold only one {{name*}}")
         return segments
 
+    def in_preview(self) -> bool:
+        """Checks whether the path is under one of PREVIEW_ROOTS."""
+        return self.split("/")[1] in PREVIEW_ROOTS
+
     def shape(self) -> PathShape:
         return tuple(s.shape() for s in self.segments)
 
@@ -325,7 +330,7 @@ class RestRequest(NamedTuple):
         """Yields where the spec disagrees with the operation of this name."""
         found = spec.rest.get(self.key())
         if not found:
-            if not self.path.startswith(PREVIEW_PATHS):
+            if not self.path.in_preview():
                 yield f"{name}: no {self.method} {self.path}"
         elif found.name != name or not self.path.follows(found.request.path):
             yield f"{name} {self.path}: the spec has {found.name} {found.request.path}"

@@ -1,0 +1,97 @@
+# ADR 0025: the web UI logs in browsers on other hosts
+
+Date: 2026-12-11 · Status: accepted (amended 2026-12-15: it was "approve from a
+remote device", with a device session restricted to answering requests and a
+UI mode of its own; it is now one web UI and one kind of session for every
+browser)
+
+## Context
+
+The dispatcher runs on the host that holds the secrets and the signing key. Two
+kinds of other machine take part, and they are separate axes:
+
+- **Requesters on other hosts.** A requesting host asks for a secret, a
+  signature or a proxied call over its own tunnel or socket
+  ([ADR 0003](0003-remote-clients-identified-by-their-tunnel.md),
+  [ADR 0011](0011-remote-signing-through-per-remote-sockets.md),
+  [ADR 0014](0014-http-credential-proxy.md)). It can submit, never approve.
+  This exists.
+- **Approvers on other hosts.** Today every surface runs on the dispatcher's
+  host ([ADR 0007](0007-approval-surfaces.md)). When the user is away from it,
+  a request waits until it expires. The web UI opened in a browser on another
+  host, such as a phone, would let the user answer from wherever they are.
+
+A browser logs in today with `secrets-dispatcher login`
+([ADR 0006](0006-api-auth-cookie-and-login-token.md)): the CLI reads the master
+token, mints a one-use login token, and opens the login URL in a browser on the
+same host. The session it gets lives in the daemon's memory, so a restart logs
+every browser out. Nothing logs in a browser on another host.
+
+## Decision
+
+**The web UI also listens on an HTTPS address that the admin names, such as a
+tailnet address. A browser on another host logs in by a QR code of a one-use
+login URL. Every browser session, local or remote, is the same kind: named,
+stored, listed and revocable, and it can do the same things wherever it was
+opened.**
+
+- **A second listener, off by default.** When the config names it, the
+  dispatcher serves the web UI and the API's browser endpoints on one more
+  address, over HTTPS, with a certificate and key whose files the config
+  names, since phones need a secure context and a certificate they trust
+  (`tailscale cert` writes such files). Which address, and who can reach it,
+  is the admin's choice; the dispatcher does not judge it. The routes and the
+  UI are the same on both listeners.
+- **One kind of session.** Every browser session is named at login, stored in
+  a SQLite database in the state directory, and outlives a restart. The
+  database holds a hash of each session's cookie, never the cookie. A session
+  expires after a configured idle time, a day by default.
+  `secrets-dispatcher sessions list` lists the sessions and
+  `sessions revoke <name>` ends one, closing its open WebSockets at once. The
+  cookie is `HttpOnly` and `SameSite=Strict` as in ADR 0006, and `Secure` on
+  the HTTPS listener.
+- **Login differs only in how the URL reaches the browser.** `login` opens the
+  URL on the local listener in a local browser, as today. `login --remote
+  <name>` prints a QR code of the URL on the HTTPS listener for another host
+  to scan. Either URL holds a one-use code that expires in minutes and dies on
+  first use.
+- **A session cannot make sessions.** Minting a login URL and revoking a
+  session need the master token, which only the CLI on the dispatcher's host
+  reads. So a browser session, local or remote, can answer requests and manage
+  temporary rules as the web UI does today, but never log in another browser
+  or revoke one.
+- **A passkey logs a known session back in.** At login the browser may
+  register a passkey, and the dispatcher keeps its public key with the
+  session's name. When the session has expired, the passkey starts a new
+  session under that name without a new QR code. A passkey never approves a
+  request by itself.
+- **Web Push tells the browser.** The web UI registers a service worker and a
+  push subscription with its session. When a request is created, the
+  dispatcher sends an encrypted Web Push message (VAPID, RFC 8291), so the
+  push service sees only ciphertext and timing. The message carries the
+  request id, its type's label and the requester's name, and no description
+  or data, since it can show on a locked screen. Considered: an ntfy-style
+  topic, which needs an extra server or app and sees the text unless encrypted
+  separately; and keeping the page open, which works today but phones suspend
+  background tabs.
+- **History names the session.** An answer given in the web UI is recorded
+  with `by` of kind `user`, surface `web`, and the session's name
+  ([ADR 0016](0016-approval-request-model-for-frontends.md)). The log line
+  carries the same name.
+
+## Consequences
+
+- A compromised remote browser can approve any request while its session
+  lives, and read requests' metadata and the history. It cannot read a
+  secret, since no endpoint returns one, nor the master token, nor log in
+  another browser. Revoking its session ends that.
+- A stolen cookie is as good as the session until it is revoked or sits idle
+  for its idle time.
+- A requesting host is never made an approver by this. Its socket still serves
+  no approval endpoint. Logging in a browser that runs on a requesting host
+  would undo ADR 0011's split, and the dispatcher cannot tell; the docs must
+  say not to.
+- Web Push makes the dispatcher's host reach out to the browser's push
+  service. A user who does not want that keeps the page open instead.
+- The dispatcher must be reachable for an approval to arrive. Nothing is
+  queued, as in ADR 0003.

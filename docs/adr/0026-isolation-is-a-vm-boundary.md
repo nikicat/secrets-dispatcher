@@ -35,17 +35,17 @@ hardware.
 
 **An untrusted agent runs in a VM, optionally in a container inside it. It asks
 a dispatcher on another host, and the user approves on the dispatcher's host
-or on an enrolled device. On a single host the dispatcher gates trusted agents,
+or in a browser on another host. On a single host the dispatcher gates trusted agents,
 and that is not a security control.**
 
 - **Three roles:**
   - the requester, a VM that holds no secrets;
   - the dispatcher's host, which holds the secrets and the keys;
   - the approver, which is either the dispatcher's host itself, through its
-    local surfaces ([ADR 0007](0007-approval-surfaces.md)), or a separate
-    device enrolled as [ADR 0025](0025-approve-from-a-remote-device.md)
-    describes. The dispatcher's host is trusted already, so it needs no
-    enrolment.
+    local surfaces ([ADR 0007](0007-approval-surfaces.md)), or a browser
+    on another host, logged in as
+    [ADR 0025](0025-the-web-ui-logs-in-browsers-on-other-hosts.md) describes.
+    The dispatcher's host is trusted already.
 - **The dispatcher's host is trusted.** It runs only trusted code as the
   dispatcher's user. Whoever controls that host controls every secret on it,
   and the dispatcher does not defend against them.

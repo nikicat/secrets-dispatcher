@@ -42,8 +42,8 @@ keeps memory that the code cannot reliably wipe.
   when it is dropped and keep it out of debug output.
 - **Parts of the core can be proved.** Rule matching and the decision are pure
   functions. A model checker, Kani, can prove properties of them for bounded
-  inputs, such as "a deny rule always wins", "a device never sees a request
-  outside its scope" ([ADR 0025](0025-approve-from-a-remote-device.md)) or "a
+  inputs, such as "a deny rule always wins", "a revoked session never
+  answers a request" ([ADR 0025](0025-the-web-ui-logs-in-browsers-on-other-hosts.md)) or "a
   temporary rule never outlives its expiry". Verus and Creusot can prove more,
   with more effort; both are research tools. Nothing comparable exists for Go.
   The proofs cover only the core: D-Bus, HTTP and the files stay tested, not
@@ -91,7 +91,7 @@ keeps memory that the code cannot reliably wipe.
   so far have written Go.
 
 **The rewrite itself.** All 37,000 lines are rewritten, and the 17,000 lines
-of unit tests with them. New features wait meanwhile, such as the device
+of unit tests with them. New features wait meanwhile, such as the HTTPS
 listener of ADR 0025. Three things carry over unchanged and check that the
 rewrite does what the Go code did:
 - the web UI;

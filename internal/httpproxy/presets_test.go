@@ -164,6 +164,8 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.reactions.listForIssueComment", method: "GET", url: "https://api.github.com/repos/alice/app/issues/comments/5/reactions", auth: tokenAuth},
 		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...fix/y", auth: tokenAuth},
 		{op: "github.repos.getBranch", method: "GET", url: "https://api.github.com/repos/alice/app/branches/fix/y", auth: tokenAuth},
+		{op: "github.repos.getCommit", method: "GET", url: "https://api.github.com/repos/alice/app/commits/feat/x", auth: tokenAuth},
+		{op: "github.repos.getCombinedStatusForRef", method: "GET", url: "https://api.github.com/repos/alice/app/commits/feat/x/status", auth: tokenAuth},
 		{op: "github.repos.getBranchRules", method: "GET", url: "https://api.github.com/repos/alice/app/rules/branches/fix/y", auth: tokenAuth},
 		{op: "github.repos.getReleaseByTag", method: "GET", url: "https://api.github.com/repos/alice/app/releases/tags/lib/v1.0.0", auth: tokenAuth},
 		{op: "github.repos.getContent", method: "GET", url: "https://api.github.com/repos/alice/app/contents/app/package.json", auth: tokenAuth},

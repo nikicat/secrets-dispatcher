@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks docs/presets against the services' published specs (ADR 0019).
 
-For GitHub, it checks that the REST spec has each operation's method and path.
+For GitHub, it checks that the REST spec has each operation's method and path,
+and that a path parameter the spec marks x-multi-segment is written {name*}.
 It also checks that the spec's operation id for them matches the operation's
 name, that the GraphQL schema has each mutation, and that the preset declares
 every operation of the REST spec. The git and OAuth endpoints on github.com,
@@ -18,6 +19,7 @@ PyYAML.
 
 import argparse
 import fnmatch
+import itertools
 import json
 import re
 import sys
@@ -29,7 +31,7 @@ from enum import Enum, IntEnum, StrEnum, auto
 from functools import cached_property
 from http import HTTPMethod
 from pathlib import Path
-from typing import NamedTuple, NotRequired, Self, TypedDict
+from typing import Any, NamedTuple, NotRequired, Self, TypedDict
 
 import yaml
 
@@ -131,12 +133,20 @@ def fetch(url: str) -> str:
 
 
 class AnyParam(Enum):
-    """Stands for a parameter in a PathShape, whatever its name and kind."""
+    """Stands for a parameter in a PathShape, whatever its name, and whether it
+    is written {name} or {name*}."""
 
     PARAM = auto()
 
 
 type PathShape = tuple[str | AnyParam, ...]
+
+
+class FreshValue:
+    """A parameter's value in a sample request, which no literal segment spells."""
+
+
+type RequestParts = tuple[str | FreshValue, ...]
 
 
 class LiteralSegment(str):
@@ -145,22 +155,18 @@ class LiteralSegment(str):
     def shape(self) -> str | AnyParam:
         return str(self)
 
-    def spec(self) -> str:
-        return self
+    def match(self, left: RequestParts) -> RequestParts | None:
+        """Returns the request's parts left after the segment takes its parts
+        from the start, or None when it does not match them."""
+        return left[1:] if left and left[0] == self else None
 
-    def sort_key(self) -> tuple[bool, str]:
-        return False, self
+    def samples(self, spans: range) -> list[RequestParts]:
+        """Returns the parts that the segment stands for in sample requests."""
+        return [(self,)]
 
-    def take(self, other: Segments) -> Segments | None:
-        """Returns the other path's segments left after this one takes the
-        first, or None when it does not take every request to it."""
-        return other[1:] if other and other[0].taken_by_literal(self) else None
-
-    def taken_by_literal(self, literal: LiteralSegment) -> bool:
-        return self == literal
-
-    def taken_by_param(self) -> bool:
-        return True
+    def follows(self, spec: Segment) -> bool:
+        """Checks whether the segment spells the spec's segment in its place."""
+        return self == spec
 
 
 @dataclass(frozen=True)
@@ -175,33 +181,38 @@ class ParamSegment:
     def shape(self) -> str | AnyParam:
         return AnyParam.PARAM
 
-    def spec(self) -> str:
-        return f"{{{self.name}}}"
+    def match(self, left: RequestParts) -> RequestParts | None:
+        return left[1:] if left else None
 
-    def sort_key(self) -> tuple[bool, str]:
-        return True, str(self)
+    def samples(self, spans: range) -> list[RequestParts]:
+        return [(FreshValue(),)]
 
-    def take(self, other: Segments) -> Segments | None:
-        return other[1:] if other and other[0].taken_by_param() else None
-
-    def taken_by_literal(self, literal: LiteralSegment) -> bool:
-        return False
-
-    def taken_by_param(self) -> bool:
-        return True
+    def follows(self, spec: Segment) -> bool:
+        return self == spec
 
 
+@dataclass(frozen=True)
 class RestSegment(ParamSegment):
-    """A last {name*} segment of a path template, which takes one or more segments."""
+    """A {name*} segment of a path template, which takes one or more segments."""
+
+    # How many segments follow it in its path.
+    after: int
 
     def __str__(self) -> str:
         return f"{{{self.name}*}}"
 
-    def take(self, other: Segments) -> Segments | None:
-        return () if other else None
+    def match(self, left: RequestParts) -> RequestParts | None:
+        """Takes all but the last self.after parts, at least one."""
+        n = len(left) - self.after
+        return left[n:] if n >= 1 else None
 
-    def taken_by_param(self) -> bool:
-        return False
+    def samples(self, spans: range) -> list[RequestParts]:
+        """Returns one sample for each count of segments in spans."""
+        return [tuple(FreshValue() for _ in range(n)) for n in spans]
+
+    def follows(self, spec: Segment) -> bool:
+        """A {name*} may stand for a parameter that the spec leaves one segment."""
+        return spec in (self, ParamSegment(self.name))
 
 
 type Segment = LiteralSegment | ParamSegment | RestSegment
@@ -210,9 +221,10 @@ type Segments = tuple[Segment, ...]
 PARAM_SEGMENT = re.compile(r"\{(?P<name>[^{}*]+)(?P<rest>\*?)\}")
 
 
-def parse_segment(text: str) -> Segment:
+def parse_segment(text: str, after: int) -> Segment:
+    """Returns the segment, which the given number of segments follow in its path."""
     if m := PARAM_SEGMENT.fullmatch(text):
-        return RestSegment(m["name"]) if m["rest"] else ParamSegment(m["name"])
+        return RestSegment(m["name"], after) if m["rest"] else ParamSegment(m["name"])
     return LiteralSegment(text)
 
 
@@ -226,32 +238,47 @@ class RequestKey(NamedTuple):
 class TemplatePath(str):
     """A path whose {name} segments are parameters, in a preset or in GitHub's spec."""
 
+    @classmethod
+    def from_spec(cls, path: str, multi_segment: frozenset[str]) -> Self:
+        """Returns the spec's path with each parameter that takes several segments written {name*}."""
+        return cls(PARAM_SEGMENT.sub(lambda m: f"{{{m['name']}*}}" if m["name"] in multi_segment else m[0], path))
+
     @cached_property
     def segments(self) -> Segments:
-        return tuple(parse_segment(s) for s in self.split("/") if s)
+        """Errors when the path holds two {name*}, as httpproxy.PathTemplate does."""
+        parts = [s for s in self.split("/") if s]
+        segments = tuple(parse_segment(s, len(parts) - 1 - i) for i, s in enumerate(parts))
+        if sum(bool(m and m["rest"]) for m in map(PARAM_SEGMENT.fullmatch, parts)) > 1:
+            raise SystemExit(f"{self}: a path may hold only one {{name*}}")
+        return segments
 
     def shape(self) -> PathShape:
         return tuple(s.shape() for s in self.segments)
 
-    def spec_spelling(self) -> str:
-        """Returns the path as the spec spells it, with each {name*} written {name}."""
-        return "/" + "/".join(s.spec() for s in self.segments)
+    def follows(self, spec: TemplatePath) -> bool:
+        """Checks whether the path spells the spec's, where a {name*} may stand
+        for a {name}."""
+        return len(self.segments) == len(spec.segments) and all(
+            s.follows(t) for s, t in zip(self.segments, spec.segments, strict=True)
+        )
 
-    def literals_first(self) -> tuple[tuple[bool, str], ...]:
-        """Returns a sort key that puts literal segments before parameters at each position."""
-        return tuple(s.sort_key() for s in self.segments)
-
-    def takes(self, other: TemplatePath) -> bool:
-        """Checks whether every request to the other path, whatever plain values
-        its parameters hold, matches this path, as httpproxy.PathTemplate.match
-        decides it (ADR 0019)."""
-        left = other.segments
+    def matches(self, left: RequestParts) -> bool:
+        """Checks whether a request with the given parts matches the path, as
+        httpproxy.PathTemplate.match decides it (ADR 0019)."""
         for s in self.segments:
-            rest = s.take(left)
+            rest = s.match(left)
             if rest is None:
                 return False
             left = rest
         return not left
+
+    def takes(self, other: TemplatePath) -> bool:
+        """Checks whether every request to the other path, whatever plain values
+        its parameters hold, matches this path."""
+        # Past one more segment than this path has, no answer changes.
+        spans = range(1, len(self.segments) + 2)
+        requests = itertools.product(*(s.samples(spans) for s in other.segments))
+        return all(self.matches(tuple(itertools.chain.from_iterable(r))) for r in requests)
 
 
 class RestRequest(NamedTuple):
@@ -288,7 +315,7 @@ class RestRequest(NamedTuple):
         found = spec.rest.get(self.key())
         if not found:
             yield f"{name}: no {self.method} {self.path}"
-        elif (found.request.path, found.name) != (self.path.spec_spelling(), name):
+        elif found.name != name or not self.path.follows(found.request.path):
             yield f"{name} {self.path}: the spec has {found.name} {found.request.path}"
 
 
@@ -387,19 +414,43 @@ class SpecOperation:
         return PresetEntry([Indent.ITEM.item(flow(fields))], op)
 
 
-def rest_operations() -> dict[RequestKey, SpecOperation]:
-    """Returns GitHub's REST operations by their request key."""
-    ops = (
-        SpecOperation(
-            RestRequest(HTTPMethod(method.upper()), TemplatePath(path)),
+# How the spec's parameter refers to one of its components.
+PARAMETER_REF = "#/components/parameters/"
+
+
+@dataclass(frozen=True)
+class RestSpec:
+    """GitHub's REST spec, as its JSON."""
+
+    doc: dict[str, Any]
+
+    def parameter(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Returns the parameter, or the component that its $ref names."""
+        ref: str | None = p.get("$ref")
+        return p if ref is None else self.doc["components"]["parameters"][ref.removeprefix(PARAMETER_REF)]
+
+    def multi_segment(self, op: dict[str, Any]) -> frozenset[str]:
+        """Returns the names of the operation's path parameters that take
+        several segments, which GitHub marks x-multi-segment."""
+        params = map(self.parameter, op.get("parameters", []))
+        return frozenset(p["name"] for p in params if p["in"] == "path" and p.get("x-multi-segment"))
+
+    def operation(self, path: str, method: str, op: dict[str, Any]) -> SpecOperation:
+        return SpecOperation(
+            RestRequest(HTTPMethod(method.upper()), TemplatePath.from_spec(path, self.multi_segment(op))),
             OperationName.from_spec(op["operationId"]),
             op.get("summary", "").strip().removesuffix("."),
         )
-        for path, methods in json.loads(fetch(GITHUB_REST))["paths"].items()
-        for method, op in methods.items()
-        if isinstance(op, dict) and "operationId" in op
-    )
-    return {o.request.key(): o for o in ops}
+
+    def operations(self) -> dict[RequestKey, SpecOperation]:
+        """Returns the operations by their request key."""
+        ops = (
+            self.operation(path, method, op)
+            for path, methods in self.doc["paths"].items()
+            for method, op in methods.items()
+            if isinstance(op, dict) and "operationId" in op
+        )
+        return {o.request.key(): o for o in ops}
 
 
 def graphql_mutations() -> frozenset[str]:
@@ -423,7 +474,7 @@ class GitHubSpec:
 
     @classmethod
     def fetch(cls) -> Self:
-        return cls(rest_operations(), graphql_mutations())
+        return cls(RestSpec(json.loads(fetch(GITHUB_REST))).operations(), graphql_mutations())
 
     def missing(self, declared: set[RequestKey]) -> list[SpecOperation]:
         """Returns the spec's REST operations that are not declared."""
@@ -652,8 +703,7 @@ class GitHubPreset:
         """Adds the spec's REST operations that the preset lacks, and returns
         how many it added."""
         missing = spec.missing(declared_keys(self.operations()))
-        # Each path is added before any path that takes it.
-        for o in sorted(missing, key=lambda o: (o.request.path.literals_first(), o.request.method)):
+        for o in missing:
             self.add(o)
         return len(missing)
 

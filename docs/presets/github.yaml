@@ -40,7 +40,7 @@ serve:
         - {name: rateLimit.get, request: {method: GET, host: api.github.com, path: /rate_limit}}
         - {name: repos.listForAuthenticatedUser, request: {method: GET, host: api.github.com, path: /user/repos}}
         - {name: repos.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}"}}
-        - {name: repos.getBranchProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection"}}
+        - {name: repos.getBranchProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection"}}
         - {name: repos.getRepoRulesets, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/rulesets"}}
         - {name: repos.getBranchRules, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/rules/branches/{branch*}"}}
         - {name: repos.listReleases, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}}
@@ -66,33 +66,32 @@ serve:
         - {name: issues.listLabelsForRepo, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/labels"}}
         - {name: issues.listEventsForTimeline, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/timeline"}}
         - {name: repos.listCommits, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits"}}
-        - {name: repos.getCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}"}}
-        - {name: repos.getCombinedStatusForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/status"}}
-        - {name: repos.listCommitStatusesForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/statuses"}}
+        - {name: repos.getCombinedStatusForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref*}/status"}}
+        - {name: repos.listCommitStatusesForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref*}/statuses"}}
         - {name: repos.compareCommits, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/compare/{basehead*}"}}
         - {name: repos.listBranches, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches"}}
-        - {name: repos.getAdminBranchProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/enforce_admins"}}
-        - {name: repos.getPullRequestReviewProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_pull_request_reviews"}}
-        - {name: repos.getCommitSignatureProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_signatures"}}
-        - {name: repos.getStatusChecksProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks"}}
-        - {name: repos.getAllStatusCheckContexts, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks/contexts"}}
-        - {name: repos.getAccessRestrictions, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions"}}
-        - {name: repos.getAppsWithAccessToProtectedBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/apps"}}
-        - {name: repos.getTeamsWithAccessToProtectedBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/teams"}}
-        - {name: repos.getUsersWithAccessToProtectedBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/users"}}
+        - {name: repos.getAdminBranchProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/enforce_admins"}}
+        - {name: repos.getPullRequestReviewProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_pull_request_reviews"}}
+        - {name: repos.getCommitSignatureProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_signatures"}}
+        - {name: repos.getStatusChecksProtection, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_status_checks"}}
+        - {name: repos.getAllStatusCheckContexts, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_status_checks/contexts"}}
+        - {name: repos.getAccessRestrictions, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions"}}
+        - {name: repos.getAppsWithAccessToProtectedBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/apps"}}
+        - {name: repos.getTeamsWithAccessToProtectedBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/teams"}}
+        - {name: repos.getUsersWithAccessToProtectedBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/users"}}
         - {name: repos.getBranch, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}"}}
         - {name: repos.listTags, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/tags"}}
         - {name: repos.getContent, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/contents/{path*}"}}
         - {name: repos.getRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}"}}
         - {name: repos.listReleaseAssets, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}/assets"}}
         - {name: git.getRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/ref/{ref*}"}}
-        - {name: git.getTree, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/trees/{tree_sha}"}}
+        - {name: git.getTree, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/trees/{tree_sha*}"}}
         - {name: git.getBlob, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/blobs/{file_sha}"}}
         - {name: git.listRefs, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref*}"}}
         - {name: repos.listDeployments, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/deployments"}}
         - {name: repos.getDeployment, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/deployments/{deployment_id}"}}
         - {name: repos.listDeploymentStatuses, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses"}}
-        - {name: checks.listSuitesForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/check-suites"}}
+        - {name: checks.listSuitesForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref*}/check-suites"}}
         - {name: checks.get, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}"}}
         - {name: checks.listAnnotations, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}/annotations"}}
         - {name: actions.listRepoWorkflows, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/actions/workflows"}}
@@ -122,7 +121,7 @@ serve:
         - {name: actions.getWorkflowRun, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}"}}
         - {name: actions.listJobsForWorkflowRun, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/actions/runs/{run_id}/jobs"}}
         - {name: actions.downloadJobLogsForWorkflowRun, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/actions/jobs/{job_id}/logs"}}
-        - {name: checks.listForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref}/check-runs"}}
+        - {name: checks.listForRef, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref*}/check-runs"}}
         - {name: activity.listNotificationsForAuthenticatedUser, request: {method: GET, host: api.github.com, path: /notifications}}
         - {name: search.issuesAndPullRequests, request: {method: GET, host: api.github.com, path: /search/issues}}
         - {name: search.repos, request: {method: GET, host: api.github.com, path: /search/repositories}}
@@ -267,10 +266,10 @@ serve:
         - {name: agents.listSelectedReposForOrgVariable, request: {method: GET, host: api.github.com, path: "/orgs/{org}/agents/variables/{name}/repositories"}}
         - {name: orgs.getClusterDeploymentRecordsJob, request: {method: GET, host: api.github.com, path: "/orgs/{org}/artifacts/metadata/deployment-record/cluster/{cluster}/jobs/{job_id}"}}
         - {name: orgs.listArtifactDeploymentRecords, request: {method: GET, host: api.github.com, path: "/orgs/{org}/artifacts/{subject_digest}/metadata/deployment-records"}}
-        - {name: orgs.listArtifactStorageRecords, request: {method: GET, host: api.github.com, path: "/orgs/{org}/artifacts/{subject_digest}/metadata/storage-records"}}
+        - {name: orgs.listArtifactStorageRecords, request: {method: GET, host: api.github.com, path: "/orgs/{org}/artifacts/{subject_digest*}/metadata/storage-records"}}
         - {name: orgs.listAttestationsBulk, request: {method: POST, host: api.github.com, path: "/orgs/{org}/attestations/bulk-list"}}
         - {name: orgs.listAttestationRepositories, request: {method: GET, host: api.github.com, path: "/orgs/{org}/attestations/repositories"}}
-        - {name: orgs.listAttestations, request: {method: GET, host: api.github.com, path: "/orgs/{org}/attestations/{subject_digest}"}}
+        - {name: orgs.listAttestations, request: {method: GET, host: api.github.com, path: "/orgs/{org}/attestations/{subject_digest*}"}}
         - {name: orgs.listBlockedUsers, request: {method: GET, host: api.github.com, path: "/orgs/{org}/blocks"}}
         - {name: orgs.checkBlockedUser, request: {method: GET, host: api.github.com, path: "/orgs/{org}/blocks/{username}"}}
         - {name: campaigns.listOrgCampaigns, request: {method: GET, host: api.github.com, path: "/orgs/{org}/campaigns"}}
@@ -447,7 +446,7 @@ serve:
         - {name: agents.getRepoVariable, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/agents/variables/{name}"}}
         - {name: issues.listAssignees, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/assignees"}}
         - {name: issues.checkUserCanBeAssigned, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/assignees/{assignee}"}}
-        - {name: repos.listAttestations, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/attestations/{subject_digest}"}}
+        - {name: repos.listAttestations, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/attestations/{subject_digest*}"}}
         - {name: repos.listAutolinks, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/autolinks"}}
         - {name: repos.getAutolink, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/autolinks/{autolink_id}"}}
         - {name: repos.checkAutomatedSecurityFixes, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/automated-security-fixes"}}
@@ -483,9 +482,10 @@ serve:
         - {name: repos.listCommitCommentsForRepo, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/comments"}}
         - {name: repos.getCommitComment, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/comments/{comment_id}"}}
         - {name: reactions.listForCommitComment, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/comments/{comment_id}/reactions"}}
-        - {name: repos.listBranchesForHeadCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{commit_sha}/branches-where-head"}}
-        - {name: repos.listCommentsForCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{commit_sha}/comments"}}
-        - {name: repos.listPullRequestsAssociatedWithCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{commit_sha}/pulls"}}
+        - {name: repos.listBranchesForHeadCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{commit_sha*}/branches-where-head"}}
+        - {name: repos.listCommentsForCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{commit_sha*}/comments"}}
+        - {name: repos.listPullRequestsAssociatedWithCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{commit_sha*}/pulls"}}
+        - {name: repos.getCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{ref*}"}}
         - {name: repos.getCommunityProfileMetrics, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/community/profile"}}
         - {name: repos.listContributors, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/contributors"}}
         - {name: copilot.getCopilotCloudAgentConfiguration, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/copilot/cloud-agent/configuration"}}
@@ -513,8 +513,8 @@ serve:
         - {name: actions.getEnvironmentVariable, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/environments/{environment_name}/variables/{name}"}}
         - {name: activity.listRepoEvents, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/events"}}
         - {name: repos.listForks, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/forks"}}
-        - {name: git.getCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/commits/{commit_sha}"}}
-        - {name: git.listMatchingRefs, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/matching-refs/{ref}"}}
+        - {name: git.getCommit, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/commits/{commit_sha*}"}}
+        - {name: git.listMatchingRefs, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/matching-refs/{ref*}"}}
         - {name: git.getTag, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/git/tags/{tag_sha}"}}
         - {name: repos.getHashAlgorithm, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/hash-algorithm"}}
         - {name: repos.listWebhooks, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/hooks"}}
@@ -570,7 +570,7 @@ serve:
         - {name: pulls.checkIfMerged, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/merge"}}
         - {name: pulls.getMergeAsyncResult, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/merge-async/{uuid}"}}
         - {name: repos.getReadme, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/readme"}}
-        - {name: repos.getReadmeInDirectory, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/readme/{dir}"}}
+        - {name: repos.getReadmeInDirectory, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/readme/{dir*}"}}
         - {name: reactions.listForRelease, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/releases/{release_id}/reactions"}}
         - {name: repos.getRepoRuleSuites, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/rulesets/rule-suites"}}
         - {name: repos.getRepoRuleSuite, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/rulesets/rule-suites/{rule_suite_id}"}}
@@ -599,7 +599,7 @@ serve:
         - {name: repos.getPunchCardStats, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/stats/punch_card"}}
         - {name: activity.listWatchersForRepo, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/subscribers"}}
         - {name: activity.getRepoSubscription, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/subscription"}}
-        - {name: repos.downloadTarballArchive, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/tarball/{ref}"}}
+        - {name: repos.downloadTarballArchive, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/tarball/{ref*}"}}
         - {name: repos.listTeams, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/teams"}}
         - {name: repos.getAllTopics, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/topics"}}
         - {name: repos.getClones, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/traffic/clones"}}
@@ -607,7 +607,7 @@ serve:
         - {name: repos.getTopReferrers, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/traffic/popular/referrers"}}
         - {name: repos.getViews, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/traffic/views"}}
         - {name: repos.checkVulnerabilityAlerts, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/vulnerability-alerts"}}
-        - {name: repos.downloadZipballArchive, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/zipball/{ref}"}}
+        - {name: repos.downloadZipballArchive, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/zipball/{ref*}"}}
         - {name: repos.listPublic, request: {method: GET, host: api.github.com, path: "/repositories"}}
         - {name: search.labels, request: {method: GET, host: api.github.com, path: "/search/labels"}}
         - {name: search.topics, request: {method: GET, host: api.github.com, path: "/search/topics"}}
@@ -670,7 +670,7 @@ serve:
         - {name: users.getById, request: {method: GET, host: api.github.com, path: "/user/{account_id}"}}
         - {name: users.list, request: {method: GET, host: api.github.com, path: "/users"}}
         - {name: users.listAttestationsBulk, request: {method: POST, host: api.github.com, path: "/users/{username}/attestations/bulk-list"}}
-        - {name: users.listAttestations, request: {method: GET, host: api.github.com, path: "/users/{username}/attestations/{subject_digest}"}}
+        - {name: users.listAttestations, request: {method: GET, host: api.github.com, path: "/users/{username}/attestations/{subject_digest*}"}}
         - {name: copilotSpaces.listForUser, request: {method: GET, host: api.github.com, path: "/users/{username}/copilot-spaces"}}
         - {name: copilotSpaces.getForUser, request: {method: GET, host: api.github.com, path: "/users/{username}/copilot-spaces/{space_number}"}}
         - {name: copilotSpaces.listCollaboratorsForUser, request: {method: GET, host: api.github.com, path: "/users/{username}/copilot-spaces/{space_number}/collaborators"}}
@@ -1089,7 +1089,7 @@ serve:
         - {name: orgs.createClusterDeploymentRecordsJob, request: {method: POST, host: api.github.com, path: "/orgs/{org}/artifacts/metadata/deployment-record/cluster/{cluster}/jobs"}, action: "Create cluster deployment records job"}
         - {name: orgs.createArtifactStorageRecord, request: {method: POST, host: api.github.com, path: "/orgs/{org}/artifacts/metadata/storage-record"}, action: "Create artifact metadata storage record"}
         - {name: orgs.deleteAttestationsBulk, request: {method: POST, host: api.github.com, path: "/orgs/{org}/attestations/delete-request"}, action: "Delete attestations in bulk"}
-        - {name: orgs.deleteAttestationsBySubjectDigest, request: {method: DELETE, host: api.github.com, path: "/orgs/{org}/attestations/digest/{subject_digest}"}, action: "Delete attestations by subject digest"}
+        - {name: orgs.deleteAttestationsBySubjectDigest, request: {method: DELETE, host: api.github.com, path: "/orgs/{org}/attestations/digest/{subject_digest*}"}, action: "Delete attestations by subject digest"}
         - {name: orgs.deleteAttestationsById, request: {method: DELETE, host: api.github.com, path: "/orgs/{org}/attestations/{attestation_id}"}, action: "Delete attestations by ID"}
         - {name: orgs.unblockUser, request: {method: DELETE, host: api.github.com, path: "/orgs/{org}/blocks/{username}"}, action: "Unblock user"}
         - {name: orgs.blockUser, request: {method: PUT, host: api.github.com, path: "/orgs/{org}/blocks/{username}"}, action: "Block user"}
@@ -1271,30 +1271,30 @@ serve:
         - {name: repos.deleteAutolink, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/autolinks/{autolink_id}"}, action: "Delete autolink reference"}
         - {name: repos.disableAutomatedSecurityFixes, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/automated-security-fixes"}, action: "Disable Dependabot security updates"}
         - {name: repos.enableAutomatedSecurityFixes, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/automated-security-fixes"}, action: "Enable Dependabot security updates"}
-        - {name: repos.deleteBranchProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection"}, action: "Delete branch protection"}
-        - {name: repos.updateBranchProtection, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection"}, action: "Update branch protection"}
-        - {name: repos.deleteAdminBranchProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/enforce_admins"}, action: "Delete admin branch protection"}
-        - {name: repos.setAdminBranchProtection, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/enforce_admins"}, action: "Set admin branch protection"}
-        - {name: repos.deletePullRequestReviewProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_pull_request_reviews"}, action: "Delete PR review protection"}
-        - {name: repos.updatePullRequestReviewProtection, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_pull_request_reviews"}, action: "Update PR review protection"}
-        - {name: repos.deleteCommitSignatureProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_signatures"}, action: "Delete commit signature protection"}
-        - {name: repos.createCommitSignatureProtection, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_signatures"}, action: "Create commit signature protection"}
-        - {name: repos.removeStatusCheckProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks"}, action: "Remove status check protection"}
-        - {name: repos.updateStatusCheckProtection, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks"}, action: "Update status check protection"}
-        - {name: repos.removeStatusCheckContexts, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks/contexts"}, action: "Remove status check contexts"}
-        - {name: repos.addStatusCheckContexts, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks/contexts"}, action: "Add status check contexts"}
-        - {name: repos.setStatusCheckContexts, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks/contexts"}, action: "Set status check contexts"}
-        - {name: repos.deleteAccessRestrictions, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions"}, action: "Delete access restrictions"}
-        - {name: repos.removeAppAccessRestrictions, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/apps"}, action: "Remove app access restrictions"}
-        - {name: repos.addAppAccessRestrictions, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/apps"}, action: "Add app access restrictions"}
-        - {name: repos.setAppAccessRestrictions, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/apps"}, action: "Set app access restrictions"}
-        - {name: repos.removeTeamAccessRestrictions, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/teams"}, action: "Remove team access restrictions"}
-        - {name: repos.addTeamAccessRestrictions, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/teams"}, action: "Add team access restrictions"}
-        - {name: repos.setTeamAccessRestrictions, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/teams"}, action: "Set team access restrictions"}
-        - {name: repos.removeUserAccessRestrictions, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/users"}, action: "Remove user access restrictions"}
-        - {name: repos.addUserAccessRestrictions, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/users"}, action: "Add user access restrictions"}
-        - {name: repos.setUserAccessRestrictions, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/protection/restrictions/users"}, action: "Set user access restrictions"}
-        - {name: repos.renameBranch, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch}/rename"}, action: "Rename branch"}
+        - {name: repos.deleteBranchProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection"}, action: "Delete branch protection"}
+        - {name: repos.updateBranchProtection, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection"}, action: "Update branch protection"}
+        - {name: repos.deleteAdminBranchProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/enforce_admins"}, action: "Delete admin branch protection"}
+        - {name: repos.setAdminBranchProtection, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/enforce_admins"}, action: "Set admin branch protection"}
+        - {name: repos.deletePullRequestReviewProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_pull_request_reviews"}, action: "Delete PR review protection"}
+        - {name: repos.updatePullRequestReviewProtection, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_pull_request_reviews"}, action: "Update PR review protection"}
+        - {name: repos.deleteCommitSignatureProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_signatures"}, action: "Delete commit signature protection"}
+        - {name: repos.createCommitSignatureProtection, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_signatures"}, action: "Create commit signature protection"}
+        - {name: repos.removeStatusCheckProtection, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_status_checks"}, action: "Remove status check protection"}
+        - {name: repos.updateStatusCheckProtection, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_status_checks"}, action: "Update status check protection"}
+        - {name: repos.removeStatusCheckContexts, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_status_checks/contexts"}, action: "Remove status check contexts"}
+        - {name: repos.addStatusCheckContexts, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_status_checks/contexts"}, action: "Add status check contexts"}
+        - {name: repos.setStatusCheckContexts, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/required_status_checks/contexts"}, action: "Set status check contexts"}
+        - {name: repos.deleteAccessRestrictions, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions"}, action: "Delete access restrictions"}
+        - {name: repos.removeAppAccessRestrictions, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/apps"}, action: "Remove app access restrictions"}
+        - {name: repos.addAppAccessRestrictions, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/apps"}, action: "Add app access restrictions"}
+        - {name: repos.setAppAccessRestrictions, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/apps"}, action: "Set app access restrictions"}
+        - {name: repos.removeTeamAccessRestrictions, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/teams"}, action: "Remove team access restrictions"}
+        - {name: repos.addTeamAccessRestrictions, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/teams"}, action: "Add team access restrictions"}
+        - {name: repos.setTeamAccessRestrictions, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/teams"}, action: "Set team access restrictions"}
+        - {name: repos.removeUserAccessRestrictions, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/users"}, action: "Remove user access restrictions"}
+        - {name: repos.addUserAccessRestrictions, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/users"}, action: "Add user access restrictions"}
+        - {name: repos.setUserAccessRestrictions, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/protection/restrictions/users"}, action: "Set user access restrictions"}
+        - {name: repos.renameBranch, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/branches/{branch*}/rename"}, action: "Rename branch"}
         - {name: checks.create, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs"}, action: "Create check run"}
         - {name: checks.update, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}"}, action: "Update check run"}
         - {name: checks.rerequestRun, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/check-runs/{check_run_id}/rerequest"}, action: "Rerequest check run"}
@@ -1320,9 +1320,9 @@ serve:
         - {name: repos.updateCommitComment, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/comments/{comment_id}"}, action: "Update commit comment"}
         - {name: reactions.createForCommitComment, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/comments/{comment_id}/reactions"}, action: "Create reaction for commit comment"}
         - {name: reactions.deleteForCommitComment, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/comments/{comment_id}/reactions/{reaction_id}"}, action: "Delete commit comment reaction"}
-        - {name: repos.createCommitComment, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{commit_sha}/comments"}, action: "Create commit comment"}
-        - {name: repos.deleteFile, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/contents/{path}"}, action: "Delete file"}
-        - {name: repos.createOrUpdateFileContents, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/contents/{path}"}, action: "Create or update file contents"}
+        - {name: repos.createCommitComment, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/commits/{commit_sha*}/comments"}, action: "Create commit comment"}
+        - {name: repos.deleteFile, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/contents/{path*}"}, action: "Delete file"}
+        - {name: repos.createOrUpdateFileContents, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/contents/{path*}"}, action: "Create or update file contents"}
         - {name: copilot.updateRepositoryCodeReviewSettings, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/copilot/code-review/settings"}, action: "Update Copilot code review settings"}
         - {name: dependabot.updateAlert, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/dependabot/alerts/{alert_number}"}, action: "Update Dependabot alert"}
         - {name: dependabot.setRepositoryRunnerSettings, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/dependabot/runner-settings"}, action: "Set repo Dependabot runner settings"}
@@ -1348,7 +1348,7 @@ serve:
         - {name: git.createBlob, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/blobs"}, action: "Create blob"}
         - {name: git.createCommit, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/commits"}, action: "Create commit"}
         - {name: git.createRef, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs"}, action: "Create reference"}
-        - {name: git.updateRef, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref}"}, action: "Update reference"}
+        - {name: git.updateRef, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/git/refs/{ref*}"}, action: "Update reference"}
         - {name: git.createTag, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/tags"}, action: "Create tag object"}
         - {name: git.createTree, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/git/trees"}, action: "Create tree"}
         - {name: repos.createWebhook, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/hooks"}, action: "Create repo webhook"}
@@ -1451,7 +1451,7 @@ serve:
         - {name: pullRequestStacks.create, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/stacks"}, action: "Create PR stack"}
         - {name: pullRequestStacks.add, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/stacks/{stack_number}/add"}, action: "Add PRs to PR stack"}
         - {name: pullRequestStacks.unstack, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/stacks/{stack_number}/unstack"}, action: "Remove PRs from PR stack"}
-        - {name: repos.createCommitStatus, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/statuses/{sha}"}, action: "Create commit status"}
+        - {name: repos.createCommitStatus, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/statuses/{sha*}"}, action: "Create commit status"}
         - {name: activity.deleteRepoSubscription, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/subscription"}, action: "Delete repo subscription"}
         - {name: activity.setRepoSubscription, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/subscription"}, action: "Set repo subscription"}
         - {name: repos.replaceAllTopics, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/topics"}, action: "Replace all repo topics"}
@@ -1520,7 +1520,7 @@ serve:
         - {name: projects.createDraftItemForAuthenticatedUser, request: {method: POST, host: api.github.com, path: "/user/{user_id}/projectsV2/{project_number}/drafts"}, action: "Create draft item for user owned project"}
         - {name: projects.createViewForUser, request: {method: POST, host: api.github.com, path: "/users/{user_id}/projectsV2/{project_number}/views"}, action: "Create view for user-owned project"}
         - {name: users.deleteAttestationsBulk, request: {method: POST, host: api.github.com, path: "/users/{username}/attestations/delete-request"}, action: "Delete attestations in bulk"}
-        - {name: users.deleteAttestationsBySubjectDigest, request: {method: DELETE, host: api.github.com, path: "/users/{username}/attestations/digest/{subject_digest}"}, action: "Delete attestations by subject digest"}
+        - {name: users.deleteAttestationsBySubjectDigest, request: {method: DELETE, host: api.github.com, path: "/users/{username}/attestations/digest/{subject_digest*}"}, action: "Delete attestations by subject digest"}
         - {name: users.deleteAttestationsById, request: {method: DELETE, host: api.github.com, path: "/users/{username}/attestations/{attestation_id}"}, action: "Delete attestations by ID"}
         - {name: copilotSpaces.createForUser, request: {method: POST, host: api.github.com, path: "/users/{username}/copilot-spaces"}, action: "Create Copilot Space"}
         - {name: copilotSpaces.deleteForUser, request: {method: DELETE, host: api.github.com, path: "/users/{username}/copilot-spaces/{space_number}"}, action: "Delete Copilot Space"}

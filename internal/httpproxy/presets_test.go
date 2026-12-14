@@ -2,6 +2,7 @@ package httpproxy
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"io/fs"
 	"net"
@@ -189,6 +190,35 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.actions.createRegistrationTokenForRepo", method: "POST", url: "https://api.github.com/repos/alice/app/actions/runners/registration-token", auth: tokenAuth, want: denied},
 		{op: "github.oauth.accessToken", method: "POST", url: "https://github.com/login/oauth/access_token", want: denied},
 	})
+}
+
+// A write that check-presets.py generated shows the body fields that it sets,
+// such as a repo made public.
+func TestGitHubGeneratedWriteShowsItsBody(t *testing.T) {
+	p := startPreset(t, "github")
+	p.check(t, presetCase{
+		op: "github.repos.update", method: "PATCH", url: "https://api.github.com/repos/o/r",
+		body: `{"private": false}`, contentType: jsonType, auth: tokenHeader(string(clientSecret)),
+		want: waits, text: presetText{"Update repo", "o/r"},
+	})
+	request := p.mgr.History()[0].Request
+	payload := request.Payload.(approval.HTTPRequestPayload)
+	assert.Equal(t, approval.ShownFields{{Path: "private", Value: json.RawMessage("false")}}, payload.Shown)
+	assert.Equal(t, "private: false", request.Text.Description.String())
+}
+
+// A body field named like a path parameter, such as a variable's new name,
+// leaves the target naming what the request acts on (ADR 0019).
+func TestGitHubBodyFieldKeepsTheTarget(t *testing.T) {
+	p := startPreset(t, "github")
+	p.check(t, presetCase{
+		op: "github.actions.updateRepoVariable", method: "PATCH", url: "https://api.github.com/repos/o/r/actions/variables/FOO",
+		body: `{"name": "BAR"}`, contentType: jsonType, auth: tokenHeader(string(clientSecret)),
+		want: waits, text: presetText{"Update repo variable", "o/r/FOO"},
+	})
+	request := p.mgr.History()[0].Request
+	assert.Equal(t, approval.ShownFields{{Path: "name", Value: json.RawMessage(`"BAR"`)}}, request.Payload.(approval.HTTPRequestPayload).Shown)
+	assert.Equal(t, "name: BAR", request.Text.Description.String())
 }
 
 // Returns the operations of the preset's API under the heading comment, up to

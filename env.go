@@ -18,8 +18,7 @@ const (
 	sessionBusVar envVar = "DBUS_SESSION_BUS_ADDRESS"
 )
 
-// A session bus address that no D-Bus library connects to. Unset, the variable
-// would fall back to $XDG_RUNTIME_DIR/bus.
+// A session bus address that no D-Bus library connects to (ADR 0022).
 const noSessionBus = "disabled:"
 
 // Names the namespace that the outer invocation joined (ADR 0022).

@@ -34,5 +34,10 @@ container.
 Capture the requests `kubectl get` and `helm list` make against a real
 cluster, and list their hosts, paths and auth.
 
+If the operations are declared per resource, generate them from the
+cluster's OpenAPI (`/openapi/v3`) with `scripts/check-presets.py --write`,
+as it does for GitHub's REST spec. The preset then needs a check against
+a newer cluster's spec, too.
+
 ## Related
 - Trxgmz: the Grafana preset, also with per-user hosts and a zxc-dev Feature config.

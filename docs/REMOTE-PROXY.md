@@ -265,16 +265,19 @@ your rules, and its other rules after them. `secrets-dispatcher config show --de
 gcx takes the client secret as `GRAFANA_TOKEN` and your Grafana's URL as
 `GRAFANA_SERVER`.
 
-Each preset is a hand-picked set of operations. A GitHub REST operation is
-named by its operation id in GitHub's REST spec, so `repos/get-latest-release`
-is `repos.getLatestRelease`. A Slack operation is named by its Web API method.
+The GitHub preset declares every operation of GitHub's REST spec, and the
+Slack and Grafana presets a hand-picked set. Every GitHub REST read is approved
+unasked, except secret-scanning alerts, which hold the leaked secrets and are
+denied. A GitHub REST operation is named by its operation id in GitHub's REST
+spec, so `repos/get-latest-release` is `repos.getLatestRelease`. A Slack operation is named by its Web API method.
 A Grafana operation is named by its API area and what it does, since Grafana's
 Kubernetes-style `/apis` paths are declared once for every resource.
 To add an operation, take it from a refused request's draft in the web UI's
 history. To add it to a preset, put it in the preset's file in `docs/presets/`.
 Then run `scripts/check-presets.py` to check it against the services' published
-specs. It checks the GitHub and Slack presets. To add it only for your config,
-put it under the entry's `operations`.
+specs. It checks the GitHub and Slack presets, and reports the GitHub REST
+operations that the preset lacks. `scripts/check-presets.py --write` adds them.
+To add an operation only for your config, put it under the entry's `operations`.
 
 ## Local tools through the same proxy
 

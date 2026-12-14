@@ -21,8 +21,9 @@ container.
   certificate upstream.
 - kubectl's paths are REST resources (`/api/v1/namespaces/{ns}/pods`,
   `/apis/{group}/{version}/...`). Declaring every resource by hand does not
-  scale; the operations may come from the cluster's OpenAPI (see Tvmmvn), or
-  be generic per verb and resource. Watch requests (`?watch=1`) are
+  scale; the operations may come from the cluster's OpenAPI, as
+  check-presets.py --write does for GitHub, or be generic per verb and
+  resource. Watch requests (`?watch=1`) are
   long-lived and stream.
 - helm stores releases as Secrets, so a helm read is a Secret read in the
   cluster. Decide whether that is approved like other reads.

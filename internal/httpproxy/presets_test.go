@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -233,6 +234,33 @@ func TestReadsAreApproved(t *testing.T) {
 				approved = append(approved, approval.OperationName(g.String()))
 			}
 			assert.ElementsMatch(t, presetReads(t, name), approved)
+		})
+	}
+}
+
+// A preset's request is decoded to the first operation that it matches
+// (ADR 0019), so no operation may sit behind an earlier one that matches its
+// requests too.
+func TestPresetOperationsAreReachable(t *testing.T) {
+	for _, name := range []string{"github", "slack", "grafana"} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _ := loadPreset(t, name)
+			resolved, err := cfg.resolve()
+			require.NoError(t, err)
+			for _, o := range resolved.protocols.plain.ops {
+				host, err := cfg.host(o.URL.Host)
+				require.NoError(t, err)
+				var params approval.Params
+				for _, p := range o.URL.Path.params() {
+					params = append(params, approval.Param{Name: p, Values: []string{"x"}})
+				}
+				path, err := o.URL.Path.fill(params)
+				require.NoError(t, err)
+				r := httpRequest{method: o.method, url: approval.HTTPURL{URL: url.URL{Scheme: "https", Host: host.String()}}, path: path}
+				got, _, ok := firstOperation(resolved.protocols.plain.ops, r, func(p plainOperation) bool { return p.method == r.method })
+				require.True(t, ok, o.fullName)
+				assert.Equal(t, o.fullName, got.fullName, "%s %s", o.method, path)
+			}
 		})
 	}
 }

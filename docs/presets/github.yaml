@@ -29,6 +29,11 @@ serve:
           params: [id]
           request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on PullRequest { title } } }"}
           format: "{{.data.node.title}}"
+        # Names an event subscription by the PR it watches.
+        eventSubscription:
+          params: [subscription_id]
+          request: {method: GET, host: api.github.com, path: "/event-subscriptions/{subscription_id}"}
+          format: "{{.resource_url}}"
         pullTitleByNumber:
           params: [owner, repo, pull_number]
           request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
@@ -727,7 +732,7 @@ serve:
         - name: eventSubscriptions.delete
           request: {method: DELETE, host: api.github.com, path: "/event-subscriptions/{subscription_id}"}
           action: "Delete event subscription"
-          target: "{{.subscription_id}}"
+          target: '{{lookup "eventSubscription" .subscription_id}}'
         - name: issues.create
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues"}
           show: [title, body]

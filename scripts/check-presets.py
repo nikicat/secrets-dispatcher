@@ -43,6 +43,9 @@ GITHUB_REST = (
 )
 GITHUB_GRAPHQL = "https://raw.githubusercontent.com/octokit/graphql-schema/main/schema.json"
 GITHUB_API = "api.github.com"
+# The paths of GitHub APIs in preview, which the REST spec does not have yet, such
+# as event streams (docs.github.com/integrations/how-tos/using-github-event-streams).
+PREVIEW_PATHS = ("/event-subscriptions",)
 SLACK_METHOD_PAGE = "https://docs.slack.dev/reference/methods/"
 PRESETS = Path(__file__).resolve().parent.parent / "docs" / "presets"
 
@@ -322,7 +325,8 @@ class RestRequest(NamedTuple):
         """Yields where the spec disagrees with the operation of this name."""
         found = spec.rest.get(self.key())
         if not found:
-            yield f"{name}: no {self.method} {self.path}"
+            if not self.path.startswith(PREVIEW_PATHS):
+                yield f"{name}: no {self.method} {self.path}"
         elif found.name != name or not self.path.follows(found.request.path):
             yield f"{name} {self.path}: the spec has {found.name} {found.request.path}"
 

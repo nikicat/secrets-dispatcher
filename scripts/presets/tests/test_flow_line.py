@@ -1,4 +1,4 @@
-"""Checks that --write reads back the one-line operations it writes."""
+"""Checks that a one-line operation reads back as it was written."""
 
 import yaml
 from pydantic import ValidationError
@@ -28,8 +28,6 @@ assert Operation.model_validate(yaml.safe_load(text.strip())[0]) == op
 assert FlowLine.parse(text, shown.show) == shown
 assert FlowLine.parse(unshown.render(), ()) == unshown
 assert FlowLine.parse("        - name: repos.update\n", ()) is None
-assert shown.operation(op.showing(())) == op
-assert unshown.operation(op).show == ()
 try:
     FlowLine.parse('        - {name: x, show: [name], action: "X"}\n', (FieldPath("name"),))
 except SystemExit:

@@ -54,7 +54,7 @@ class PresetEntry:
         line = parsed.showing(shown)
         lines = self.lines.copy()
         lines[self.item] = line.render()
-        return PresetEntry(lines, line.operation(self.op))
+        return PresetEntry(lines, self.op.showing(line.show))
 
 
 class Section(Enum):
@@ -158,8 +158,8 @@ class GitHubPreset:
         for text, op in zip(texts, ops, strict=True):
             if heading := Section.started_by(text):
                 section = heading
-                sections[section] = PresetSection(text.lead, [])
-                lines = text.body
+                sections[section] = PresetSection(list(text.lead), [])
+                lines = list(text.body)
             else:
                 lines = [*text.lead, *text.body]
             sections.setdefault(section, PresetSection([], [])).entries.append(PresetEntry(lines, op))

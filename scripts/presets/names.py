@@ -25,6 +25,10 @@ class OperationName(str):
         return cls(".".join(DASHED.sub(lambda m: m[1].upper(), p) for p in operation_id.split("/")))
 
 
+class LookupName(str):
+    """The name of an API's lookup, such as repository (ADR 0021)."""
+
+
 class APIName(str):
     """The name of a preset's API, such as github."""
 

@@ -124,12 +124,24 @@ class PresetSection:
         return [*self.heading, *(line for e in self.entries for line in e.lines)]
 
 
+def hidden(ops: list[Operation]) -> Iterator[str]:
+    """Yields each REST operation whose requests an earlier one takes all of,
+    since the first match decides (ADR 0019)."""
+    earlier: list[tuple[OperationName, RestRequest]] = []
+    for o in ops:
+        if (r := RestRequest.of(o.request)) is None:
+            continue
+        if taker := next((name for name, e in earlier if e.takes(r)), None):
+            yield f"{o.name}: {taker} comes first and takes its requests"
+        earlier.append((o.name, r))
+
+
 class GitHubPreset:
     """The text of docs/presets/github.yaml, split into the operations' sections
     and the lines around them."""
 
     def __init__(self, file: PresetFile) -> None:
-        self.path, self.api = file.path, file.api
+        self.path, self.api = file.path, file.api.name
         lines = file.text.splitlines(keepends=True)
         start = lines.index(OPERATIONS_LINE) + 1
         end = block_end(lines, start, Indent.ITEM)
@@ -163,12 +175,13 @@ class GitHubPreset:
 
     def problems(self, spec: GitHubSpec) -> Iterator[str]:
         """Yields where the operations disagree with the spec, then each REST
-        operation that the preset lacks, then each write that shows none of its
-        body's fields."""
+        operation that an earlier one hides, then each one that the preset
+        lacks, then each write that shows none of its body's fields."""
         ops = self.operations()
         for o in ops:
             if r := github_request(o.request):
                 yield from r.problems(o.name, spec)
+        yield from hidden(ops)
         yield from spec.lacking(declared_keys(ops))
         for e in self.writes():
             if fields := e.unshown(spec):

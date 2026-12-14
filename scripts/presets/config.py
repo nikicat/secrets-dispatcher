@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Annotated, Self
 
 import yaml
-from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainValidator, TypeAdapter
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainValidator, TypeAdapter
 
 from .actions import Action
-from .names import APIName, FieldPath, Host, OperationName, RootType
+from .names import APIName, FieldPath, Host, LookupName, OperationName, RootType
 from .paths import TemplatePath
 
 PRESETS = Path(__file__).resolve().parents[2] / "docs" / "presets"
@@ -71,8 +71,48 @@ class RuleConfig(Model):
     operation: Annotated[tuple[str, ...], BeforeValidator(listed)] = ("*",)
 
 
+class PlainLookupRequest(Model):
+    """A lookup's plain HTTP request, such as GitHub's /repositories/{repository_id}."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    method: HTTPMethod
+    host: Annotated[Host, text(Host)] | None = None
+    path: Annotated[TemplatePath, text(TemplatePath)]
+    query: tuple[str, ...] = ()
+
+
+class GraphQLLookupRequest(Model):
+    """A lookup's GraphQL query, as its document."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    host: Annotated[Host, text(Host)] | None = None
+    graphql: str
+
+
+class Lookup(Model):
+    """A request whose answer a template or an alias reads, by its params (ADR 0021)."""
+
+    params: tuple[str, ...]
+    request: PlainLookupRequest | GraphQLLookupRequest
+    format: str
+
+
+class Alias(Model):
+    """A path prefix that the API reads as another, which a lookup names (ADR 0019).
+    It declares no operation, so the spec check reads none of its paths."""
+
+    host: Annotated[Host, text(Host)] | None = None
+    prefix: Annotated[TemplatePath, text(TemplatePath)]
+    lookup: Annotated[LookupName, text(LookupName)]
+    as_: Annotated[TemplatePath, text(TemplatePath)] = Field(alias="as")
+
+
 class HTTPAPI(Model):
     name: Annotated[APIName, text(APIName)]
+    lookups: dict[Annotated[LookupName, text(LookupName)], Lookup] = {}
+    aliases: tuple[Alias, ...] = ()
     operations: tuple[Operation, ...]
 
 
@@ -91,17 +131,22 @@ class PresetFile:
 
     path: Path
     text: str
-    api: APIName
-    operations: tuple[Operation, ...]
+    api: HTTPAPI
     rules: tuple[RuleConfig, ...]
 
     @classmethod
     def read(cls, path: Path) -> Self:
-        """Errors when the file declares no HTTP API."""
-        text = path.read_text()
+        return cls.parse(path, path.read_text())
+
+    @classmethod
+    def parse(cls, path: Path, text: str) -> Self:
+        """Errors when the text declares no HTTP API."""
         serve = PresetConfig.model_validate(yaml.safe_load(text)).serve
-        api = serve.http_apis[0]
-        return cls(path, text, api.name, api.operations, serve.rules)
+        return cls(path, text, serve.http_apis[0], serve.rules)
+
+    @property
+    def operations(self) -> tuple[Operation, ...]:
+        return self.api.operations
 
 
 class Preset(StrEnum):

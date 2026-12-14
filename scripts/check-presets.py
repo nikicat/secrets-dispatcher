@@ -10,7 +10,9 @@ and that a path parameter the spec marks x-multi-segment is written {name*}.
 It also checks that the spec's operation id for them matches the operation's
 name, that the GraphQL schema has each mutation, and that the preset declares
 every operation of the REST spec, and that each REST write whose spec gives
-it a JSON body shows some of its fields (ADR 0019). The git and OAuth
+it a JSON body shows some of its fields. It reports a REST operation that an
+earlier one takes all the requests of, since the first match decides, as a
+trailing {name*} does a bare prefix's (ADR 0019). The git and OAuth
 endpoints on github.com, GraphQL queries and the names of graphql.*
 operations are not checked, nor are the REST APIs in preview, which the spec
 does not have yet. For Slack, it checks that each method has a page

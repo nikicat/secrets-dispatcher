@@ -24,6 +24,11 @@ class FreshValue:
 
 type RequestParts = tuple[str | FreshValue, ...]
 
+# The part after a trailing slash.
+EMPTY_PART = ""
+# The parts that an empty trailing {name*} leaves: none, or a trailing slash.
+TRAILING_EMPTY: tuple[RequestParts, ...] = ((), (EMPTY_PART,))
+
 # A {name} or {name*} segment, with its name and its star.
 PARAM_SEGMENT = re.compile(r"\{([^{}*]+)(\*?)\}")
 
@@ -64,7 +69,8 @@ class ParamSegment:
         return AnyParam.PARAM
 
     def match(self, left: RequestParts) -> RequestParts | None:
-        return left[1:] if left else None
+        """Takes one part, which may not be empty."""
+        return left[1:] if left and left[0] != EMPTY_PART else None
 
     def samples(self, spans: range) -> list[RequestParts]:
         return [(FreshValue(),)]
@@ -75,7 +81,8 @@ class ParamSegment:
 
 @dataclass(frozen=True)
 class RestSegment(ParamSegment):
-    """A {name*} segment of a path template, which takes one or more segments."""
+    """A {name*} segment of a path template, which takes one or more segments,
+    or none when trailing (ADR 0019)."""
 
     # How many segments follow it in its path.
     after: int
@@ -84,14 +91,23 @@ class RestSegment(ParamSegment):
     def __str__(self) -> str:
         return f"{{{self.name}*}}"
 
+    @property
+    def trailing(self) -> bool:
+        return self.after == 0
+
     def match(self, left: RequestParts) -> RequestParts | None:
-        """Takes all but the last self.after parts, at least one."""
+        """Takes all but the last self.after parts, at least one and none empty.
+        A trailing one also takes no part, or a trailing slash's empty part."""
+        if self.trailing and left in TRAILING_EMPTY:
+            return ()
         n = len(left) - self.after
-        return left[n:] if n >= 1 else None
+        return left[n:] if n >= 1 and EMPTY_PART not in left[:n] else None
 
     def samples(self, spans: range) -> list[RequestParts]:
-        """Returns one sample for each count of segments in spans."""
-        return [tuple(FreshValue() for _ in range(n)) for n in spans]
+        """Returns one sample for each count of segments in spans, and for a
+        trailing one the empty values too."""
+        counted: list[RequestParts] = [tuple(FreshValue() for _ in range(n)) for n in spans]
+        return [*TRAILING_EMPTY, *counted] if self.trailing else counted
 
     def follows(self, spec: Segment) -> bool:
         """A {name*} may stand for a parameter that the spec leaves one segment."""

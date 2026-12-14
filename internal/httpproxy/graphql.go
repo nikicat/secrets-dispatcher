@@ -10,6 +10,7 @@ import (
 	"github.com/vektah/gqlparser/v2/parser"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 var _ protocol = (*graphQLProtocol)(nil)
@@ -55,6 +56,9 @@ func (p graphQLPattern) addTo(s protocolSet, o servedOperation) {
 }
 
 func (p graphQLPattern) setIn(w *requestWire) { w.GraphQL = &p }
+
+// A shown field already sits under the root field's arguments, such as input.body.
+func (p graphQLPattern) shownName(f approval.FieldPath) texttmpl.Name { return texttmpl.Name(f) }
 
 func (p graphQLPattern) describe() string {
 	return "GraphQL " + string(p.opType) + " " + p.field.String()

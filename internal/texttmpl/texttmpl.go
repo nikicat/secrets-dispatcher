@@ -131,14 +131,20 @@ func Joined[N ~string](names []N, sep string) Template {
 	return mustParse(strings.Join(parts, sep))
 }
 
-// Returns a template that writes a "name: value" line for each named value that
-// the data has, with the value on one line.
-func Labelled[N ~string](names []N) Template {
+// Returns a template that writes a "label: value" line for each named value
+// that the data has, with the value on one line.
+func Labelled(names []LabelledName) Template {
 	var b strings.Builder
 	for _, n := range names {
-		fmt.Fprintf(&b, "{{with (%s)}}{{%s}}: {{%s .}}\n{{end}}", Name(n).index(), strconv.Quote(string(n)), oneLineFunc)
+		fmt.Fprintf(&b, "{{with (%s)}}{{%s}}: {{%s .}}\n{{end}}", n.Name.index(), strconv.Quote(n.Label), oneLineFunc)
 	}
 	return mustParse(b.String())
+}
+
+// A value's name, and the label that Labelled writes before its value.
+type LabelledName struct {
+	Label string
+	Name  Name
 }
 
 // Panics when the text, which this package wrote, does not parse.
@@ -272,6 +278,9 @@ func (d Values) Set(name Name, value string) {
 type Name string
 
 func (n Name) parts() []string { return strings.Split(string(n), ".") }
+
+// Returns the name of the value at the path inside n's, such as b.c for b and c.
+func (n Name) Nested(path Name) Name { return n + "." + path }
 
 // Returns a template expression that reads what Values.Set stored under the
 // name, such as index . "a" "b".

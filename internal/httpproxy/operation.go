@@ -175,7 +175,7 @@ func (o Operation) withDefaults(api approval.HTTPAPIName) servedOperation {
 		fullName:  o.Name.in(api),
 		defaults: approval.TextTemplates{
 			Target:      texttmpl.Joined(o.URL.Path.params(), "/"),
-			Description: texttmpl.Labelled(o.Show),
+			Description: texttmpl.Labelled(o.shownNames()),
 		},
 	}
 }

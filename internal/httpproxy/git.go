@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 var _ protocol = (*gitProtocol)(nil)
@@ -38,6 +39,9 @@ func (g gitService) addTo(s protocolSet, o servedOperation) {
 func (g gitService) setIn(w *requestWire) { w.Git = &g }
 
 func (g gitService) describe() string { return "git " + string(g) }
+
+// A push's shown field, its ref updates, is no request field of its own.
+func (g gitService) shownName(f approval.FieldPath) texttmpl.Name { return texttmpl.Name(f) }
 
 // Returns what the git request runs. A push has its refs as the ref parameter
 // and shows its ref updates (ADR 0019).

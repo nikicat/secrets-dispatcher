@@ -2,8 +2,11 @@ package httpproxy
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
 
 var _ protocol = (*plainProtocol)(nil)
@@ -23,10 +26,13 @@ type plainOperation struct {
 
 type plainPattern struct{ method approval.HTTPMethod }
 
-// Errors when the URL pattern has no path.
+// Errors when the URL pattern has no path, or a parameter that bodyName names.
 func (p plainPattern) checkURL(u urlPattern) error {
 	if u.Path.IsZero() {
 		return errors.New("no path")
+	}
+	if slices.Contains(u.Path.params(), approval.ParamName(bodyName)) {
+		return fmt.Errorf("path parameter %s: templates read the body under that name", bodyName)
 	}
 	return nil
 }
@@ -43,6 +49,14 @@ func (p plainPattern) MarshalText() ([]byte, error) { return []byte(p.method), n
 func (p plainPattern) setIn(w *requestWire) { w.Method = &p }
 
 func (p plainPattern) describe() string { return string(p.method) }
+
+// The name under which templates read a plain request's body, so that no body
+// field can replace a path parameter (ADR 0019).
+const bodyName texttmpl.Name = "body"
+
+func (p plainPattern) shownName(f approval.FieldPath) texttmpl.Name {
+	return bodyName.Nested(texttmpl.Name(f))
+}
 
 // Returns what the HTTP request runs, among the operations of its method.
 // Claims every HTTP request.

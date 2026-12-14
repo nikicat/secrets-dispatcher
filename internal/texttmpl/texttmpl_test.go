@@ -35,7 +35,7 @@ func TestJoined(t *testing.T) {
 }
 
 func TestLabelled(t *testing.T) {
-	tmpl := Labelled([]Name{"a", "b.c"})
+	tmpl := Labelled([]LabelledName{{"a", "a"}, {"b.c", "b.c"}})
 	assert.Equal(t,
 		`{{with (index . "a")}}{{"a"}}: {{oneLine .}}`+"\n"+`{{end}}{{with (index . "b" "c")}}{{"b.c"}}: {{oneLine .}}`+"\n{{end}}",
 		tmpl.String())

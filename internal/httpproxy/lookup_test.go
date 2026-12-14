@@ -40,7 +40,7 @@ operations:
   - name: tag
     request: {method: POST, path: /api/tag}
     show: [file]
-    target: '{{.file | lookup "release"}}'
+    target: '{{.body.file | lookup "release"}}'
 `
 
 // Returns the test API with the lookups of lookupConfig.
@@ -177,7 +177,7 @@ func TestLookupConfigIsChecked(t *testing.T) {
 	for want, edit := range map[string]func(*APIConfig){
 		fmt.Sprintf(`operations[%d]: no lookup "repository"`, at("pr")): func(c *APIConfig) { delete(c.Lookups, "repository") },
 		fmt.Sprintf(`operations[%d]: lookup "release" takes 1 arguments, and gets 2`, at("tag")): func(c *APIConfig) {
-			c.Operations[at("tag")].Target = mustText(t, `{{lookup "release" .file .file}}`)
+			c.Operations[at("tag")].Target = mustText(t, `{{lookup "release" .body.file .body.file}}`)
 		},
 		"lookups.release: its format calls lookup": withLookup("release", func(l *LookupConfig) {
 			l.Format = mustText(t, `{{lookup "repository" .title}}`)

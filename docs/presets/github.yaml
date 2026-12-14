@@ -720,37 +720,37 @@ serve:
           show: [title, body]
           action: "Open issue"
           target: "{{.owner}}/{{.repo}}"
-          description: "{{.title}}\n{{.body}}"
+          description: "{{.body.title}}\n{{.body.body}}"
         - name: issues.update
           request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}"}
           show: [state, title, body]
           action: "Edit issue"
           target: "{{.owner}}/{{.repo}}#{{.issue_number}}"
-          description: "{{with .state}}State: {{.}}\n{{end}}{{with .title}}Title: {{.}}\n{{end}}{{.body}}"
+          description: "{{with .body.state}}State: {{.}}\n{{end}}{{with .body.title}}Title: {{.}}\n{{end}}{{.body.body}}"
         - name: issues.createComment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/issues/{issue_number}/comments"}
           show: [body]
           action: "Comment"
           target: "{{.owner}}/{{.repo}}#{{.issue_number}}"
-          description: "{{.body}}"
+          description: "{{.body.body}}"
         - name: pulls.create
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls"}
           show: [title, head, base]
           action: "Open PR"
           target: "{{.owner}}/{{.repo}}"
-          description: "{{.title}}\n{{.head}} → {{.base}}"
+          description: "{{.body.title}}\n{{.body.head}} → {{.body.base}}"
         - name: pulls.update
           request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
           show: [title, body, base, state]
           action: "Edit PR"
           target: "{{.owner}}/{{.repo}}#{{.pull_number}}"
-          description: "{{with .state}}State: {{.}}\n{{end}}{{with .base}}Base: {{.}}\n{{end}}{{with .title}}Title: {{.}}\n{{end}}{{.body}}"
+          description: "{{with .body.state}}State: {{.}}\n{{end}}{{with .body.base}}Base: {{.}}\n{{end}}{{with .body.title}}Title: {{.}}\n{{end}}{{.body.body}}"
         - name: pulls.merge
           request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/merge"}
           show: [merge_method]
           action: "Merge PR"
           target: "{{.owner}}/{{.repo}}#{{.pull_number}}"
-          description: "{{lookup \"pullTitleByNumber\" .owner .repo .pull_number}}{{with .merge_method}}\nMethod: {{.}}{{end}}"
+          description: "{{lookup \"pullTitleByNumber\" .owner .repo .pull_number}}{{with .body.merge_method}}\nMethod: {{.}}{{end}}"
         - name: repos.createRelease
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/releases"}
           show: [tag_name, name]
@@ -809,7 +809,7 @@ serve:
           show: [event, body]
           action: "Review PR"
           target: "{{.owner}}/{{.repo}}#{{.pull_number}}"
-          description: "{{with .event}}Verdict: {{.}}\n{{end}}{{.body}}"
+          description: "{{with .body.event}}Verdict: {{.}}\n{{end}}{{.body.body}}"
         - name: pulls.createReviewComment
           request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/comments"}
           show: [path, line, body]

@@ -10,7 +10,6 @@ assert ref.shape() == TemplatePath("/repos/{o}/{r}/git/refs/{name}").shape()
 assert ref.follows(TemplatePath("/repos/{owner}/{repo}/git/refs/{ref}"))
 assert not TemplatePath("/repos/{owner}/{repo}/git/refs/{ref}").follows(ref)
 assert ref.matches(("repos", "o", "r", "git", "refs", "heads", "fix"))
-# A trailing {name*} also matches no segment, or a trailing slash, but no empty one.
 assert ref.matches(("repos", "o", "r", "git", "refs"))
 assert ref.matches(("repos", "o", "r", "git", "refs", ""))
 assert not ref.matches(("repos", "o", "r", "git", "refs", "heads", ""))
@@ -27,8 +26,8 @@ assert not TemplatePath("/repos/{owner}/{repo}/git/refs/heads/{branch}").takes(r
 assert TemplatePath("/event-subscriptions/{id}").root() == "event-subscriptions"
 assert TemplatePath("/").root() == ""
 try:
-    _ = TemplatePath("/{a*}/{b*}").segments
-except SystemExit:
+    TemplatePath("/{a*}/{b*}")
+except ValueError:
     pass
 else:
     raise AssertionError("a path with two {name*} parsed")

@@ -21,8 +21,9 @@ container.
   certificate upstream.
 - kubectl's paths are REST resources (`/api/v1/namespaces/{ns}/pods`,
   `/apis/{group}/{version}/...`). Declaring every resource by hand does not
-  scale; the operations may come from the cluster's OpenAPI (see Tvmmvn), or
-  be generic per verb and resource. Watch requests (`?watch=1`) are
+  scale; the operations may come from the cluster's OpenAPI, as
+  check-presets.py --write does for GitHub, or be generic per verb and
+  resource. Watch requests (`?watch=1`) are
   long-lived and stream.
 - helm stores releases as Secrets, so a helm read is a Secret read in the
   cluster. Decide whether that is approved like other reads.
@@ -32,6 +33,11 @@ container.
 ## Next
 Capture the requests `kubectl get` and `helm list` make against a real
 cluster, and list their hosts, paths and auth.
+
+If the operations are declared per resource, generate them from the
+cluster's OpenAPI (`/openapi/v3`) with `scripts/check-presets.py --write`,
+as it does for GitHub's REST spec. The preset then needs a check against
+a newer cluster's spec, too.
 
 ## Related
 - Trxgmz: the Grafana preset, also with per-user hosts and a zxc-dev Feature config.

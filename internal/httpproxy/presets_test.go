@@ -3,9 +3,11 @@ package httpproxy
 import (
 	"context"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/nikicat/secrets-dispatcher/docs/presets"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
 )
@@ -161,6 +164,8 @@ func TestGitHubPreset(t *testing.T) {
 		{op: "github.reactions.listForIssueComment", method: "GET", url: "https://api.github.com/repos/alice/app/issues/comments/5/reactions", auth: tokenAuth},
 		{op: "github.repos.compareCommits", method: "GET", url: "https://api.github.com/repos/alice/app/compare/main...fix/y", auth: tokenAuth},
 		{op: "github.repos.getBranch", method: "GET", url: "https://api.github.com/repos/alice/app/branches/fix/y", auth: tokenAuth},
+		{op: "github.repos.getCommit", method: "GET", url: "https://api.github.com/repos/alice/app/commits/feat/x", auth: tokenAuth},
+		{op: "github.repos.getCombinedStatusForRef", method: "GET", url: "https://api.github.com/repos/alice/app/commits/feat/x/status", auth: tokenAuth},
 		{op: "github.repos.getBranchRules", method: "GET", url: "https://api.github.com/repos/alice/app/rules/branches/fix/y", auth: tokenAuth},
 		{op: "github.repos.getReleaseByTag", method: "GET", url: "https://api.github.com/repos/alice/app/releases/tags/lib/v1.0.0", auth: tokenAuth},
 		{op: "github.repos.getContent", method: "GET", url: "https://api.github.com/repos/alice/app/contents/app/package.json", auth: tokenAuth},
@@ -186,9 +191,9 @@ func TestGitHubPreset(t *testing.T) {
 	})
 }
 
-// Returns the operations of the preset's API under its "# Reads" comment, up to
+// Returns the operations of the preset's API under the heading comment, up to
 // the next comment.
-func presetReads(t *testing.T, name string) []approval.OperationName {
+func presetSection(t *testing.T, name, heading string) []approval.OperationName {
 	t.Helper()
 	cfg, _ := loadPreset(t, name)
 	var preset struct {
@@ -199,20 +204,20 @@ func presetReads(t *testing.T, name string) []approval.OperationName {
 		} `yaml:"serve"`
 	}
 	require.NoError(t, yaml.Unmarshal(readPreset(t, name), &preset))
-	var reads []approval.OperationName
-	inReads := false
+	var section []approval.OperationName
+	inSection := false
 	for _, n := range preset.Serve.APIs[0].Operations {
 		if n.HeadComment != "" {
-			inReads = n.HeadComment == "# Reads"
+			inSection = n.HeadComment == heading
 		}
-		if inReads {
+		if inSection {
 			var op Operation
 			require.NoError(t, n.Decode(&op))
-			reads = append(reads, op.Name.in(cfg.Name))
+			section = append(section, op.Name.in(cfg.Name))
 		}
 	}
-	require.NotEmpty(t, reads)
-	return reads
+	require.NotEmpty(t, section, heading)
+	return section
 }
 
 func ruleNamed(t *testing.T, rules []approval.ConfigRule, name approval.RuleLabel) approval.ConfigRule {
@@ -232,17 +237,69 @@ func TestReadsAreApproved(t *testing.T) {
 			for _, g := range ruleNamed(t, rules, approval.RuleLabel(name+"-reads")).Operation {
 				approved = append(approved, approval.OperationName(g.String()))
 			}
-			assert.ElementsMatch(t, presetReads(t, name), approved)
+			assert.ElementsMatch(t, presetSection(t, name, "# Reads"), approved)
 		})
 	}
 }
 
-// Every read that the GitHub preset declares matches its rule github-reads.
-func TestGitHubReadsAreApproved(t *testing.T) {
-	_, rules := loadPreset(t, "github")
-	approved := ruleNamed(t, rules, "github-reads").Operation
-	for _, op := range presetReads(t, "github") {
-		assert.True(t, approved.Matches(string(op)), op)
+// Returns the names of the presets that the binary embeds.
+func presetNames(t *testing.T) []string {
+	t.Helper()
+	files, err := fs.Glob(presets.Files, "*.yaml")
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	var names []string
+	for _, f := range files {
+		names = append(names, strings.TrimSuffix(f, ".yaml"))
+	}
+	return names
+}
+
+// Returns a request that the operation matches, with x for each path parameter.
+func exampleRequest(t *testing.T, cfg APIConfig, o plainOperation) httpRequest {
+	t.Helper()
+	host, err := cfg.host(o.URL.Host)
+	require.NoError(t, err)
+	var params approval.Params
+	for _, p := range o.URL.Path.params() {
+		params = append(params, approval.Param{Name: p, Values: []string{"x"}})
+	}
+	path, err := o.URL.Path.fill(params)
+	require.NoError(t, err)
+	return httpRequest{method: o.method, url: approval.HTTPURL{URL: url.URL{Scheme: "https", Host: host.String()}}, path: path}
+}
+
+// No operation with a method sits behind an earlier one that takes all its
+// requests, since the first match decides (ADR 0019).
+func TestPresetPlainOperationsAreReachable(t *testing.T) {
+	for _, name := range presetNames(t) {
+		t.Run(name, func(t *testing.T) {
+			cfg, _ := loadPreset(t, name)
+			resolved, err := cfg.resolve()
+			require.NoError(t, err)
+			for _, o := range resolved.protocols.plain.ops {
+				r := exampleRequest(t, cfg, o)
+				invs, _, err := resolved.protocols.plain.invocations(r)
+				require.NoError(t, err, o.fullName)
+				assert.Equal(t, o.fullName, invs[0].op.fullName, "%s %s", r.method, r.path)
+			}
+		})
+	}
+}
+
+// Each GitHub section's operations, and no others, match the section's rule.
+func TestGitHubSectionsMatchTheirRules(t *testing.T) {
+	cfg, rules := loadPreset(t, "github")
+	for heading, rule := range map[string]approval.RuleLabel{
+		"# Reads":               "github-reads",
+		"# New tokens and keys": "github-new-tokens",
+	} {
+		section := presetSection(t, "github", heading)
+		matches := ruleNamed(t, rules, rule).Operation
+		for _, op := range cfg.Operations {
+			name := op.Name.in(cfg.Name)
+			assert.Equal(t, slices.Contains(section, name), matches.Matches(string(name)), "%s: %s", rule, name)
+		}
 	}
 }
 
@@ -267,6 +324,25 @@ func TestGitHubApprovalsNameTheirAction(t *testing.T) {
 		name := string(op.Name.in(cfg.Name))
 		if !reads.Matches(name) && !denied.Matches(name) {
 			assert.False(t, op.Action.IsZero(), name)
+		}
+	}
+}
+
+// Every preset's actions load untruncated (ADR 0021).
+func TestPresetActionsFit(t *testing.T) {
+	for _, name := range presetNames(t) {
+		var preset struct {
+			Serve struct {
+				APIs []struct {
+					Operations []struct{ Name, Action string } `yaml:"operations"`
+				} `yaml:"http_apis"`
+			} `yaml:"serve"`
+		}
+		require.NoError(t, yaml.Unmarshal(readPreset(t, name), &preset))
+		for _, api := range preset.Serve.APIs {
+			for _, op := range api.Operations {
+				assert.Equal(t, op.Action, approval.NewAction(op.Action).String(), "%s %s", name, op.Name)
+			}
 		}
 	}
 }

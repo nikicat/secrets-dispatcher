@@ -146,8 +146,9 @@ matches ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)). A
 path segment written `{name}` is a parameter and matches one whole segment. A
 slash that the client escapes as `%2F` stays inside the parameter, and the
 parameter holds the unescaped value. So `/repos/{owner}/{repo}/git/refs/{ref}`
-matches a ref such as `heads/fix/y` sent as `heads%2Ffix%2Fy`. A last segment
-written `{name*}` takes the rest of the path, slashes included. So
+matches a ref such as `heads/fix/y` sent as `heads%2Ffix%2Fy`. A path may
+hold one segment written `{name*}`, which takes one or more segments, slashes
+included, between those before and after it. So
 `/repos/{owner}/{repo}/contents/{path*}` matches
 `/repos/alice/x/contents/app/package.json`, and its `path` parameter holds
 `app/package.json`. A rule names that parameter `path`, without the star. A
@@ -244,8 +245,9 @@ daemon, it makes a new CA for that API, so run step 3 on the server again.
 [presets/slack.yaml](presets/slack.yaml) and
 [presets/grafana.yaml](presets/grafana.yaml) declare a GitHub API for gh and
 git, a Slack API for its Web API and a Grafana API for gcx, with rules. Reads
-pass, writes wait for your approval, and the endpoints that make a new token
-are denied. The presets ship in the binary, so a config names one rather than
+pass unasked, and writes wait for your approval. The endpoints that make or
+reveal a token are denied. In the GitHub preset, secret scanning is denied
+whole, because its alerts hold the leaked secret values. The presets ship in the binary, so a config names one rather than
 copying it ([ADR 0023](adr/0023-presets-ship-in-the-binary.md)):
 
 ```yaml
@@ -265,16 +267,18 @@ your rules, and its other rules after them. `secrets-dispatcher config show --de
 gcx takes the client secret as `GRAFANA_TOKEN` and your Grafana's URL as
 `GRAFANA_SERVER`.
 
-Each preset is a hand-picked set of operations. A GitHub REST operation is
-named by its operation id in GitHub's REST spec, so `repos/get-latest-release`
-is `repos.getLatestRelease`. A Slack operation is named by its Web API method.
-A Grafana operation is named by its API area and what it does, since Grafana's
+The GitHub preset declares every operation of GitHub's REST spec, and the
+Slack and Grafana presets a hand-picked set. A GitHub REST operation is named by
+its operation id in GitHub's REST spec, so `repos/get-latest-release` is
+`repos.getLatestRelease`. A Slack operation is named by its Web API method. A
+Grafana operation is named by its API area and what it does, since Grafana's
 Kubernetes-style `/apis` paths are declared once for every resource.
 To add an operation, take it from a refused request's draft in the web UI's
 history. To add it to a preset, put it in the preset's file in `docs/presets/`.
 Then run `scripts/check-presets.py` to check it against the services' published
-specs. It checks the GitHub and Slack presets. To add it only for your config,
-put it under the entry's `operations`.
+specs. It checks the GitHub and Slack presets, and reports the GitHub REST
+operations that the preset lacks. `scripts/check-presets.py --write` adds them.
+To add an operation only for your config, put it under the entry's `operations`.
 
 ## Local tools through the same proxy
 

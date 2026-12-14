@@ -63,6 +63,7 @@ func TestPathTemplateMatchesRest(t *testing.T) {
 	tmpl := pathTemplate("/repos/{owner}/{repo}/contents/{path*}")
 	for path, want := range map[string]string{
 		"/repos/alice/x/contents/README.md":        "README.md",
+		"/repos/alice/x/contents/a%2Fb":            "a/b",
 		"/repos/alice/x/contents/app/package.json": "app/package.json",
 	} {
 		params, ok := tmpl.match(mustPath(path))
@@ -73,6 +74,43 @@ func TestPathTemplateMatchesRest(t *testing.T) {
 		_, ok := tmpl.match(mustPath(path))
 		assert.False(t, ok, path)
 	}
+}
+
+// A {name*} before other segments takes the request's segments between those
+// before and after it, as GitHub routes a ref that holds slashes.
+func TestPathTemplateMatchesMidPathRest(t *testing.T) {
+	tmpl := pathTemplate("/repos/{owner}/{repo}/commits/{ref*}/status")
+	for path, want := range map[string]string{
+		"/repos/alice/x/commits/main/status":        "main",
+		"/repos/alice/x/commits/feat/fix/y/status":  "feat/fix/y",
+		"/repos/alice/x/commits/status/status":      "status",
+		"/repos/alice/x/commits/feat/status/status": "feat/status",
+		"/repos/alice/x/commits/feat%2Fx/status":    "feat/x",
+	} {
+		params, ok := tmpl.match(mustPath(path))
+		require.True(t, ok, path)
+		assert.Equal(t, approval.Param{Name: "ref", Values: []string{want}}, params[2], path)
+	}
+	for _, path := range []string{"/repos/alice/x/commits/status", "/repos/alice/x/commits/main", "/repos/alice/x/commits/main/statuses", "/repos/alice/x/commits/a%2Fb/c/status"} {
+		_, ok := tmpl.match(mustPath(path))
+		assert.False(t, ok, path)
+	}
+}
+
+// The segments after a {name*} may hold a {name}, which keeps an escaped slash.
+func TestPathTemplateMatchesParamAfterRest(t *testing.T) {
+	tmpl := pathTemplate("/a/{dir*}/files/{name}")
+	params, ok := tmpl.match(mustPath("/a/x/y/files/b%2Fc"))
+	require.True(t, ok)
+	assert.Equal(t, approval.Params{{Name: "dir", Values: []string{"x/y"}}, {Name: "name", Values: []string{"b/c"}}}, params)
+
+	for _, path := range []string{"/a/files/b", "/a/x/y/files", "/a/x/y/other/b", "/b/x/files/c"} {
+		_, ok := tmpl.match(mustPath(path))
+		assert.False(t, ok, path)
+	}
+	p, err := tmpl.fill(params)
+	require.NoError(t, err)
+	assert.Equal(t, mustPath("/a/x/y/files/b%2Fc"), p)
 }
 
 // A raw brace beside an escaped slash keeps the slash inside its segment.
@@ -116,6 +154,18 @@ func TestPathTemplateFillInvertsMatch(t *testing.T) {
 	}
 }
 
+// A {name*} that matched one escaped segment fills its slash as a segment
+// separator (ADR 0019).
+func TestPathTemplateFillsEscapedRestAsSegments(t *testing.T) {
+	tmpl := pathTemplate("/commits/{ref*}/status")
+	params, ok := tmpl.match(mustPath("/commits/feat%2Fx/status"))
+	require.True(t, ok)
+	assert.Equal(t, approval.Params{{Name: "ref", Values: []string{"feat/x"}}}, params)
+	p, err := tmpl.fill(params)
+	require.NoError(t, err)
+	assert.Equal(t, mustPath("/commits/feat/x/status"), p)
+}
+
 // A path template fails to load for each error that PathTemplate.UnmarshalText names.
 func TestPathTemplateRejects(t *testing.T) {
 	for text, want := range map[string]string{
@@ -123,7 +173,7 @@ func TestPathTemplateRejects(t *testing.T) {
 		"/repos/x{owner}":         "must be a whole {name}",
 		"/repos/{owner}/{owner}":  "appears twice",
 		"/repos/{owner}/{owner*}": "appears twice",
-		"/repos/{path*}/x":        "must be the last segment",
+		"/repos/{a*}/x/{b*}":      "only one {name*}",
 		"/repos/{1owner}":         "invalid parameter name",
 		"/repos/bad%zz":           "invalid URL escape",
 	} {

@@ -35,18 +35,29 @@ all.
       request: {host: github.com, path: "/{owner}/{repo}/git-receive-pack", git: push}
   ```
 
+- **The first operation that matches a request decides.** (Amended
+  2026-12-14.) An API's operations are tried in the order the config declares
+  them. The first one that matches a request decides what the request is. A
+  preset's operations come before the config's own.
 - **A `{name}` parameter is one segment, unescaped.** A `{name}` segment
   matches one segment of the request's escaped path, and the parameter holds
   that segment unescaped. A git ref that a client sends as `heads%2Ffix%2Fy`
   is then one parameter, `heads/fix/y`. This is how an operation at
   `/repos/{owner}/{repo}/git/refs/{ref}` names a whole ref.
-- **A last `{name*}` parameter takes the rest of the path.** It matches one or
+- **A `{name*}` parameter takes one or more segments.** It matches one or
   more non-empty segments. The parameter holds them unescaped and joined with
   slashes. It serves APIs that take a file path or a ref unescaped, such as
-  `/repos/{owner}/{repo}/contents/{path*}`. (Amended 2026-12-13.) A segment
-  that holds an escaped slash does not match. Its value would read the same as
-  two segments, so a request built from the parameter would name another
-  resource.
+  `/repos/{owner}/{repo}/contents/{path*}`. (Amended 2026-12-13.) When it takes
+  several segments, a segment that holds an escaped slash does not match.
+  Otherwise `a%2Fb/c` would give the same value as `a/b/c`, and a request
+  built from the parameter would name another resource.
+  (Amended 2026-12-14.) A path may hold one `{name*}` anywhere, which takes
+  the segments between those before and after it, as GitHub routes a ref
+  that holds slashes in `/repos/{owner}/{repo}/commits/{ref*}/status`. A
+  `{name*}` that takes one segment accepts an escaped slash in it, as `{name}`
+  does, so a client that escapes a ref is not refused. A single segment is not
+  joined to another, so its value is not ambiguous. A request filled from it
+  spells the slash plain, and GitHub routes that to the same ref.
 - **The protocol decoders feed operations, not rules.** The GraphQL decoder
   gives the operation type and the root fields that a document selects. A
   document that selects several root fields is one operation per root field.

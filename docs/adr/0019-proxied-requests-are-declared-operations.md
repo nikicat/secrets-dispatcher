@@ -82,9 +82,11 @@ all.
 - **Templates read a plain request's shown fields under `body.`** (Amended
   2026-12-14.) They read the path's parameters by their bare names, such as
   `{{.owner}}`, and a plain request's shown body fields under `body.`, such as
-  `{{.body.title}}`. A body field then cannot replace a path parameter in the
-  action or the target. A GraphQL field's shown arguments keep their names,
-  such as `{{.input.body}}`.
+  `{{.body.title}}`. A GraphQL field's shown arguments keep their names, such
+  as `{{.input.body}}`. No shown field may replace a path parameter in the
+  action or the target, whatever the protocol. An operation fails to load when
+  the first segment of a shown field's name in its templates is a path
+  parameter's name.
 - **A request that matches no operation is refused unasked.** The daemon shows
   a desktop notification about the refusal. The web UI shows the request as a
   draft operation and rule to fill in. Finding out what the request means may

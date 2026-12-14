@@ -2,8 +2,6 @@ package httpproxy
 
 import (
 	"errors"
-	"fmt"
-	"slices"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
@@ -26,13 +24,10 @@ type plainOperation struct {
 
 type plainPattern struct{ method approval.HTTPMethod }
 
-// Errors when the URL pattern has no path, or a parameter that bodyName names.
+// Errors when the URL pattern has no path.
 func (p plainPattern) checkURL(u urlPattern) error {
 	if u.Path.IsZero() {
 		return errors.New("no path")
-	}
-	if slices.Contains(u.Path.params(), approval.ParamName(bodyName)) {
-		return fmt.Errorf("path parameter %s: templates read the body under that name", bodyName)
 	}
 	return nil
 }
@@ -50,8 +45,8 @@ func (p plainPattern) setIn(w *requestWire) { w.Method = &p }
 
 func (p plainPattern) describe() string { return string(p.method) }
 
-// The name under which templates read a plain request's body, so that no body
-// field can replace a path parameter (ADR 0019).
+// The name under which templates read a plain request's shown body fields
+// (ADR 0019).
 const bodyName texttmpl.Name = "body"
 
 func (p plainPattern) shownName(f approval.FieldPath) texttmpl.Name {

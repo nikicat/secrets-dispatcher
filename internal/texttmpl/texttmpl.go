@@ -279,6 +279,9 @@ type Name string
 
 func (n Name) parts() []string { return strings.Split(string(n), ".") }
 
+// Returns the name's first segment, such as a for a.b.c.
+func (n Name) Root() Name { return Name(n.parts()[0]) }
+
 // Returns the name of the value at the path inside n's, such as b.c for b and c.
 func (n Name) Nested(path Name) Name { return n + "." + path }
 

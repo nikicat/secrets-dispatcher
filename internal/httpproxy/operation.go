@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/texttmpl"
@@ -96,9 +97,9 @@ func (o Operation) MarshalYAML() (any, error) {
 	return w, nil
 }
 
-// Errors when the request names no protocol key or several, when a plain
-// operation has no path, when a template does not parse or reads a name that
-// the operation does not declare, or when a value does not decode.
+// Errors when the request names no protocol key or several, when a value does
+// not decode, or as requestPattern.checkURL, Operation.checkShownNames and
+// Operation.checkText do.
 func (o *Operation) UnmarshalYAML(unmarshal func(any) error) error {
 	var w operationWire
 	if err := unmarshal(&w); err != nil {
@@ -123,6 +124,9 @@ func (w operationWire) operation() (Operation, error) {
 	if err := o.pattern.checkURL(o.URL); err != nil {
 		return Operation{}, err
 	}
+	if err := o.checkShownNames(); err != nil {
+		return Operation{}, err
+	}
 	if err := o.checkText(); err != nil {
 		return Operation{}, err
 	}
@@ -139,6 +143,19 @@ func (o Operation) validate(hosts []approval.HTTPHost) error {
 		return fmt.Errorf("%s: host %s is not one of the API's hosts", o.Name, o.URL.Host)
 	}
 	return nil
+}
+
+// Errors when the first segment of a shown field's template name is a path
+// parameter's name (ADR 0019).
+func (o Operation) checkShownNames() error {
+	params := o.URL.Path.params()
+	var errs []error
+	for _, n := range o.shownNames() {
+		if root := approval.ParamName(n.Name.Root()); slices.Contains(params, root) {
+			errs = append(errs, fmt.Errorf("shown field %s: templates read it under path parameter %s", n.Label, root))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (o Operation) at(r httpRequest) (approval.Params, bool) { return o.URL.at(r) }

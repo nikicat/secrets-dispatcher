@@ -3,7 +3,7 @@ MAKEFLAGS += -j
 .PHONY: all build install deps-frontend frontend embed-frontend backend backend-dev backend-go notifstub notifprobe clean test test-go test-e2e test-e2e-all test-e2e-browser \
 	test-e2e-gnome test-e2e-gnome-container test-e2e-gnome-vm demo playwright-install dev version release pre-commit screenshots \
 	check check-embed check-go check-go-fmt check-go-vet check-go-staticcheck check-go-gopls check-frontend check-frontend-fmt check-frontend-lint \
-	check-python check-python-lint check-python-fmt check-python-types fmt fmt-go fmt-frontend fmt-python
+	check-python check-python-lint check-python-fmt check-python-types check-python-test fmt fmt-go fmt-frontend fmt-python
 
 all: build
 
@@ -251,7 +251,7 @@ RUFF = uvx ruff@0.17.6
 MYPY = uvx --with types-PyYAML==6.0.12.20261206 mypy@2.4.1 --python-version 3.14
 
 # All Python checks (ruff.toml)
-check-python: $(if $(PY_FILES),check-python-lint check-python-fmt check-python-types)
+check-python: $(if $(PY_FILES),check-python-lint check-python-fmt check-python-types check-python-test)
 
 check-python-lint:
 	$(RUFF) check $(PY_FILES)
@@ -261,6 +261,10 @@ check-python-fmt:
 
 check-python-types:
 	$(MYPY) --strict $(PY_FILES)
+
+# The scripts' own checks, which need PyYAML
+check-python-test:
+	python3 scripts/test_check_presets.py
 
 # --- Auto-formatters ---
 

@@ -248,17 +248,55 @@ def declared_keys(ops: Iterable[Operation]) -> set[RequestKey]:
     return {k for o in ops if (r := github_request(o["request"])) for k in r.rest_keys()}
 
 
+# The most characters of an action (ADR 0021).
+MAX_ACTION = 40
+# The scope that ends a summary, such as " for an organization". The target
+# names it, by the path's parameters.
+SUMMARY_SCOPE = re.compile(
+    r" (?:for|in|from) (?:an?|the) (?:organization|org|repository|enterprise|user|app|authenticated (?:user|app))"
+    r"(?=(?: \(Legacy\))?$)"
+)
+ARTICLE = re.compile(r"\b(?:an?|the) ")
+# A leading verb in the third person, such as Updates.
+THIRD_PERSON = re.compile(r"^(\w*[^\Ws])s\b")
+ABBREVIATIONS = {
+    "organizations": "orgs",
+    "organization": "org",
+    "repositories": "repos",
+    "repository": "repo",
+    "pull requests": "PRs",
+    "pull request": "PR",
+    "configurations": "configs",
+    "configuration": "config",
+}
+ABBREVIATED = re.compile(rf"\b(?:{'|'.join(ABBREVIATIONS)})\b")
+
+
 @dataclass(frozen=True)
 class SpecOperation:
     request: RestRequest
     name: OperationName
-    # The spec's summary, such as "Create a deployment", as the approval's action.
-    action: str
+    # The spec's summary, such as "Create a deployment".
+    summary: str
+
+    def action(self) -> str:
+        """Returns the approval's action: the summary shortened, such as
+        "Create deployment" for "Create a deployment".
+
+        Errors when it is longer than MAX_ACTION characters."""
+        action = THIRD_PERSON.sub(r"\1", ARTICLE.sub("", SUMMARY_SCOPE.sub("", self.summary)))
+        action = ABBREVIATED.sub(lambda m: ABBREVIATIONS[m[0]], action)
+        if len(action) > MAX_ACTION:
+            raise SystemExit(
+                f"{self.name}: the action {action!r} is longer than {MAX_ACTION} characters;"
+                " declare the operation by hand with a shorter action"
+            )
+        return action
 
     def entry(self, section: Section) -> PresetEntry:
         """Returns the operation as an entry of the section."""
         op: Operation = {"name": self.name, "request": self.request.config()}
-        fields = {**op, "action": Quoted(self.action)} if section is Section.WRITES else op
+        fields = {**op, "action": Quoted(self.action())} if section is Section.WRITES else op
         return PresetEntry([Indent.ITEM.item(flow(fields))], op)
 
 

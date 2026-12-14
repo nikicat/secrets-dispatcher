@@ -326,6 +326,25 @@ func TestGitHubApprovalsNameTheirAction(t *testing.T) {
 	}
 }
 
+// Every preset's actions load untruncated (ADR 0021).
+func TestPresetActionsFit(t *testing.T) {
+	for _, name := range presetNames(t) {
+		var preset struct {
+			Serve struct {
+				APIs []struct {
+					Operations []struct{ Name, Action string } `yaml:"operations"`
+				} `yaml:"http_apis"`
+			} `yaml:"serve"`
+		}
+		require.NoError(t, yaml.Unmarshal(readPreset(t, name), &preset))
+		for _, api := range preset.Serve.APIs {
+			for _, op := range api.Operations {
+				assert.Equal(t, op.Action, approval.NewAction(op.Action).String(), "%s %s", name, op.Name)
+			}
+		}
+	}
+}
+
 // The GitHub preset's lookups read the fields that GitHub's answers hold.
 func TestGitHubLookupFormats(t *testing.T) {
 	cfg, _ := loadPreset(t, "github")

@@ -23,7 +23,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from http import HTTPMethod
@@ -79,7 +79,7 @@ class OperationName(str):
 
     @classmethod
     def from_spec(cls, operation_id: str) -> Self:
-        """Returns the name of GitHub's operation id, such as repos/get-latest-release."""
+        """Returns the name for GitHub's operation id, such as repos.getLatestRelease for repos/get-latest-release."""
         return cls(".".join(re.sub(r"-([a-z0-9])", lambda m: m.group(1).upper(), p) for p in operation_id.split("/")))
 
     def full(self) -> str:
@@ -137,6 +137,49 @@ class RestRequest(NamedTuple):
         """Checks whether the other request, whatever its parameters hold, matches this one."""
         return self.method is other.method and self.path.takes(other.path)
 
+    def rest_keys(self) -> frozenset[RequestKey]:
+        return frozenset({self.key()})
+
+    def problems(self, name: str, spec: GitHubSpec) -> Iterator[str]:
+        """Yields where the spec disagrees with the operation of this name."""
+        found = spec.rest.get(self.key())
+        if not found:
+            yield f"{name}: no {self.method} {self.path}"
+        elif (found.request.path, found.name) != (self.path.spec_spelling(), name):
+            yield f"{name} {self.path}: the spec has {found.name} {found.request.path}"
+
+
+class RootType(StrEnum):
+    """A GraphQL operation type, which names the root type of the fields it calls."""
+
+    QUERY = "query"
+    MUTATION = "mutation"
+
+
+class GraphQLRoot(NamedTuple):
+    """A root field of GitHub's GraphQL schema, as an operation calls it."""
+
+    type: RootType
+    field: str
+
+    @classmethod
+    def of(cls, r: Request) -> Self | None:
+        """Returns the operation's root field, or None for a request of another protocol.
+
+        Errors when the request names other than one query or mutation."""
+        if (graphql := r.get("graphql")) is None:
+            return None
+        ((op_type, field),) = graphql.items()
+        return cls(RootType(op_type), field)
+
+    def rest_keys(self) -> frozenset[RequestKey]:
+        return frozenset()
+
+    def problems(self, name: str, spec: GitHubSpec) -> Iterator[str]:
+        """Yields where the schema disagrees with the operation of this name."""
+        if self.type is RootType.MUTATION and self.field not in spec.mutations:
+            yield f"{name}: no mutation {self.field}"
+
 
 def rest_request(r: Request) -> RestRequest | None:
     """Returns the operation's REST request, or None for a request to another
@@ -145,6 +188,17 @@ def rest_request(r: Request) -> RestRequest | None:
     if r.get("host") != GITHUB_API or method is None or path is None:
         return None
     return RestRequest(HTTPMethod(method), TemplatePath(path))
+
+
+def github_request(r: Request) -> RestRequest | GraphQLRoot | None:
+    """Returns the operation's request to GitHub's GraphQL or REST API, or None
+    for a request to another host."""
+    return GraphQLRoot.of(r) or rest_request(r)
+
+
+def declared_keys(ops: Iterable[Operation]) -> set[RequestKey]:
+    """Returns the REST operations that the GitHub preset's operations declare."""
+    return {k for o in ops if (r := github_request(o["request"])) for k in r.rest_keys()}
 
 
 @dataclass(frozen=True)
@@ -170,7 +224,7 @@ def rest_operations() -> dict[RequestKey, SpecOperation]:
     return {o.request.key(): o for o in ops}
 
 
-def graphql_mutations() -> set[str]:
+def graphql_mutations() -> frozenset[str]:
     """Returns the names of GitHub's GraphQL mutations.
 
     Errors when the schema has no mutation type."""
@@ -178,28 +232,32 @@ def graphql_mutations() -> set[str]:
     name = schema["mutationType"]["name"]
     for t in schema["types"]:
         if t["name"] == name:
-            return {f["name"] for f in t["fields"]}
+            return frozenset(f["name"] for f in t["fields"])
     raise SystemExit(f"{GITHUB_GRAPHQL} has no mutation type {name}")
 
 
-def check_github(ops: list[Operation], rest: dict[RequestKey, SpecOperation]) -> Iterator[str]:
-    mutations = graphql_mutations()
-    declared: set[RequestKey] = set()
-    for o in ops:
-        r = o["request"]
-        if "graphql" in r:
-            ((op_type, name),) = r["graphql"].items()
-            if op_type == "mutation" and name not in mutations:
-                yield f"{o['name']}: no mutation {name}"
-        elif req := rest_request(r):
-            declared.add(req.key())
-            found = rest.get(req.key())
-            if not found:
-                yield f"{o['name']}: no {req.method} {req.path}"
-            elif (found.request.path, found.name) != (req.path.spec_spelling(), o["name"]):
-                yield f"{o['name']} {req.path}: the spec has {found.name} {found.request.path}"
-    for key, found in rest.items():
-        if key not in declared:
+@dataclass(frozen=True)
+class GitHubSpec:
+    """GitHub's REST spec and GraphQL schema, which the GitHub preset follows."""
+
+    rest: dict[RequestKey, SpecOperation]
+    mutations: frozenset[str]
+
+    @classmethod
+    def fetch(cls) -> Self:
+        return cls(rest_operations(), graphql_mutations())
+
+    def missing(self, declared: set[RequestKey]) -> list[SpecOperation]:
+        """Returns the spec's REST operations that are not declared."""
+        return [o for key, o in self.rest.items() if key not in declared]
+
+    def problems(self, ops: list[Operation]) -> Iterator[str]:
+        """Yields where the GitHub preset's operations disagree with the spec,
+        then each REST operation that the preset lacks."""
+        for o in ops:
+            if r := github_request(o["request"]):
+                yield from r.problems(o["name"], self)
+        for found in self.missing(declared_keys(ops)):
             yield f"{found.name}: not declared, the spec has {found.request.method} {found.request.path}"
 
 
@@ -354,12 +412,11 @@ class GitHubPreset:
         self.path.write_text("".join(self.before + text + self.after))
 
 
-def add_github(rest: dict[RequestKey, SpecOperation]) -> int:
+def add_github(spec: GitHubSpec) -> int:
     """Adds the REST operations that the GitHub preset lacks, and returns how
     many it added."""
     preset = GitHubPreset(Preset.GITHUB.file())
-    declared = {r.key() for e in preset.entries if (r := e.rest())}
-    missing = [o for key, o in rest.items() if key not in declared]
+    missing = spec.missing(declared_keys(e.op for e in preset.entries))
     # The most literal paths first, so that each one finds its place among the
     # others as it would among operations already declared.
     for o in sorted(missing, key=lambda o: (o.request.path.segments(), o.request.method)):
@@ -372,11 +429,11 @@ parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.R
 parser.add_argument("--write", action="store_true", help="Adds the REST operations that the GitHub preset lacks")
 args = parser.parse_args()
 
-github_rest = rest_operations()
+github_spec = GitHubSpec.fetch()
 if args.write:
-    print(f"github: added {add_github(github_rest)} operations", file=sys.stderr)
+    print(f"github: added {add_github(github_spec)} operations", file=sys.stderr)
 CHECKS: dict[Preset, Callable[[list[Operation]], Iterator[str]]] = {
-    Preset.GITHUB: lambda ops: check_github(ops, github_rest),
+    Preset.GITHUB: github_spec.problems,
     Preset.SLACK: check_slack,
 }
 problems = [f"{preset} {problem}" for preset, check in CHECKS.items() for problem in check(preset.operations())]

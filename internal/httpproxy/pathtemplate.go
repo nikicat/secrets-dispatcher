@@ -1,6 +1,7 @@
 package httpproxy
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -11,8 +12,8 @@ import (
 )
 
 // A URL path whose {name} segments are an operation's parameters, such as
-// /repos/{owner}/{repo}. A {name} takes one segment, and a last {name*} takes
-// the rest of the path (ADR 0019).
+// /repos/{owner}/{repo}. A {name} takes one segment, and one {name*} anywhere
+// takes the segments between those before and after it (ADR 0019).
 type PathTemplate struct {
 	text     string
 	segments []pathSegment
@@ -71,24 +72,29 @@ func (p paramSegment) fill(params approval.Params) (requestPath, error) {
 	return paramSegments(name, requestPath{paramValue(params, name)})
 }
 
-type restSegment approval.ParamName
+// A {name*} segment, followed in its template by after segments of one part
+// each.
+type restSegment struct {
+	name  approval.ParamName
+	after int
+}
 
-// Refuses a part that holds an escaped slash, which the joined value could not
-// tell from two parts (ADR 0019).
+// Takes all but the last after parts. Of several parts, refuses one that holds
+// an escaped slash, which the joined value could not tell from two (ADR 0019).
 func (r restSegment) match(m pathMatch) (pathMatch, bool) {
-	if len(m.rest) == 0 || slices.ContainsFunc(m.rest, holdsSlash) {
+	n := len(m.rest) - r.after
+	if n < 1 || n > 1 && slices.ContainsFunc(m.rest[:n], holdsSlash) {
 		return m, false
 	}
-	return m.bind(approval.ParamName(r), len(m.rest))
+	return m.bind(r.name, n)
 }
 
 func holdsSlash(part string) bool { return strings.Contains(part, "/") }
 
-func (r restSegment) param() (approval.ParamName, bool) { return approval.ParamName(r), true }
+func (r restSegment) param() (approval.ParamName, bool) { return r.name, true }
 
 func (r restSegment) fill(params approval.Params) (requestPath, error) {
-	name := approval.ParamName(r)
-	return paramSegments(name, strings.Split(paramValue(params, name), "/"))
+	return paramSegments(r.name, strings.Split(paramValue(params, r.name), "/"))
 }
 
 // Returns the parameter's one value, or "" when params lacks it.
@@ -169,8 +175,9 @@ func literalPath(p requestPath) PathTemplate {
 }
 
 // Returns the path with a {name} value as one segment and a {name*} value
-// split at its slashes, so that fill inverts match (ADR 0019). Errors when a
-// parameter's segment is empty, . or .., which a server may resolve.
+// split at its slashes, even a slash that it matched escaped (ADR 0019).
+// Errors when a parameter's segment is empty, . or .., which a server may
+// resolve.
 func (t PathTemplate) fill(params approval.Params) (requestPath, error) {
 	var p requestPath
 	for _, segment := range t.segments {
@@ -204,8 +211,9 @@ func (t PathTemplate) String() string               { return t.text }
 func (t PathTemplate) MarshalText() ([]byte, error) { return []byte(t.text), nil }
 
 // Errors when the text does not start with a slash, when a segment is not a
-// literal, a whole {name} or a last {name*}, when a literal holds a bad escape,
-// when a parameter's name is invalid, or when two parameters share a name.
+// literal, a whole {name} or a whole {name*}, when the path holds two {name*},
+// when a literal holds a bad escape, when a parameter's name is invalid, or
+// when two parameters share a name.
 func (t *PathTemplate) UnmarshalText(text []byte) error {
 	s := string(text)
 	parts, err := pathParts(s)
@@ -221,18 +229,22 @@ func (t *PathTemplate) UnmarshalText(text []byte) error {
 }
 
 func parseSegments(parts []string) ([]pathSegment, error) {
-	last := len(parts) - 1
+	if i := slices.IndexFunc(parts, isRest); i >= 0 && slices.ContainsFunc(parts[i+1:], isRest) {
+		return nil, errors.New("a path may hold only one {name*}")
+	}
 	segments := make([]pathSegment, len(parts))
-	var err error
-	for i, part := range parts[:last] {
-		if segments[i], err = templatePart(part).segment(); err != nil {
+	for i, part := range parts {
+		var err error
+		if segments[i], err = templatePart(part).segment(len(parts) - 1 - i); err != nil {
 			return nil, err
 		}
 	}
-	if segments[last], err = templatePart(parts[last]).lastSegment(); err != nil {
-		return nil, err
-	}
 	return segments, uniqueParams(segments)
+}
+
+func isRest(part string) bool {
+	_, ok := templatePart(part).restName()
+	return ok
 }
 
 // Returns the names of the template's parameters, in order.
@@ -261,9 +273,11 @@ func uniqueParams(segments []pathSegment) error {
 // One segment of a path template's text, between two slashes.
 type templatePart string
 
-func (p templatePart) segment() (pathSegment, error) {
+// Returns the part as a segment followed in its template by after segments.
+func (p templatePart) segment(after int) (pathSegment, error) {
 	if name, ok := p.restName(); ok {
-		return nil, fmt.Errorf("{%s*} must be the last segment", name)
+		n, err := parseParamName(name)
+		return restSegment{n, after}, err
 	}
 	if name, ok := p.braced(); ok {
 		n, err := parseParamName(name)
@@ -274,16 +288,6 @@ func (p templatePart) segment() (pathSegment, error) {
 	}
 	literal, err := url.PathUnescape(string(p))
 	return literalSegment(literal), err
-}
-
-// Returns a {name*} part as a rest segment, and parses any other as segment
-// does.
-func (p templatePart) lastSegment() (pathSegment, error) {
-	if name, ok := p.restName(); ok {
-		n, err := parseParamName(name)
-		return restSegment(n), err
-	}
-	return p.segment()
 }
 
 // Returns the text between the braces of a {name} part, or false.

@@ -146,8 +146,9 @@ matches ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)). A
 path segment written `{name}` is a parameter and matches one whole segment. A
 slash that the client escapes as `%2F` stays inside the parameter, and the
 parameter holds the unescaped value. So `/repos/{owner}/{repo}/git/refs/{ref}`
-matches a ref such as `heads/fix/y` sent as `heads%2Ffix%2Fy`. A last segment
-written `{name*}` takes the rest of the path, slashes included. So
+matches a ref such as `heads/fix/y` sent as `heads%2Ffix%2Fy`. A path may
+hold one segment written `{name*}`, which takes one or more segments, slashes
+included, between those before and after it. So
 `/repos/{owner}/{repo}/contents/{path*}` matches
 `/repos/alice/x/contents/app/package.json`, and its `path` parameter holds
 `app/package.json`. A rule names that parameter `path`, without the star. A

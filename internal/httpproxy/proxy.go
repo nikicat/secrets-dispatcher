@@ -91,6 +91,9 @@ type APIConfig struct {
 	Operations []Operation     `yaml:"operations,omitempty"`
 	// The requests that the operations' templates may call (ADR 0021).
 	Lookups map[LookupName]LookupConfig `yaml:"lookups,omitempty"`
+	// The path prefixes that the API reads as others before it matches the
+	// operations (ADR 0019).
+	Aliases []Alias `yaml:"aliases,omitempty"`
 }
 
 // Errors when a field is missing, when a route or an operation names a host
@@ -132,20 +135,24 @@ func (c APIConfig) Validate() error {
 type resolvedAPI struct {
 	protocols protocolSet
 	lookups   lookupSet
+	aliases   aliases
 }
 
-// Errors as resolveLookups does.
+// Errors as aliases.validate and resolveLookups do.
 func (c APIConfig) resolve() (resolvedAPI, error) {
 	ops := make([]servedOperation, len(c.Operations))
 	for i, o := range c.Operations {
 		ops[i] = o.withDefaults(c.Name)
+	}
+	if err := aliases(c.Aliases).validate(c.Hosts, c.Lookups); err != nil {
+		return resolvedAPI{}, err
 	}
 	protocols := protocolsOf(ops)
 	lookups, err := c.resolveLookups(protocols)
 	if err != nil {
 		return resolvedAPI{}, err
 	}
-	return resolvedAPI{protocols, lookups}, nil
+	return resolvedAPI{protocols, lookups, c.Aliases}, nil
 }
 
 // Returns the API's host that the pattern names, or its only host for the
@@ -400,9 +407,12 @@ func (h clientHandler) forward(req *http.Request) (*http.Request, []approval.Req
 		payloads, err = api.payloads(r, apiLookups{h, api})
 	}
 	var none noOperationError
+	var alias aliasError
 	switch {
 	case errors.As(err, &none):
 		return nil, []approval.RequestID{h.refuse(r, api, none.draft)}, &refusal{status: http.StatusForbidden, reason: string(api.Name) + ": " + none.Error()}
+	case errors.As(err, &alias):
+		return nil, nil, &refusal{status: http.StatusBadGateway, reason: string(api.Name) + ": " + alias.Error()}
 	case err != nil:
 		return nil, nil, &refusal{status: http.StatusBadRequest, reason: err.Error()}
 	}
@@ -506,11 +516,16 @@ func (r refusal) text() string {
 	return "secrets-dispatcher: " + r.reason
 }
 
-// Returns one approval payload for each operation that the HTTP request runs
-// (ADR 0019). The operations' templates send their lookup calls to l. Errors
-// as the API's protocols do when the body does not decode, or when the HTTP
+// Returns one approval payload for each operation that the HTTP request runs,
+// read through the API's aliases (ADR 0019). The aliases and the operations'
+// templates send their lookup calls to l. Errors as aliases.read does, or as
+// the API's protocols do when the body does not decode, or when the HTTP
 // request runs something that is none of the API's operations.
-func (a *API) payloads(r httpRequest, l texttmpl.Lookuper) ([]approval.HTTPRequestPayload, error) {
+func (a *API) payloads(r httpRequest, l lookuper) ([]approval.HTTPRequestPayload, error) {
+	r, err := a.aliases.read(r, answeredBy(l))
+	if err != nil {
+		return nil, err
+	}
 	invs, err := a.protocols.invocations(r)
 	if err != nil {
 		return nil, err

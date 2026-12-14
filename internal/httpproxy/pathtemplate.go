@@ -352,3 +352,9 @@ func (t PathTemplate) matchPrefix(p requestPath) (approval.Params, requestPath, 
 	}
 	return m.params, m.rest, true
 }
+
+// Reports whether the template holds a {name*}.
+func (t PathTemplate) holdsRest() bool {
+	parts, _ := pathParts(t.text) // the text parsed when the template loaded
+	return slices.ContainsFunc(parts, isRest)
+}

@@ -204,6 +204,61 @@ func TestGitHubPreset(t *testing.T) {
 	})
 }
 
+// An upstream for the GitHub preset that answers the lookup of repo 123 with
+// alice/app, of any other repo id with 404, and records every other request.
+// A lookup sends no query.
+func repositoryIDUpstream(t *testing.T) (*httptest.Server, chan seen) {
+	got := make(chan seen, 10)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lookup := r.URL.RawQuery == "" && strings.Count(r.URL.Path, "/") == 2 && strings.HasPrefix(r.URL.Path, "/repositories/")
+		switch {
+		case lookup && r.URL.Path == "/repositories/123":
+			io.WriteString(w, `{"id": 123, "full_name": "alice/app"}`)
+		case lookup:
+			http.NotFound(w, r)
+		default:
+			got <- seen{r.Header.Get("Authorization"), r.URL.Path, r.URL.RawQuery}
+			io.WriteString(w, "ok")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, got
+}
+
+// A request under /repositories/{repository_id}, as GitHub's pagination links
+// send, runs the operation of its /repos/{owner}/{repo} path, so the same rules
+// decide it and its approval names the same target. It goes upstream as it
+// came. When the repo's lookup fails, it is refused (ADR 0019).
+func TestGitHubPresetReadsRepositoryIDs(t *testing.T) {
+	srv, got := repositoryIDUpstream(t)
+	p := servePreset(t, "github", srv)
+	p.got = got
+	auth := tokenHeader(string(clientSecret))
+	for _, tc := range []presetCase{
+		{op: "github.repos.listCommits", method: "GET", url: "https://api.github.com/repositories/123/commits?page=2", auth: auth, text: presetText{"github.repos.listCommits", "alice/app", ""}},
+		{op: "github.repos.get", method: "GET", url: "https://api.github.com/repositories/123?per_page=1", auth: auth},
+		{op: "github.secretScanning.listAlertsForRepo", method: "GET", url: "https://api.github.com/repositories/123/secret-scanning/alerts", auth: auth, want: denied},
+		{op: "github.issues.createComment", method: "POST", url: "https://api.github.com/repositories/123/issues/7/comments", body: `{"body":"hi"}`, contentType: jsonType, auth: auth, want: waits, text: presetText{"Comment", "alice/app#7", "hi"}},
+	} {
+		p.check(t, tc)
+	}
+
+	req := newRequest(t, "GET", "https://api.github.com/repositories/123/pulls?page=3")
+	req.Header.Set("Authorization", auth)
+	status, _ := send(t, p.client, req)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, seen{tokenHeader(token), "/repositories/123/pulls", "page=3"}, <-got, "the request goes upstream as it came")
+
+	before := len(p.mgr.History())
+	req = newRequest(t, "GET", "https://api.github.com/repositories/999/commits")
+	req.Header.Set("Authorization", auth)
+	status, body := send(t, p.client, req)
+	assert.Equal(t, http.StatusBadGateway, status)
+	assert.Contains(t, body, `cannot read /repositories/{repository_id} as /repos/{owner}/{repo}: lookup "repositoryPath" failed: upstream answered 404 Not Found`)
+	assert.Len(t, p.mgr.History(), before, "nobody is asked")
+	assert.Empty(t, got)
+}
+
 // Returns the operations of the preset's API under the heading comment, up to
 // the next comment.
 func presetSection(t *testing.T, name, heading string) []approval.OperationName {
@@ -407,6 +462,7 @@ func TestGitHubLookupFormats(t *testing.T) {
 		"pullTitle":         {`{"data":{"node":{"title":"Fix the build"}}}`, "Fix the build"},
 		"pullTitleByNumber": {`{"number":35,"title":"Fix the build"}`, "Fix the build"},
 		"eventSubscription": {`{"id":"s1","resource_url":"https://github.com/alice/app/pull/7"}`, "https://github.com/alice/app/pull/7"},
+		"repositoryPath":    {`{"id":123,"full_name":"alice/app"}`, "/repos/alice/app"},
 	} {
 		values, err := readAnswer(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.answer))})
 		require.NoError(t, err)

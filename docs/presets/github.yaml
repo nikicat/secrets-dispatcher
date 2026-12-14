@@ -38,6 +38,14 @@ serve:
           params: [owner, repo, pull_number]
           request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}"}
           format: "{{.title}}"
+        # Names a repo's path from its numeric id, as GitHub's pagination links give it.
+        repositoryPath:
+          params: [repository_id]
+          request: {method: GET, host: api.github.com, path: "/repositories/{repository_id}"}
+          format: "/repos/{{.full_name}}"
+      aliases:
+        # GitHub's pagination links name a repo by its numeric id.
+        - {host: api.github.com, prefix: "/repositories/{repository_id}", lookup: repositoryPath, as: "/repos/{owner}/{repo}"}
       operations:
         # Reads
         - {name: meta.root, request: {method: GET, host: api.github.com, path: /}}

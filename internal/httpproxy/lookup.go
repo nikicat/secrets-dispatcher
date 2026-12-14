@@ -267,7 +267,7 @@ func (s lookupSet) checkCall(c texttmpl.LookupCall) error {
 }
 
 // Returns the API's lookups, resolved. Errors when a lookup does not fit the
-// API's routes and operations (ADR 0021).
+// API's routes and operations, read through its aliases (ADR 0021).
 func (c APIConfig) resolveLookups(protocols protocolSet) (lookupSet, error) {
 	if len(c.Lookups) == 0 {
 		return nil, nil
@@ -317,6 +317,9 @@ func (c LookupConfig) resolve(api APIConfig, protocols protocolSet) (lookup, err
 	l.auth = route.Auth
 	r, err := newHTTPRequest(req, path)
 	if err != nil {
+		return l, err
+	}
+	if r, err = aliases(api.Aliases).read(r, Alias.sample); err != nil {
 		return l, err
 	}
 	invs, err := protocols.invocations(r)
@@ -409,24 +412,33 @@ type apiLookups struct {
 	api *API
 }
 
-var _ texttmpl.Lookuper = apiLookups{}
+var _ lookuper = apiLookups{}
 
 func (l apiLookups) Lookup(name LookupName, values ...string) (string, error) {
 	args := lookupArgs(values)
 	if !args.complete() {
 		return args.fallback(), nil
 	}
-	key := lookupKey{l.api.Name, name, args.key()}
-	if text, ok := l.h.lookupResults.Get(key); ok {
-		return string(text), nil
-	}
-	text, err := l.send(name, args)
+	text, err := l.result(name, args)
 	if err != nil {
 		slog.Warn("a lookup failed; the approval shows its arguments", "api", l.api.Name, "lookup", name, "error", err)
 		return args.fallback(), nil
 	}
-	l.h.lookupResults.Put(key, text, time.Now().Add(lookupTTL))
 	return string(text), nil
+}
+
+// Returns the kept answer, or sends the lookup and keeps its answer.
+func (l apiLookups) result(name LookupName, args lookupArgs) (lookupResult, error) {
+	key := lookupKey{l.api.Name, name, args.key()}
+	if text, ok := l.h.lookupResults.Get(key); ok {
+		return text, nil
+	}
+	text, err := l.send(name, args)
+	if err != nil {
+		return "", err
+	}
+	l.h.lookupResults.Put(key, text, time.Now().Add(lookupTTL))
+	return text, nil
 }
 
 // Sends the lookup upstream with the API's secret, and returns the text its

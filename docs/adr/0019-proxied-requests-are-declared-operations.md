@@ -65,6 +65,15 @@ all.
   takes at least one segment. Since the first match decides, an operation at
   the bare prefix, such as `/repos/{owner}/{repo}/commits`, must come before
   the one that ends in `/{ref*}`.
+- **An alias reads one path prefix as another.** (Amended 2026-12-14.) An
+  API's `aliases` map a prefix, such as `/repositories/{repository_id}`, to a
+  path that a lookup answers for the prefix's parameters, such as
+  `/repos/alice/app`. GitHub's pagination links name a repo by its id, and
+  this reads them as the same operations, so the same rules decide them and
+  the approval shows the same target. Only matching reads the new path; the
+  request goes upstream as it came. When the lookup fails, or answers a path
+  that the alias's `as` does not match, the proxy refuses the request with
+  502 and asks nobody, since it cannot tell what the request does.
 - **The protocol decoders feed operations, not rules.** The GraphQL decoder
   gives the operation type and the root fields that a document selects. A
   document that selects several root fields is one operation per root field.

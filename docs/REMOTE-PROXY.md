@@ -219,6 +219,30 @@ changes only what the approval says.
 [ADR 0021](adr/0021-a-request-is-subject-action-target-description.md) gives
 the reasons.
 
+An API's `aliases` read one path prefix as another before the operations
+match, so that one operation serves both. GitHub's pagination links name a repo
+by its numeric id, and [presets/github.yaml](presets/github.yaml) reads them as
+`/repos/{owner}/{repo}`:
+
+```yaml
+      aliases:
+        - {host: api.github.com, prefix: "/repositories/{repository_id}", lookup: repositoryPath, as: "/repos/{owner}/{repo}"}
+      lookups:
+        repositoryPath:
+          params: [repository_id]          # the prefix's parameters, in order
+          request: {method: GET, host: api.github.com, path: "/repositories/{repository_id}"}
+          format: "/repos/{{.full_name}}"  # the path the prefix stands for
+```
+
+`GET /repositories/123/commits` then runs `github.repos.listCommits` with the
+owner and repo that the lookup names, and the same rules decide it. The request
+still goes upstream to `/repositories/123/commits`. The first alias whose
+`prefix` matches reads the request. Its prefix may not hold a `{name*}`, and
+its `host` may be left out to match every host of the API. When the lookup
+fails, or answers a path that `as` does not match, the proxy refuses the
+request with 502 and asks nobody
+([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)).
+
 A rule can match the operation and its parameters, naming the operation as
 `<api>.<operation>` ([TRUST-RULES.md](TRUST-RULES.md)). For example, these
 rules let fetches through and ask about comments outside your own

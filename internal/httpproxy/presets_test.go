@@ -189,9 +189,9 @@ func TestGitHubPreset(t *testing.T) {
 	})
 }
 
-// Returns the operations of the preset's API under its "# Reads" comment, up to
+// Returns the operations of the preset's API under the heading comment, up to
 // the next comment.
-func presetReads(t *testing.T, name string) []approval.OperationName {
+func presetSection(t *testing.T, name, heading string) []approval.OperationName {
 	t.Helper()
 	cfg, _ := loadPreset(t, name)
 	var preset struct {
@@ -202,20 +202,20 @@ func presetReads(t *testing.T, name string) []approval.OperationName {
 		} `yaml:"serve"`
 	}
 	require.NoError(t, yaml.Unmarshal(readPreset(t, name), &preset))
-	var reads []approval.OperationName
-	inReads := false
+	var section []approval.OperationName
+	inSection := false
 	for _, n := range preset.Serve.APIs[0].Operations {
 		if n.HeadComment != "" {
-			inReads = n.HeadComment == "# Reads"
+			inSection = n.HeadComment == heading
 		}
-		if inReads {
+		if inSection {
 			var op Operation
 			require.NoError(t, n.Decode(&op))
-			reads = append(reads, op.Name.in(cfg.Name))
+			section = append(section, op.Name.in(cfg.Name))
 		}
 	}
-	require.NotEmpty(t, reads)
-	return reads
+	require.NotEmpty(t, section, heading)
+	return section
 }
 
 func ruleNamed(t *testing.T, rules []approval.ConfigRule, name approval.RuleLabel) approval.ConfigRule {
@@ -235,7 +235,7 @@ func TestReadsAreApproved(t *testing.T) {
 			for _, g := range ruleNamed(t, rules, approval.RuleLabel(name+"-reads")).Operation {
 				approved = append(approved, approval.OperationName(g.String()))
 			}
-			assert.ElementsMatch(t, presetReads(t, name), approved)
+			assert.ElementsMatch(t, presetSection(t, name, "# Reads"), approved)
 		})
 	}
 }
@@ -285,12 +285,19 @@ func TestPresetPlainOperationsAreReachable(t *testing.T) {
 	}
 }
 
-// Every read that the GitHub preset declares matches its rule github-reads.
-func TestGitHubReadsAreApproved(t *testing.T) {
-	_, rules := loadPreset(t, "github")
-	approved := ruleNamed(t, rules, "github-reads").Operation
-	for _, op := range presetReads(t, "github") {
-		assert.True(t, approved.Matches(string(op)), op)
+// Each GitHub section's operations, and no others, match the section's rule.
+func TestGitHubSectionsMatchTheirRules(t *testing.T) {
+	cfg, rules := loadPreset(t, "github")
+	for heading, rule := range map[string]approval.RuleLabel{
+		"# Reads":               "github-reads",
+		"# New tokens and keys": "github-new-tokens",
+	} {
+		section := presetSection(t, "github", heading)
+		matches := ruleNamed(t, rules, rule).Operation
+		for _, op := range cfg.Operations {
+			name := op.Name.in(cfg.Name)
+			assert.Equal(t, slices.Contains(section, name), matches.Matches(string(name)), "%s: %s", rule, name)
+		}
 	}
 }
 

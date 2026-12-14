@@ -120,7 +120,8 @@ export HTTPS_PROXY=http://127.0.0.1:3128 SSL_CERT_FILE=~/proxy-roots.pem GIT_SSL
 
 The remote's first request to its proxy, such as the CA download in step 3,
 makes the remote's client secret for each API, and the daemon logs how to read
-it. Read it on the laptop, which asks you to approve the read
+it. Read it on the laptop. The read waits for your approval, unless a rule you
+wrote approves it
 ([ADR 0022](adr/0022-the-credential-proxy-serves-local-processes.md)):
 
 ```bash
@@ -308,9 +309,11 @@ removes the other proxy variables, and writes the proxy's CAs to a directory
 that `SSL_CERT_DIR` and `GIT_SSL_CAPATH` name. A directory adds to the system's roots, where
 `SSL_CERT_FILE` would replace them. It reads each `--secret-env` secret from
 `$XDG_STATE_HOME/secrets-dispatcher/profile/<profile>/<api>.token`. When that
-file is missing, it reads the secret from the Secret Service, which asks you to
-approve, and writes the file
-([ADR 0022](adr/0022-the-credential-proxy-serves-local-processes.md)).
+file is missing, it reads the secret from the Secret Service and writes the
+file. The read waits for your approval, as a remote's does
+([ADR 0022](adr/0022-the-credential-proxy-serves-local-processes.md)). To
+revoke a profile's client secret, delete its item and that file too, then
+restart the daemon.
 
 A shim named `gh` earlier in `PATH` can send every `gh` call through the
 profile. It must name the real `gh` by its full path, because `run` looks its

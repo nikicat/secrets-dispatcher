@@ -343,9 +343,7 @@ type ServeSettings struct {
 	Operations              approval.OperationTemplates `yaml:"operations,omitempty"`
 }
 
-// Returns the approval manager's part of the settings. The built-in rules that
-// let each client read its own client secrets come after the configured rules,
-// so a configured deny wins (ADR 0022).
+// Returns the approval manager's part of the settings.
 func (s ServeSettings) ManagerConfig() approval.ManagerConfig {
 	return approval.ManagerConfig{
 		Timeout:           time.Duration(s.Timeout),

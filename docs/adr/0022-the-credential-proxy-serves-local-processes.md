@@ -1,6 +1,6 @@
 # ADR 0022: local tools reach the credential proxy from a network namespace per profile
 
-Date: 2026-12-10 · Status: accepted · Revised 2026-12-13
+Date: 2026-12-10 · Status: accepted · Revised 2026-12-14
 
 Amends [ADR 0014](0014-http-credential-proxy.md).
 
@@ -71,10 +71,10 @@ proxy. A profile is a client of the proxy as a remote is.**
   carries no process chain. What tells two tools apart is the client secret
   each holds, as for remotes: a tool that should be told apart gets a profile
   of its own.
-- **A client secret is read once, with approval, and then kept in a file.** A
-  remote keeps its own, and `run` keeps a profile's in the state directory, so
-  a profile's tools and a remote's work alike. No rule lets a client secret be
-  read unasked.
+- **A client secret is read once and then kept in a file.** `run` keeps a
+  profile's in the state directory, and a remote keeps its own copy where its
+  setup put it. The daemon adds no rule for these reads, so each one waits for
+  your approval unless a rule you wrote approves it.
 - **`secrets-dispatcher client-secret <client> <api>` reads a client secret.**
   A tool outside this repository reads a client secret with this command, and
   never names its item's attributes.
@@ -90,9 +90,10 @@ proxy. A profile is a client of the proxy as a remote is.**
 - A tool that ignores `HTTPS_PROXY` fails rather than going around the proxy.
   So does `git` over ssh.
 - Every run of one profile shares its namespace and its `lo`.
-- Any process of the daemon's user can join a namespace, and read a client
-  secret that rules let it read. As ADR 0026 says, that keeps trusted tools in
-  their lane and does not contain a hostile one.
+- Any process of the daemon's user can join a namespace, and read a kept
+  client secret from its file. A client secret grants nothing by itself: the
+  proxy's rules and prompts still gate each request. As ADR 0026 says, that
+  keeps trusted tools in their lane and does not contain a hostile one.
 - The CA of each API the launcher trusts can mint certificates for that API's
   hosts only (ADR 0014), so trusting it widens nothing else.
 
@@ -114,3 +115,7 @@ proxy. A profile is a client of the proxy as a remote is.**
   through ssh. Which tool made a call matters less than which API it called.
 - **The host as one more remote, through a loopback port forwarded to its
   socket.** It needs no code, but a rule would see only "this host".
+- **A built-in rule per client that lets it read its own client secrets
+  unasked, read again at every run.** You would never approve which client
+  reads which secret, and a profile's tools would not work as a remote's do,
+  from a kept file.

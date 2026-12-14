@@ -23,9 +23,10 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
-from enum import Enum, StrEnum
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from enum import Enum, IntEnum, StrEnum
+from functools import cached_property
 from http import HTTPMethod
 from pathlib import Path
 from typing import NamedTuple, NotRequired, Self, TypedDict
@@ -41,8 +42,8 @@ SLACK_METHOD_PAGE = "https://docs.slack.dev/reference/methods/"
 PRESETS = Path(__file__).resolve().parent.parent / "docs" / "presets"
 
 
-# The keys of a preset's operation that this script reads. httpproxy.APIConfig and
-# httpproxy.Operation in internal/httpproxy own the schema.
+# The keys of a preset that this script reads. httpproxy.APIConfig,
+# httpproxy.Operation and approval.ConfigRule in internal own the schema.
 class Request(TypedDict):
     method: NotRequired[str]
     host: NotRequired[str]
@@ -55,23 +56,23 @@ class Operation(TypedDict):
     request: Request
 
 
-class Preset(StrEnum):
-    GITHUB = "github"
-    SLACK = "slack"
-
-    def file(self) -> Path:
-        return PRESETS / f"{self}.yaml"
-
-    def operations(self) -> list[Operation]:
-        api = yaml.safe_load(self.file().read_text())["serve"]["http_apis"][0]
-        ops: list[Operation] = api["operations"]
-        return ops
+class HTTPAPI(TypedDict):
+    name: str
+    operations: list[Operation]
 
 
-def fetch(url: str) -> str:
-    with urllib.request.urlopen(url) as r:
-        body: bytes = r.read()
-        return body.decode()
+class RuleConfig(TypedDict):
+    name: str
+    operation: NotRequired[str | list[str]]
+
+
+class Serve(TypedDict):
+    http_apis: list[HTTPAPI]
+    rules: NotRequired[list[RuleConfig]]
+
+
+class PresetConfig(TypedDict):
+    serve: Serve
 
 
 class OperationName(str):
@@ -82,9 +83,51 @@ class OperationName(str):
         """Returns the name for GitHub's operation id, such as repos.getLatestRelease for repos/get-latest-release."""
         return cls(".".join(re.sub(r"-([a-z0-9])", lambda m: m.group(1).upper(), p) for p in operation_id.split("/")))
 
-    def full(self) -> str:
+
+class APIName(str):
+    """The name of a preset's API, such as github."""
+
+    def qualify(self, name: OperationName) -> str:
         """Returns the name that a rule matches, such as github.repos.getLatestRelease (ADR 0020)."""
-        return f"{Preset.GITHUB}.{self}"
+        return f"{self}.{name}"
+
+
+@dataclass(frozen=True)
+class PresetFile:
+    """A preset's file, as its text and as the values this script reads from it."""
+
+    path: Path
+    text: str
+    api: APIName
+    operations: list[Operation]
+    # Each rule's operation globs, by the rule's name.
+    rules: dict[str, list[str]]
+
+
+class Preset(StrEnum):
+    GITHUB = "github"
+    SLACK = "slack"
+
+    def load(self) -> PresetFile:
+        path = PRESETS / f"{self}.yaml"
+        text = path.read_text()
+        config: PresetConfig = yaml.safe_load(text)
+        api = config["serve"]["http_apis"][0]
+        rules = {r["name"]: globs(r) for r in config["serve"].get("rules", [])}
+        return PresetFile(path, text, APIName(api["name"]), api["operations"], rules)
+
+
+def globs(r: RuleConfig) -> list[str]:
+    """Returns the rule's operation globs. A rule may give one as a string, and
+    a rule without any decides every operation."""
+    operation = r.get("operation", "*")
+    return [operation] if isinstance(operation, str) else operation
+
+
+def fetch(url: str) -> str:
+    with urllib.request.urlopen(url) as r:
+        body: bytes = r.read()
+        return body.decode()
 
 
 # A path's segments, with None for each parameter.
@@ -130,8 +173,21 @@ class RestRequest(NamedTuple):
     method: HTTPMethod
     path: TemplatePath
 
+    @classmethod
+    def of(cls, r: Request) -> Self | None:
+        """Returns the operation's REST request, or None for a request to another
+        host or protocol."""
+        method, path = r.get("method"), r.get("path")
+        if r.get("host") != GITHUB_API or method is None or path is None:
+            return None
+        return cls(HTTPMethod(method), TemplatePath(path))
+
     def key(self) -> RequestKey:
         return RequestKey(self.method, self.path.shape())
+
+    def config(self) -> Request:
+        """Returns the request as the preset writes it."""
+        return {"method": self.method.value, "host": GITHUB_API, "path": Quoted(self.path)}
 
     def takes(self, other: RestRequest) -> bool:
         """Checks whether the other request, whatever its parameters hold, matches this one."""
@@ -181,19 +237,10 @@ class GraphQLRoot(NamedTuple):
             yield f"{name}: no mutation {self.field}"
 
 
-def rest_request(r: Request) -> RestRequest | None:
-    """Returns the operation's REST request, or None for a request to another
-    host or protocol."""
-    method, path = r.get("method"), r.get("path")
-    if r.get("host") != GITHUB_API or method is None or path is None:
-        return None
-    return RestRequest(HTTPMethod(method), TemplatePath(path))
-
-
 def github_request(r: Request) -> RestRequest | GraphQLRoot | None:
     """Returns the operation's request to GitHub's GraphQL or REST API, or None
     for a request to another host."""
-    return GraphQLRoot.of(r) or rest_request(r)
+    return GraphQLRoot.of(r) or RestRequest.of(r)
 
 
 def declared_keys(ops: Iterable[Operation]) -> set[RequestKey]:
@@ -207,6 +254,12 @@ class SpecOperation:
     name: OperationName
     # The spec's summary, such as "Create a deployment", as the approval's action.
     action: str
+
+    def entry(self, section: Section) -> PresetEntry:
+        """Returns the operation as an entry of the section."""
+        op: Operation = {"name": self.name, "request": self.request.config()}
+        fields = {**op, "action": Quoted(self.action)} if section is Section.WRITES else op
+        return PresetEntry([Indent.ITEM.item(flow(fields))], op)
 
 
 def rest_operations() -> dict[RequestKey, SpecOperation]:
@@ -273,6 +326,25 @@ def check_slack(ops: list[Operation]) -> Iterator[str]:
             yield f"{o['name']}: {url} answers {e.code}"
 
 
+class Quoted(str):
+    """A string that the preset writes in double quotes."""
+
+
+class FlowDumper(yaml.SafeDumper):
+    pass
+
+
+# A str subclass such as OperationName is written as a str.
+FlowDumper.add_multi_representer(str, yaml.SafeDumper.represent_str)
+FlowDumper.add_representer(Quoted, lambda d, v: d.represent_scalar("tag:yaml.org,2002:str", v, style='"'))
+
+
+def flow(fields: Mapping[str, object]) -> str:
+    """Returns the fields as a YAML flow mapping on one line."""
+    text = yaml.dump(fields, Dumper=FlowDumper, default_flow_style=True, sort_keys=False, width=sys.maxsize)
+    return text.removesuffix("\n")
+
+
 class Section(Enum):
     """A section of the GitHub preset's operations, by the comment that heads it."""
 
@@ -281,82 +353,156 @@ class Section(Enum):
     NEW_TOKENS = "# New tokens and keys"
 
     @classmethod
-    def heading(cls, line: str) -> Section | None:
+    def headed_by(cls, line: str) -> Section | None:
         return next((s for s in cls if s.value == line.strip()), None)
 
 
 class Rule(StrEnum):
-    """A rule of the GitHub preset that decides where an operation goes."""
+    """A rule of the GitHub preset whose operations choose an added operation's section."""
 
     READS = "github-reads"
     NEW_TOKENS = "github-new-tokens"
 
-    def heading(self) -> str:
-        return f"    - name: {self}\n"
+    def heading_line(self) -> str:
+        return Indent.ENTRY.item(f"name: {self}")
 
 
-# The indent of an operation, and of an operation glob of a rule.
-ITEM = " " * 8 + "- "
+class Indent(IntEnum):
+    """The indents of the GitHub preset's lines that --write reads or writes."""
+
+    ENTRY = 4  # an API or a rule
+    KEY = 6  # a key of an API or a rule
+    ITEM = 8  # an operation, or a rule's operation glob
+    ITEM_KEY = 10  # a further key of an operation
+
+    @property
+    def spaces(self) -> str:
+        return " " * self
+
+    def line(self, text: str) -> str:
+        return f"{self.spaces}{text}\n"
+
+    def item(self, text: str) -> str:
+        return self.line(f"- {text}")
+
+    def indents(self, line: str) -> bool:
+        return line.startswith(self.spaces)
+
+    def starts_item(self, line: str) -> bool:
+        return line.startswith(f"{self.spaces}- ")
 
 
-@dataclass(eq=False)
+def block_end(lines: list[str], start: int, indent: Indent) -> int:
+    """Returns the end of the block that starts at start: the lines that the
+    indent indents, with the blank lines among them."""
+    end = start
+    for i in range(start, len(lines)):
+        if indent.indents(lines[i]):
+            end = i + 1
+        elif lines[i].strip():
+            break
+    return end
+
+
+@dataclass(frozen=True)
 class PresetEntry:
-    """An operation of a preset, as its text and as its keys."""
-
     lines: list[str]
     op: Operation
-    section: Section
-    # The blank line and comment that head its section, when it is the section's first.
-    head: list[str] = field(default_factory=list[str])
 
+    @cached_property
     def rest(self) -> RestRequest | None:
-        return rest_request(self.op["request"])
+        return RestRequest.of(self.op["request"])
+
+
+@dataclass(frozen=True)
+class EntryText:
+    """The lines of an operation, with the comments and blank lines before it."""
+
+    lead: list[str]
+    body: list[str]
+
+    def section(self) -> Section | None:
+        """Returns the section that the entry starts, if its lead heads one."""
+        return next(filter(None, map(Section.headed_by, self.lead)), None)
+
+
+def entry_texts(lines: list[str]) -> list[EntryText]:
+    """Splits the operations block into the text of each operation."""
+    texts: list[EntryText] = []
+    pending: list[str] = []
+    for line in lines:
+        if Indent.ITEM.starts_item(line):
+            texts.append(EntryText(pending, [line]))
+        elif Indent.ITEM_KEY.indents(line):
+            texts[-1].body.extend([*pending, line])
+        else:
+            pending.append(line)
+            continue
+        pending = []
+    texts[-1].body.extend(pending)
+    return texts
+
+
+@dataclass(frozen=True)
+class PresetSection:
+    """The text of a section of the GitHub preset's operations."""
+
+    heading: list[str]
+    entries: list[PresetEntry]
+
+    def place(self, o: SpecOperation) -> int:
+        """Returns where among the entries the operation goes: after every
+        entry whose requests it takes, and before the first entry that takes
+        its own. TestPresetPlainOperationsAreReachable checks the whole file.
+
+        Errors when there is no such place."""
+        rests = [e.rest for e in self.entries]
+        after = max((i + 1 for i, r in enumerate(rests) if r and o.request.takes(r)), default=0)
+        before = next((i for i, r in enumerate(rests) if r and r.takes(o.request)), len(rests))
+        if after > before:
+            raise SystemExit(f"{o.name} {o.request.method} {o.request.path}: no place where the first match decides")
+        return before
+
+    def lines(self) -> list[str]:
+        return [*self.heading, *(line for e in self.entries for line in e.lines)]
 
 
 class GitHubPreset:
     """The text of docs/presets/github.yaml, which --write adds operations to
     without changing what is already there."""
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        lines = path.read_text().splitlines(keepends=True)
-        data = yaml.safe_load("".join(lines))
-        start = lines.index("      operations:\n") + 1
-        end = next(i for i in range(start, len(lines)) if lines[i].strip() and not lines[i].startswith(" " * 8))
-        while not lines[end - 1].strip():
-            end -= 1
+    def __init__(self, file: PresetFile) -> None:
+        self.path, self.api = file.path, file.api
+        lines = file.text.splitlines(keepends=True)
+        start = lines.index(Indent.KEY.line("operations:")) + 1
+        end = block_end(lines, start, Indent.ITEM)
         self.before, self.after = lines[:start], lines[end:]
-        self.entries = self._entries(lines[start:end], data["serve"]["http_apis"][0]["operations"])
-        self.rules: dict[Rule, list[str]] = {
-            Rule(r["name"]): r["operation"] for r in data["serve"]["rules"] if r["name"] in Rule
-        }
+        self.sections = self._sections(entry_texts(lines[start:end]), file.operations)
+        self.rules = {Rule(name): list(globs) for name, globs in file.rules.items() if name in Rule}
 
-    def _entries(self, lines: list[str], ops: list[Operation]) -> list[PresetEntry]:
-        """Returns the operations block's entries, in the order of ops. Errors
-        when the block does not hold one entry per operation."""
-        entries: list[PresetEntry] = []
-        pending: list[str] = []
+    def _sections(self, texts: list[EntryText], ops: list[Operation]) -> dict[Section, PresetSection]:
+        """Returns the operations block's sections in order.
+
+        Errors when the block does not hold one entry per operation."""
+        if len(texts) != len(ops):
+            raise SystemExit(f"{self.path}: read {len(texts)} operations, but it declares {len(ops)}")
+        sections: dict[Section, PresetSection] = {}
         section = Section.READS
-        for line in lines:
-            if line.startswith(ITEM):
-                if heading := next(filter(None, map(Section.heading, pending)), None):
-                    section = heading
-                    entries.append(PresetEntry([line], ops[len(entries)], section, head=pending))
-                else:
-                    entries.append(PresetEntry(pending + [line], ops[len(entries)], section))
-            elif line.startswith(" " * 10):
-                entries[-1].lines.extend(pending + [line])
+        for text, op in zip(texts, ops, strict=True):
+            if heading := text.section():
+                section = heading
+                sections[section] = PresetSection(text.lead, [])
+                lines = text.body
             else:
-                pending.append(line)
-                continue
-            pending = []
-        entries[-1].lines.extend(pending)
-        if len(entries) != len(ops):
-            raise SystemExit(f"{self.path}: read {len(entries)} operations, but it declares {len(ops)}")
-        return entries
+                lines = [*text.lead, *text.body]
+            sections.setdefault(section, PresetSection([], [])).entries.append(PresetEntry(lines, op))
+        return sections
+
+    def operations(self) -> list[Operation]:
+        return [e.op for s in self.sections.values() for e in s.entries]
 
     def matches(self, rule: Rule, name: OperationName) -> bool:
-        return any(fnmatch.fnmatchcase(name.full(), g) for g in self.rules[rule])
+        return any(fnmatch.fnmatchcase(self.api.qualify(name), g) for g in self.rules[rule])
 
     def section_for(self, o: SpecOperation) -> Section:
         if o.request.method is HTTPMethod.GET or self.matches(Rule.READS, o.name):
@@ -366,63 +512,36 @@ class GitHubPreset:
         return Section.WRITES
 
     def add(self, o: SpecOperation) -> None:
-        """Adds the operation to its section, after every operation whose
-        requests it would take and before every operation that would take its
-        own, so the first match still decides (ADR 0019).
+        """Adds the operation to its section where the first match still
+        decides (ADR 0019). A read that github-reads does not match is also
+        added to that rule by name, so that it is approved.
 
         Errors when its section has no such place."""
         section = self.section_for(o)
-        last = [e for e in self.entries if e.section is section][-1]
-        taker = next((e for e in self.entries if (r := e.rest()) and r.takes(o.request)), None)
-        new = PresetEntry([self.line(o, section)], self.op(o), section)
-        if taker is not None and taker.section is section:
-            new.head, taker.head = taker.head, []
-            self.entries.insert(self.entries.index(taker), new)
-        else:
-            self.entries.insert(self.entries.index(last) + 1, new)
-        later = self.entries[self.entries.index(new) + 1 :]
-        if (taker is not None and taker not in later) or any((r := e.rest()) and o.request.takes(r) for e in later):
-            raise SystemExit(f"{o.name} {o.request.method} {o.request.path}: no place where the first match decides")
+        into = self.sections[section]
+        into.entries.insert(into.place(o), o.entry(section))
         if section is Section.READS and not self.matches(Rule.READS, o.name):
             self.approve_read(o.name)
 
-    @staticmethod
-    def line(o: SpecOperation, section: Section) -> str:
-        r = o.request
-        fields = f'name: {o.name}, request: {{method: {r.method}, host: {GITHUB_API}, path: "{r.path}"}}'
-        if section is Section.WRITES:
-            fields += f", action: {json.dumps(o.action)}"
-        return f"{ITEM}{{{fields}}}\n"
-
-    @staticmethod
-    def op(o: SpecOperation) -> Operation:
-        return {"name": o.name, "request": {"method": o.request.method, "host": GITHUB_API, "path": o.request.path}}
+    def add_missing(self, spec: GitHubSpec) -> int:
+        """Adds the spec's REST operations that the preset lacks, and returns
+        how many it added."""
+        missing = spec.missing(declared_keys(self.operations()))
+        # The most literal paths first, so that each one finds its place among the
+        # others as it would among operations already declared.
+        for o in sorted(missing, key=lambda o: (o.request.path.segments(), o.request.method)):
+            self.add(o)
+        return len(missing)
 
     def approve_read(self, name: OperationName) -> None:
         """Adds the read to the rule github-reads by its name."""
-        start = self.after.index(Rule.READS.heading())
-        end = next(
-            (i for i in range(start + 1, len(self.after)) if not self.after[i].startswith(" " * 6)), len(self.after)
-        )
-        self.after.insert(end, f"{ITEM}{name.full()}\n")
-        self.rules[Rule.READS].append(name.full())
+        start = self.after.index(Rule.READS.heading_line()) + 1
+        self.after.insert(block_end(self.after, start, Indent.KEY), Indent.ITEM.item(self.api.qualify(name)))
+        self.rules[Rule.READS].append(self.api.qualify(name))
 
     def write(self) -> None:
-        text = [line for e in self.entries for line in e.head + e.lines]
+        text = [line for s in self.sections.values() for line in s.lines()]
         self.path.write_text("".join(self.before + text + self.after))
-
-
-def add_github(spec: GitHubSpec) -> int:
-    """Adds the REST operations that the GitHub preset lacks, and returns how
-    many it added."""
-    preset = GitHubPreset(Preset.GITHUB.file())
-    missing = spec.missing(declared_keys(e.op for e in preset.entries))
-    # The most literal paths first, so that each one finds its place among the
-    # others as it would among operations already declared.
-    for o in sorted(missing, key=lambda o: (o.request.path.segments(), o.request.method)):
-        preset.add(o)
-    preset.write()
-    return len(missing)
 
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -430,13 +549,18 @@ parser.add_argument("--write", action="store_true", help="Adds the REST operatio
 args = parser.parse_args()
 
 github_spec = GitHubSpec.fetch()
+files = {preset: preset.load() for preset in Preset}
+operations = {preset: f.operations for preset, f in files.items()}
 if args.write:
-    print(f"github: added {add_github(github_spec)} operations", file=sys.stderr)
+    github = GitHubPreset(files[Preset.GITHUB])
+    print(f"github: added {github.add_missing(github_spec)} operations", file=sys.stderr)
+    github.write()
+    operations[Preset.GITHUB] = github.operations()
 CHECKS: dict[Preset, Callable[[list[Operation]], Iterator[str]]] = {
     Preset.GITHUB: github_spec.problems,
     Preset.SLACK: check_slack,
 }
-problems = [f"{preset} {problem}" for preset, check in CHECKS.items() for problem in check(preset.operations())]
+problems = [f"{preset} {problem}" for preset, check in CHECKS.items() for problem in check(operations[preset])]
 if problems:
     print("\n".join(problems))
     sys.exit(1)

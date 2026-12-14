@@ -1571,7 +1571,6 @@ serve:
         - github.apps.checkToken
         - github.users.createPublicSshKeyForAuthenticatedUser
         - github.oauth.*
-    # Secret-scanning alerts contain the leaked secret values.
     - name: github-secret-scanning
       action: deny
       operation: [github.secretScanning.*]

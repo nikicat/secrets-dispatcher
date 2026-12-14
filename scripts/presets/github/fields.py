@@ -1,11 +1,8 @@
-"""The fields of a GitHub write that its approval may show, by their names in the REST spec or the GraphQL schema."""
-
 from typing import Protocol
 
-from ..names import FieldName
+from ..names import FieldName, words
 
-# Secret and bulk fields by their snake_case names, which a generated write
-# shows only when the spec lists their values (ADR 0019).
+# Secret and bulk fields by their snake_case names (ADR 0019).
 HIDDEN_FIELDS = frozenset(
     [
         # Secrets, and the webhook config that holds one.
@@ -51,9 +48,11 @@ class ShownField(Protocol):
     def lists_values(self) -> bool: ...
 
 
+def secret(name: FieldName) -> bool:
+    """Checks whether the last word of the name, in snake_case or camelCase, names a secret."""
+    return words(name)[-1] in SECRET_WORDS
+
+
 def shows(field: ShownField) -> bool:
-    """Checks whether an approval may show the field, in either spelling. A
-    hidden one is shown only when the spec lists its values, as a reaction's
-    content does."""
-    snake = field.name.snake()
-    return field.lists_values() or (snake not in HIDDEN_FIELDS and snake.rsplit("_", 1)[-1] not in SECRET_WORDS)
+    """Checks whether an approval may show the field, as ADR 0019's show rule says, by its snake_case or camelCase name."""
+    return field.lists_values() or not (field.name.snake() in HIDDEN_FIELDS or secret(field.name))

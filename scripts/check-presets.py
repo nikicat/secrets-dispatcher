@@ -24,9 +24,9 @@ name is the method.
 Prints each problem and exits 1 when it prints any. Needs network access and uv.
 
 With --write, it first edits the GitHub preset. It adds the REST operations and
-mutations that the preset lacks, except a mutation whose input has no ID. It
-sets the show list of each one-line REST write and each generated mutation to
-the fields of its body or input, except secret and bulk ones.
+mutations that the preset lacks, except a mutation whose input has no required
+ID. It sets the show list of each one-line REST write and each generated
+mutation to the fields of its body or input, except secret and bulk ones.
 
     scripts/check-presets.py [--write]
 """

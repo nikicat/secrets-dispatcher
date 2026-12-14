@@ -10,7 +10,6 @@ from typing import Self
 from ..config import Operation, PresetFile
 from ..editing import EntryText, FlowLine, Indent, block_end, entry_texts
 from ..names import FieldPath, OperationGlob, OperationName
-from .mutations import node_lookup
 from .request import RestRequest, SpecKey, declared_keys, github_request
 from .spec import Declarable, GitHubSpec
 
@@ -175,7 +174,7 @@ class GitHubPreset:
         """Yields where the operations disagree with the specs, then each REST
         operation that an earlier one hides, then each operation that the
         preset lacks, then each write whose show list disagrees with the specs,
-        then where a lookup breaks the schema, then what the node lookup does not name."""
+        then where the lookups disagree with the schema."""
         ops = self.operations()
         for o in ops:
             if r := github_request(o.request):
@@ -185,8 +184,7 @@ class GitHubPreset:
         for e in self.writes():
             if (found := spec.found(e.key)) and (problem := found.show_problem(e)):
                 yield problem
-        yield from spec.schema.broken_lookups(self.lookups)
-        yield from spec.schema.unnamed_nodes(node_lookup(self.lookups))
+        yield from spec.schema.lookup_problems(self.lookups)
 
     def matches(self, rule: Rule, name: OperationName) -> bool:
         return any(g.matches(self.api.qualify(name)) for g in self.rules[rule])

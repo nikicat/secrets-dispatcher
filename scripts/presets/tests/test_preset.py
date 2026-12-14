@@ -5,9 +5,9 @@ from pathlib import Path
 
 from ..actions import Summary
 from ..config import PresetFile
-from ..github.mutations import GitHubSchema
 from ..github.preset import GitHubPreset, Section
 from ..github.request import RestRequest
+from ..github.schema import GitHubSchema
 from ..github.spec import GitHubSpec, SpecOperation
 from ..names import OperationName
 from ..paths import TemplatePath
@@ -20,6 +20,9 @@ TEXT = """serve:
   http_apis:
     - name: github
       lookups:
+        repository: &named {params: [id], request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { id } }"}, format: "{{.data.node.id}}"}
+        issue: *named
+        comment: *named
         node:
           params: [id]
           request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on UniformResourceLocatable { url } ... on Label { url } ... on License { link: url } } }"}

@@ -15,8 +15,9 @@ from ..names import FieldPath, OperationName
 from ..openapi import Components, Endpoint, Spec
 from ..paths import TemplatePath
 from .fields import shows
-from .mutations import GITHUB_GRAPHQL, GitHubSchema, SpecMutation
+from .mutations import SpecMutation
 from .request import GraphQLRoot, RequestKey, RestRequest, SpecKey
+from .schema import GitHubSchema
 
 if TYPE_CHECKING:
     from .preset import PresetEntry
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 GITHUB_REST = (
     "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json"
 )
+GITHUB_GRAPHQL = "https://raw.githubusercontent.com/octokit/graphql-schema/main/schema.json"
 
 
 @dataclass(frozen=True)
@@ -100,9 +102,13 @@ class GitHubSpec:
         return self.schema.mutations()
 
     @cached_property
+    def mutation_roots(self) -> frozenset[GraphQLRoot]:
+        return frozenset(self.schema.mutation_fields())
+
+    @cached_property
     def untargeted(self) -> frozenset[GraphQLRoot]:
-        """Returns the mutations whose input has no ID, which --write leaves to be declared by hand."""
-        return self.schema.untargeted()
+        """Returns the mutations without a required ID field, which are declared by hand (ADR 0019)."""
+        return self.mutation_roots.difference(self.mutations)
 
     @cached_property
     def declarable(self) -> dict[SpecKey, Declarable]:
@@ -111,19 +117,19 @@ class GitHubSpec:
         return dict(ops)
 
     def has_mutation(self, root: GraphQLRoot) -> bool:
-        return root in self.mutations or root in self.untargeted
+        return root in self.mutation_roots
 
     def found(self, key: SpecKey | None) -> Declarable | None:
         """Returns the spec's operation for the key."""
         return self.declarable.get(key) if key else None
 
     def missing(self, declared: set[SpecKey]) -> list[Declarable]:
-        """Returns the spec's operations that are not declared, but those left to be declared by hand."""
+        """Returns the spec's operations that are not declared."""
         return [o for key, o in self.declarable.items() if key not in declared]
 
     def lacking(self, declared: set[SpecKey]) -> Iterator[str]:
-        """Yields each operation that is not declared, then each mutation without an ID input."""
+        """Yields each operation that is not declared, then each untargeted mutation."""
         for found in self.missing(declared):
             yield f"{found.name}: not declared, the spec has {found.request}"
         for root in sorted(self.untargeted - declared):
-            yield f"{root.name()}: not declared, the spec has {root}, whose input has no ID; declare it by hand"
+            yield f"{root.name()}: not declared, the spec has {root}, whose input has no required ID; declare it by hand"

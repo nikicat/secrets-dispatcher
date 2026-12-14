@@ -1,11 +1,12 @@
 """Checks what the GitHub check reads from a GraphQL schema: mutations, their targets, shown fields and actions."""
 
-import re
-
 from ..actions import Action, Description, TypeNames
 from ..config import Lookup, Preset
-from ..github.mutations import NodeLookup, TargetField
+from ..github.fields import secret
+from ..github.lookups import NodeLookup
+from ..github.mutations import TargetField
 from ..github.request import GraphQLRoot
+from ..github.spec import GitHubSpec
 from ..names import FieldPath, LookupName, RootType
 from .schema import mutation, schema
 
@@ -26,15 +27,19 @@ github = schema(
     mutation("startOrganizationMigration", "Starts a migration.", "sourceAccessToken: String", "targetId: ID!"),
     mutation("updateEnterpriseMembersCanDoItSettingForAllTheThings", LONG, "enterpriseId: ID!"),
     mutation("createUserList", "Creates a new user list.", "name: String"),
+    mutation("changeUserStatus", "Updates your status.", "organizationId: ID", "message: String"),
+    mutation("updateIssueIssueType", "Updates an issue's type.", "issueTypeId: ID", "issueId: ID!"),
 )
 found = {m.request.field: m for m in github.mutations().values()}
 
-# The first ID names the target, through its own lookup or the node lookup.
+# The first required ID names the target, through its own lookup or the node lookup.
 assert found["addStar"].target == TargetField(FieldPath("input.starrableId"), NodeLookup.NODE)
 assert found["addStar"].operation().target == '{{lookup "node" .input.starrableId}}'
 assert found["closeIssue"].operation().target == '{{lookup "issue" .input.issueId}}'
 assert found["acceptTopicSuggestion"].operation().target == '{{lookup "repository" .input.repositoryId}}'
-assert github.untargeted() == {GraphQLRoot(RootType.MUTATION, "createUserList")}
+assert found["updateIssueIssueType"].operation().target == '{{lookup "issue" .input.issueId}}'
+untargeted = GitHubSpec({}, github).untargeted
+assert untargeted == {GraphQLRoot(RootType.MUTATION, n) for n in ["createUserList", "changeUserStatus"]}, untargeted
 
 # The action is the description's first sentence, or else the name in words.
 assert found["addStar"].action() == "Add star"
@@ -56,17 +61,23 @@ assert found["createMigrationSource"].shown == tuple(map(FieldPath, ["input.name
 assert found["startOrganizationMigration"].shown == (FieldPath("input.targetId"),)
 
 
+def lookup(query: str) -> Lookup:
+    return Lookup.model_validate({"params": ["id"], "request": {"graphql": query}, "format": ""})
+
+
 def unnamed(query: str) -> list[str]:
-    """Returns what the check reports of a node lookup with the query."""
-    lookup = Lookup.model_validate({"params": ["id"], "request": {"graphql": query}, "format": ""})
-    return [*github.broken_lookups({LookupName("node"): lookup}), *github.unnamed_nodes(lookup)]
+    """Returns what the check reports of the node lookups, whose node lookup has the query."""
+    named = lookup("query($id: ID!) { node(id: $id) { id } }")
+    lookups = {LookupName(n): named for n in NodeLookup} | {LookupName(NodeLookup.NODE): lookup(query)}
+    return list(github.lookup_problems(lookups))
 
 
 # The node lookup names every node with a url, through an interface or by name.
 assert unnamed(
     "query($id: ID!) { node(id: $id) { ... on UniformResourceLocatable { url } ... on Label { url } } }"
 ) == ["lookup node: selects no url of License"]
-assert list(github.unnamed_nodes(None)) == ["no lookup node"]
+# The preset has every lookup that a generated target names.
+assert list(github.lookup_problems({})) == [f"no lookup {n}" for n in NodeLookup]
 # Its query follows the schema: it names only the schema's types, and no two of its fields differ in type.
 problems = unnamed(
     "query($id: ID!) { node(id: $id) { ... on Gone { url } ... on Issue { url } ... on License { url } } }"
@@ -82,11 +93,9 @@ assert problems == [
 
 
 # No write of the GitHub preset shows a secret, whoever wrote it.
-SECRET = re.compile(r"token|secret|password|pat", re.IGNORECASE)
 for op in Preset.GITHUB.load().operations:
     for field in op.show:
-        last = re.split(r"[._]|(?<=[a-z0-9])(?=[A-Z])", field)[-1]
-        assert not SECRET.fullmatch(last), f"{op.name} shows {field}"
+        assert not secret(field.leaf()), f"{op.name} shows {field}"
 
 # A second verb joined by "or" loses its ending too.
 assert Description("Creates or updates the identity provider for an enterprise.").summary().action() == (

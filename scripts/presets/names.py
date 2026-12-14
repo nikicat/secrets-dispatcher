@@ -31,6 +31,15 @@ class Text(str):
 class FieldPath(Text):
     """A field that an approval shows, such as title or input.body (approval.FieldPath)."""
 
+    @classmethod
+    def under(cls, parent: FieldName, name: FieldName) -> Self:
+        """Returns the path of a field of the parent's value, such as input.body."""
+        return cls(f"{parent}.{name}")
+
+    def leaf(self) -> FieldName:
+        """Returns the name of the field that the path ends at, such as body for input.body."""
+        return FieldName(self.rsplit(".", 1)[-1])
+
 
 class FieldName(Text):
     """A field's own name in a REST body or a GraphQL input, such as access_token or accessToken."""

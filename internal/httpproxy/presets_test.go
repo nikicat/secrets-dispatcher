@@ -3,6 +3,7 @@ package httpproxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -53,12 +54,11 @@ func readPreset(t *testing.T, name string) []byte {
 type presetProxy struct {
 	testProxy
 	mgr *approval.Manager
-	// What the upstream received. It is nil unless startPreset made the proxy.
+	// Nil unless startPreset made the proxy.
 	got chan seen
 }
 
-// Starts the proxy as servePreset does. got holds each request that answer
-// leaves.
+// Starts the proxy as servePreset does, in front of answeringUpstream.
 func startPreset(t *testing.T, name string, answer upstreamAnswer) presetProxy {
 	srv, got := answeringUpstream(t, answer)
 	p := servePreset(t, name, srv)
@@ -357,9 +357,9 @@ func TestPresetPlainOperationsAreReachable(t *testing.T) {
 	}
 }
 
-// Checks that a request ending in a slash, which gives the operation's trailing
-// {name*} no segment, runs that operation. Without the slash, the operation at
-// the bare prefix runs it when the preset has one (ADR 0019).
+// Checks that a request ending in the slash before the trailing {name*} runs
+// the operation. Without that slash, an operation at the bare prefix runs it
+// instead when the preset has one (ADR 0019).
 func checkTrailingRestReachable(t *testing.T, cfg APIConfig, plain *plainProtocol, o plainOperation) {
 	t.Helper()
 	rest, ok := o.URL.Path.rest()
@@ -402,6 +402,48 @@ func TestGitHubMutationsNameTheirTarget(t *testing.T) {
 		if strings.HasPrefix(string(op.Name), "graphql.") && op.Name != "graphql.query" {
 			assert.False(t, op.Target.IsZero(), op.Name)
 		}
+	}
+}
+
+// Answers GitHub's node lookup with a Node of the id asked for, its issue
+// lookup with alice/app#7, and its viewer lookup with alice.
+func answerGitHubLookups(w http.ResponseWriter, r *http.Request) bool {
+	var lookup struct {
+		Query     string
+		Variables struct{ ID string }
+	}
+	if err := json.NewDecoder(r.Body).Decode(&lookup); err != nil {
+		return false
+	}
+	switch {
+	case strings.Contains(lookup.Query, "viewer"):
+		io.WriteString(w, `{"data":{"viewer":{"login":"alice"}}}`)
+	case strings.Contains(lookup.Query, "UniformResourceLocatable"):
+		fmt.Fprintf(w, `{"data":{"node":{"__typename":"Node","id":%q}}}`, lookup.Variables.ID)
+	default:
+		io.WriteString(w, `{"data":{"node":{"number":7,"repository":{"nameWithOwner":"alice/app"}}}}`)
+	}
+	return true
+}
+
+// A hand-declared mutation target names what the request acts on from the
+// fields it gives, and changeUserStatus names the viewer (ADR 0021).
+func TestGitHubHandDeclaredTargets(t *testing.T) {
+	p := startPreset(t, "github", answerGitHubLookups)
+	auth := tokenHeader(string(clientSecret))
+	mutation := func(op approval.OperationName, query string, text presetText) presetCase {
+		return presetCase{op: op, method: "POST", url: "https://api.github.com/graphql", body: graphQLRequest(t, query), contentType: jsonType, auth: auth, want: waits, text: text}
+	}
+	for _, tc := range []presetCase{
+		mutation("github.graphql.submitPullRequestReview", `mutation { submitPullRequestReview(input: {pullRequestId: "P1", event: APPROVE}) { clientMutationId } }`, presetText{"Submit pending PR review", "alice/app#7", "input.pullRequestId: P1\ninput.event: APPROVE"}),
+		mutation("github.graphql.submitPullRequestReview", `mutation { submitPullRequestReview(input: {pullRequestReviewId: "R1", event: APPROVE}) { clientMutationId } }`, presetText{"Submit pending PR review", "Node R1", "input.pullRequestReviewId: R1\ninput.event: APPROVE"}),
+		mutation("github.graphql.createSponsorship", `mutation { createSponsorship(input: {sponsorableLogin: "bob"}) { clientMutationId } }`, presetText{"Create sponsorship", "bob", "input.sponsorableLogin: bob"}),
+		mutation("github.graphql.createSponsorship", `mutation { createSponsorship(input: {sponsorableId: "U1"}) { clientMutationId } }`, presetText{"Create sponsorship", "Node U1", "input.sponsorableId: U1"}),
+		mutation("github.graphql.createCommitOnBranch", `mutation { createCommitOnBranch(input: {branch: {repositoryNameWithOwner: "alice/app", branchName: "main"}, message: {headline: "h"}, expectedHeadOid: "0"}) { clientMutationId } }`, presetText{"Commit to branch", "alice/app:main", "h"}),
+		mutation("github.graphql.createCommitOnBranch", `mutation { createCommitOnBranch(input: {branch: {id: "B1"}, message: {headline: "h"}, expectedHeadOid: "0"}) { clientMutationId } }`, presetText{"Commit to branch", "Node B1", "h"}),
+		mutation("github.graphql.changeUserStatus", `mutation { changeUserStatus(input: {emoji: ":x:"}) { clientMutationId } }`, presetText{"Update your status on GitHub", "alice", "input.emoji: :x:"}),
+	} {
+		p.check(t, tc)
 	}
 }
 
@@ -453,6 +495,7 @@ func TestGitHubLookupFormats(t *testing.T) {
 		"node by link":          {"node", `{"data":{"node":{"__typename":"License","id":"L2","link":"https://choosealicense.com/licenses/mit/"}}}`, "https://choosealicense.com/licenses/mit/"},
 		"node by null link":     {"node", `{"data":{"node":{"__typename":"PackageFile","id":"P1","link":null}}}`, "PackageFile P1"},
 		"node without url":      {"node", `{"data":{"node":{"__typename":"Ref","id":"R1"}}}`, "Ref R1"},
+		"viewer":                {"viewer", `{"data":{"viewer":{"login":"alice"}}}`, "alice"},
 		"pullTitle":             {"pullTitle", `{"data":{"node":{"title":"Fix the build"}}}`, "Fix the build"},
 		"pullTitleByNumber":     {"pullTitleByNumber", `{"number":35,"title":"Fix the build"}`, "Fix the build"},
 		"eventSubscription":     {"eventSubscription", `{"id":"s1","resource_url":"https://github.com/alice/app/pull/7"}`, "https://github.com/alice/app/pull/7"},

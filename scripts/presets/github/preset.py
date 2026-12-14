@@ -176,7 +176,7 @@ class GitHubPreset:
         """Yields where the operations disagree with the specs, then each REST
         operation that an earlier one hides, then each operation that the
         preset lacks, then each write whose show list disagrees with the specs,
-        then what the node lookup does not name."""
+        then where a lookup breaks the schema, then what the node lookup does not name."""
         ops = self.operations()
         for o in ops:
             if r := github_request(o.request):
@@ -186,6 +186,7 @@ class GitHubPreset:
         for e in self.writes():
             if (found := spec.found(e.key)) and (problem := found.show_problem(e)):
                 yield problem
+        yield from spec.schema.broken_lookups(self.lookups)
         yield from spec.schema.unnamed_nodes(node_lookup(self.lookups))
 
     def matches(self, rule: Rule, name: OperationName) -> bool:

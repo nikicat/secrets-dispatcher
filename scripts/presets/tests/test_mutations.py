@@ -6,7 +6,7 @@ from ..actions import Description
 from ..config import Lookup, Preset
 from ..github.mutations import NodeLookup, TargetField
 from ..github.request import GraphQLRoot
-from ..names import FieldPath, RootType
+from ..names import FieldPath, LookupName, RootType
 from .schema import mutation, schema
 
 LONG = "Updates the setting that says whether members of the enterprise can do it."
@@ -58,9 +58,8 @@ assert found["startOrganizationMigration"].shown == (FieldPath("input.targetId")
 
 def unnamed(query: str) -> list[str]:
     """Returns what the check reports of a node lookup with the query."""
-    return list(
-        github.unnamed_nodes(Lookup.model_validate({"params": ["id"], "request": {"graphql": query}, "format": ""}))
-    )
+    lookup = Lookup.model_validate({"params": ["id"], "request": {"graphql": query}, "format": ""})
+    return [*github.broken_lookups({LookupName("node"): lookup}), *github.unnamed_nodes(lookup)]
 
 
 # The node lookup names every node with a url, through an interface or by name.

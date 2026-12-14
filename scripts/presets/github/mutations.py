@@ -231,14 +231,18 @@ class GitHubSchema:
         found = (t for t in self.schema.get_possible_types(node) if URL_FIELD in t.fields)
         return sorted(found, key=attrgetter("name"))
 
+    def broken_lookups(self, lookups: dict[LookupName, Lookup]) -> Iterator[str]:
+        """Yields where each lookup's query breaks the schema, which GitHub refuses."""
+        for name, lookup in lookups.items():
+            yield from (f"lookup {name}: {e.message}" for e in validate(self.schema, lookup.request.document()))
+
     def unnamed_nodes(self, lookup: Lookup | None) -> Iterator[str]:
-        """Yields where the node lookup's query breaks the schema, then each
-        node with a url that no fragment selects, through an interface or by name."""
+        """Yields each node with a url that the node lookup's fragments do not
+        select, through an interface or by name."""
         if lookup is None:
             yield f"no lookup {NodeLookup.NODE}"
             return
         document = lookup.request.document()
-        yield from (f"lookup {NodeLookup.NODE}: {e.message}" for e in validate(self.schema, document))
         fragments = [t for name in FragmentTypes.of(document) if (t := self.schema.get_type(name))]
         for node in self.url_nodes():
             if not any(is_type_sub_type_of(self.schema, node, f) for f in fragments):

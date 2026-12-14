@@ -23,8 +23,8 @@ serve:
         # Names the issue, PR or discussion that a comment or review thread is on.
         comment:
           params: [id]
-          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on IssueComment { parent: issue { number repository { nameWithOwner } } } ... on PullRequestReviewThread { parent: pullRequest { number repository { nameWithOwner } } } ... on DiscussionComment { parent: discussion { number repository { nameWithOwner } } } } }"}
-          format: "{{.data.node.parent.repository.nameWithOwner}}#{{.data.node.parent.number}}"
+          request: {host: api.github.com, graphql: "query($id: ID!) { node(id: $id) { ... on IssueComment { issue { number repository { nameWithOwner } } } ... on PullRequestReviewThread { pullRequest { number repository { nameWithOwner } } } ... on DiscussionComment { discussion { number repository { nameWithOwner } } } } }"}
+          format: '{{with or (index .data.node "issue") (index .data.node "pullRequest") (index .data.node "discussion")}}{{.repository.nameWithOwner}}#{{.number}}{{end}}'
         # Names any node by its url, or else by its type and id. A url that may be
         # null is read as link, since GraphQL refuses one name for two types.
         node:

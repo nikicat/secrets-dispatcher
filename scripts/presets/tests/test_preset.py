@@ -1,5 +1,4 @@
-"""Checks where --write places REST operations and mutations in the GitHub preset, which show lists it sets, and what the check reports of them."""
-
+import unittest
 from http import HTTPMethod
 from pathlib import Path
 
@@ -80,29 +79,6 @@ remove_all = spec_operation(HTTPMethod.DELETE, "issues.removeAllLabels", LABELS)
 remove_label = spec_operation(HTTPMethod.DELETE, "issues.removeLabel", f"{LABELS}/{{name*}}")
 spec = spec_of(remove_all, remove_label)
 
-# A trailing {name*} also matches the bare prefix, so --write puts that operation first.
-github = preset(spec, REMOVE_LABEL)
-github.add(remove_all)
-assert writes(github) == ["issues.removeAllLabels", "issues.removeLabel"], writes(github)
-github = preset(spec, REMOVE_ALL)
-github.add(remove_label)
-assert writes(github) == ["issues.removeAllLabels", "issues.removeLabel"], writes(github)
-problems = list(preset(spec, REMOVE_ALL, REMOVE_LABEL).problems())
-assert problems == [], problems
-
-# The check reports the bare-prefix operation after the {name*} one.
-problems = list(preset(spec, REMOVE_LABEL, REMOVE_ALL).problems())
-assert problems == [Problem("issues.removeAllLabels", "issues.removeLabel comes first and takes its requests")], (
-    problems
-)
-
-# The alias and the lookup declare no operation, so the check and --write read none of their paths.
-assert [str(a.prefix) for a in file().api.aliases] == ["/repositories/{repository_id}"]
-github = preset(spec_of(remove_label), REMOVE_LABEL)
-assert list(github.problems()) == []
-assert github.add_missing() == 0
-
-# A mutation goes last among the writes, and --write sets the show list of only those it wrote.
 STAR_REQUEST = "request: {host: api.github.com, graphql: {mutation: addStar}}"
 STAR_TARGET = "target: '{{lookup \"node\" .input.starrableId}}'"
 
@@ -118,17 +94,46 @@ stars = spec_of(
     remove_all,
     graphql=schema(mutation("addStar", "Adds a star to a Starrable.", "starrableId: ID!", "note: String")),
 )
-github = preset(stars, REMOVE_ALL)
-assert github.add_missing() == 1
-assert github.writes()[-1].lines == [star("input.starrableId, input.note")]
-problems = list(github.problems())
-assert problems == [], problems
-github = preset(stars, REMOVE_ALL, star("input.starrableId"))
-problems = list(github.problems())
-assert problems == [
-    Problem("graphql.addStar", "shows [input.starrableId], the schema has [input.starrableId, input.note]")
-], problems
-assert github.show_bodies() == 1
-github = preset(stars, REMOVE_ALL, HAND_STAR)
-assert list(github.problems()) == []
-assert github.show_bodies() == 0
+
+
+class GitHubPresetTest(unittest.TestCase):
+    def test_bare_prefix_first(self) -> None:
+        """An operation at the bare prefix goes before one whose trailing {name*} would also take its requests."""
+        github = preset(spec, REMOVE_LABEL)
+        github.add(remove_all)
+        self.assertEqual(writes(github), ["issues.removeAllLabels", "issues.removeLabel"])
+        github = preset(spec, REMOVE_ALL)
+        github.add(remove_label)
+        self.assertEqual(writes(github), ["issues.removeAllLabels", "issues.removeLabel"])
+        self.assertEqual(list(preset(spec, REMOVE_ALL, REMOVE_LABEL).problems()), [])
+
+    def test_bare_prefix_after(self) -> None:
+        """The check reports the bare-prefix operation after the {name*} one."""
+        self.assertEqual(
+            list(preset(spec, REMOVE_LABEL, REMOVE_ALL).problems()),
+            [Problem("issues.removeAllLabels", "issues.removeLabel comes first and takes its requests")],
+        )
+
+    def test_alias_and_lookup(self) -> None:
+        """The alias and the lookup declare no operation, so GitHubPreset.problems and add_missing read none of their paths."""
+        self.assertEqual([str(a.prefix) for a in file().api.aliases], ["/repositories/{repository_id}"])
+        github = preset(spec_of(remove_label), REMOVE_LABEL)
+        self.assertEqual(list(github.problems()), [])
+        self.assertEqual(github.add_missing(), 0)
+
+    def test_mutation(self) -> None:
+        """A mutation goes last among the writes. add_missing and show_bodies set the show list of a
+        generated mutation, and leave a hand-declared one's alone."""
+        github = preset(stars, REMOVE_ALL)
+        self.assertEqual(github.add_missing(), 1)
+        self.assertEqual(github.writes()[-1].lines, [star("input.starrableId, input.note")])
+        self.assertEqual(list(github.problems()), [])
+        github = preset(stars, REMOVE_ALL, star("input.starrableId"))
+        self.assertEqual(
+            list(github.problems()),
+            [Problem("graphql.addStar", "shows [input.starrableId], the schema has [input.starrableId, input.note]")],
+        )
+        self.assertEqual(github.show_bodies(), 1)
+        github = preset(stars, REMOVE_ALL, HAND_STAR)
+        self.assertEqual(list(github.problems()), [])
+        self.assertEqual(github.show_bodies(), 0)

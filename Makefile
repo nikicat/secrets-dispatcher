@@ -267,7 +267,7 @@ check-python-types:
 
 # The scripts' own checks
 check-python-test:
-	PYTHONPATH=scripts $(PY_RUN) python3 -m presets.tests
+	PYTHONPATH=scripts $(PY_RUN) python3 -m unittest discover --start-directory scripts/presets/tests --top-level-directory scripts
 
 # --- Auto-formatters ---
 

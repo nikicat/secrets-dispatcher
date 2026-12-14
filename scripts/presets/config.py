@@ -117,7 +117,7 @@ type Request = PlainRequest | GraphQLRequest | GitRequest
 
 
 class Shown(Model):
-    """The show list of an operation, which --write writes last on its line."""
+    """The fields that an operation's approval shows (ADR 0019)."""
 
     show: Annotated[tuple[FieldPath, ...], BeforeValidator(empty_if_null)] = ()
 

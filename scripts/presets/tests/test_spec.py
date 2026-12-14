@@ -1,5 +1,6 @@
 """Checks what the GitHub check reads from a REST spec: names, {name*} paths, shown body fields and actions."""
 
+import unittest
 from http import HTTPMethod
 
 from ..github.request import RequestKey
@@ -49,12 +50,22 @@ spec = Spec.model_validate(
 )
 put, post = (SpecOperation.of(e, spec.components) for e in spec.endpoints())
 
-assert put.name == OperationName("repos.createOrUpdateFileContents")
-assert put.request.path == TemplatePath("/repos/{owner}/{repo}/contents/{path*}")
-assert put.request.key() == RequestKey(HTTPMethod.PUT, TemplatePath("/repos/{o}/{r}/contents/{p}").shape())
-# A hidden field is shown only where the spec lists its values; a name shows once.
-assert put.shown == (FieldPath("message"), FieldPath("content")), put.shown
-assert put.asking().action == "Create or update file contents"
-assert post.shown == ()
-assert post.asking().action == "Create org repo"
-assert post.asking().show == ()
+
+class SpecOperationTest(unittest.TestCase):
+    def test_put(self) -> None:
+        self.assertEqual(put.name, OperationName("repos.createOrUpdateFileContents"))
+        self.assertEqual(put.request.path, TemplatePath("/repos/{owner}/{repo}/contents/{path*}"))
+        self.assertEqual(
+            put.request.key(), RequestKey(HTTPMethod.PUT, TemplatePath("/repos/{o}/{r}/contents/{p}").shape())
+        )
+        self.assertEqual(put.asking().action, "Create or update file contents")
+
+    def test_shown(self) -> None:
+        """The content field shows, although approvals otherwise hide that name, because the allOf
+        schema lists its values. A field that two schemas name shows once."""
+        self.assertEqual(put.shown, (FieldPath("message"), FieldPath("content")))
+
+    def test_post(self) -> None:
+        self.assertEqual(post.shown, ())
+        self.assertEqual(post.asking().action, "Create org repo")
+        self.assertEqual(post.asking().show, ())

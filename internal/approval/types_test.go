@@ -177,8 +177,6 @@ func decodeRule(doc string) (ConfigRule, error) {
 	return r, dec.Decode(&r)
 }
 
-// An omitted client is every client for a deny rule and the session bus for
-// any other.
 func TestConfigRuleResolve(t *testing.T) {
 	assert.Equal(t, ConfigRule{Action: RuleApprove, Client: MustGlobs("local")}, ConfigRule{Action: RuleApprove}.Resolve())
 	assert.Equal(t, ConfigRule{Action: RuleDeny, Client: MustGlobs("*")}, ConfigRule{Action: RuleDeny}.Resolve())

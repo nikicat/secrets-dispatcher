@@ -22,8 +22,8 @@ type RuleID string
 // ConfigRule and MadeRule say where a rule comes from and how long it lasts.
 type Rule struct {
 	Action RuleAction `yaml:"action,omitempty" json:"action"`
-	// Matched against the client the request came through, any glob matching.
-	// The session bus is ClientLocal, and ClientFromSocket names a forwarded bus.
+	// Matched against the client the request came through. The session bus is
+	// ClientLocal, and ClientFromSocket names a forwarded bus.
 	Client  Globs           `yaml:"client,omitempty" json:"client"`
 	Process *ProcessMatcher `yaml:"process,omitempty" json:"process,omitempty"`
 	// The operations that the rule decides. Empty means every operation.
@@ -34,9 +34,7 @@ type Rule struct {
 	Params map[ParamName]Globs `yaml:"params,omitempty" json:"params,omitempty"`
 }
 
-// A rule from the config file, which lasts until the config changes. As
-// decoded, an empty Client matches every client for a deny rule and only the
-// session bus for any other; Resolve fills it in.
+// A rule from the config file, which lasts until the config changes.
 type ConfigRule struct {
 	Name RuleLabel `yaml:"name,omitempty" json:"name,omitempty"`
 	Rule `yaml:",inline"`
@@ -83,7 +81,8 @@ var (
 	localClient = MustGlobs(string(ClientLocal))
 )
 
-// Returns the rule with its defaults resolved.
+// Returns the rule with an omitted client filled in. A deny rule gets every
+// client, and any other rule gets only the session bus.
 func (c ConfigRule) Resolve() ConfigRule {
 	if len(c.Client) == 0 {
 		c.Client = localClient

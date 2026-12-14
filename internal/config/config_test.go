@@ -294,9 +294,9 @@ serve:
 	}
 }
 
-// A rule without an action, or with an empty client glob, fails to load
-// (ADR 0019).
-func TestRuleIsRefused(t *testing.T) {
+// A config whose rule has no action, or an empty client glob, loads but fails
+// to resolve (ADR 0019).
+func TestResolveRejectsRule(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 	for rule, wantErr := range map[string]string{
 		"{name: no-action, process: {exe: /usr/bin/git}}": "rules[0]: action: required",

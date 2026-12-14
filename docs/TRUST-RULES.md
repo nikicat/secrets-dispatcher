@@ -96,7 +96,7 @@ Rules match on the client the request came through (`client`), process
 attributes (`exe`, `name`, `args`, `cwd`, systemd `unit`), the operation that
 the request performs (`operation`) and the values of its parameters (`params`).
 All patterns are globs (`path.Match`, **not** regex), and all matchers that are
-set are AND-ed. `operation` and each parameter take a glob, or a list of globs
+set are AND-ed. `client`, `operation` and each parameter take a glob, or a list of globs
 that a value matches when it matches at least one. `*` never matches a slash, and `**` matches anything, slashes included. An empty
 pattern (`unit: ''`) fails to load: in an `approve` rule it would
 otherwise read as unset and silently widen the rule, so omit the key to match
@@ -207,10 +207,10 @@ signing must name that client
 
 | Field | Notes |
 |---|---|
-| `action` | required: `approve` · `deny` · `ignore` (`ignore` is valid only for `operation: secret.write`); a rule without it fails to load ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)) |
+| `action` | `approve` · `deny` · `ignore` (`ignore` is valid only for `operation: secret.write`). A rule without one fails to load ([ADR 0019](adr/0019-proxied-requests-are-declared-operations.md)) |
 | `operation` | glob or list of globs on the operation's name; omit to match every operation |
 | `params.<name>` | glob or list of globs on the parameter's values; see the table of operations above |
-| `client` | glob or list of globs, any of which matches; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus, `remote:<name>` for a remote's signing socket ([ADR 0011](adr/0011-remote-signing-through-per-remote-sockets.md)) — omitted, `deny` matches every client and other actions only `local` |
+| `client` | glob or list of globs; the client the request came through: `local` for the session bus, the socket's name (without `.sock`) for a forwarded bus, `remote:<name>` for a remote's signing socket ([ADR 0011](adr/0011-remote-signing-through-per-remote-sockets.md)) — omitted, `deny` matches every client and other actions only `local` |
 | `process.exe` | glob; kernel-resolved `/proc/PID/exe` of any process in the chain — **preferred** |
 | `process.invoker` | glob; kernel-resolved exe of the process that the dispatcher names as the requester. A temporary rule matches on it |
 | `process.name` | glob; `comm`, 15-char, spoofable — advisory |

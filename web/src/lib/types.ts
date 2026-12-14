@@ -340,7 +340,7 @@ export type RuleAction = "approve" | "ignore" | "deny";
 // parameter values it matches (approval.Rule, ADR 0020).
 export interface Rule {
   action: RuleAction;
-  // The clients it matches, any glob matching.
+  // The clients that the rule matches.
   client: Glob[];
   process?: ProcessMatcher;
   // The operations that the rule decides; absent means every operation.

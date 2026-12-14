@@ -1,8 +1,4 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.14"
-# dependencies = ["graphql-core==3.3.2", "httpx==0.29.0", "pydantic==2.14.4", "pyyaml==6.0.4"]
-# ///
+#!/usr/bin/env -S uv run --locked
 """Checks docs/presets against the services' published specs (ADR 0019).
 
 For GitHub, it checks that the REST spec has each operation's method and path,

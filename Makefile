@@ -245,15 +245,12 @@ check-frontend-fmt: deps-frontend
 check-frontend-lint: deps-frontend
 	$(PNPM) exec eslint --no-warn-ignored $(patsubst web/%,%,$(WEB_FILES))
 
-# The Python tools, pinned and run through uvx
-RUFF = uvx ruff@0.17.6
-# The scripts' dependencies, as check-presets.py pins them. uv run takes the
-# Python version from .python-version, and mypy checks for the one it runs on.
-PY_DEPS = --with-requirements scripts/check-presets.py
-PY_RUN = uv run --no-project $(PY_DEPS)
-MYPY = $(PY_RUN) --with mypy==2.4.1 --with types-PyYAML==6.0.12.20261206 mypy
+# The Python tools, pinned with the scripts' dependencies in pyproject.toml
+PY_RUN = uv run --locked
+RUFF = $(PY_RUN) ruff
+MYPY = $(PY_RUN) mypy
 
-# All Python checks (ruff.toml)
+# All Python checks
 check-python: $(if $(PY_FILES),check-python-lint check-python-fmt check-python-types check-python-test)
 
 check-python-lint:
@@ -267,7 +264,7 @@ check-python-types:
 
 # The scripts' own checks
 check-python-test:
-	PYTHONPATH=scripts $(PY_RUN) python3 -m unittest discover --start-directory scripts/presets/tests --top-level-directory scripts
+	PYTHONPATH=scripts $(PY_RUN) python -m unittest discover --start-directory scripts/presets/tests --top-level-directory scripts
 
 # --- Auto-formatters ---
 

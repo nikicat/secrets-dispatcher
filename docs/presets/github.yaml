@@ -741,6 +741,8 @@ serve:
         - {name: activity.listReposWatchedByUser, request: {method: GET, host: api.github.com, path: "/users/{username}/subscriptions"}}
         - {name: meta.getAllVersions, request: {method: GET, host: api.github.com, path: "/versions"}}
         - {name: meta.getZen, request: {method: GET, host: api.github.com, path: "/zen"}}
+        - {name: pulls.listPullRequestArtifacts, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/artifacts"}}
+        - {name: pulls.getPullRequestArtifact, request: {method: GET, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}"}}
 
         # Writes
         - name: eventSubscriptions.create
@@ -1388,6 +1390,7 @@ serve:
         - {name: codeQuality.updateSetup, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/code-quality/setup"}, action: "Update code quality setup config", show: [state, runner_type, runner_label, languages, ai_findings_option]}
         - {name: codeScanning.updateAiScanEnablement, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/ai-scan"}, action: "Update AI Scan enablement", show: [pr_scan, repository_scan]}
         - {name: codeScanning.updateAlert, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/alerts/{alert_number}"}, action: "Update code scanning alert", show: [state, dismissed_reason, dismissed_comment, create_request, assignees]}
+        - {name: codeScanning.createAgenticAutofix, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/agentic-autofixes"}, action: "Send alerts to agentic autofix", show: [alert_numbers]}
         - {name: codeScanning.createAutofix, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/alerts/{alert_number}/autofix"}, action: "Create autofix for code scanning alert"}
         - {name: codeScanning.commitAutofix, request: {method: POST, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/alerts/{alert_number}/autofix/commits"}, action: "Commit autofix for code scanning alert", show: [target_ref, message]}
         - {name: codeScanning.deleteAnalysis, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/code-scanning/analyses/{analysis_id}"}, action: "Delete code scanning analysis"}
@@ -1834,6 +1837,9 @@ serve:
         - {name: graphql.updateUserList, request: {host: api.github.com, graphql: {mutation: updateUserList}}, action: "Update user list", target: '{{lookup "node" .input.listId}}', show: [input.listId, input.name, input.description, input.isPrivate]}
         - {name: graphql.updateUserListsForItem, request: {host: api.github.com, graphql: {mutation: updateUserListsForItem}}, action: "Update user lists for item", target: '{{lookup "node" .input.itemId}}', show: [input.itemId, input.listIds, input.suggestedListIds]}
         - {name: graphql.verifyVerifiableDomain, request: {host: api.github.com, graphql: {mutation: verifyVerifiableDomain}}, action: "Verify verifiable domain", target: '{{lookup "node" .input.id}}', show: [input.id]}
+        - {name: pulls.createOrUpdatePullRequestArtifact, request: {method: PUT, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}"}, action: "Create or update PR artifact", show: [type, body, commit_oid]}
+        - {name: pulls.updatePullRequestArtifact, request: {method: PATCH, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}"}, action: "Update PR artifact", show: [body, commit_oid]}
+        - {name: pulls.deletePullRequestArtifact, request: {method: DELETE, host: api.github.com, path: "/repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}"}, action: "Delete PR artifact"}
 
         # New tokens, keys and sign-in
         - {name: graphql.regenerateEnterpriseIdentityProviderRecoveryCodes, request: {host: api.github.com, graphql: {mutation: regenerateEnterpriseIdentityProviderRecoveryCodes}}, action: "Regenerate IdP recovery codes", target: '{{lookup "node" .input.enterpriseId}}', show: [input.enterpriseId]}

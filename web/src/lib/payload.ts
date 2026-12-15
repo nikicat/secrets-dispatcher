@@ -49,14 +49,13 @@ export function isSecretItems(
 
 // Returns the request's type as the daemon named it.
 export function typeName(request: RequestRecord): string {
-  return request.type === "other" ? request.sent_type : request.type;
+  return request.type === "other" ? request.sent : request.type;
 }
 
-// Returns the type's label, or the type's own name for a type that a newer
-// daemon sends (ADR 0016).
+// Returns the request type's label, or typeName for an unknown type (ADR 0016).
 export function typeLabel(request: RequestRecord): string {
   return request.type === "other"
-    ? request.sent_type
+    ? typeName(request)
     : requestTypeLabels[request.type];
 }
 

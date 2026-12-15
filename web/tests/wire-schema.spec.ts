@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { z } from "zod";
 import { Choice, Decider, RequestRecord, WSMessage } from "../src/lib/types";
 import * as push from "./push-golden.ts";
 import * as wire from "./wire-golden.ts";
@@ -45,8 +46,8 @@ test("a request of a newer daemon parses and keeps its names", () => {
     request: {
       ...newerRequest,
       type: "other",
-      sent_type: "new_type",
-      choices: [{ id: "approve" }, { id: "other", sent_id: "new_choice" }],
+      sent: "new_type",
+      choices: [{ id: "approve" }, { id: "other", sent: "new_choice" }],
       expires_at: "2026-11-21T12:05:00Z",
     },
   });
@@ -64,7 +65,7 @@ test("a decider of a newer daemon parses and keeps its label", () => {
   });
   expect(parsed).toMatchObject({
     history_entry: {
-      by: { kind: "other", sent_kind: "new_kind", label: "by something new" },
+      by: { kind: "other", sent: "new_kind", label: "by something new" },
     },
   });
 });
@@ -73,16 +74,33 @@ test("a user on a surface of a newer daemon parses as another decider", () => {
   const by = { kind: "user", surface: "watch", label: "via watch" };
   expect(Decider.parse(by)).toEqual({
     kind: "other",
-    sent_kind: "user",
+    sent: "user",
     label: "via watch",
   });
 });
 
-test("a known name with a malformed variant fails", () => {
-  expect(Choice.safeParse({ id: "add_rule" }).success).toBe(false);
-  expect(Decider.safeParse({ kind: "rule", label: "rule" }).success).toBe(
-    false,
-  );
+// Returns the paths of the issues that the schema reports for the value.
+function issuePaths(schema: z.ZodType, value: unknown): PropertyKey[][] {
+  return schema.safeParse(value).error?.issues.map(({ path }) => path) ?? [];
+}
+
+test("a known name with a malformed variant fails at the missing field", () => {
+  expect(issuePaths(Choice, { id: "add_rule" })).toEqual([["rule"]]);
+  expect(issuePaths(Decider, { kind: "rule", label: "rule" })).toEqual([
+    ["rule"],
+  ]);
   const request = { ...newerRequest, type: "get_secret", data: {} };
-  expect(RequestRecord.safeParse(request).success).toBe(false);
+  expect(issuePaths(RequestRecord, request)).toEqual([["data", "objects"]]);
+  const entry = {
+    type: "history_entry",
+    history_entry: {
+      request: newerRequest,
+      resolution: "approved",
+      resolved_at: "2026-11-21T12:00:00Z",
+      by: { kind: "rule", label: "x" },
+    },
+  };
+  expect(issuePaths(WSMessage, entry)).toEqual([
+    ["history_entry", "by", "rule"],
+  ]);
 });

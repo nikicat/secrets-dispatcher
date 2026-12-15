@@ -12,31 +12,52 @@ const goSlice = <T extends z.ZodType>(item: T) =>
     .nullable()
     .transform((items) => items ?? []);
 
-// Checks whether known refuses value only because a tag of its own is unknown.
-function namesNoVariant(known: z.ZodType, value: unknown): boolean {
-  const { error } = known.safeParse(value);
-  return (
-    error?.issues.every(
-      (issue) =>
-        issue.code === "invalid_union" &&
-        issue.discriminator !== undefined &&
-        issue.path.length === 1,
-    ) ?? false
+// Checks whether the error says only that the value's own tag is unknown.
+function namesNoVariant(error: z.ZodError): boolean {
+  return error.issues.every(
+    (issue) =>
+      issue.code === "invalid_union" &&
+      issue.path.length === 1 &&
+      issue.path[0] === issue.discriminator,
   );
 }
 
-// Opens known: a value it has no variant for parses as other (ADR 0016).
-const openUnion = <Known extends z.ZodType, Other extends z.ZodType>(
-  known: Known,
-  other: Other,
-) =>
-  z.union([
-    known,
-    z
-      .unknown()
-      .refine((value) => namesNoVariant(known, value))
-      .pipe(other),
-  ]);
+// A variant that this build does not know, keeping the name the daemon sent.
+type OtherVariant<Tag extends string, Base> = Omit<Base, Tag> &
+  Record<Tag, "other"> & { sent: string };
+
+// Returns the known union, open to tags this build does not know (ADR 0016).
+function openUnion<
+  Options extends readonly z.core.SomeType[],
+  Tag extends string,
+  Base extends z.ZodObject,
+>(known: z.ZodDiscriminatedUnion<Options, Tag>, base: Base) {
+  type Other = OtherVariant<Tag, z.output<Base>>;
+  const tag = known.def.discriminator;
+  const other = base
+    .extend({ [tag]: z.string() })
+    .transform(
+      ({ [tag]: sent, ...shared }) =>
+        ({ ...shared, [tag]: "other", sent }) as Other,
+    );
+  return z.unknown().transform((value, ctx): z.output<typeof known> | Other => {
+    const parsed = known.safeParse(value);
+    if (parsed.success) {
+      return parsed.data;
+    }
+    const result = namesNoVariant(parsed.error)
+      ? other.safeParse(value)
+      : parsed;
+    if (result.success) {
+      return result.data;
+    }
+    // A raw issue must carry its input, which a parsed error leaves out.
+    ctx.issues.push(
+      ...result.error.issues.map((issue) => ({ input: undefined, ...issue })),
+    );
+    return z.NEVER;
+  });
+}
 
 // The name of a Secret Service collection (dbus.CollectionName).
 export const CollectionName = z.string();
@@ -321,7 +342,7 @@ export type SSHSignPayload = z.infer<typeof SSHSignPayload>;
 // bus, a process that asks the SSH agent, or a process on a remote host, which
 // is named by its client. Every variant carries what its bus reported.
 export const Requester = SenderInfo.extend({
-  // Open: a newer daemon may send a type this build does not know (ADR 0016).
+  // A newer daemon may send a type that this build does not know (ADR 0016).
   type: z.string(),
   name: RequesterName,
 });
@@ -373,13 +394,8 @@ const KnownChoice = z.discriminatedUnion("id", [
   z.object({ id: z.literal(Verdict.enum.deny) }),
 ]);
 
-// A choice that this build does not know, by its sent id.
-const OtherChoice = z
-  .object({ id: z.string() })
-  .transform(({ id }) => ({ id: "other" as const, sent_id: id }));
-
 // One answer that the user can give to a request (Go approval.Choice).
-export const Choice = openUnion(KnownChoice, OtherChoice);
+export const Choice = openUnion(KnownChoice, z.object({}));
 export type Choice = z.infer<typeof Choice>;
 
 // What every kind of request carries (ADR 0016).
@@ -413,19 +429,12 @@ const KnownRequestRecord = z.discriminatedUnion("type", [
 // The request types that this build knows.
 export type RequestType = z.infer<typeof KnownRequestRecord>["type"];
 
-// A request of a type that this build does not know, by its sent name.
-const OtherRequestRecord = RequestEnvelope.extend({
-  type: z.string(),
-  data: z.unknown(),
-}).transform(({ type, ...request }) => ({
-  ...request,
-  type: "other" as const,
-  sent_type: type,
-}));
-
 // A request as a History entry carries it: the envelope, and the data that its
 // type says. PendingRequest adds what only a pending request has.
-export const RequestRecord = openUnion(KnownRequestRecord, OtherRequestRecord);
+export const RequestRecord = openUnion(
+  KnownRequestRecord,
+  RequestEnvelope.extend({ data: z.unknown() }),
+);
 export type RequestRecord = z.infer<typeof RequestRecord>;
 
 export const PendingRequest = RequestRecord.and(
@@ -526,6 +535,7 @@ const UserDecider = DeciderEnvelope.extend({ kind: z.literal("user") });
 // Settled and ended names are open: a newer daemon may send one this build
 // does not know (ADR 0016).
 const KnownDecider = z.discriminatedUnion("kind", [
+  // A user on a surface this build does not know is a decider of kind other.
   z.discriminatedUnion("surface", [
     UserDecider.extend({ surface: z.enum(["notification", "cli"]) }),
     UserDecider.extend({
@@ -538,17 +548,8 @@ const KnownDecider = z.discriminatedUnion("kind", [
   DeciderEnvelope.extend({ kind: z.literal("ended"), name: z.string() }),
 ]);
 
-// A decider whose kind or user surface this build does not know.
-const OtherDecider = DeciderEnvelope.extend({ kind: z.string() }).transform(
-  ({ kind, ...decider }) => ({
-    ...decider,
-    kind: "other" as const,
-    sent_kind: kind,
-  }),
-);
-
 // Who or what decided a request (approval.Decider).
-export const Decider = openUnion(KnownDecider, OtherDecider);
+export const Decider = openUnion(KnownDecider, DeciderEnvelope);
 export type Decider = z.infer<typeof Decider>;
 
 export const HistoryEntry = z.object({

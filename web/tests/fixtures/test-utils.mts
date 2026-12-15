@@ -595,15 +595,6 @@ interface BackendLaunch {
   extraArgs: readonly string[];
 }
 
-/**
- * Where a started backend serves and where it keeps its auth cookie, as its
- * startup log reports them.
- */
-interface BackendReady {
-  url: URL;
-  cookieFile: string;
-}
-
 const READY_MESSAGE = "API server started";
 const READY_TIMEOUT_MS = 5000;
 const STOP_GRACE_MS = 2000;
@@ -627,29 +618,32 @@ function backendArgs(listenAddr: string, launch: BackendLaunch): string[] {
   ];
 }
 
-/** Parses a line that holds a JSON object. Returns undefined for any other line. */
-function parseJSONLine(line: string): Record<string, unknown> | undefined {
-  return JSONText.pipe(z.record(z.string(), z.unknown())).safeParse(line).data;
-}
+/** A URL's text, parsed to a URL. */
+export const URLText = z.url().transform((text) => new URL(text));
 
 /**
- * Parses the backend's startup record from one stderr line. Returns undefined
- * for any other line.
+ * Where a started backend serves and where it keeps its auth cookie, as its
+ * startup log record reports them.
  */
-function parseReadyLine(line: string): BackendReady | undefined {
-  const record = parseJSONLine(line);
-  if (
-    record === undefined ||
-    record.msg !== READY_MESSAGE ||
-    typeof record.url !== "string" ||
-    typeof record.cookie_file !== "string"
-  ) {
-    return undefined;
+const BackendReady = z
+  .object({
+    msg: z.literal(READY_MESSAGE),
+    url: URLText,
+    cookie_file: z.string(),
+  })
+  .transform(({ url, cookie_file }) => ({ url, cookieFile: cookie_file }));
+type BackendReady = z.infer<typeof BackendReady>;
+
+/** Fetches the URL. Errors when the server answers with a failure status. */
+export async function fetchOK(
+  url: URL,
+  init: RequestInit = {},
+): Promise<Response> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    throw new Error(`${init.method ?? "GET"} ${url} failed: ${res.status}`);
   }
-  return {
-    url: new URL(record.url),
-    cookieFile: record.cookie_file,
-  };
+  return res;
 }
 
 /** How to start a helper binary and recognise the line that says it is ready. */
@@ -659,8 +653,8 @@ export interface HelperLaunch<Ready> {
   env?: NodeJS.ProcessEnv;
   /** The stream that carries the ready line; the other goes to the test's output. */
   readyOn: "stdout" | "stderr";
-  /** Parses the ready record from one line. Returns undefined for any other line. */
-  parseReady: (line: string) => Ready | undefined;
+  /** The ready record's schema. A line it does not parse is other output. */
+  readySchema: z.ZodType<Ready>;
 }
 
 /**
@@ -670,7 +664,7 @@ export interface HelperLaunch<Ready> {
  */
 async function waitForReady<Ready>(
   child: ChildProcess,
-  { path, readyOn, parseReady }: HelperLaunch<Ready>,
+  { path, readyOn, readySchema }: HelperLaunch<Ready>,
 ): Promise<Ready> {
   const stream = child[readyOn]!;
   const signal = AbortSignal.timeout(READY_TIMEOUT_MS);
@@ -683,8 +677,8 @@ async function waitForReady<Ready>(
   const output: string[] = [];
   try {
     for await (const line of lines) {
-      const ready = parseReady(line);
-      if (ready) return ready;
+      const parsed = JSONText.pipe(readySchema).safeParse(line);
+      if (parsed.success) return parsed.data;
       output.push(line);
     }
   } finally {
@@ -762,7 +756,7 @@ function startBackendProcess(
     args: backendArgs(listenAddr, launch),
     env: version ? { ...process.env, TEST_BUILD_VERSION: version } : undefined,
     readyOn: "stderr",
-    parseReady: parseReadyLine,
+    readySchema: BackendReady,
   });
 }
 
@@ -794,15 +788,20 @@ export async function startTestBackend(
   const getAuthToken = async (): Promise<string> =>
     (await readFile(backend.ready.cookieFile, "utf-8")).trim();
 
-  const api = async (path: string, init: RequestInit = {}) => {
+  const authorized = async (init: RequestInit): Promise<RequestInit> => {
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${await getAuthToken()}`);
-    return fetch(`${url}${path}`, { ...init, headers });
+    return { ...init, headers };
   };
 
+  const api = async (path: string, init: RequestInit = {}) =>
+    fetch(new URL(path, url), await authorized(init));
+
+  const apiOK = async (path: string, init: RequestInit = {}) =>
+    fetchOK(new URL(path, url), await authorized(init));
+
   const pending = async (): Promise<PendingRequest[]> => {
-    const res = await api("/api/v1/pending");
-    if (!res.ok) throw new Error(`GET pending failed: ${res.status}`);
+    const res = await apiOK("/api/v1/pending");
     return ((await res.json()) as PendingListResponse).requests;
   };
 
@@ -841,12 +840,7 @@ export async function startTestBackend(
     },
     api,
     resolve: async (id, action) => {
-      const res = await api(`/api/v1/pending/${id}/${action}`, {
-        method: "POST",
-      });
-      if (!res.ok) {
-        throw new Error(`POST ${action} of ${id} failed: ${res.status}`);
-      }
+      await apiOK(`/api/v1/pending/${id}/${action}`, { method: "POST" });
     },
     pending,
     expectAnswered: async (page, id, verdict) => {
@@ -856,9 +850,7 @@ export async function startTestBackend(
       await expect(historyRow(page, id)).toContainText(outcomes[verdict]);
     },
     revoke: async (name = TEST_SESSION) => {
-      const path = `/api/v1/sessions/${name}`;
-      const res = await api(path, { method: "DELETE" });
-      if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`);
+      await apiOK(`/api/v1/sessions/${name}`, { method: "DELETE" });
     },
     createGPGSignRequest: async (fields = {}, client = "test-repo") => {
       const before = new Set((await pending()).map((r) => r.id));

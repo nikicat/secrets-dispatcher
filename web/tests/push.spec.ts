@@ -8,12 +8,13 @@ import { z } from "zod";
 import {
   buildOutput,
   clickInWorker,
+  fetchOK,
   HelperProcess,
   pushSubscribed,
   startTestBackend,
   type TestBackend,
+  URLText,
 } from "./fixtures/test-utils.mts";
-import { JSONText } from "../src/lib/json.ts";
 import {
   type NotificationAction,
   type RequestID,
@@ -27,23 +28,20 @@ import {
 
 // A real browser push client shows a pushed request, and its action answers it (ADR 0025).
 
-// Where the stub's ready line says to find it.
+// The stub's ready record, as the ready type of e2e/pushstub writes it.
 const Ready = z.object({
-  serverURL: z.url(),
-  countsURL: z.url(),
-  holdURL: z.url(),
-  releaseURL: z.url(),
+  serverURL: URLText,
+  countsURL: URLText,
+  holdURL: URLText,
+  releaseURL: URLText,
 });
 type Ready = z.infer<typeof Ready>;
 
-// What the stub has counted since it started.
+// The stub's counts, as the counts type of e2e/pushstub writes them.
 const Counts = z.object({
-  // The hellos that browsers have sent.
-  hellos: z.number(),
-  // The pushes that the daemon has posted to the stub.
-  received: z.number(),
-  // The pushes that the stub has handed to browsers.
-  pushes: z.number(),
+  hellos: z.int().nonnegative(),
+  received: z.int().nonnegative(),
+  delivered: z.int().nonnegative(),
 });
 type Counts = z.infer<typeof Counts>;
 
@@ -51,18 +49,15 @@ type Counts = z.infer<typeof Counts>;
 class PushStub {
   private constructor(private readonly urls: Ready) {}
 
-  /** Parses the stub's ready line. Returns undefined for any other line. */
-  static parse(line: string): PushStub | undefined {
-    const ready = JSONText.pipe(Ready).safeParse(line).data;
-    return ready && new PushStub(ready);
-  }
+  /** Parses the stub's ready record to the stub. */
+  static readonly readySchema = Ready.transform((urls) => new PushStub(urls));
 
   /** Firefox prefs that point its push client at the stub and grant notifications. */
   firefoxPrefs(): NonNullable<LaunchOptions["firefoxUserPrefs"]> {
     return {
       "dom.push.enabled": true,
       "dom.push.connection.enabled": true,
-      "dom.push.serverURL": this.urls.serverURL,
+      "dom.push.serverURL": this.urls.serverURL.href,
       "dom.push.testing.allowInsecureServerURL": true,
       "permissions.default.desktop-notification": 1,
     };
@@ -70,9 +65,7 @@ class PushStub {
 
   /** Returns the stub's counts so far. Errors when the stub refuses. */
   async counts(): Promise<Counts> {
-    const url = this.urls.countsURL;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`GET ${url} failed: ${res.status}`);
+    const res = await fetchOK(this.urls.countsURL);
     return Counts.parse(await res.json());
   }
 
@@ -81,18 +74,18 @@ class PushStub {
     return this.counting("received", send);
   }
 
-  /** Runs the given send and returns its result once the stub has handed one more push to a browser. */
+  /** Runs the given send and returns its result once the stub has delivered one more push to a browser. */
   delivering<T>(send: () => Promise<T>): Promise<T> {
-    return this.counting("pushes", send);
+    return this.counting("delivered", send);
   }
 
-  /** Runs the given run while the stub holds pushes, then hands the held pushes on. */
-  async holding<T>(run: () => Promise<T>): Promise<T> {
-    await post(this.urls.holdURL);
+  /** Holds the stub's pushes while the given function runs, and releases them when it settles. */
+  async holding<T>(body: () => Promise<T>): Promise<T> {
+    await fetchOK(this.urls.holdURL, { method: "POST" });
     try {
-      return await run();
+      return await body();
     } finally {
-      await post(this.urls.releaseURL);
+      await fetchOK(this.urls.releaseURL, { method: "POST" });
     }
   }
 
@@ -109,12 +102,6 @@ class PushStub {
   }
 }
 
-// Posts to the URL with no body. Errors when the server refuses.
-async function post(url: string): Promise<void> {
-  const res = await fetch(url, { method: "POST" });
-  if (!res.ok) throw new Error(`POST ${url} failed: ${res.status}`);
-}
-
 const test = base.extend<
   { persistentPage: Page },
   { pushStub: PushStub; backend: TestBackend }
@@ -125,7 +112,7 @@ const test = base.extend<
       const stub = await HelperProcess.start({
         path: buildOutput("pushstub"),
         readyOn: "stdout",
-        parseReady: PushStub.parse,
+        readySchema: PushStub.readySchema,
       });
       try {
         await use(stub.ready);

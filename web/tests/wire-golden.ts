@@ -24,7 +24,9 @@ export const status: StatusResponse = {
       "socket_path": "/run/laptop.sock"
     }
   ],
-  "pending_count": 11
+  "pending_count": 11,
+  "https_url": "https://phone.example.ts.net:8443",
+  "vapid_public_key": "BPushKey"
 };
 
 export const pendingList: PendingListResponse = {

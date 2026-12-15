@@ -87,7 +87,6 @@ func TestHTTPSLoginSetsASecureCookie(t *testing.T) {
 func TestHTTPSListenerServesOnlyBrowserRoutes(t *testing.T) {
 	g := newTestGate(t)
 	client, base := startHTTPS(t, g)
-	byToken := func(r *http.Request) { g.auth.Token().Authorize(r.Header) }
 
 	status, err := apiclient.GetJSON[StatusResponse](t.Context(), apiclient.New(base, g.auth.Token(), client), apiclient.PathStatus)
 	require.NoError(t, err)
@@ -97,7 +96,7 @@ func TestHTTPSListenerServesOnlyBrowserRoutes(t *testing.T) {
 		{http.MethodGet, apiclient.PathSessions},
 		{http.MethodDelete, apiclient.SessionPath("phone")},
 	} {
-		assert.Equal(t, http.StatusNotFound, statusOf(t, client, route.method, base.URL(route.path), byToken), route.path)
+		assert.Equal(t, http.StatusNotFound, statusOf(t, client, route.method, base.URL(route.path), byToken(g.auth)), route.path)
 	}
 }
 

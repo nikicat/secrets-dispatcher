@@ -48,6 +48,10 @@ export type SessionName = string;
 // The root URL of an HTTP server, with no trailing slash (apiclient.BaseURL).
 export type BaseURL = string;
 
+// The VAPID public key that a push subscription names as its
+// applicationServerKey (push.VAPIDPublicKey).
+export type VAPIDPublicKey = string;
+
 // A time in RFC 3339 form.
 export type Timestamp = string;
 
@@ -284,6 +288,7 @@ export interface StatusResponse {
   pending_count: number;
   // Absent when the daemon serves no HTTPS listener (ADR 0025).
   https_url?: BaseURL;
+  vapid_public_key: VAPIDPublicKey;
 }
 
 export interface PendingListResponse {
@@ -298,7 +303,9 @@ export interface ActionResponse {
     | "cancelled"
     | "created"
     | "deleted"
-    | "authenticated";
+    | "authenticated"
+    | "subscribed"
+    | "unsubscribed";
 }
 
 export interface ErrorResponse {

@@ -15,3 +15,8 @@ request's notification. The payload carries only the request id, its type's
 label and the requester's name. A 404 or 410 from the push service drops the
 subscription. Done when Go tests decrypt the payload at a fake push endpoint
 and check the VAPID header.
+
+## Decisions
+- A 404 or 410 drops only the subscription whose endpoint failed: the delete
+  matches the session and the endpoint, so a subscription that the session set
+  while the push was in flight stays (unsmell run 20261215-142207, b2-9).

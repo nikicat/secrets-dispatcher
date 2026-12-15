@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/sqlitetime"
 )
 
@@ -19,6 +20,54 @@ DELETE FROM sessions WHERE last_seen < ?1
 func (q *Queries) DeleteExpired(ctx context.Context, expiredBefore sqlitetime.Time) error {
 	_, err := q.db.ExecContext(ctx, deleteExpired, expiredBefore)
 	return err
+}
+
+const deletePushSubscription = `-- name: DeletePushSubscription :exec
+DELETE FROM push_subscriptions WHERE session = (
+    SELECT name FROM sessions WHERE cookie_hash = ?1 AND last_seen >= ?2)
+`
+
+type DeletePushSubscriptionParams struct {
+	CookieHash    []byte
+	ExpiredBefore sqlitetime.Time
+}
+
+func (q *Queries) DeletePushSubscription(ctx context.Context, arg DeletePushSubscriptionParams) error {
+	_, err := q.db.ExecContext(ctx, deletePushSubscription, arg.CookieHash, arg.ExpiredBefore)
+	return err
+}
+
+const listPushSubscriptions = `-- name: ListPushSubscriptions :many
+SELECT p.session, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
+JOIN sessions s ON s.name = p.session WHERE s.last_seen >= ?1 ORDER BY p.session
+`
+
+func (q *Queries) ListPushSubscriptions(ctx context.Context, expiredBefore sqlitetime.Time) ([]PushSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, listPushSubscriptions, expiredBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PushSubscription
+	for rows.Next() {
+		var i PushSubscription
+		if err := rows.Scan(
+			&i.Session,
+			&i.Endpoint,
+			&i.P256dh,
+			&i.Auth,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listSessions = `-- name: ListSessions :many
@@ -92,10 +141,36 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (i
 	return result.RowsAffected()
 }
 
+const setPushSubscription = `-- name: SetPushSubscription :execrows
+INSERT INTO push_subscriptions (session, endpoint, p256dh, auth)
+SELECT name, ?1, ?2, ?3 FROM sessions WHERE cookie_hash = ?4 AND last_seen >= ?5
+ON CONFLICT (session) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth
+`
+
+type SetPushSubscriptionParams struct {
+	Endpoint      push.Endpoint
+	P256dh        push.BrowserKey
+	Auth          push.AuthSecret
+	CookieHash    []byte
+	ExpiredBefore sqlitetime.Time
+}
+
+func (q *Queries) SetPushSubscription(ctx context.Context, arg SetPushSubscriptionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setPushSubscription,
+		arg.Endpoint,
+		arg.P256dh,
+		arg.Auth,
+		arg.CookieHash,
+		arg.ExpiredBefore,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const startSession = `-- name: StartSession :exec
-INSERT INTO sessions (name, cookie_hash, created, last_seen) VALUES (?1, ?2, ?3, ?3)
-ON CONFLICT (name) DO UPDATE SET cookie_hash = excluded.cookie_hash,
-    created = excluded.created, last_seen = excluded.last_seen
+REPLACE INTO sessions (name, cookie_hash, created, last_seen) VALUES (?1, ?2, ?3, ?3)
 `
 
 type StartSessionParams struct {

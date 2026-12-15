@@ -9,6 +9,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
@@ -24,6 +25,7 @@ type Handlers struct {
 	clientProvider ClientProvider
 	chains         sender.ChainReader
 	httpsURL       apiclient.BaseURL
+	vapidPublicKey push.VAPIDPublicKey
 }
 
 func NewHandlers(cfg ServerConfig, provider ClientProvider, httpsURL apiclient.BaseURL) *Handlers {
@@ -33,15 +35,17 @@ func NewHandlers(cfg ServerConfig, provider ClientProvider, httpsURL apiclient.B
 		clientProvider: provider,
 		chains:         cfg.Chains,
 		httpsURL:       httpsURL,
+		vapidPublicKey: cfg.VAPIDPublicKey,
 	}
 }
 
 func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, StatusResponse{
-		Running:      true,
-		Clients:      h.clientProvider.Clients(),
-		PendingCount: h.manager.PendingCount(),
-		HTTPSURL:     h.httpsURL,
+		Running:        true,
+		Clients:        h.clientProvider.Clients(),
+		PendingCount:   h.manager.PendingCount(),
+		HTTPSURL:       h.httpsURL,
+		VAPIDPublicKey: h.vapidPublicKey,
 	})
 }
 

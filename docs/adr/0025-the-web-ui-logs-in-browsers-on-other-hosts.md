@@ -75,14 +75,18 @@ opened.**
   session under that name without a new QR code. A passkey never approves a
   request by itself.
 - **Web Push tells the browser.** The web UI registers a service worker and a
-  push subscription with its session. When a request is created, the
-  dispatcher sends an encrypted Web Push message (VAPID, RFC 8291), so the
-  push service sees only ciphertext and timing. The message carries the
-  request id, its type's label and the requester's name, and no description
-  or data, since it can show on a locked screen. Considered: an ntfy-style
-  topic, which needs an extra server or app and sees the text unless encrypted
-  separately; and keeping the page open, which works today but phones suspend
-  background tabs.
+  push subscription with its session. A subscription belongs to the session's
+  browser and ends when the session is revoked, expires, or a new login takes
+  its name. The VAPID key pair is made once and kept in the state directory,
+  since each subscription is bound to its public key and a new key would
+  orphan every subscription. When a request is created, the dispatcher sends
+  an encrypted Web Push message (VAPID, RFC 8291), so the push service sees
+  only ciphertext and timing. The message carries the request id, its type's
+  label and the requester's name, and no description or data, since it can
+  show on a locked screen. Considered: an ntfy-style topic, which needs an
+  extra server or app and sees the text unless encrypted separately; and
+  keeping the page open, which works today but phones suspend background
+  tabs.
 - **History names the session.** An answer given in the web UI is recorded
   with `by` of kind `user`, surface `web`, and the session's name
   ([ADR 0016](0016-approval-request-model-for-frontends.md)). The log line

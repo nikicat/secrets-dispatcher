@@ -107,6 +107,47 @@ func TestSecretFileReadOrUnwritable(t *testing.T) {
 	assert.Equal(t, AuthToken("fetched"), got)
 }
 
+func TestSecretFileReadOrCreate(t *testing.T) {
+	kept := SecretFile[AuthToken](filepath.Join(t.TempDir(), "secret"))
+	creates := 0
+	create := func() (AuthToken, error) {
+		creates++
+		return "created", nil
+	}
+	for range 2 {
+		got, err := kept.ReadOrCreate(create)
+		require.NoError(t, err)
+		assert.Equal(t, AuthToken("created"), got)
+	}
+	assert.Equal(t, 1, creates)
+}
+
+// Unlike ReadOr, a secret that cannot be kept is an error.
+func TestSecretFileReadOrCreateUnwritable(t *testing.T) {
+	readOnly := t.TempDir()
+	require.NoError(t, os.Chmod(readOnly, 0o500))
+	kept := SecretFile[AuthToken](filepath.Join(readOnly, "secret"))
+	_, err := kept.ReadOrCreate(func() (AuthToken, error) { return "created", nil })
+	assert.Error(t, err)
+}
+
+func TestVAPIDKeyFileKeepsTheKey(t *testing.T) {
+	file := StateDir(t.TempDir()).VAPIDKey()
+	created, err := file.ReadOrCreate()
+	require.NoError(t, err)
+	read, err := file.ReadOrCreate()
+	require.NoError(t, err)
+	assert.Equal(t, created.PublicKey(), read.PublicKey())
+	testutil.AssertPerm(t, string(file), 0o600)
+}
+
+func TestVAPIDKeyFileErrorsOnAMalformedKey(t *testing.T) {
+	file := StateDir(t.TempDir()).VAPIDKey()
+	require.NoError(t, os.WriteFile(string(file), []byte("not base64!"), 0o600))
+	_, err := file.ReadOrCreate()
+	assert.ErrorContains(t, err, string(file))
+}
+
 // The paths REMOTE-PROXY.md and ADR 0022 give users.
 func TestProfilePaths(t *testing.T) {
 	id := httpproxy.ClientSecretID{Client: approval.ProfileName("work").Client(), API: "github"}

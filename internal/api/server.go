@@ -14,6 +14,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
@@ -46,6 +47,7 @@ type ServerConfig struct {
 	// notifies at once.
 	NotificationDelay time.Duration
 	HTTPS             *config.HTTPSConfig
+	VAPIDPublicKey    push.VAPIDPublicKey
 }
 
 // Timeouts of the HTTPS server, which faces other hosts. Neither cuts a
@@ -150,6 +152,7 @@ func (r routes) browser() http.Handler {
 func (r routes) browserMuxes() (root, api *http.ServeMux) {
 	root, api = http.NewServeMux(), http.NewServeMux()
 	r.handlers.registerBrowser(api)
+	r.sessions.registerBrowser(api)
 	api.HandleFunc("GET "+apiclient.PathWS, r.sessions.ws.HandleWS)
 	r.sessions.registerLogin(root)
 	root.Handle("/api/", r.sessions.middleware(api))
@@ -162,7 +165,8 @@ func (h *Handlers) registerSigning(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+apiclient.PathGPGSign, h.HandleGPGSignRequest)
 }
 
-// Registers the API's routes that browsers use, all but the WebSocket.
+// Registers the API's routes that browsers use, all but the WebSocket and the
+// push subscription.
 func (h *Handlers) registerBrowser(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+apiclient.PathStatus, h.HandleStatus)
 	mux.HandleFunc("GET "+apiclient.PathPending, h.HandlePendingList)

@@ -609,6 +609,10 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create auth: %w", err)
 	}
+	vapidKey, err := stateDir.VAPIDKey().ReadOrCreate()
+	if err != nil {
+		return fmt.Errorf("load the VAPID key: %w", err)
+	}
 	sessions, closeSessions, err := openSessions(ctx, stateDir, time.Duration(settings.Serve.SessionIdle))
 	if err != nil {
 		return err
@@ -637,6 +641,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 		Chains:            chains,
 		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),
 		HTTPS:             settings.Serve.HTTPS,
+		VAPIDPublicKey:    vapidKey.PublicKey(),
 	}, down)
 	if err != nil {
 		return fmt.Errorf("create API server: %w", err)

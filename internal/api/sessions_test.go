@@ -1,6 +1,7 @@
 package api
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,12 +17,22 @@ import (
 )
 
 // Serves a request through the server's router with the given credential.
-func serveRouted(h sessionHandlers, method, path string, authorize func(*http.Request)) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, nil)
+func serveRouted(h sessionHandlers, method, path string, body io.Reader, authorize func(*http.Request)) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, body)
 	authorize(req)
 	rr := httptest.NewRecorder()
 	routes{&Handlers{}, h}.local().ServeHTTP(rr, req)
 	return rr
+}
+
+// Authorizes a request by a browser session's cookie, as mintSession gives it.
+func byCookie(cookie string) func(*http.Request) {
+	return func(r *http.Request) { r.Header.Set("Cookie", cookie) }
+}
+
+// Authorizes a request by the master token.
+func byToken(a *Auth) func(*http.Request) {
+	return func(r *http.Request) { a.Token().Authorize(r.Header) }
 }
 
 // Only the master token lists or revokes sessions, so a browser session cannot
@@ -29,19 +40,17 @@ func serveRouted(h sessionHandlers, method, path string, authorize func(*http.Re
 func TestSessionRoutesTakeOnlyTheMasterToken(t *testing.T) {
 	h := newTestSessionHandlers(t)
 	cookie := mintSession(t, h.gate, "phone")
-	byCookie := func(r *http.Request) { r.Header.Set("Cookie", cookie) }
-	byToken := func(r *http.Request) { h.auth.Token().Authorize(r.Header) }
 
-	requireStatus(t, serveRouted(h, http.MethodGet, apiclient.PathSessions, byCookie), http.StatusUnauthorized)
-	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), byCookie), http.StatusUnauthorized)
+	requireStatus(t, serveRouted(h, http.MethodGet, apiclient.PathSessions, nil, byCookie(cookie)), http.StatusUnauthorized)
+	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), nil, byCookie(cookie)), http.StatusUnauthorized)
 
-	list := decodeResponse[SessionList](t, serveRouted(h, http.MethodGet, apiclient.PathSessions, byToken), http.StatusOK)
+	list := decodeResponse[SessionList](t, serveRouted(h, http.MethodGet, apiclient.PathSessions, nil, byToken(h.auth)), http.StatusOK)
 	require.Len(t, list.Sessions, 1)
 	assert.Equal(t, approval.SessionName("phone"), list.Sessions[0].Name)
 
-	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), byToken), http.StatusOK)
-	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), byToken), http.StatusNotFound)
-	requireStatus(t, serveRouted(h, http.MethodGet, apiclient.PathStatus, byCookie), http.StatusUnauthorized)
+	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), nil, byToken(h.auth)), http.StatusOK)
+	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), nil, byToken(h.auth)), http.StatusNotFound)
+	requireStatus(t, serveRouted(h, http.MethodGet, apiclient.PathStatus, nil, byCookie(cookie)), http.StatusUnauthorized)
 }
 
 // A session's name reaches the revoke handler unchanged.
@@ -105,14 +114,12 @@ func TestSessionStoreFailureAnswersAFixedBody(t *testing.T) {
 	token, err := h.auth.GenerateJWT("laptop")
 	require.NoError(t, err)
 	require.NoError(t, h.sessions.Close())
-	byCookie := func(r *http.Request) { r.Header.Set("Cookie", cookie) }
-	byToken := func(r *http.Request) { h.auth.Token().Authorize(r.Header) }
 
 	for name, rr := range map[string]*httptest.ResponseRecorder{
-		"gate":   serveRouted(h, http.MethodGet, apiclient.PathStatus, byCookie),
+		"gate":   serveRouted(h, http.MethodGet, apiclient.PathStatus, nil, byCookie(cookie)),
 		"login":  postLogin(t, h, token),
-		"list":   serveRouted(h, http.MethodGet, apiclient.PathSessions, byToken),
-		"revoke": serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), byToken),
+		"list":   serveRouted(h, http.MethodGet, apiclient.PathSessions, nil, byToken(h.auth)),
+		"revoke": serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), nil, byToken(h.auth)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertErrorBody(t, rr, http.StatusInternalServerError, errSessionStore.Error())

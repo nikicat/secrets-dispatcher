@@ -1,5 +1,5 @@
 ---
-status: todo
+status: doing
 tags: [approval, web, api]
 ---
 # A browser session registers a Web Push subscription

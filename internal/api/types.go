@@ -8,6 +8,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
@@ -17,7 +18,8 @@ type StatusResponse struct {
 	Clients      []proxy.ClientInfo `json:"clients"`
 	PendingCount int                `json:"pending_count"`
 	// Absent when the daemon serves no HTTPS listener.
-	HTTPSURL apiclient.BaseURL `json:"https_url,omitempty"`
+	HTTPSURL       apiclient.BaseURL   `json:"https_url,omitempty"`
+	VAPIDPublicKey push.VAPIDPublicKey `json:"vapid_public_key"`
 }
 
 // The body of GET /api/v1/pending.
@@ -145,6 +147,8 @@ const (
 	ActionDeleted       ActionStatus = "deleted"
 	ActionAuthenticated ActionStatus = "authenticated"
 	ActionRevoked       ActionStatus = "revoked"
+	ActionSubscribed    ActionStatus = "subscribed"
+	ActionUnsubscribed  ActionStatus = "unsubscribed"
 )
 
 // The body that an endpoint acting on the daemon's state answers with.

@@ -8,6 +8,7 @@
     ruleDuration,
   } from "./RuleDurationSelect.svelte";
   import { displayPID, requesterText } from "./requester";
+  import { closeNotifications } from "./service-worker";
 
   interface Props {
     request: PendingRequest;
@@ -54,6 +55,10 @@
     error = null;
     try {
       await call(request.id);
+      // An answer given in the page closes the request's notification itself (ADR 0025).
+      void navigator.serviceWorker
+        ?.getRegistration()
+        .then((r) => r && closeNotifications(r, request.id));
     } catch (e) {
       error = failureMessage(e, fallback);
     } finally {

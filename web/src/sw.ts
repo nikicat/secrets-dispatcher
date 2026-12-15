@@ -5,7 +5,11 @@
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
 import { JSONText, parseReceived } from "./lib/json";
-import { endedShownFor } from "./lib/service-worker";
+import {
+  closeNotifications,
+  endedShownFor,
+  notificationsOf,
+} from "./lib/service-worker";
 import {
   ClickMessage,
   type NotificationAction,
@@ -47,7 +51,6 @@ self.addEventListener("push", (e) => {
 });
 
 self.addEventListener("notificationclick", (e) => {
-  e.notification.close();
   // A tap on the notification itself names no verdict.
   e.waitUntil(click(e.notification.tag, Verdict.safeParse(e.action).data));
 });
@@ -73,12 +76,15 @@ const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
   ended: async (m) => {
     await showEnded(m.id);
     // The close is not awaited, since Chrome checks once the push is handled (ADR 0025).
-    setTimeout(() => void closeNotifications(m.id), endedShownFor);
+    setTimeout(
+      () => void closeNotifications(self.registration, m.id),
+      endedShownFor,
+    );
   },
 };
 
 async function showEnded(id: RequestID): Promise<void> {
-  const [shown] = await notificationsOf(id);
+  const [shown] = await notificationsOf(self.registration, id);
   await self.registration.showNotification(shown?.title ?? approvalRequest, {
     body: `${approvalRequest} ended`,
     tag: id,
@@ -86,21 +92,15 @@ async function showEnded(id: RequestID): Promise<void> {
   });
 }
 
-async function closeNotifications(id: RequestID): Promise<void> {
-  for (const n of await notificationsOf(id)) n.close();
-}
-
-function notificationsOf(id: RequestID): Promise<Notification[]> {
-  return self.registration.getNotifications({ tag: id });
-}
-
 function dispatch<E extends PushKind>(m: PushOf<E> & { event: E }) {
   return onPush[m.event](m);
 }
 
-// Answers the request with the given verdict. Opens the request in the web UI
-// instead when there is no verdict or the answer fails (ADR 0025).
+// Closes the request's notifications, then answers it with the given verdict.
+// Opens the request in the web UI instead when there is no verdict or the
+// answer fails (ADR 0025).
 async function click(id: RequestID, verdict?: Verdict): Promise<void> {
+  await closeNotifications(self.registration, id);
   if (verdict !== undefined) {
     try {
       await verdicts[verdict].answer(id);

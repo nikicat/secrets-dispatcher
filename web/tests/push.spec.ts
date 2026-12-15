@@ -196,7 +196,7 @@ const firefoxQuota = 16;
 // One request more than the quota covers, since each request sends two pushes.
 const requests = firefoxQuota / 2 + 1;
 
-test("the worker shows a pushed request with its actions, a click on an action answers it, and the ended push closes it", async ({
+test("the worker shows a pushed request with its actions, and a click on an action closes it and answers it", async ({
   page,
   backend,
   pushStub,
@@ -212,10 +212,23 @@ test("the worker shows a pushed request with its actions, a click on an action a
   await clickInWorker(page, { click: { id, action: "approve" } });
 
   await backend.expectAnswered(page, id, "approve");
-  await expect
-    // Twice the time the worker keeps an ended request's notification, so a slow push fits.
-    .poll(() => notifications(page, id), { timeout: 2 * endedShownFor })
-    .toEqual([]);
+  expect(await notifications(page, id)).toEqual([]);
+});
+
+test("an answer given in the page closes the request's pushed notification", async ({
+  page,
+  backend,
+  pushStub,
+}) => {
+  await subscribe(page, backend, pushStub);
+
+  const id = await backend.createGPGSignRequest({}, "push-test");
+  await expect.poll(async () => (await notifications(page, id)).length).toBe(1);
+
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+
+  await backend.expectAnswered(page, id, "approve");
+  await expect.poll(() => notifications(page, id)).toEqual([]);
 });
 
 test("requests that end do not spend the subscription", async ({

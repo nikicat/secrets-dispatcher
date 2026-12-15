@@ -1,6 +1,7 @@
 // pushstub is a push service for the e2e tests (ADR 0025). Firefox connects
 // to it as dom.push.serverURL, and it hands each Web Push that the daemon posts
-// to the browser that registered the endpoint. It prints its address on stdout.
+// to the browser that registered the endpoint. It prints its ready record on
+// stdout.
 package main
 
 import (
@@ -8,12 +9,13 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"sync"
 	"sync/atomic"
 
@@ -26,7 +28,11 @@ import (
 // Firefox's push client speaks this WebSocket subprotocol.
 const subprotocol = "push-notification"
 
-const endpointPrefix = "/push/"
+const (
+	browserPath    = "/"
+	endpointPrefix = "/push/"
+	hellosPath     = "/hellos"
+)
 
 // The type of a message of Firefox's push protocol. A ping has none.
 type messageType string
@@ -77,7 +83,7 @@ var handlers = map[messageType]func(*stub, *websocket.Conn, request) reply{
 }
 
 type stub struct {
-	base   string
+	base   url.URL
 	hellos atomic.Int64
 
 	mu       sync.Mutex
@@ -85,15 +91,27 @@ type stub struct {
 }
 
 func newStub(addr net.Addr) *stub {
-	return &stub{base: "http://" + addr.String(), channels: map[string]*websocket.Conn{}}
+	return &stub{base: url.URL{Scheme: "http", Host: addr.String()}, channels: map[string]*websocket.Conn{}}
 }
 
 func (s *stub) routes() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", s.serveBrowser)
+	mux.HandleFunc("GET "+browserPath+"{$}", s.serveBrowser)
 	mux.HandleFunc("POST "+endpointPrefix+"{channel}", s.servePush)
-	mux.HandleFunc("GET /hellos", s.serveHellos)
+	mux.HandleFunc("GET "+hellosPath, s.serveHellos)
 	return mux
+}
+
+// Where a test finds the stub, printed as one JSON line once it listens.
+type ready struct {
+	ServerURL string `json:"serverURL"`
+	HellosURL string `json:"hellosURL"`
+}
+
+func (s *stub) ready() ready {
+	server := s.base
+	server.Scheme = "ws"
+	return ready{ServerURL: server.JoinPath(browserPath).String(), HellosURL: s.base.JoinPath(hellosPath).String()}
 }
 
 func main() {
@@ -102,7 +120,9 @@ func main() {
 		log.Fatal(err)
 	}
 	s := newStub(l.Addr())
-	fmt.Println(l.Addr().String())
+	if err := json.NewEncoder(os.Stdout).Encode(s.ready()); err != nil {
+		log.Fatal(err)
+	}
 	log.Fatal(http.Serve(l, s.routes()))
 }
 
@@ -152,7 +172,7 @@ func (s *stub) register(conn *websocket.Conn, m request) reply {
 	s.mu.Lock()
 	s.channels[m.ChannelID] = conn
 	s.mu.Unlock()
-	return reply{ChannelID: m.ChannelID, Status: http.StatusOK, PushEndpoint: s.base + endpointPrefix + m.ChannelID}
+	return reply{ChannelID: m.ChannelID, Status: http.StatusOK, PushEndpoint: s.base.JoinPath(endpointPrefix, m.ChannelID).String()}
 }
 
 func (s *stub) unregister(_ *websocket.Conn, m request) reply {

@@ -1,110 +1,164 @@
 import {
   expect,
-  firefox,
-  test,
-  type Browser,
+  test as base,
+  type LaunchOptions,
   type Page,
 } from "@playwright/test";
-import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
-import { createInterface } from "node:readline";
-import { join } from "node:path";
 import {
-  historyRow,
+  buildOutput,
+  clickInWorker,
+  HelperProcess,
+  parseJSONLine,
+  pushSubscribed,
   startTestBackend,
+  VERDICTS,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
-import type { ClickMessage } from "../src/lib/types.ts";
+import type { NotificationAction, RequestID } from "../src/lib/types.ts";
 import { serviceWorkerURL } from "../src/lib/service-worker.ts";
 
-// A request reaches a backgrounded page as a Web Push through a real browser
-// push client, and the notification's action answers it (ADR 0025).
+// A real browser push client shows a pushed request, and its action answers it (ADR 0025).
 
-const PUSHSTUB = join(import.meta.dirname, "..", "..", ".build", "pushstub");
+// The push service that e2e/pushstub runs, as its ready line reports it.
+class PushStub {
+  private constructor(
+    private readonly serverURL: URL,
+    private readonly hellosURL: URL,
+  ) {}
+
+  /** Parses the stub's ready line. Returns undefined for any other line. */
+  static parse(line: string): PushStub | undefined {
+    const record = parseJSONLine(line);
+    if (
+      record === undefined ||
+      typeof record.serverURL !== "string" ||
+      typeof record.hellosURL !== "string"
+    ) {
+      return undefined;
+    }
+    return new PushStub(new URL(record.serverURL), new URL(record.hellosURL));
+  }
+
+  /** Firefox prefs that point its push client at the stub and grant notifications. */
+  firefoxPrefs(): NonNullable<LaunchOptions["firefoxUserPrefs"]> {
+    return {
+      "dom.push.enabled": true,
+      "dom.push.connection.enabled": true,
+      "dom.push.serverURL": this.serverURL.href,
+      "dom.push.testing.allowInsecureServerURL": true,
+      "permissions.default.desktop-notification": 1,
+    };
+  }
+
+  /** Returns how many hellos browsers have sent. Errors when the stub refuses. */
+  async hellos(): Promise<number> {
+    const res = await fetch(this.hellosURL);
+    if (!res.ok) throw new Error(`GET ${this.hellosURL} failed: ${res.status}`);
+    return (await res.json()) as number;
+  }
+}
+
+const test = base.extend<object, { pushStub: PushStub; backend: TestBackend }>({
+  pushStub: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from this pattern
+    async ({}, use) => {
+      const stub = await HelperProcess.start({
+        path: buildOutput("pushstub"),
+        readyOn: "stdout",
+        parseReady: PushStub.parse,
+      });
+      try {
+        await use(stub.ready);
+      } finally {
+        await stub.stop();
+      }
+    },
+    { scope: "worker" },
+  ],
+  launchOptions: [
+    async ({ launchOptions, pushStub }, use) =>
+      use({
+        ...launchOptions,
+        firefoxUserPrefs: {
+          ...launchOptions.firefoxUserPrefs,
+          ...pushStub.firefoxPrefs(),
+        },
+      }),
+    { scope: "worker" },
+  ],
+  backend: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from this pattern
+    async ({}, use) => {
+      const backend = await startTestBackend();
+      try {
+        await use(backend);
+      } finally {
+        await backend.cleanup();
+      }
+    },
+    { scope: "worker" },
+  ],
+});
 
 // Only Firefox lets a test point its push client at another push service.
 test.skip(({ browserName }) => browserName !== "firefox");
 
-let stub: ChildProcess;
-let stubAddress: string;
-let browser: Browser;
-let backend: TestBackend;
-
-test.beforeAll(async () => {
-  stub = spawn(PUSHSTUB, { stdio: ["ignore", "pipe", "inherit"] });
-  const [address] = await once(
-    createInterface({ input: stub.stdout! }),
-    "line",
-  );
-  stubAddress = address as string;
-  browser = await firefox.launch({
-    firefoxUserPrefs: {
-      "dom.push.enabled": true,
-      "dom.push.connection.enabled": true,
-      "dom.push.serverURL": `ws://${stubAddress}/`,
-      "dom.push.testing.allowInsecureServerURL": true,
-      "permissions.default.desktop-notification": 1,
-    },
-  });
-  backend = await startTestBackend();
-});
-
-test.afterAll(async () => {
-  await backend?.cleanup();
-  await browser?.close();
-  stub?.kill();
-});
-
-// Starts the browser's push client and resolves once it has said hello to the
-// stub. Firefox loses the push call that starts its push client, so this call
-// is not awaited, and the page's own subscribe comes after it.
-async function startPushClient(page: Page): Promise<void> {
+// Opens the web UI and waits for the browser's push client to say hello,
+// because Firefox loses a subscribe made before that (task Tbe6wg).
+async function startPushClient(
+  page: Page,
+  backend: TestBackend,
+  pushStub: PushStub,
+): Promise<void> {
   await page.goto(backend.url);
   await page.evaluate(async (url) => {
     const registration = await navigator.serviceWorker.register(url);
     void registration.pushManager.getSubscription();
   }, serviceWorkerURL);
-  await expect
-    .poll(
-      async () =>
-        (await (await fetch(`http://${stubAddress}/hellos`)).json()) as number,
-    )
-    .toBeGreaterThan(0);
+  await expect.poll(() => pushStub.hellos()).toBeGreaterThan(0);
 }
 
-// Returns the titles of the service worker's notifications for the request.
-function notifications(page: Page, id: string): Promise<string[]> {
+declare global {
+  interface Notification {
+    readonly actions: readonly NotificationAction[];
+  }
+}
+
+// What a shown notification carries.
+interface Shown {
+  title: string;
+  actions: string[];
+}
+
+// Returns the service worker's notifications for the request.
+function notifications(page: Page, id: RequestID): Promise<Shown[]> {
   return page.evaluate(async (tag) => {
     const registration = await navigator.serviceWorker.ready;
-    return (await registration.getNotifications({ tag })).map((n) => n.title);
+    return (await registration.getNotifications({ tag })).map((n) => ({
+      title: n.title,
+      actions: n.actions.map((a) => a.action),
+    }));
   }, id);
 }
 
-test("a pushed request shows a notification whose action answers it", async () => {
-  const page = await browser.newPage();
-  await startPushClient(page);
-  const subscribed = page.waitForResponse(
-    (r) =>
-      r.url().endsWith("/api/v1/push") &&
-      r.request().method() === "PUT" &&
-      r.ok(),
-  );
+test("the worker shows a pushed request with its actions, a click on an action answers it, and the ended push closes it", async ({
+  page,
+  backend,
+  pushStub,
+}) => {
+  await startPushClient(page, backend, pushStub);
+  const subscribed = pushSubscribed(page);
   await backend.authenticate(page);
   await subscribed;
 
   const id = await backend.createGPGSignRequest({}, "push-test");
-  await expect.poll(() => notifications(page, id)).toHaveLength(1);
-
-  const click: ClickMessage = { click: { id, action: "approve" } };
-  await page.evaluate(async (message) => {
-    const registration = await navigator.serviceWorker.ready;
-    registration.active!.postMessage(message);
-  }, click);
-
+  const { action } = (await backend.pending()).find((r) => r.id === id)!;
   await expect
-    .poll(async () => (await backend.pending()).map((r) => r.id))
-    .not.toContain(id);
-  await expect(historyRow(page, id)).toContainText(/approved/i);
-  await expect.poll(() => notifications(page, id)).toHaveLength(0);
-  await page.close();
+    .poll(() => notifications(page, id))
+    .toEqual([{ title: action, actions: VERDICTS }]);
+
+  await clickInWorker(page, { click: { id, action: "approve" } });
+
+  await backend.expectAnswered(page, id, "approve");
+  await expect.poll(() => notifications(page, id)).toEqual([]);
 });

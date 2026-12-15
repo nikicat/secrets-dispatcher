@@ -307,6 +307,9 @@ export type PushMessage =
 // An answer that a notification's action gives a request (ADR 0025).
 export type Verdict = Exclude<Choice["id"], "add_rule">;
 
+// An action that a request's notification offers (ADR 0025).
+export type NotificationAction = { action: Verdict; title: string };
+
 // A tap on a notification, sent by a test that cannot tap a real one. Every
 // build accepts it, since it grants nothing that the cookie does not (ADR 0025).
 export type ClickMessage = { click: { id: RequestID; action?: string } };

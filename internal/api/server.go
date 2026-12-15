@@ -48,6 +48,15 @@ type ServerConfig struct {
 	HTTPS             *config.HTTPSConfig
 }
 
+// Timeouts of the HTTPS server, which faces other hosts. Neither cuts a
+// hijacked WebSocket.
+const (
+	// Stops a peer holding a connection open with headers it never finishes.
+	httpsReadHeaderTimeout = 10 * time.Second
+	// Frees keep-alive connections that browsers leave open.
+	httpsIdleTimeout = 2 * time.Minute
+)
+
 type httpsServer struct {
 	server   *http.Server
 	listener net.Listener
@@ -77,7 +86,11 @@ func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 	var https *httpsServer
 	if httpsListener != nil {
 		https = &httpsServer{
-			server:   &http.Server{Handler: r.browser()},
+			server: &http.Server{
+				Handler:           r.browser(),
+				ReadHeaderTimeout: httpsReadHeaderTimeout,
+				IdleTimeout:       httpsIdleTimeout,
+			},
 			listener: httpsListener,
 			url:      httpsURL,
 		}

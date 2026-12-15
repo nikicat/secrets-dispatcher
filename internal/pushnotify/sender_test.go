@@ -249,7 +249,8 @@ func TestNewRequestIsPushedEncryptedAndEndedClosesIt(t *testing.T) {
 
 func TestEndedSkipsTheSessionThatAnswered(t *testing.T) {
 	f := newFixture(t, http.StatusCreated)
-	f.subscribe(t, "phone")
+	answered := approval.SessionName("phone")
+	f.subscribe(t, answered)
 	laptop := f.subscribe(t, "laptop")
 	s := f.sender(t, 0)
 	req := newRequest("req-1")
@@ -257,7 +258,7 @@ func TestEndedSkipsTheSessionThatAnswered(t *testing.T) {
 	s.RequestCreated(pending(req))
 	f.service.next(t)
 	f.service.next(t)
-	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
+	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(answered)})
 	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, laptop, f.service.next(t)))
 	f.service.assertNoPush(t)
 }

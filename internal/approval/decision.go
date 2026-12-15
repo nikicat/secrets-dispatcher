@@ -23,7 +23,6 @@ func (d Decision) By() Decider { return Decider{d.by} }
 
 func (d Decision) EndsPending() bool { return d.By().variant().endsPending() }
 
-// Reports whether the user u made the decision.
 func (d Decision) MadeBy(u User) bool { return d.by == decider(u) }
 
 // Returns the error that a request ending as d fails with, or nil when d

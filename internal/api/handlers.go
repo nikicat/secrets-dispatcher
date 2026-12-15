@@ -85,8 +85,9 @@ func (h *Handlers) HandleCancel(w http.ResponseWriter, r *http.Request) {
 	h.resolvePending(w, r, approval.Cancellation, ActionCancelled)
 }
 
-// Ends the pending request that r's path names with the decision that decide
-// makes for r's user, and writes status or the error.
+// Ends the pending request that the URL path names, with the decision that the
+// given function makes for the user who sent the request. Writes the given
+// status, or the error.
 func (h *Handlers) resolvePending(w http.ResponseWriter, r *http.Request, decide func(approval.User) approval.Decision, status ActionStatus) {
 	writeResolved(w, h.manager.Decide(pendingID(r), decide(userOf(r))), status)
 }

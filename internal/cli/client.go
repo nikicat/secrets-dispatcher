@@ -1,5 +1,5 @@
-// Package cli lists, shows and resolves requests over the daemon's API for
-// the command line, and formats them as text or JSON.
+// Package cli is the command-line surface over the daemon's API (ADR 0007). It
+// formats the API's answers as text or JSON.
 package cli
 
 import (
@@ -111,8 +111,7 @@ func (c *Client) Sessions(ctx context.Context) ([]websession.Session, error) {
 	return result.Sessions, err
 }
 
-// Ends the browser session named name, and closes its WebSockets. Errors when
-// no live session has that name.
+// Ends the browser session of the given name (ADR 0025).
 func (c *Client) Revoke(ctx context.Context, name approval.SessionName) error {
 	return c.api.Delete(ctx, apiclient.SessionPath(name))
 }

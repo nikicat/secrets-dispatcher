@@ -91,8 +91,8 @@ const (
 
 var surfaces = []Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}
 
-// The name of a browser session, a slug given at login. An answer given in the
-// web UI is the user's through the session of that name (ADR 0025).
+// The name of a browser session, a slug given at login. History records an
+// answer given in the web UI with the name of its session (ADR 0025).
 type SessionName string
 
 func (n *SessionName) UnmarshalText(text []byte) (err error) {
@@ -100,7 +100,7 @@ func (n *SessionName) UnmarshalText(text []byte) (err error) {
 	return err
 }
 
-// The user as a decider: through a surface, or in the web UI through a session.
+// The user as a decider, who answers through one of the surfaces (ADR 0007).
 type User interface {
 	decider
 	user()
@@ -261,8 +261,8 @@ func Approval(by User) Decision { return Decision{ResolutionApproved, by} }
 
 func Denial(by User) Decision { return Decision{ResolutionDenied, by} }
 
-// Returns DecisionCancelled, for a request that its client withdrew, whoever
-// asks.
+// Returns DecisionCancelled, for a request that its client withdrew. History
+// records the withdrawal, not the given user.
 func Cancellation(User) Decision { return DecisionCancelled }
 
 var (

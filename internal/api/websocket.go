@@ -221,7 +221,8 @@ func (h *WSHandler) detach(wsc *wsConnection) {
 	h.connsMu.Unlock()
 }
 
-// Closes the connections that the session named name opened.
+// Closes the WebSockets that the given session opened, so that revoking a
+// session ends them at once (ADR 0025).
 func (h *WSHandler) closeSession(name approval.SessionName) {
 	h.connsMu.RLock()
 	var ended []*wsConnection

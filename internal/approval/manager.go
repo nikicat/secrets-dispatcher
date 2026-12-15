@@ -329,10 +329,10 @@ func (m *Manager) Decide(id RequestID, d Decision) error {
 	return m.resolve(id, d, nil)
 }
 
-// Approves the pending request as the user by, as Decide does, and
-// hands its waiter the temporary rule it earns for d (ADR 0004). Errors as
-// Decide does. Errors with ErrEarnsNoRule, approving nothing, when the request
-// earns no rule.
+// Approves the pending request as the given user, as Decide does, and hands
+// its waiter the temporary rule it earns for the given duration (ADR 0004).
+// Errors as Decide does. Errors with ErrEarnsNoRule, approving nothing, when
+// the request earns no rule.
 func (m *Manager) ApproveAndAddRule(id RequestID, by User, d RuleDuration) error {
 	return m.resolve(id, Approval(by), func(req *Request) (HeldRule, error) {
 		rule, err := req.EarnedRule()

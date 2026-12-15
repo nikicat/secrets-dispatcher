@@ -25,6 +25,7 @@ export const status: StatusResponse = {
     }
   ],
   "pending_count": 11,
+  "https_url": "https://phone.example.ts.net:8443",
   "vapid_public_key": "BPushKey"
 };
 

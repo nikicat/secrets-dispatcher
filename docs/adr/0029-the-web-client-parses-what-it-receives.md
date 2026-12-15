@@ -32,9 +32,11 @@ arrives.
   is.
 - **What a newer daemon may add still parses.** Unknown fields are stripped,
   and the open names of [ADR 0016](0016-approval-request-model-for-frontends.md)
-  stay open. A name that this build does not know parses as the variant
-  `other`, which keeps the name that the daemon sent. An unknown WebSocket
-  message type is dropped.
+  stay open. A request type, a choice id or a decider kind that this build
+  does not know parses as the variant `other`, which keeps the tag value that
+  the daemon sent. A user decider on a surface that this build does not know
+  parses as `other` too. A requester type stays a plain string. An unknown
+  WebSocket message type is dropped.
 - **A default the client assumes lives in the schema**, such as an absent
   list read as empty, rather than at each read.
 

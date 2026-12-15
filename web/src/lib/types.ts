@@ -42,6 +42,9 @@ export type UniqueName = string;
 // A systemd unit name (systemd.Unit).
 export type SystemdUnit = string;
 
+// The name of a browser session, given at login (approval.SessionName, ADR 0025).
+export type SessionName = string;
+
 // A time in RFC 3339 form.
 export type Timestamp = string;
 
@@ -310,7 +313,8 @@ export type ResolvedResult = Extract<Resolution, "approved" | "denied">;
 // Settled and ended names are open: a newer daemon may send one this build
 // does not know (ADR 0016).
 export type Decider = { label: string } & (
-  | { kind: "user"; surface: "notification" | "web" | "cli" }
+  | { kind: "user"; surface: "notification" | "cli" }
+  | { kind: "user"; surface: "web"; name?: SessionName }
   | { kind: "rule"; rule: RuleLabel }
   | { kind: "settled"; name: string }
   | { kind: "ended"; name: string }

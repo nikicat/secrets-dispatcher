@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/cli"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/gpgsign"
@@ -169,6 +170,18 @@ func TestRequestCommandsTakeAnID(t *testing.T) {
 	assert.True(t, c.Approve.JSON)
 
 	assert.Error(t, parseError(t, "deny"), "the ID is required")
+}
+
+func TestSessionCommands(t *testing.T) {
+	c, _ := parse(t, "login")
+	assert.Equal(t, approval.SessionName("local"), c.Login.Name, "the default name")
+
+	c, _ = parse(t, "sessions", "revoke", "phone", "--server", "127.0.0.1:1")
+	assert.Equal(t, approval.SessionName("phone"), c.Sessions.Revoke.Name)
+	assert.Error(t, parseError(t, "sessions", "revoke", "phone", "--json"), "revoke prints nothing to format")
+
+	c, _ = parse(t, "sessions", "list", "--json")
+	assert.True(t, c.Sessions.List.JSON)
 }
 
 func TestGPGProgramArgs(t *testing.T) {

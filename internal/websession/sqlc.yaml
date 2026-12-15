@@ -1,0 +1,22 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: migrations
+    queries: queries.sql
+    gen:
+      go:
+        package: query
+        out: query
+        overrides:
+          - column: sessions.name
+            go_type:
+              import: github.com/nikicat/secrets-dispatcher/internal/approval
+              type: SessionName
+          - column: sessions.created
+            go_type:
+              import: github.com/nikicat/secrets-dispatcher/internal/sqlitetime
+              type: Time
+          - column: sessions.last_seen
+            go_type:
+              import: github.com/nikicat/secrets-dispatcher/internal/sqlitetime
+              type: Time

@@ -40,7 +40,7 @@ type wsFixture struct {
 	t       *testing.T
 	ctx     context.Context
 	mgr     *approval.Manager
-	auth    *Auth
+	gate    gate
 	handler *WSHandler
 	url     string
 }
@@ -55,18 +55,21 @@ func newWSFixture(t *testing.T) *wsFixture {
 // Serves a WSHandler over mgr and provider until the test ends.
 func newWSFixtureWith(t *testing.T, mgr *approval.Manager, provider ClientProvider) *wsFixture {
 	t.Helper()
-	auth := newTestAuth(t)
-	handler := NewWSHandler(mgr, provider, auth, 0)
-	// No middleware: the handler checks auth itself.
-	server := httptest.NewServer(http.HandlerFunc(handler.HandleWS))
+	return serveWS(t, newTestGate(t), NewWSHandler(mgr, provider, 0))
+}
+
+// Serves the given handler behind the gate's middleware until the test ends.
+func serveWS(t *testing.T, g gate, handler *WSHandler) *wsFixture {
+	t.Helper()
+	server := httptest.NewServer(g.middleware(http.HandlerFunc(handler.HandleWS)))
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
 	return &wsFixture{
 		t:       t,
 		ctx:     ctx,
-		mgr:     mgr,
-		auth:    auth,
+		mgr:     handler.manager,
+		gate:    g,
 		handler: handler,
 		url:     apiclient.BaseURL(server.URL).WebSocketURL(""),
 	}
@@ -75,8 +78,15 @@ func newWSFixtureWith(t *testing.T, mgr *approval.Manager, provider ClientProvid
 // Opens a WebSocket with a fresh session cookie, closed when the test ends.
 func (f *wsFixture) dial() *websocket.Conn {
 	f.t.Helper()
+	return f.dialAs("test")
+}
+
+// Opens a WebSocket with the cookie of a fresh session of the given name,
+// closed when the test ends.
+func (f *wsFixture) dialAs(name approval.SessionName) *websocket.Conn {
+	f.t.Helper()
 	conn, _, err := websocket.Dial(f.ctx, f.url, &websocket.DialOptions{
-		HTTPHeader: http.Header{"Cookie": []string{mintSession(f.t, f.auth)}},
+		HTTPHeader: http.Header{"Cookie": []string{mintSession(f.t, f.gate, name)}},
 	})
 	require.NoError(f.t, err, "dial")
 	f.t.Cleanup(func() { conn.Close(websocket.StatusNormalClosure, "") })
@@ -137,7 +147,7 @@ func TestWSHandler_Origin(t *testing.T) {
 			origin := tt.origin(strings.TrimPrefix(f.url, "ws://"))
 			conn, resp, err := websocket.Dial(f.ctx, f.url, &websocket.DialOptions{
 				HTTPHeader: http.Header{
-					"Cookie": []string{mintSession(t, f.auth)},
+					"Cookie": []string{mintSession(t, f.gate, "test")},
 					"Origin": []string{origin},
 				},
 			})

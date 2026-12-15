@@ -1,5 +1,5 @@
-// Package cli lists, shows and resolves requests over the daemon's API for
-// the command line, and formats them as text or JSON.
+// Package cli is the command-line surface over the daemon's API (ADR 0007). It
+// formats the API's answers as text or JSON.
 package cli
 
 import (
@@ -14,6 +14,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
 type Client struct {
@@ -103,6 +104,17 @@ func (Approve) action() apiclient.Action        { return apiclient.ActionApprove
 func (Approve) resolution() approval.Resolution { return approval.ResolutionApproved }
 func (Deny) action() apiclient.Action           { return apiclient.ActionDeny }
 func (Deny) resolution() approval.Resolution    { return approval.ResolutionDenied }
+
+// Returns the live browser sessions (ADR 0025).
+func (c *Client) Sessions(ctx context.Context) ([]websession.Session, error) {
+	result, err := apiclient.GetJSON[api.SessionList](ctx, c.api, apiclient.PathSessions)
+	return result.Sessions, err
+}
+
+// Ends the browser session of the given name (ADR 0025).
+func (c *Client) Revoke(ctx context.Context, name approval.SessionName) error {
+	return c.api.Delete(ctx, apiclient.SessionPath(name))
+}
 
 // Resolves the pending request that the given prefix names with the given
 // verdict, and returns the request's ID. The prefix matches as matchID does.

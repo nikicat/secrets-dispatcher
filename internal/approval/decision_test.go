@@ -14,7 +14,8 @@ func TestDecider_Wire(t *testing.T) {
 		by   decider
 		wire string
 	}{
-		{SurfaceWeb, `{"kind":"user","surface":"web","label":"via web"}`},
+		{SurfaceCLI, `{"kind":"user","surface":"cli","label":"via cli"}`},
+		{SessionName("phone"), `{"kind":"user","surface":"web","name":"phone","label":"via web (phone)"}`},
 		{ruleDecider("gh-reads"), `{"kind":"rule","rule":"gh-reads","label":"rule gh-reads"}`},
 		{byBurst, `{"kind":"settled","name":"burst","label":"burst"}`},
 		{byExpiry, `{"kind":"ended","name":"expiry","label":"expiry"}`},
@@ -30,8 +31,9 @@ func TestDecider_Wire(t *testing.T) {
 	}
 }
 
-// A decider of a kind or name that this build does not know reads back as the
-// wire it came from, and shows the label it was sent.
+// A decider of a kind or name that this build does not know, or a web answer
+// without a session from an older daemon, reads back as the wire it came from
+// and shows the label it was sent.
 func TestDecider_Other(t *testing.T) {
 	for _, tc := range []struct {
 		wire  string
@@ -39,7 +41,9 @@ func TestDecider_Other(t *testing.T) {
 	}{
 		{`{"kind":"bogus","name":"web","label":"web"}`, "web"},
 		{`{"kind":"user","surface":"expiry","label":"expiry"}`, "expiry"},
+		{`{"kind":"user","surface":"web","label":"via web"}`, "via web"},
 		{`{"kind":"settled","name":"expiry","label":"expiry"}`, "expiry"},
+		{`{"kind":"user","surface":"cli","name":"x","label":"x"}`, "x"},
 		{`{"kind":"bogus","name":"x","label":"Some label"}`, "Some label"},
 	} {
 		t.Run(tc.wire, func(t *testing.T) {

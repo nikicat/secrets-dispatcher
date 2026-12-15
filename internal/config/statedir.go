@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
+	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
 // The per-user directory that keeps what must survive a reboot, such as the
@@ -17,6 +18,9 @@ type StateDir string
 
 // The auth token's file name in the state directory.
 const cookieName = ".cookie"
+
+// The browser sessions' file name in the state directory.
+const sessionsName = "sessions.db"
 
 // The extension of a kept client secret's file name.
 const clientSecretExt = ".token"
@@ -58,6 +62,11 @@ func (d StateDir) OrDefault() (StateDir, error) {
 // Returns the file that holds the API's auth token.
 func (d StateDir) Cookie() SecretFile[AuthToken] {
 	return SecretFile[AuthToken](filepath.Join(string(d), cookieName))
+}
+
+// Returns the file of the browser sessions (ADR 0025).
+func (d StateDir) Sessions() websession.File {
+	return websession.File(filepath.Join(string(d), sessionsName))
 }
 
 // Returns the file that keeps the client secret, so that it is read from the

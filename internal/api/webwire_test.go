@@ -132,7 +132,7 @@ func goldenValues() []goldenValue {
 			first = req
 		}
 		requests = append(requests, convertPending(approval.Pending{Request: req, ExpiresAt: at.Add(time.Minute)}))
-		history = append(history, convertHistoryEntry(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb), ResolvedAt: at}))
+		history = append(history, convertHistoryEntry(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone")), ResolvedAt: at}))
 	}
 
 	configRules := []approval.ConfigRule{
@@ -189,7 +189,7 @@ func goldenValues() []goldenValue {
 		convertHistoryEntry(approval.HistoryEntry{Request: refused, Decision: approval.DecisionNoOperationForTest, ResolvedAt: at}),
 	}}})
 	end := approval.HistoryEntry{Request: first, ResolvedAt: at}
-	for _, d := range []approval.Decision{approval.Approval(approval.SurfaceWeb), approval.DecisionExpiredForTest, approval.DecisionCancelled} {
+	for _, d := range []approval.Decision{approval.Approval(approval.SessionName("phone")), approval.DecisionExpiredForTest, approval.DecisionCancelled} {
 		end.Decision = d
 		res := d.Resolution()
 		values = append(values, goldenValue{"request" + strings.ToUpper(string(res[0])) + string(res[1:]), "WSMessage", endedMessages(end)[0]})

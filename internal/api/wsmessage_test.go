@@ -35,7 +35,7 @@ func goldenEnd(d approval.Decision) []WSMessage {
 // Pins the JSON of every WebSocket message type.
 func TestWSMessage_JSON(t *testing.T) {
 	pending := approval.Pending{Request: goldenRequest(), ExpiresAt: goldenTime.Add(time.Minute)}
-	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Decision: approval.Approval(approval.SurfaceWeb), ResolvedAt: goldenTime})
+	entry := convertHistoryEntry(approval.HistoryEntry{Request: goldenRequest(), Decision: approval.Approval(approval.SessionName("phone")), ResolvedAt: goldenTime})
 	rule := approval.MadeRule{ID: "rule-1", ExpiresAt: goldenTime, Action: approval.RuleApprove, Client: approval.MustGlobs("local"), Process: &approval.ProcessMatcher{Invoker: approval.MustGlob("/usr/bin/gh")},
 		Operation: approval.MustGlobs("secret.read"), Params: map[approval.ParamName]approval.Globs{approval.ParamCollection: approval.MustGlobs("default")}}
 	client := proxy.SocketClient("laptop", "/run/laptop.sock")
@@ -44,7 +44,7 @@ func TestWSMessage_JSON(t *testing.T) {
 		// The golden request's object without its closing brace.
 		recordJSON  = `{"id":"req-1","created_at":"2026-11-21T12:00:00Z","type":"get_secret","requester":{"type":"remote","name":"laptop"},"action":"Read secret","target":"Token","description":"Collection: default","data":{"objects":[{"path":"/org/freedesktop/secrets/collection/default/1","collection":"default","label":"Token"}]},"choices":[{"id":"approve"},{"id":"deny"}]`
 		pendingJSON = recordJSON + `,"expires_at":"2026-11-21T12:01:00Z"}`
-		entryJSON   = `{"request":` + recordJSON + `},"resolution":"approved","resolved_at":"2026-11-21T12:00:00Z","by":{"kind":"user","surface":"web","label":"via web"}}`
+		entryJSON   = `{"request":` + recordJSON + `},"resolution":"approved","resolved_at":"2026-11-21T12:00:00Z","by":{"kind":"user","surface":"web","name":"phone","label":"via web (phone)"}}`
 		ruleJSON    = `{"id":"rule-1","action":"approve","client":["local"],"process":{"invoker":"/usr/bin/gh"},"operation":["secret.read"],"params":{"collection":["default"]},"expires_at":"2026-11-21T12:00:00Z"}`
 		clientJSON  = `{"name":"laptop","transport":"socket","socket_path":"/run/laptop.sock"}`
 	)
@@ -73,7 +73,7 @@ func TestWSMessage_JSON(t *testing.T) {
 		},
 		{
 			name: "request_resolved",
-			msg:  goldenEnd(approval.Denial(approval.SurfaceWeb))[0],
+			msg:  goldenEnd(approval.Denial(approval.SessionName("phone")))[0],
 			want: `{"type":"request_resolved","id":"req-1","result":"denied"}`,
 		},
 		{
@@ -88,7 +88,7 @@ func TestWSMessage_JSON(t *testing.T) {
 		},
 		{
 			name: "history_entry",
-			msg:  goldenEnd(approval.Approval(approval.SurfaceWeb))[1],
+			msg:  goldenEnd(approval.Approval(approval.SessionName("phone")))[1],
 			want: `{"type":"history_entry","history_entry":` + entryJSON + `}`,
 		},
 		{

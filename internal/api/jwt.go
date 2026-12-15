@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/randhex"
 )
 
@@ -22,16 +23,18 @@ type jwtHeader struct {
 }
 
 // The claims of a login token. Exp and Iat are in unix seconds. Jti is a random
-// nonce, so that the server can redeem each token once (ADR 0006).
+// nonce, so that the server can redeem each token once (ADR 0006). Name is the
+// session that the token starts (ADR 0025).
 type jwtClaims struct {
-	Exp int64  `json:"exp"`
-	Iat int64  `json:"iat"`
-	Jti string `json:"jti"`
+	Exp  int64                `json:"exp"`
+	Iat  int64                `json:"iat"`
+	Jti  jti                  `json:"jti"`
+	Name approval.SessionName `json:"name"`
 }
 
-// Returns a new login token, valid for LoginLinkLifetime and redeemable once
-// (ADR 0006).
-func (a *Auth) GenerateJWT() (string, error) {
+// Returns a new login token for a session of the given name, valid for
+// LoginLinkLifetime and redeemable once (ADR 0006).
+func (a *Auth) GenerateJWT(name approval.SessionName) (string, error) {
 	now := time.Now()
 
 	nonce, err := randhex.String(16)
@@ -45,9 +48,10 @@ func (a *Auth) GenerateJWT() (string, error) {
 	}
 
 	claims := jwtClaims{
-		Iat: now.Unix(),
-		Exp: now.Add(LoginLinkLifetime).Unix(),
-		Jti: nonce,
+		Iat:  now.Unix(),
+		Exp:  now.Add(LoginLinkLifetime).Unix(),
+		Jti:  jti(nonce),
+		Name: name,
 	}
 
 	headerJSON, err := json.Marshal(header)
@@ -122,8 +126,26 @@ func (a *Auth) ValidateJWT(tokenString string) (*jwtClaims, error) {
 	if claims.Jti == "" {
 		return nil, fmt.Errorf("missing jti claim")
 	}
+	// An absent claim decodes to "" without UnmarshalText.
+	if claims.Name == "" {
+		return nil, fmt.Errorf("missing name claim")
+	}
 
 	return &claims, nil
+}
+
+// Returns the session name that a login token carries, and records the token's
+// nonce so that it is redeemable once (ADR 0006). Errors when the token is
+// invalid, expired or already redeemed.
+func (a *Auth) redeemLoginToken(token string) (approval.SessionName, error) {
+	claims, err := a.ValidateJWT(token)
+	if err != nil {
+		return "", err
+	}
+	if !a.usedJTIs.Add(claims.Jti, time.Unix(claims.Exp, 0)) {
+		return "", fmt.Errorf("login token already redeemed or expired")
+	}
+	return claims.Name, nil
 }
 
 // Returns the HMAC-SHA256 of the given data, keyed with the auth token.

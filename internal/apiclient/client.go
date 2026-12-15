@@ -27,6 +27,8 @@ const (
 	PathAuth    = "/api/v1/auth"
 	PathGPGSign = "/api/v1/gpg-sign/request"
 	PathRules   = "/api/v1/rules"
+	// The browser sessions, which only the master token may list or revoke (ADR 0025).
+	PathSessions = "/api/v1/sessions"
 )
 
 // The last segment of a pending request's route that acts on it.
@@ -44,6 +46,17 @@ const (
 func ActionPath(id approval.RequestID, action Action) string {
 	return PathPending + "/" + string(id) + "/" + string(action)
 }
+
+// The wildcard of SessionPattern that holds the session's name.
+const SessionParam = "name"
+
+// The router's pattern for the route of one browser session.
+var SessionPattern = sessionPath("{" + SessionParam + "}")
+
+// Returns the route of the browser session of the given name.
+func SessionPath(name approval.SessionName) string { return sessionPath(string(name)) }
+
+func sessionPath(segment string) string { return PathSessions + "/" + segment }
 
 // The root URL of an HTTP server, such as "http://127.0.0.1:8484", with no
 // trailing slash.
@@ -154,6 +167,15 @@ func decode[Answer any](resp *http.Response) (Answer, error) {
 // Client.do does.
 func (c Client) PostAction(ctx context.Context, id approval.RequestID, action Action) error {
 	resp, err := c.do(ctx, http.MethodPost, ActionPath(id, action), nil)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// DELETEs the given path. Errors as Client.do does.
+func (c Client) Delete(ctx context.Context, path string) error {
+	resp, err := c.do(ctx, http.MethodDelete, path, nil)
 	if err != nil {
 		return err
 	}

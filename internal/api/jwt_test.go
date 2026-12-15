@@ -2,7 +2,7 @@ package api
 
 import (
 	"encoding/base64"
-	"fmt"
+	"encoding/json"
 	"io/fs"
 	"net/url"
 	"strings"
@@ -18,7 +18,7 @@ func TestJWTGenerateAndValidate(t *testing.T) {
 	auth := newTestAuth(t)
 
 	before := time.Now()
-	token, err := auth.GenerateJWT()
+	token, err := auth.GenerateJWT("test")
 	require.NoError(t, err, "GenerateJWT")
 
 	assert.Len(t, strings.Split(token, "."), 3)
@@ -33,7 +33,7 @@ func TestJWTGenerateAndValidate(t *testing.T) {
 func TestJWTInvalidSignature(t *testing.T) {
 	auth := newTestAuth(t)
 
-	token, err := auth.GenerateJWT()
+	token, err := auth.GenerateJWT("test")
 	require.NoError(t, err, "GenerateJWT")
 
 	// Tamper with the signature
@@ -48,20 +48,29 @@ func TestJWTInvalidSignature(t *testing.T) {
 func TestJWTExpired(t *testing.T) {
 	auth := newTestAuth(t)
 
-	expired := time.Now().Add(-time.Minute)
-	token := signJWT(auth, fmt.Sprintf(`{"iat":%d,"exp":%d,"jti":"expired"}`,
-		expired.Add(-LoginLinkLifetime).Unix(), expired.Unix()))
+	claims := liveClaims()
+	claims.Exp = time.Now().Add(-time.Minute).Unix()
+	token := signJWT(t, auth, claims)
 
 	_, err := auth.ValidateJWT(token)
 	require.ErrorContains(t, err, "token expired")
 }
 
-// Returns a JWT that auth signs over claims, a JSON object, so a test can
+// Returns a JWT signed by the given auth over the given claims, so a test can
 // present claims that GenerateJWT never mints.
-func signJWT(auth *Auth, claims string) string {
+func signJWT(t *testing.T, auth *Auth, claims jwtClaims) string {
+	t.Helper()
+	payload, err := json.Marshal(claims)
+	require.NoError(t, err)
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
-	signingInput := header + "." + base64.RawURLEncoding.EncodeToString([]byte(claims))
+	signingInput := header + "." + base64.RawURLEncoding.EncodeToString(payload)
 	return signingInput + "." + auth.sign(signingInput)
+}
+
+// Returns claims that ValidateJWT accepts for the next minute.
+func liveClaims() jwtClaims {
+	now := time.Now()
+	return jwtClaims{Iat: now.Unix(), Exp: now.Add(time.Minute).Unix(), Jti: "n", Name: "test"}
 }
 
 func TestJWTInvalidFormat(t *testing.T) {
@@ -91,7 +100,7 @@ func TestJWTDifferentSecrets(t *testing.T) {
 	auth2 := newTestAuth(t)
 
 	// Generate token with auth1
-	token, err := auth1.GenerateJWT()
+	token, err := auth1.GenerateJWT("test")
 	require.NoError(t, err, "GenerateJWT")
 
 	// Should validate with auth1
@@ -106,7 +115,7 @@ func TestJWTDifferentSecrets(t *testing.T) {
 func TestGenerateLoginURL(t *testing.T) {
 	auth := newTestAuth(t)
 
-	loginURL, err := auth.GenerateLoginURL("127.0.0.1:8484")
+	loginURL, err := auth.GenerateLoginURL("127.0.0.1:8484", "test")
 	require.NoError(t, err, "GenerateLoginURL")
 
 	u, err := url.Parse(loginURL)
@@ -134,7 +143,7 @@ func TestAuthPersistsToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, auth.Token(), loaded.Token(), "LoadAuth")
 
-	token, err := auth.GenerateJWT()
+	token, err := auth.GenerateJWT("test")
 	require.NoError(t, err)
 	_, err = loaded.ValidateJWT(token)
 	assert.NoError(t, err, "a JWT validates with the loaded auth")

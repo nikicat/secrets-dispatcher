@@ -45,7 +45,10 @@ opened.**
 - **One kind of session.** Every browser session is named at login, stored in
   a SQLite database in the state directory, and outlives a restart. The
   database holds a hash of each session's cookie, never the cookie. A session
-  expires after a configured idle time, a day by default.
+  expires after a configured idle time, a day by default. An open WebSocket
+  does not count as a use of its session, so a page that only listens still
+  expires. A session that expires closes its WebSockets at most one ping period
+  later.
   `secrets-dispatcher sessions list` lists the sessions and
   `sessions revoke <name>` ends one, closing its open WebSockets at once. The
   cookie is `HttpOnly` and `SameSite=Strict` as in ADR 0006, and `Secure` on

@@ -26,15 +26,13 @@ const (
 	testSocket unixsock.Path       = "/path/to/socket"
 )
 
-// Mints a live browser session on the given auth and returns its "session=<id>" Cookie
+// Starts the named browser session in the gate's store and returns its Cookie
 // header value.
-func mintSession(t *testing.T, auth *Auth) string {
+func mintSession(t *testing.T, g gate, name approval.SessionName) string {
 	t.Helper()
-	rr := httptest.NewRecorder()
-	require.NoError(t, auth.SetSessionCookie(rr), "mint session")
-	cookies := rr.Result().Cookies()
-	require.NotEmpty(t, cookies, "SetSessionCookie set no cookie")
-	return cookies[0].Name + "=" + cookies[0].Value
+	cookie, err := g.sessions.Start(t.Context(), name)
+	require.NoError(t, err, "start session")
+	return (&http.Cookie{Name: sessionCookieName, Value: string(cookie)}).String()
 }
 
 // Fails the test unless the response has the given status, and prints the body
@@ -54,10 +52,11 @@ func decodeResponse[T any](t *testing.T, rr *httptest.ResponseRecorder, wantStat
 }
 
 // Serves a request with the given method, path and JSON body through the routes
-// that the given handlers register, as the server does behind its auth, and returns the
-// response.
+// that the given handlers register, as the server does behind its gate for the
+// CLI, and returns the response.
 func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, body)
+	req = withCaller(req, cliCaller{})
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -68,11 +67,11 @@ func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.Re
 	return rr
 }
 
-// Returns handlers over the given manager, with a test auth, one client and a
+// Returns handlers over the given manager, with one client and a
 // gpg that returns testSignature.
 func testHandlers(t *testing.T, mgr *approval.Manager) *Handlers {
 	t.Helper()
-	h := NewHandlers(ServerConfig{Manager: mgr, Auth: newTestAuth(t)}, oneClient(testClient, testSocket))
+	h := NewHandlers(ServerConfig{Manager: mgr}, oneClient(testClient, testSocket))
 	h.signer.gpg = &fakeGPGRunner{res: testSignature}
 	return h
 }

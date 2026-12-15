@@ -14,6 +14,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
+	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
 // The HTTP server of the API and the web UI.
@@ -33,6 +34,8 @@ type ServerConfig struct {
 	Addr    config.ListenAddr
 	Manager *approval.Manager
 	Auth    *Auth
+	// The browser sessions (ADR 0025).
+	Sessions *websession.Store
 	// Reports a slow gpg.
 	SlowCalls proxy.SlowCallNotifier
 	// Reads the process chains of GPG sign requests' callers.
@@ -45,7 +48,7 @@ type ServerConfig struct {
 // Creates an API server listening on cfg.Addr.
 func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 	handlers := NewHandlers(cfg, provider)
-	wsHandler := NewWSHandler(cfg.Manager, provider, cfg.Auth, cfg.NotificationDelay)
+	wsHandler := NewWSHandler(cfg.Manager, provider, cfg.NotificationDelay)
 
 	// Create listener first to catch address-in-use errors early
 	listener, err := net.Listen("tcp", string(cfg.Addr))
@@ -54,7 +57,7 @@ func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 	}
 
 	httpServer := &http.Server{
-		Handler:     newRouter(handlers, wsHandler, cfg.Auth),
+		Handler:     newRouter(handlers, wsHandler, gate{cfg.Auth, cfg.Sessions}),
 		ConnContext: connContext,
 	}
 
@@ -66,15 +69,15 @@ func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 	}, nil
 }
 
-func newRouter(handlers *Handlers, ws *WSHandler, auth *Auth) http.Handler {
+func newRouter(handlers *Handlers, ws *WSHandler, g gate) http.Handler {
 	rootMux := http.NewServeMux()
 
 	apiMux := http.NewServeMux()
 	handlers.register(apiMux)
 	apiMux.HandleFunc("GET "+apiclient.PathWS, ws.HandleWS)
 
-	rootMux.HandleFunc("POST "+apiclient.PathAuth, handlers.HandleAuth)
-	rootMux.Handle("/api/", auth.Middleware(apiMux))
+	sessionHandlers{g, ws}.register(rootMux)
+	rootMux.Handle("/api/", g.middleware(apiMux))
 	rootMux.Handle("/", NewSPAHandler())
 
 	return rootMux

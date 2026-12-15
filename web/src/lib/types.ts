@@ -73,11 +73,13 @@ export const SessionName = z.string();
 export type SessionName = z.infer<typeof SessionName>;
 
 // The root URL of an HTTP server, with no trailing slash (apiclient.BaseURL).
-export type BaseURL = string;
+export const BaseURL = z.string();
+export type BaseURL = z.infer<typeof BaseURL>;
 
 // The VAPID public key that a push subscription names as its
 // applicationServerKey (push.VAPIDPublicKey).
-export type VAPIDPublicKey = string;
+export const VAPIDPublicKey = z.string();
+export type VAPIDPublicKey = z.infer<typeof VAPIDPublicKey>;
 
 // A time in RFC 3339 form.
 export const Timestamp = z.string();
@@ -389,14 +391,16 @@ export const ClientInfo = z.discriminatedUnion("transport", [
 ]);
 export type ClientInfo = z.infer<typeof ClientInfo>;
 
-export interface StatusResponse {
-  running: boolean;
-  clients: ClientInfo[];
-  pending_count: number;
+// The body of GET /api/v1/status.
+export const StatusResponse = z.object({
+  running: z.boolean(),
+  clients: goSlice(ClientInfo),
+  pending_count: z.number(),
   // Absent when the daemon serves no HTTPS listener (ADR 0025).
-  https_url?: BaseURL;
-  vapid_public_key: VAPIDPublicKey;
-}
+  https_url: BaseURL.optional(),
+  vapid_public_key: VAPIDPublicKey,
+});
+export type StatusResponse = z.infer<typeof StatusResponse>;
 
 // What a Web Push carries, one variant per event (pushnotify.message, ADR 0025).
 export type PushMessage =
@@ -418,26 +422,31 @@ export type NotificationAction = { action: Verdict; title: string };
 // build accepts it, since it grants nothing that the cookie does not (ADR 0025).
 export type ClickMessage = { click: { id: RequestID; action?: string } };
 
-export interface PendingListResponse {
-  requests: PendingRequest[];
-}
+// The body of GET /api/v1/pending.
+export const PendingListResponse = z.object({
+  requests: goSlice(PendingRequest),
+});
+export type PendingListResponse = z.infer<typeof PendingListResponse>;
 
 // What an action did (api.ActionStatus).
-export interface ActionResponse {
-  status:
-    | "approved"
-    | "denied"
-    | "cancelled"
-    | "created"
-    | "deleted"
-    | "authenticated"
-    | "subscribed"
-    | "unsubscribed";
-}
+export const ActionResponse = z.object({
+  status: z.enum([
+    "approved",
+    "denied",
+    "cancelled",
+    "created",
+    "deleted",
+    "authenticated",
+    "revoked",
+    "subscribed",
+    "unsubscribed",
+  ]),
+});
+export type ActionResponse = z.infer<typeof ActionResponse>;
 
-export interface ErrorResponse {
-  error: string;
-}
+// The body of a failed API call.
+export const ErrorResponse = z.object({ error: z.string() });
+export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
 export type AuthState = "checking" | "authenticated" | "unauthenticated";
 

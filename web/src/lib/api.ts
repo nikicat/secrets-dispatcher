@@ -1,10 +1,11 @@
-import type {
+import type { z } from "zod";
+import {
   ActionResponse,
   ErrorResponse,
   PendingListResponse,
-  RequestID,
-  RuleDuration,
-  RuleID,
+  type RequestID,
+  type RuleDuration,
+  type RuleID,
   StatusResponse,
 } from "./types";
 
@@ -33,7 +34,14 @@ export function failureMessage(e: unknown, fallback: string): string {
   return e instanceof ApiError ? e.message : fallback;
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+// Returns the body of the API call, parsed by its schema (ADR 0029). Errors
+// with ApiError when the call fails, and with a ZodError when the body does
+// not parse.
+async function request<S extends z.ZodType>(
+  schema: S,
+  path: string,
+  options: RequestInit = {},
+): Promise<z.infer<S>> {
   const response = await fetch(apiPath(path), {
     ...options,
     credentials: "include", // Include cookies
@@ -44,11 +52,16 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
 
   if (!response.ok) {
-    const error = (await response.json()) as ErrorResponse;
-    throw new ApiError(response.status, error.error);
+    const error = ErrorResponse.safeParse(
+      await response.json().catch(() => null),
+    );
+    throw new ApiError(
+      response.status,
+      error.success ? error.data.error : `HTTP ${response.status}`,
+    );
   }
 
-  return response.json() as Promise<T>;
+  return schema.parse(await response.json());
 }
 
 /**
@@ -77,7 +90,7 @@ export async function exchangeToken(jwt: string): Promise<boolean> {
  */
 export async function getStatus(): Promise<StatusResponse | null> {
   try {
-    return await request<StatusResponse>("/status");
+    return await request(StatusResponse, "/status");
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       return null;
@@ -90,14 +103,14 @@ export async function getStatus(): Promise<StatusResponse | null> {
  * Get the list of pending approval requests.
  */
 export async function getPending(): Promise<PendingListResponse> {
-  return request<PendingListResponse>("/pending");
+  return request(PendingListResponse, "/pending");
 }
 
 /**
  * Approve a pending request by ID.
  */
 export async function approve(id: RequestID): Promise<ActionResponse> {
-  return request<ActionResponse>(`/pending/${id}/approve`, {
+  return request(ActionResponse, `/pending/${id}/approve`, {
     method: "POST",
   });
 }
@@ -109,7 +122,7 @@ export async function approveAndAddRule(
   id: RequestID,
   duration: RuleDuration,
 ): Promise<ActionResponse> {
-  return request<ActionResponse>(`/pending/${id}/approve-and-add-rule`, {
+  return request(ActionResponse, `/pending/${id}/approve-and-add-rule`, {
     method: "POST",
     body: JSON.stringify({ duration }),
   });
@@ -119,7 +132,7 @@ export async function approveAndAddRule(
  * Deny a pending request by ID.
  */
 export async function deny(id: RequestID): Promise<ActionResponse> {
-  return request<ActionResponse>(`/pending/${id}/deny`, {
+  return request(ActionResponse, `/pending/${id}/deny`, {
     method: "POST",
   });
 }
@@ -131,7 +144,7 @@ export async function createRule(
   requestId: RequestID,
   duration: RuleDuration,
 ): Promise<ActionResponse> {
-  return request<ActionResponse>("/rules", {
+  return request(ActionResponse, "/rules", {
     method: "POST",
     body: JSON.stringify({ request_id: requestId, duration }),
   });
@@ -141,7 +154,7 @@ export async function createRule(
  * Delete a rule that an approval made, by ID.
  */
 export async function deleteRule(id: RuleID): Promise<ActionResponse> {
-  return request<ActionResponse>(`/rules/${id}`, {
+  return request(ActionResponse, `/rules/${id}`, {
     method: "DELETE",
   });
 }
@@ -152,7 +165,7 @@ export async function deleteRule(id: RuleID): Promise<ActionResponse> {
 export async function setPushSubscription(
   subscription: PushSubscriptionJSON,
 ): Promise<ActionResponse> {
-  return request<ActionResponse>(PUSH_PATH, {
+  return request(ActionResponse, PUSH_PATH, {
     method: "PUT",
     body: JSON.stringify(subscription),
   });
@@ -162,5 +175,5 @@ export async function setPushSubscription(
  * Drops the session's push subscription.
  */
 export async function deletePushSubscription(): Promise<ActionResponse> {
-  return request<ActionResponse>(PUSH_PATH, { method: "DELETE" });
+  return request(ActionResponse, PUSH_PATH, { method: "DELETE" });
 }

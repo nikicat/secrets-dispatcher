@@ -9,7 +9,7 @@ import (
 // The web UI's HTTPS listener, for browsers on other hosts (ADR 0025). Which
 // address it listens on, and who can reach it, is the admin's choice.
 type HTTPSConfig struct {
-	Listen ListenAddr `yaml:"listen"`
+	Listen HTTPSAddr `yaml:"listen"`
 	// The files of the certificate and its key, in PEM.
 	Cert string `yaml:"cert"`
 	Key  string `yaml:"key"`

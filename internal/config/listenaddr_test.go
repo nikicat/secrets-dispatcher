@@ -35,3 +35,10 @@ func TestListenAddrUnmarshalEmptyIsUnset(t *testing.T) {
 	require.NoError(t, a.UnmarshalText(nil))
 	assert.Equal(t, ListenAddr(""), a)
 }
+
+func TestHTTPSAddrUnmarshalText(t *testing.T) {
+	var a HTTPSAddr
+	require.NoError(t, a.UnmarshalText([]byte("100.64.0.1:8443")))
+	assert.Equal(t, HTTPSAddr("100.64.0.1:8443"), a)
+	assert.Error(t, a.UnmarshalText([]byte("8443")))
+}

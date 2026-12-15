@@ -23,11 +23,17 @@ func (q *Queries) DeleteExpired(ctx context.Context, expiredBefore sqlitetime.Ti
 }
 
 const deletePushSubscription = `-- name: DeletePushSubscription :exec
-DELETE FROM push_subscriptions WHERE session = ?1
+DELETE FROM push_subscriptions WHERE session = (
+    SELECT name FROM sessions WHERE cookie_hash = ?1 AND last_seen >= ?2)
 `
 
-func (q *Queries) DeletePushSubscription(ctx context.Context, session approval.SessionName) error {
-	_, err := q.db.ExecContext(ctx, deletePushSubscription, session)
+type DeletePushSubscriptionParams struct {
+	CookieHash    []byte
+	ExpiredBefore sqlitetime.Time
+}
+
+func (q *Queries) DeletePushSubscription(ctx context.Context, arg DeletePushSubscriptionParams) error {
+	_, err := q.db.ExecContext(ctx, deletePushSubscription, arg.CookieHash, arg.ExpiredBefore)
 	return err
 }
 
@@ -135,32 +141,36 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (i
 	return result.RowsAffected()
 }
 
-const setPushSubscription = `-- name: SetPushSubscription :exec
-INSERT INTO push_subscriptions (session, endpoint, p256dh, auth) VALUES (?1, ?2, ?3, ?4)
+const setPushSubscription = `-- name: SetPushSubscription :execrows
+INSERT INTO push_subscriptions (session, endpoint, p256dh, auth)
+SELECT name, ?1, ?2, ?3 FROM sessions WHERE cookie_hash = ?4 AND last_seen >= ?5
 ON CONFLICT (session) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth
 `
 
 type SetPushSubscriptionParams struct {
-	Session  approval.SessionName
-	Endpoint push.Endpoint
-	P256dh   push.BrowserKey
-	Auth     push.AuthSecret
+	Endpoint      push.Endpoint
+	P256dh        push.BrowserKey
+	Auth          push.AuthSecret
+	CookieHash    []byte
+	ExpiredBefore sqlitetime.Time
 }
 
-func (q *Queries) SetPushSubscription(ctx context.Context, arg SetPushSubscriptionParams) error {
-	_, err := q.db.ExecContext(ctx, setPushSubscription,
-		arg.Session,
+func (q *Queries) SetPushSubscription(ctx context.Context, arg SetPushSubscriptionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setPushSubscription,
 		arg.Endpoint,
 		arg.P256dh,
 		arg.Auth,
+		arg.CookieHash,
+		arg.ExpiredBefore,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const startSession = `-- name: StartSession :exec
-INSERT INTO sessions (name, cookie_hash, created, last_seen) VALUES (?1, ?2, ?3, ?3)
-ON CONFLICT (name) DO UPDATE SET cookie_hash = excluded.cookie_hash,
-    created = excluded.created, last_seen = excluded.last_seen
+REPLACE INTO sessions (name, cookie_hash, created, last_seen) VALUES (?1, ?2, ?3, ?3)
 `
 
 type StartSessionParams struct {

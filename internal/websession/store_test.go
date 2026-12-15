@@ -159,52 +159,64 @@ func subscription(endpoint string) push.Subscription {
 	return push.Subscription{Endpoint: push.Endpoint(endpoint), Keys: push.Keys{P256dh: "p256dh", Auth: "auth"}}
 }
 
+func start(t *testing.T, s *Store, name approval.SessionName) Cookie {
+	t.Helper()
+	c, err := s.Start(t.Context(), name)
+	require.NoError(t, err)
+	return c
+}
+
 func TestPushTargetsAreTheSubscribedSessions(t *testing.T) {
 	s := open(t, dbFile(t))
-	for _, name := range []approval.SessionName{"phone", "laptop", "tablet"} {
-		_, err := s.Start(t.Context(), name)
-		require.NoError(t, err)
-	}
-	require.NoError(t, s.SetPushSubscription(t.Context(), "phone", subscription("https://push.example/old")))
-	require.NoError(t, s.SetPushSubscription(t.Context(), "phone", subscription("https://push.example/phone")))
-	require.NoError(t, s.SetPushSubscription(t.Context(), "laptop", subscription("https://push.example/laptop")))
-	require.NoError(t, s.DeletePushSubscription(t.Context(), "laptop"))
+	phone, laptop := start(t, s, "phone"), start(t, s, "laptop")
+	start(t, s, "tablet")
+	require.NoError(t, s.SetPushSubscription(t.Context(), phone, subscription("https://push.example/old")))
+	require.NoError(t, s.SetPushSubscription(t.Context(), phone, subscription("https://push.example/phone")))
+	require.NoError(t, s.SetPushSubscription(t.Context(), laptop, subscription("https://push.example/laptop")))
+	require.NoError(t, s.DeletePushSubscription(t.Context(), laptop))
 
 	targets, err := s.PushTargets(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []PushTarget{{"phone", subscription("https://push.example/phone")}}, targets)
 }
 
-// A subscription belongs to one browser, so it ends with that browser's session.
 func TestPushSubscriptionEndsWithItsSession(t *testing.T) {
 	s := open(t, dbFile(t))
-	for _, name := range []approval.SessionName{"revoked", "relogged"} {
-		_, err := s.Start(t.Context(), name)
-		require.NoError(t, err)
-		require.NoError(t, s.SetPushSubscription(t.Context(), name, subscription("https://push.example/"+string(name))))
-	}
+	revoked, relogged := start(t, s, "revoked"), start(t, s, "relogged")
+	require.NoError(t, s.SetPushSubscription(t.Context(), revoked, subscription("https://push.example/revoked")))
+	require.NoError(t, s.SetPushSubscription(t.Context(), relogged, subscription("https://push.example/relogged")))
 
 	require.NoError(t, s.Revoke(t.Context(), "revoked"))
-	_, err := s.Start(t.Context(), "relogged")
-	require.NoError(t, err)
+	start(t, s, "relogged")
 
 	targets, err := s.PushTargets(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, targets)
-	assert.Error(t, s.SetPushSubscription(t.Context(), "revoked", subscription("https://push.example/again")))
+	assert.ErrorIs(t, s.SetPushSubscription(t.Context(), revoked, subscription("https://push.example/again")), ErrNoSession)
+}
+
+func TestOldCookieCannotSubscribeAfterRelogin(t *testing.T) {
+	s := open(t, dbFile(t))
+	old := start(t, s, "phone")
+	start(t, s, "phone")
+
+	assert.ErrorIs(t, s.SetPushSubscription(t.Context(), old, subscription("https://push.example/old")), ErrNoSession)
+	targets, err := s.PushTargets(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, targets)
 }
 
 func TestExpiredSessionIsNoPushTarget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := open(t, dbFile(t))
-		_, err := s.Start(t.Context(), "phone")
-		require.NoError(t, err)
-		require.NoError(t, s.SetPushSubscription(t.Context(), "phone", subscription("https://push.example/phone")))
+		c := start(t, s, "phone")
+		require.NoError(t, s.SetPushSubscription(t.Context(), c, subscription("https://push.example/phone")))
 
 		time.Sleep(idle + time.Minute)
 
 		targets, err := s.PushTargets(t.Context())
 		require.NoError(t, err)
 		assert.Empty(t, targets)
+		assert.ErrorIs(t, s.SetPushSubscription(t.Context(), c, subscription("https://push.example/again")), ErrNoSession)
 	})
 }

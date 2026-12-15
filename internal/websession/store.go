@@ -133,11 +133,6 @@ func (s *Store) Start(ctx context.Context, name approval.SessionName) (Cookie, e
 	if err := s.q.DeleteExpired(ctx, s.expiredBefore(now)); err != nil {
 		return "", err
 	}
-	// A new login of the name is a new browser, so the old one's push
-	// subscription goes.
-	if err := s.q.DeletePushSubscription(ctx, name); err != nil {
-		return "", err
-	}
 	return c, s.q.StartSession(ctx, query.StartSessionParams{Name: name, CookieHash: c.hash(), Now: sqlitetime.Time{Time: now}})
 }
 
@@ -194,18 +189,25 @@ func (s *Store) Revoke(ctx context.Context, name approval.SessionName) error {
 	return err
 }
 
-// Sets the push subscription of the session with the given name, in place of
-// the one it had.
-func (s *Store) SetPushSubscription(ctx context.Context, name approval.SessionName, sub push.Subscription) error {
-	return s.q.SetPushSubscription(ctx, query.SetPushSubscriptionParams{
-		Session: name, Endpoint: sub.Endpoint, P256dh: sub.Keys.P256dh, Auth: sub.Keys.Auth,
+// Sets the push subscription of the live session that has the given cookie, in
+// place of the one it had. Errors with ErrNoSession when no live session has it.
+func (s *Store) SetPushSubscription(ctx context.Context, c Cookie, sub push.Subscription) error {
+	n, err := s.q.SetPushSubscription(ctx, query.SetPushSubscriptionParams{
+		Endpoint: sub.Endpoint, P256dh: sub.Keys.P256dh, Auth: sub.Keys.Auth,
+		CookieHash: c.hash(), ExpiredBefore: s.expiredBefore(time.Now()),
 	})
+	if err == nil && n == 0 {
+		err = ErrNoSession
+	}
+	return err
 }
 
-// Deletes the push subscription of the session with the given name, if it has
-// one.
-func (s *Store) DeletePushSubscription(ctx context.Context, name approval.SessionName) error {
-	return s.q.DeletePushSubscription(ctx, name)
+// Deletes the push subscription of the live session that has the given cookie,
+// if it has one. A cookie that no live session has deletes nothing.
+func (s *Store) DeletePushSubscription(ctx context.Context, c Cookie) error {
+	return s.q.DeletePushSubscription(ctx, query.DeletePushSubscriptionParams{
+		CookieHash: c.hash(), ExpiredBefore: s.expiredBefore(time.Now()),
+	})
 }
 
 // A live session's push subscription.

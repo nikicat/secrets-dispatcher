@@ -80,14 +80,14 @@ func (b browserCaller) live(ctx context.Context) (bool, error) {
 func (cliCaller) live(context.Context) (bool, error) { return true, nil }
 
 func (b browserCaller) setPushSubscription(ctx context.Context, sub push.Subscription) error {
-	return b.sessions.SetPushSubscription(ctx, b.name, sub)
+	return b.sessions.SetPushSubscription(ctx, b.cookie, sub)
 }
 func (cliCaller) setPushSubscription(context.Context, push.Subscription) error {
 	return errNotABrowser
 }
 
 func (b browserCaller) deletePushSubscription(ctx context.Context) error {
-	return b.sessions.DeletePushSubscription(ctx, b.name)
+	return b.sessions.DeletePushSubscription(ctx, b.cookie)
 }
 func (cliCaller) deletePushSubscription(context.Context) error { return errNotABrowser }
 

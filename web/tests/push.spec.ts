@@ -15,7 +15,7 @@ import {
   type TestBackend,
 } from "./fixtures/test-utils.mts";
 import type { NotificationAction, RequestID } from "../src/lib/types.ts";
-import { serviceWorkerURL } from "../src/lib/service-worker.ts";
+import { endedShownFor, serviceWorkerURL } from "../src/lib/service-worker.ts";
 
 // A real browser push client shows a pushed request, and its action answers it (ADR 0025).
 
@@ -23,7 +23,7 @@ import { serviceWorkerURL } from "../src/lib/service-worker.ts";
 class PushStub {
   private constructor(
     private readonly serverURL: URL,
-    private readonly hellosURL: URL,
+    private readonly countsURL: URL,
   ) {}
 
   /** Parses the stub's ready line. Returns undefined for any other line. */
@@ -32,11 +32,11 @@ class PushStub {
     if (
       record === undefined ||
       typeof record.serverURL !== "string" ||
-      typeof record.hellosURL !== "string"
+      typeof record.countsURL !== "string"
     ) {
       return undefined;
     }
-    return new PushStub(new URL(record.serverURL), new URL(record.hellosURL));
+    return new PushStub(new URL(record.serverURL), new URL(record.countsURL));
   }
 
   /** Firefox prefs that point its push client at the stub and grant notifications. */
@@ -50,15 +50,36 @@ class PushStub {
     };
   }
 
-  /** Returns how many hellos browsers have sent. Errors when the stub refuses. */
-  async hellos(): Promise<number> {
-    const res = await fetch(this.hellosURL);
-    if (!res.ok) throw new Error(`GET ${this.hellosURL} failed: ${res.status}`);
-    return (await res.json()) as number;
+  /** Returns the stub's counts so far. Errors when the stub refuses. */
+  async counts(): Promise<Counts> {
+    const res = await fetch(this.countsURL);
+    if (!res.ok) throw new Error(`GET ${this.countsURL} failed: ${res.status}`);
+    return (await res.json()) as Counts;
+  }
+
+  /** Runs the given send and returns its result once the stub has handed one more push to a browser. */
+  async delivering<T>(send: () => Promise<T>): Promise<T> {
+    const before = (await this.counts()).pushes;
+    const result = await send();
+    await expect
+      .poll(async () => (await this.counts()).pushes)
+      .toBeGreaterThan(before);
+    return result;
   }
 }
 
-const test = base.extend<object, { pushStub: PushStub; backend: TestBackend }>({
+// What the stub has counted since it started.
+interface Counts {
+  // The hellos that browsers have sent.
+  hellos: number;
+  // The pushes that the stub has handed to browsers.
+  pushes: number;
+}
+
+const test = base.extend<
+  { persistentPage: Page },
+  { pushStub: PushStub; backend: TestBackend }
+>({
   pushStub: [
     // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from this pattern
     async ({}, use) => {
@@ -98,14 +119,26 @@ const test = base.extend<object, { pushStub: PushStub; backend: TestBackend }>({
     },
     { scope: "worker" },
   ],
+  // Firefox records a shown notification under its origin and container, but looks it up without
+  // the container. In the container that each new context gets, every push then counts as showing nothing.
+  persistentPage: async ({ playwright, launchOptions }, use, testInfo) => {
+    const context = await playwright.firefox.launchPersistentContext(
+      testInfo.outputPath("profile"),
+      launchOptions,
+    );
+    try {
+      await use(context.pages()[0] ?? (await context.newPage()));
+    } finally {
+      await context.close();
+    }
+  },
 });
 
 // Only Firefox lets a test point its push client at another push service.
 test.skip(({ browserName }) => browserName !== "firefox");
 
-// Opens the web UI and waits for the browser's push client to say hello,
-// because Firefox loses a subscribe made before that (task Tbe6wg).
-async function startPushClient(
+// Opens the web UI, logs in and returns once the backend has the page's push subscription.
+async function subscribe(
   page: Page,
   backend: TestBackend,
   pushStub: PushStub,
@@ -115,7 +148,13 @@ async function startPushClient(
     const registration = await navigator.serviceWorker.register(url);
     void registration.pushManager.getSubscription();
   }, serviceWorkerURL);
-  await expect.poll(() => pushStub.hellos()).toBeGreaterThan(0);
+  // Firefox loses a subscribe made before its push client says hello (task Tbe6wg).
+  await expect
+    .poll(async () => (await pushStub.counts()).hellos)
+    .toBeGreaterThan(0);
+  const subscribed = pushSubscribed(page);
+  await backend.authenticate(page);
+  await subscribed;
 }
 
 declare global {
@@ -141,15 +180,25 @@ function notifications(page: Page, id: RequestID): Promise<Shown[]> {
   }, id);
 }
 
+// Returns the endpoint of the worker's push subscription, or undefined when it has none.
+function endpoint(page: Page): Promise<string | undefined> {
+  return page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return (await registration.pushManager.getSubscription())?.endpoint;
+  });
+}
+
+// Firefox drops a subscription after this many pushes that show nothing (ADR 0025).
+const firefoxQuota = 16;
+// One request more than the quota covers, since each request sends two pushes.
+const requests = firefoxQuota / 2 + 1;
+
 test("the worker shows a pushed request with its actions, a click on an action answers it, and the ended push closes it", async ({
   page,
   backend,
   pushStub,
 }) => {
-  await startPushClient(page, backend, pushStub);
-  const subscribed = pushSubscribed(page);
-  await backend.authenticate(page);
-  await subscribed;
+  await subscribe(page, backend, pushStub);
 
   const id = await backend.createGPGSignRequest({}, "push-test");
   const { action } = (await backend.pending()).find((r) => r.id === id)!;
@@ -160,5 +209,33 @@ test("the worker shows a pushed request with its actions, a click on an action a
   await clickInWorker(page, { click: { id, action: "approve" } });
 
   await backend.expectAnswered(page, id, "approve");
-  await expect.poll(() => notifications(page, id)).toEqual([]);
+  await expect
+    // Twice the time the worker keeps an ended request's notification, so a slow push fits.
+    .poll(() => notifications(page, id), { timeout: 2 * endedShownFor })
+    .toEqual([]);
+});
+
+test("requests that end do not spend the subscription", async ({
+  backend,
+  pushStub,
+  persistentPage: page,
+}, testInfo) => {
+  test.setTimeout(testInfo.timeout + requests * endedShownFor);
+  await subscribe(page, backend, pushStub);
+  const before = await endpoint(page);
+  // While a tab shows the site, Firefox resets the count on every push.
+  await page.goto("about:blank");
+
+  for (let i = 0; i < requests; i++) {
+    const id = await pushStub.delivering(() =>
+      backend.createGPGSignRequest({}, "push-test"),
+    );
+    await pushStub.delivering(() => backend.resolve(id, "approve"));
+    // Waits out Firefox's check of the ended push.
+    await page.waitForTimeout(endedShownFor);
+  }
+
+  // The worker's own script is a page of the site that does not subscribe again.
+  await page.goto(new URL(serviceWorkerURL, backend.url).href);
+  expect(await endpoint(page)).toBe(before);
 });

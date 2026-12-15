@@ -212,7 +212,7 @@ test("the worker shows a pushed request with its actions, and a click on an acti
   await clickInWorker(page, { click: { id, action: "approve" } });
 
   await backend.expectAnswered(page, id, "approve");
-  expect(await notifications(page, id)).toEqual([]);
+  await expect.poll(() => notifications(page, id)).toEqual([]);
 });
 
 test("an answer given in the page closes the request's pushed notification", async ({

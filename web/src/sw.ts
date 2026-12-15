@@ -9,6 +9,7 @@ import {
   closeNotifications,
   endedShownFor,
   notificationsOf,
+  showNotification,
 } from "./lib/service-worker";
 import {
   ClickMessage,
@@ -67,7 +68,7 @@ const approvalRequest = "Approval request";
 // browsers drop a subscription whose pushes show nothing (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
   created: (m) =>
-    self.registration.showNotification(m.action ?? approvalRequest, {
+    showNotification(self.registration, m.action ?? approvalRequest, {
       body: m.requester,
       tag: m.id,
       requireInteraction: true,
@@ -85,7 +86,7 @@ const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
 
 async function showEnded(id: RequestID): Promise<void> {
   const [shown] = await notificationsOf(self.registration, id);
-  await self.registration.showNotification(shown?.title ?? approvalRequest, {
+  await showNotification(self.registration, shown?.title ?? approvalRequest, {
     body: `${approvalRequest} ended`,
     tag: id,
     silent: true,
@@ -96,11 +97,17 @@ function dispatch<E extends PushKind>(m: PushOf<E> & { event: E }) {
   return onPush[m.event](m);
 }
 
-// Closes the request's notifications, then answers it with the given verdict.
-// Opens the request in the web UI instead when there is no verdict or the
-// answer fails (ADR 0025).
+// Closes the request's notifications, and answers it without waiting for the close.
 async function click(id: RequestID, verdict?: Verdict): Promise<void> {
-  await closeNotifications(self.registration, id);
+  await Promise.all([
+    closeNotifications(self.registration, id),
+    answer(id, verdict),
+  ]);
+}
+
+// Answers the request with the given verdict. Opens the request in the web UI
+// instead when there is no verdict or the answer fails (ADR 0025).
+async function answer(id: RequestID, verdict?: Verdict): Promise<void> {
   if (verdict !== undefined) {
     try {
       await verdicts[verdict].answer(id);

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   type ClientInfo,
   type HistoryEntry,
@@ -11,6 +10,7 @@ import {
   type WSSnapshotMessage,
 } from "./types";
 import { Backoff } from "./backoff";
+import { parseJSON, parseReceived } from "./json";
 
 export type Snapshot = Omit<WSSnapshotMessage, "type">;
 
@@ -125,16 +125,8 @@ export class ApprovalWebSocket {
   }
 
   private handleMessage(data: string): void {
-    const parsed = WSMessage.safeParse(parseJSON(data));
-    if (!parsed.success) {
-      console.error(
-        "Dropped a WebSocket message:",
-        z.prettifyError(parsed.error),
-        data,
-      );
-      return;
-    }
-    const msg = parsed.data;
+    const msg = parseReceived("WebSocket message", WSMessage, parseJSON(data));
+    if (msg === undefined) return;
 
     switch (msg.type) {
       case "snapshot": {
@@ -222,14 +214,5 @@ export class ApprovalWebSocket {
 
   get connected(): boolean {
     return this.isConnected;
-  }
-}
-
-// Returns the JSON value of text, or undefined when it is not JSON.
-function parseJSON(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
   }
 }

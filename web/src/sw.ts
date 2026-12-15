@@ -4,13 +4,14 @@
 // Shows each pushed request as a notification whose actions answer it
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
+import { parseJSON, parseReceived } from "./lib/json";
 import { endedShownFor } from "./lib/service-worker";
-import type {
+import {
   ClickMessage,
-  NotificationAction,
+  type NotificationAction,
   PushMessage,
-  RequestID,
-  Verdict,
+  type RequestID,
+  type Verdict,
 } from "./lib/types";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -49,7 +50,7 @@ self.addEventListener("install", () => void self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (e) => {
-  const m = e.data?.json() as PushMessage | undefined;
+  const m = parseReceived("push", PushMessage, parseJSON(e.data?.text() ?? ""));
   if (m !== undefined) e.waitUntil(dispatch(m));
 });
 
@@ -59,8 +60,8 @@ self.addEventListener("notificationclick", (e) => {
 });
 
 self.addEventListener("message", (e) => {
-  const m = e.data as ClickMessage;
-  if (m?.click !== undefined)
+  const m = parseReceived("message", ClickMessage, e.data);
+  if (m !== undefined)
     e.waitUntil(click(m.click.id, verdictOf(m.click.action)));
 });
 

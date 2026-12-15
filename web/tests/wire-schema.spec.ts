@@ -3,9 +3,11 @@ import {
   ActionResponse,
   ErrorResponse,
   PendingListResponse,
+  PushMessage,
   StatusResponse,
   WSMessage,
 } from "../src/lib/types";
+import * as push from "./push-golden.ts";
 import * as wire from "./wire-golden.ts";
 
 // The WebSocket messages of the golden that Go writes.
@@ -28,6 +30,12 @@ const bodies = [
 for (const [name, schema, body] of bodies) {
   test(`the schema parses Go's ${name} body unchanged`, () => {
     expect(schema.parse(body)).toEqual(body);
+  });
+}
+
+for (const [name, message] of Object.entries(push)) {
+  test(`the schema parses Go's ${name} push unchanged`, () => {
+    expect(PushMessage.parse(message)).toEqual(message);
   });
 }
 

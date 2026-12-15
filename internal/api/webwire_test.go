@@ -160,7 +160,7 @@ func goldenValues() []goldenValue {
 	clients := []proxy.ClientInfo{proxy.SessionBusClient(approval.ClientLocal), proxy.SocketClient("laptop", "/run/laptop.sock")}
 
 	values := []goldenValue{
-		{"status", "StatusResponse", StatusResponse{Running: true, Clients: clients, PendingCount: len(requests)}},
+		{"status", "StatusResponse", StatusResponse{Running: true, Clients: clients, PendingCount: len(requests), PushKey: "BPushKey"}},
 		{"pendingList", "PendingListResponse", PendingListResponse{Requests: requests}},
 		{"actionResponse", "ActionResponse", ActionResponse{Status: ActionApproved}},
 		{"errorResponse", "ErrorResponse", apiclient.ErrorResponse{Error: "request not found or expired"}},

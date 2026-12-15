@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 )
 
 const idle = time.Hour
@@ -151,5 +152,59 @@ func TestLiveRecordsNoUse(t *testing.T) {
 		live, err = s.Live(t.Context(), c)
 		require.NoError(t, err)
 		assert.False(t, live)
+	})
+}
+
+func subscription(endpoint string) push.Subscription {
+	return push.Subscription{Endpoint: push.Endpoint(endpoint), Keys: push.Keys{P256dh: "p256dh", Auth: "auth"}}
+}
+
+func TestPushTargetsAreTheSubscribedSessions(t *testing.T) {
+	s := open(t, dbFile(t))
+	for _, name := range []approval.SessionName{"phone", "laptop", "tablet"} {
+		_, err := s.Start(t.Context(), name)
+		require.NoError(t, err)
+	}
+	require.NoError(t, s.SetPushSubscription(t.Context(), "phone", subscription("https://push.example/old")))
+	require.NoError(t, s.SetPushSubscription(t.Context(), "phone", subscription("https://push.example/phone")))
+	require.NoError(t, s.SetPushSubscription(t.Context(), "laptop", subscription("https://push.example/laptop")))
+	require.NoError(t, s.DeletePushSubscription(t.Context(), "laptop"))
+
+	targets, err := s.PushTargets(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []PushTarget{{"phone", subscription("https://push.example/phone")}}, targets)
+}
+
+// A subscription belongs to one browser, so it ends with that browser's session.
+func TestPushSubscriptionEndsWithItsSession(t *testing.T) {
+	s := open(t, dbFile(t))
+	for _, name := range []approval.SessionName{"revoked", "relogged"} {
+		_, err := s.Start(t.Context(), name)
+		require.NoError(t, err)
+		require.NoError(t, s.SetPushSubscription(t.Context(), name, subscription("https://push.example/"+string(name))))
+	}
+
+	require.NoError(t, s.Revoke(t.Context(), "revoked"))
+	_, err := s.Start(t.Context(), "relogged")
+	require.NoError(t, err)
+
+	targets, err := s.PushTargets(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, targets)
+	assert.Error(t, s.SetPushSubscription(t.Context(), "revoked", subscription("https://push.example/again")))
+}
+
+func TestExpiredSessionIsNoPushTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := open(t, dbFile(t))
+		_, err := s.Start(t.Context(), "phone")
+		require.NoError(t, err)
+		require.NoError(t, s.SetPushSubscription(t.Context(), "phone", subscription("https://push.example/phone")))
+
+		time.Sleep(idle + time.Minute)
+
+		targets, err := s.PushTargets(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, targets)
 	})
 }

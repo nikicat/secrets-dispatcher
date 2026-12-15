@@ -9,6 +9,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 )
 
@@ -24,6 +25,7 @@ type Handlers struct {
 	clientProvider ClientProvider
 	chains         sender.ChainReader
 	httpsURL       apiclient.BaseURL
+	pushKey        push.PublicKey
 }
 
 func NewHandlers(cfg ServerConfig, provider ClientProvider, httpsURL apiclient.BaseURL) *Handlers {
@@ -33,6 +35,7 @@ func NewHandlers(cfg ServerConfig, provider ClientProvider, httpsURL apiclient.B
 		clientProvider: provider,
 		chains:         cfg.Chains,
 		httpsURL:       httpsURL,
+		pushKey:        cfg.PushKey,
 	}
 }
 
@@ -42,7 +45,34 @@ func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
 		Clients:      h.clientProvider.Clients(),
 		PendingCount: h.manager.PendingCount(),
 		HTTPSURL:     h.httpsURL,
+		PushKey:      h.pushKey,
 	})
+}
+
+// Sets the push subscription of the caller's session, which must be a browser's.
+func (h *Handlers) HandlePushSubscribe(w http.ResponseWriter, r *http.Request) {
+	var sub push.Subscription
+	if !decodeBody(w, r, &sub) {
+		return
+	}
+	writePushResult(w, callerOf(r).setPushSubscription(r.Context(), sub))
+}
+
+// Deletes the push subscription of the caller's session, which must be a
+// browser's.
+func (h *Handlers) HandlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
+	writePushResult(w, callerOf(r).deletePushSubscription(r.Context()))
+}
+
+func writePushResult(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errNotABrowser):
+		writeError(w, err.Error(), http.StatusForbidden)
+	case err != nil:
+		writeStoreError(w, err, "Change a push subscription")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (h *Handlers) HandlePendingList(w http.ResponseWriter, r *http.Request) {

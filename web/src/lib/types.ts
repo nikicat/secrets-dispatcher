@@ -284,6 +284,8 @@ export interface StatusResponse {
   pending_count: number;
   // Absent when the daemon serves no HTTPS listener (ADR 0025).
   https_url?: BaseURL;
+  // The applicationServerKey of a push subscription (ADR 0025).
+  vapid_public_key: string;
 }
 
 export interface PendingListResponse {

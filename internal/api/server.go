@@ -14,6 +14,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
@@ -46,6 +47,8 @@ type ServerConfig struct {
 	// notifies at once.
 	NotificationDelay time.Duration
 	HTTPS             *config.HTTPSConfig
+	// The public half of the key that signs Web Push messages (ADR 0025).
+	PushKey push.PublicKey
 }
 
 // Timeouts of the HTTPS server, which faces other hosts. Neither cuts a
@@ -170,6 +173,8 @@ func (h *Handlers) registerBrowser(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+apiclient.PathRules, h.HandleRuleList)
 	mux.HandleFunc("POST "+apiclient.PathRules, h.HandleRuleCreate)
 	mux.HandleFunc("DELETE "+apiclient.PathRules+"/{id}", h.HandleRuleDelete)
+	mux.HandleFunc("PUT "+apiclient.PathPush, h.HandlePushSubscribe)
+	mux.HandleFunc("DELETE "+apiclient.PathPush, h.HandlePushUnsubscribe)
 	for action, handle := range map[apiclient.Action]http.HandlerFunc{
 		apiclient.ActionApprove:           h.HandleApprove,
 		apiclient.ActionApproveAndAddRule: h.HandleApproveAndAddRule,

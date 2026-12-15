@@ -24,7 +24,8 @@ export const status: StatusResponse = {
       "socket_path": "/run/laptop.sock"
     }
   ],
-  "pending_count": 11
+  "pending_count": 11,
+  "vapid_public_key": "BPushKey"
 };
 
 export const pendingList: PendingListResponse = {

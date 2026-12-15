@@ -6,8 +6,16 @@ package query
 
 import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/sqlitetime"
 )
+
+type PushSubscription struct {
+	Session  approval.SessionName
+	Endpoint push.Endpoint
+	P256dh   push.BrowserKey
+	Auth     push.AuthSecret
+}
 
 type Session struct {
 	Name       approval.SessionName

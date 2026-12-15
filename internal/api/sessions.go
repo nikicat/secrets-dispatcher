@@ -9,6 +9,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
@@ -51,7 +52,16 @@ type caller interface {
 	// Reports whether the credential still lets the caller in, without counting
 	// as a use of its session.
 	live(ctx context.Context) (bool, error)
+	// Sets the push subscription of the caller's session. Errors with
+	// errNotABrowser for a caller without one.
+	setPushSubscription(ctx context.Context, sub push.Subscription) error
+	// Deletes the push subscription of the caller's session. Errors with
+	// errNotABrowser for a caller without one.
+	deletePushSubscription(ctx context.Context) error
 }
+
+// Only a browser session has a push subscription.
+var errNotABrowser = errors.New("only a browser session has a push subscription")
 
 type browserCaller struct {
 	sessions *websession.Store
@@ -68,6 +78,18 @@ func (b browserCaller) live(ctx context.Context) (bool, error) {
 	return b.sessions.Live(ctx, b.cookie)
 }
 func (cliCaller) live(context.Context) (bool, error) { return true, nil }
+
+func (b browserCaller) setPushSubscription(ctx context.Context, sub push.Subscription) error {
+	return b.sessions.SetPushSubscription(ctx, b.name, sub)
+}
+func (cliCaller) setPushSubscription(context.Context, push.Subscription) error {
+	return errNotABrowser
+}
+
+func (b browserCaller) deletePushSubscription(ctx context.Context) error {
+	return b.sessions.DeletePushSubscription(ctx, b.name)
+}
+func (cliCaller) deletePushSubscription(context.Context) error { return errNotABrowser }
 
 type callerKey struct{}
 

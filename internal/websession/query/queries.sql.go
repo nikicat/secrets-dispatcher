@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/sqlitetime"
 )
 
@@ -19,6 +20,48 @@ DELETE FROM sessions WHERE last_seen < ?1
 func (q *Queries) DeleteExpired(ctx context.Context, expiredBefore sqlitetime.Time) error {
 	_, err := q.db.ExecContext(ctx, deleteExpired, expiredBefore)
 	return err
+}
+
+const deletePushSubscription = `-- name: DeletePushSubscription :exec
+DELETE FROM push_subscriptions WHERE session = ?1
+`
+
+func (q *Queries) DeletePushSubscription(ctx context.Context, session approval.SessionName) error {
+	_, err := q.db.ExecContext(ctx, deletePushSubscription, session)
+	return err
+}
+
+const listPushSubscriptions = `-- name: ListPushSubscriptions :many
+SELECT p.session, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
+JOIN sessions s ON s.name = p.session WHERE s.last_seen >= ?1 ORDER BY p.session
+`
+
+func (q *Queries) ListPushSubscriptions(ctx context.Context, expiredBefore sqlitetime.Time) ([]PushSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, listPushSubscriptions, expiredBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PushSubscription
+	for rows.Next() {
+		var i PushSubscription
+		if err := rows.Scan(
+			&i.Session,
+			&i.Endpoint,
+			&i.P256dh,
+			&i.Auth,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listSessions = `-- name: ListSessions :many
@@ -90,6 +133,28 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setPushSubscription = `-- name: SetPushSubscription :exec
+INSERT INTO push_subscriptions (session, endpoint, p256dh, auth) VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT (session) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth
+`
+
+type SetPushSubscriptionParams struct {
+	Session  approval.SessionName
+	Endpoint push.Endpoint
+	P256dh   push.BrowserKey
+	Auth     push.AuthSecret
+}
+
+func (q *Queries) SetPushSubscription(ctx context.Context, arg SetPushSubscriptionParams) error {
+	_, err := q.db.ExecContext(ctx, setPushSubscription,
+		arg.Session,
+		arg.Endpoint,
+		arg.P256dh,
+		arg.Auth,
+	)
+	return err
 }
 
 const startSession = `-- name: StartSession :exec

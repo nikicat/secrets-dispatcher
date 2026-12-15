@@ -31,6 +31,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/notification"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/secretservice"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/service"
@@ -609,6 +610,14 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create auth: %w", err)
 	}
+	vapid, err := stateDir.VAPIDKey().ReadOrCreate(push.NewVAPIDKey)
+	if err != nil {
+		return fmt.Errorf("load the VAPID key: %w", err)
+	}
+	pushKey, err := vapid.PublicKey()
+	if err != nil {
+		return err
+	}
 	sessions, closeSessions, err := openSessions(ctx, stateDir, time.Duration(settings.Serve.SessionIdle))
 	if err != nil {
 		return err
@@ -637,6 +646,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 		Chains:            chains,
 		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),
 		HTTPS:             settings.Serve.HTTPS,
+		PushKey:           pushKey,
 	}, down)
 	if err != nil {
 		return fmt.Errorf("create API server: %w", err)

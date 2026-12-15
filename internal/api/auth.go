@@ -29,14 +29,8 @@ func newAuth(token config.AuthToken) *Auth {
 // Returns the Auth for the master token in dir, and creates and stores a new
 // token when dir holds none.
 func NewAuth(dir config.StateDir) (*Auth, error) {
-	if token, err := dir.Cookie().Read(); err == nil {
-		return newAuth(token), nil
-	}
-	token, err := config.NewAuthToken()
+	token, err := dir.Cookie().ReadOrCreate(config.NewAuthToken)
 	if err != nil {
-		return nil, err
-	}
-	if err := dir.Cookie().Write(token); err != nil {
 		return nil, err
 	}
 	return newAuth(token), nil

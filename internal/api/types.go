@@ -8,6 +8,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
@@ -18,6 +19,9 @@ type StatusResponse struct {
 	PendingCount int                `json:"pending_count"`
 	// Absent when the daemon serves no HTTPS listener.
 	HTTPSURL apiclient.BaseURL `json:"https_url,omitempty"`
+	// The key that a browser's push subscription names as its
+	// applicationServerKey (ADR 0025).
+	PushKey push.PublicKey `json:"vapid_public_key"`
 }
 
 // The body of GET /api/v1/pending.

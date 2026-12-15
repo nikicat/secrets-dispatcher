@@ -17,6 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/randhex"
 	"github.com/nikicat/secrets-dispatcher/internal/sqlitetime"
 	"github.com/nikicat/secrets-dispatcher/internal/websession/query"
@@ -77,7 +78,8 @@ func Open(ctx context.Context, file File, idle time.Duration) (*Store, error) {
 	if err := createPrivate(file); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", string(file))
+	// Foreign keys are on, so a session's push subscription goes with it.
+	db, err := sql.Open("sqlite", string(file)+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +122,7 @@ func (s *Store) expiredBefore(now time.Time) sqlitetime.Time {
 }
 
 // Starts a session with the given name and returns its cookie. A live session
-// of that name ends.
+// of that name ends, with its push subscription.
 func (s *Store) Start(ctx context.Context, name approval.SessionName) (Cookie, error) {
 	c, err := newCookie()
 	if err != nil {
@@ -129,6 +131,11 @@ func (s *Store) Start(ctx context.Context, name approval.SessionName) (Cookie, e
 	now := time.Now()
 	// Expired sessions are dropped here, since nothing else deletes them.
 	if err := s.q.DeleteExpired(ctx, s.expiredBefore(now)); err != nil {
+		return "", err
+	}
+	// A new login of the name is a new browser, so the old one's push
+	// subscription goes.
+	if err := s.q.DeletePushSubscription(ctx, name); err != nil {
 		return "", err
 	}
 	return c, s.q.StartSession(ctx, query.StartSessionParams{Name: name, CookieHash: c.hash(), Now: sqlitetime.Time{Time: now}})
@@ -185,4 +192,34 @@ func (s *Store) Revoke(ctx context.Context, name approval.SessionName) error {
 		err = ErrNoSession
 	}
 	return err
+}
+
+// Sets the push subscription of the session with the given name, in place of
+// the one it had.
+func (s *Store) SetPushSubscription(ctx context.Context, name approval.SessionName, sub push.Subscription) error {
+	return s.q.SetPushSubscription(ctx, query.SetPushSubscriptionParams{
+		Session: name, Endpoint: sub.Endpoint, P256dh: sub.Keys.P256dh, Auth: sub.Keys.Auth,
+	})
+}
+
+// Deletes the push subscription of the session with the given name, if it has
+// one.
+func (s *Store) DeletePushSubscription(ctx context.Context, name approval.SessionName) error {
+	return s.q.DeletePushSubscription(ctx, name)
+}
+
+// A live session's push subscription.
+type PushTarget struct {
+	Session      approval.SessionName
+	Subscription push.Subscription
+}
+
+// Returns the push subscriptions of the live sessions, by session name.
+func (s *Store) PushTargets(ctx context.Context) ([]PushTarget, error) {
+	rows, err := s.q.ListPushSubscriptions(ctx, s.expiredBefore(time.Now()))
+	out := make([]PushTarget, len(rows))
+	for i, r := range rows {
+		out[i] = PushTarget{r.Session, push.Subscription{Endpoint: r.Endpoint, Keys: push.Keys{P256dh: r.P256dh, Auth: r.Auth}}}
+	}
+	return out, err
 }

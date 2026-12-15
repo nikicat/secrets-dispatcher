@@ -30,6 +30,8 @@ const (
 	PathRules   = "/api/v1/rules"
 	// The browser sessions, which only the master token may list or revoke (ADR 0025).
 	PathSessions = "/api/v1/sessions"
+	// The calling browser session's Web Push subscription (ADR 0025).
+	PathPush = "/api/v1/push"
 )
 
 // The last segment of a pending request's route that acts on it.

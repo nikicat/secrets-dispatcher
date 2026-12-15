@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/nikicat/secrets-dispatcher/internal/httpproxy"
+	"github.com/nikicat/secrets-dispatcher/internal/push"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
@@ -21,6 +22,9 @@ const cookieName = ".cookie"
 
 // The browser sessions' file name in the state directory.
 const sessionsName = "sessions.db"
+
+// The VAPID key's file name in the state directory.
+const vapidKeyName = "vapid.key"
 
 // The extension of a kept client secret's file name.
 const clientSecretExt = ".token"
@@ -64,6 +68,12 @@ func (d StateDir) Cookie() SecretFile[AuthToken] {
 	return SecretFile[AuthToken](filepath.Join(string(d), cookieName))
 }
 
+// Returns the file that holds the VAPID key that signs Web Push messages, so
+// that browsers' subscriptions outlive a restart (ADR 0025).
+func (d StateDir) VAPIDKey() SecretFile[push.VAPIDKey] {
+	return SecretFile[push.VAPIDKey](filepath.Join(string(d), vapidKeyName))
+}
+
 // Returns the file of the browser sessions (ADR 0025).
 func (d StateDir) Sessions() websession.File {
 	return websession.File(filepath.Join(string(d), sessionsName))
@@ -95,6 +105,20 @@ func (f SecretFile[T]) Write(secret T) error {
 		return err
 	}
 	return os.WriteFile(string(f), []byte(secret), 0o600)
+}
+
+// Returns the secret that the file keeps. When it keeps none, returns what
+// create returns and keeps that. Errors when the file cannot be read or
+// written, unlike ReadOr.
+func (f SecretFile[T]) ReadOrCreate(create func() (T, error)) (T, error) {
+	secret, err := f.Read()
+	if !errors.Is(err, os.ErrNotExist) {
+		return secret, err
+	}
+	if secret, err = create(); err != nil {
+		return secret, err
+	}
+	return secret, f.Write(secret)
 }
 
 // Returns the secret that the file keeps. When it keeps none, returns what

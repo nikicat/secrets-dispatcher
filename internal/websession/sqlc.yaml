@@ -20,3 +20,19 @@ sql:
             go_type:
               import: github.com/nikicat/secrets-dispatcher/internal/sqlitetime
               type: Time
+          - column: push_subscriptions.session
+            go_type:
+              import: github.com/nikicat/secrets-dispatcher/internal/approval
+              type: SessionName
+          - column: push_subscriptions.endpoint
+            go_type:
+              import: github.com/nikicat/secrets-dispatcher/internal/push
+              type: Endpoint
+          - column: push_subscriptions.p256dh
+            go_type:
+              import: github.com/nikicat/secrets-dispatcher/internal/push
+              type: BrowserKey
+          - column: push_subscriptions.auth
+            go_type:
+              import: github.com/nikicat/secrets-dispatcher/internal/push
+              type: AuthSecret

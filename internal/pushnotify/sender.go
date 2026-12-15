@@ -84,16 +84,10 @@ func (s *Sender) RequestCreated(p approval.Pending) {
 }
 
 func (s *Sender) RequestEnded(e approval.HistoryEntry) {
-	if !waited(e) || s.pending.Cancel(e.Request.ID) {
+	if !e.Decision.EndsPending() || s.pending.Cancel(e.Request.ID) {
 		return
 	}
 	go s.send(ended(e.Request.ID))
-}
-
-// Reports whether the request waited for the user. A refused request never
-// did, so no browser shows it (ADR 0019).
-func waited(e approval.HistoryEntry) bool {
-	return e.Decision.Resolution() != approval.ResolutionRefused
 }
 
 // Runs send once the delay has passed, unless the request ends first.

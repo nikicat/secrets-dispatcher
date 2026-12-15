@@ -219,6 +219,21 @@ func TestRequestEndedWithinTheDelayPushesNothing(t *testing.T) {
 
 	s.RequestCreated(approval.Pending{Request: req, ExpiresAt: time.Now().Add(time.Minute)})
 	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionExpiredForTest})
+
+	select {
+	case p := <-service.pushes:
+		t.Fatalf("unexpected push %v", p.header)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestRequestSettledWithoutWaitingPushesNothing(t *testing.T) {
+	store := openStore(t)
+	service := newFakePushService(t, http.StatusCreated)
+	subscribe(t, store, "phone", service.URL+"/phone")
+	s := NewSender(store, newKey(t), 0)
+
+	s.RequestEnded(approval.HistoryEntry{Request: newRequest("req-1"), Decision: approval.RuleDecisionForTest("gh", approval.RuleApprove)})
 	s.RequestEnded(approval.HistoryEntry{Request: newRequest("req-2"), Decision: approval.DecisionNoOperationForTest})
 
 	select {

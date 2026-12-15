@@ -11,10 +11,13 @@ import {
   parseJSONLine,
   pushSubscribed,
   startTestBackend,
-  VERDICTS,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
-import type { NotificationAction, RequestID } from "../src/lib/types.ts";
+import {
+  type NotificationAction,
+  type RequestID,
+  Verdict,
+} from "../src/lib/types.ts";
 import { endedShownFor, serviceWorkerURL } from "../src/lib/service-worker.ts";
 
 // A real browser push client shows a pushed request, and its action answers it (ADR 0025).
@@ -204,7 +207,7 @@ test("the worker shows a pushed request with its actions, a click on an action a
   const { action } = (await backend.pending()).find((r) => r.id === id)!;
   await expect
     .poll(() => notifications(page, id))
-    .toEqual([{ title: action, actions: VERDICTS }]);
+    .toEqual([{ title: action, actions: Verdict.options }]);
 
   await clickInWorker(page, { click: { id, action: "approve" } });
 

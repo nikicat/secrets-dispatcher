@@ -4,12 +4,13 @@
 // Shows each pushed request as a notification whose actions answer it
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
+import { JSONText, parseReceived } from "./lib/json";
 import { endedShownFor } from "./lib/service-worker";
-import type {
+import {
   ClickMessage,
-  NotificationAction,
+  type NotificationAction,
   PushMessage,
-  RequestID,
+  type RequestID,
   Verdict,
 } from "./lib/types";
 
@@ -37,31 +38,23 @@ const actions: NotificationAction[] = Object.values(verdicts).map(
   ({ action, title }) => ({ action, title }),
 );
 
-// Returns the verdict that the action names. A tap on the notification itself
-// names none.
-function verdictOf(action: string | undefined): Verdict | undefined {
-  return action !== undefined && Object.hasOwn(verdicts, action)
-    ? (action as Verdict)
-    : undefined;
-}
-
 self.addEventListener("install", () => void self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (e) => {
-  const m = e.data?.json() as PushMessage | undefined;
+  const m = parseReceived("push", JSONText.pipe(PushMessage), e.data?.text());
   if (m !== undefined) e.waitUntil(dispatch(m));
 });
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  e.waitUntil(click(e.notification.tag, verdictOf(e.action)));
+  // A tap on the notification itself names no verdict.
+  e.waitUntil(click(e.notification.tag, Verdict.safeParse(e.action).data));
 });
 
 self.addEventListener("message", (e) => {
-  const m = e.data as ClickMessage;
-  if (m?.click !== undefined)
-    e.waitUntil(click(m.click.id, verdictOf(m.click.action)));
+  const m = parseReceived("message", ClickMessage, e.data);
+  if (m !== undefined) e.waitUntil(click(m.click.id, m.click.action));
 });
 
 // What a notification calls a request.

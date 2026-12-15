@@ -47,10 +47,16 @@ export function isSecretItems(
   return Object.hasOwn(secretsHeadings, request.type);
 }
 
-// Returns the type's label, or the type's own name for a type that a newer
-// daemon sends (ADR 0016).
-export function typeLabel(type: RequestType): string {
-  return requestTypeLabels[type] ?? type;
+// Returns the request's type as the daemon named it.
+export function typeName(request: RequestRecord): string {
+  return request.type === "other" ? request.sent : request.type;
+}
+
+// Returns the request type's label, or typeName for an unknown type (ADR 0016).
+export function typeLabel(request: RequestRecord): string {
+  return request.type === "other"
+    ? typeName(request)
+    : requestTypeLabels[request.type];
 }
 
 // Returns the rule that the add_rule choice adds, or undefined when the

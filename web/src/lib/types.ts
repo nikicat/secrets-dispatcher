@@ -324,7 +324,7 @@ export const Rule = z.object({
   process: ProcessMatcher.optional(),
   // The operations that the rule decides; absent means every operation.
   operation: z.array(Glob).optional(),
-  params: z.record(ParamName, z.array(Glob)).optional(),
+  params: z.record(ParamName, goSlice(Glob)).optional(),
 });
 export type Rule = z.infer<typeof Rule>;
 

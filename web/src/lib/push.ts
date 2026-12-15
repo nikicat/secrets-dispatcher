@@ -1,6 +1,7 @@
 // Subscribes this browser to Web Push with its session, so the service worker
 // can tell it of requests while the page sleeps (ADR 0025).
 import { deletePushSubscription, setPushSubscription } from "./api";
+import { serviceWorkerURL } from "./service-worker";
 import type { VAPIDPublicKey } from "./types";
 
 // Checks whether this browser can take pushes.
@@ -10,7 +11,7 @@ export function isSupported(): boolean {
 
 // Subscribes this browser and gives the subscription to its session.
 export async function subscribe(key: VAPIDPublicKey): Promise<void> {
-  const registration = await navigator.serviceWorker.register("/sw.js");
+  const registration = await navigator.serviceWorker.register(serviceWorkerURL);
   await navigator.serviceWorker.ready;
   const subscription =
     (await registration.pushManager.getSubscription()) ??

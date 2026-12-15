@@ -1,18 +1,21 @@
 import { defineConfig } from "vite";
 import base from "./vite.config.ts";
+import { serviceWorkerURL } from "./src/lib/service-worker.ts";
 
-// The service worker, built on its own into one classic script, since a module
-// worker is newer than the browsers the UI supports. It keeps a fixed path,
-// which is its scope and the URL a page registers.
+// Builds the service worker as one classic script, with no chunks to import
+// (ADR 0025).
 export default defineConfig({
   build: {
     target: base.build?.target,
-    outDir: "dist",
+    outDir: base.build?.outDir,
     emptyOutDir: false,
     copyPublicDir: false,
     rollupOptions: {
       input: "src/sw.ts",
-      output: { format: "iife", entryFileNames: "sw.js" },
+      output: {
+        format: "iife",
+        entryFileNames: serviceWorkerURL.slice("/".length),
+      },
     },
   },
 });

@@ -27,6 +27,10 @@ import (
 // names the project, never its user.
 const subject = "https://github.com/nikicat/secrets-dispatcher"
 
+// The size that every push is padded to, in bytes. Mozilla's push service
+// refuses webpush-go's default of 4096 for Firefox for Android (HTTP 413).
+const recordSize = 2048
+
 // How long a message may take to reach every push service, and how long Close
 // waits before it cancels the rounds in flight.
 const sendTimeout = 30 * time.Second
@@ -59,6 +63,7 @@ func NewSender(store *websession.Store, key push.VAPIDKey, delay time.Duration) 
 			Subscriber:      subject,
 			VAPIDPublicKey:  string(key.PublicKey()),
 			VAPIDPrivateKey: key.PrivateKeyText(),
+			RecordSize:      recordSize,
 		},
 		delay:   delay,
 		pending: delaygroup.New[approval.RequestID](),

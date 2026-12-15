@@ -141,7 +141,7 @@ func (b browser) decrypt(t *testing.T, body []byte) []byte {
 	t.Helper()
 	salt, idLen := body[:16], int(body[20])
 	serverKey, ciphertext := body[21:21+idLen], body[21+idLen:]
-	require.Equal(t, uint32(4096), binary.BigEndian.Uint32(body[16:20]))
+	require.Equal(t, uint32(recordSize), binary.BigEndian.Uint32(body[16:20]))
 	server, err := ecdh.P256().NewPublicKey(serverKey)
 	require.NoError(t, err)
 	shared, err := b.key.ECDH(server)
@@ -237,6 +237,7 @@ func TestNewRequestIsPushedEncryptedAndEndedClosesIt(t *testing.T) {
 	created := f.service.next(t)
 	assertVAPID(t, created.header, f.key, f.service.URL)
 	assert.Equal(t, "aes128gcm", created.header.Get("Content-Encoding"))
+	assert.Len(t, created.body, recordSize, "the whole push fits one record")
 	assert.Equal(t, "high", created.header.Get("Urgency"))
 	assert.Len(t, created.header.Get("Topic"), 32)
 	assert.Equal(t, createdMessage{ID: "req-1", Action: req.Text.Action, Requester: "gh"}, receive[createdMessage](t, phone, created))

@@ -81,15 +81,23 @@ const (
 // A surface through which the user decides a request (ADR 0007).
 type Surface string
 
+// The web UI, whose answers carry the session's name (ADR 0025).
+const SurfaceWeb Surface = "web"
+
+func (s Surface) label() string         { return "via " + string(s) }
+func (s Surface) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
+func (s Surface) wire() deciderWire     { return deciderWire{Kind: kindUser, Surface: s} }
+
+// A surface on the dispatcher's host, which answers without a session.
+type HostSurface Surface
+
 const (
-	SurfaceNotification Surface = "notification"
-	// The web UI.
-	SurfaceWeb Surface = "web"
+	SurfaceNotification HostSurface = "notification"
 	// The command-line client.
-	SurfaceCLI Surface = "cli"
+	SurfaceCLI HostSurface = "cli"
 )
 
-var surfaces = []Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}
+var hostSurfaces = []HostSurface{SurfaceNotification, SurfaceCLI}
 
 // The name of a browser session, a slug given at login. History records an
 // answer given in the web UI with the name of its session (ADR 0025).
@@ -106,7 +114,7 @@ type User interface {
 	user()
 }
 
-func (Surface) user()     {}
+func (HostSurface) user() {}
 func (SessionName) user() {}
 
 // A decider, neither the user nor a rule, that ends a pending request.
@@ -140,13 +148,13 @@ type ruleDecider RuleLabel
 // not know. A frontend still shows the label it was sent (ADR 0016).
 type otherDecider deciderWire
 
-func (Surface) endsPending() bool       { return true }
-func (SessionName) endsPending() bool   { return true }
-func (ender) endsPending() bool         { return true }
-func (settler) endsPending() bool       { return false }
-func (ruleDecider) endsPending() bool   { return false }
-func (otherDecider) endsPending() bool  { return false }
-func (s Surface) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
+func (HostSurface) endsPending() bool       { return true }
+func (SessionName) endsPending() bool       { return true }
+func (ender) endsPending() bool             { return true }
+func (settler) endsPending() bool           { return false }
+func (ruleDecider) endsPending() bool       { return false }
+func (otherDecider) endsPending() bool      { return false }
+func (s HostSurface) logAttrs() []slog.Attr { return Surface(s).logAttrs() }
 func (n SessionName) logAttrs() []slog.Attr {
 	return append(SurfaceWeb.logAttrs(), slog.String("session", string(n)))
 }
@@ -158,7 +166,7 @@ func (r ruleDecider) logAttrs() []slog.Attr {
 func (o otherDecider) logAttrs() []slog.Attr {
 	return []slog.Attr{slog.String("by", string(o.Kind)), slog.String("name", o.label())}
 }
-func (s Surface) wire() deciderWire { return deciderWire{Kind: kindUser, Surface: s} }
+func (s HostSurface) wire() deciderWire { return Surface(s).wire() }
 func (n SessionName) wire() deciderWire {
 	w := SurfaceWeb.wire()
 	w.Name = string(n)
@@ -168,14 +176,14 @@ func (e ender) wire() deciderWire        { return deciderWire{Kind: kindEnded, N
 func (s settler) wire() deciderWire      { return deciderWire{Kind: kindSettled, Name: string(s)} }
 func (r ruleDecider) wire() deciderWire  { return deciderWire{Kind: kindRule, Rule: RuleLabel(r)} }
 func (o otherDecider) wire() deciderWire { return deciderWire(o) }
-func (s Surface) label() string          { return "via " + string(s) }
+func (s HostSurface) label() string      { return Surface(s).label() }
 func (n SessionName) label() string      { return SurfaceWeb.label() + " (" + string(n) + ")" }
 func (e ender) label() string            { return string(e) }
 func (s settler) label() string          { return string(s) }
 func (r ruleDecider) label() string      { return "rule " + string(r) }
 func (o otherDecider) label() string     { return o.Label }
 
-func (Surface) err(res Resolution) error      { return res.err() }
+func (HostSurface) err(res Resolution) error  { return res.err() }
 func (SessionName) err(res Resolution) error  { return res.err() }
 func (ender) err(res Resolution) error        { return res.err() }
 func (settler) err(res Resolution) error      { return res.err() }
@@ -225,7 +233,7 @@ var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 	kindUser: func(w deciderWire) (decider, error) {
 		switch {
 		case w.Name == "":
-			return oneOf(surfaces, w.Surface, w), nil
+			return oneOf(hostSurfaces, HostSurface(w.Surface), w), nil
 		case w.Surface == SurfaceWeb:
 			return SessionName(w.Name), nil
 		default:

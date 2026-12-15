@@ -24,7 +24,7 @@ func TestRequestLogLines(t *testing.T) {
 		call := startApproval(t.Context(), mgr, ghRead())
 		id := waitPendingID(t, mgr)
 		time.Sleep(3 * time.Second)
-		require.NoError(t, mgr.Decide(id, Approval(SurfaceWeb)))
+		require.NoError(t, mgr.Decide(id, Approval(SessionName("phone"))))
 		call.wait()
 
 		created := logs.Record(t, "request created", map[string]any{"request_id": string(id)})
@@ -49,6 +49,7 @@ func TestRequestLogLines(t *testing.T) {
 			"request_id": string(id),
 			"resolution": "approved",
 			"by":         "web",
+			"session":    "phone",
 			"waited":     float64(3 * time.Second),
 		}, resolved)
 	})

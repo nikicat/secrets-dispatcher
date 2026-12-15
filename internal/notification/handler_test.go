@@ -251,7 +251,7 @@ func TestHandler_RequestResolved_ClosesNotification(t *testing.T) {
 	require.Equal(t, 1, mock.notifyCount())
 
 	// Approve should close it
-	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
 
 	assert.Equal(t, 1, mock.closeCount())
 	assert.Equal(t, NotificationID(1), mock.lastClosed())
@@ -259,8 +259,8 @@ func TestHandler_RequestResolved_ClosesNotification(t *testing.T) {
 
 func TestHandler_AllResolutionTypes(t *testing.T) {
 	decisions := []approval.Decision{
-		approval.Approval(approval.SurfaceWeb),
-		approval.Denial(approval.SurfaceWeb),
+		approval.Approval(approval.SessionName("phone")),
+		approval.Denial(approval.SessionName("phone")),
 		approval.DecisionExpiredForTest,
 		approval.DecisionCancelled,
 		approval.DecisionChromeDummyForTest,
@@ -286,7 +286,7 @@ func TestHandler_ResolveWithoutCreate(t *testing.T) {
 	req := &approval.Request{ID: "unknown"}
 
 	// Should not panic or call close
-	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
 
 	assert.Zero(t, mock.closeCount(), "should not close unknown notification")
 }
@@ -674,7 +674,7 @@ func TestHandler_ReverseMapCleanup(t *testing.T) {
 
 	require.True(t, hasReverse, "reverse map should contain entry after creation")
 
-	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
+	h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
 
 	_, hasNotif := notificationOf(h, "cleanup-1")
 	_, hasReverse = requestOf(h, nID)
@@ -723,7 +723,7 @@ func TestHandler_DelayedNotification_ResolvedDuringDelay(t *testing.T) {
 		req := secretRequest("resolve-during-delay-1")
 
 		h.RequestCreated(approval.Pending{Request: req})
-		h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceWeb)})
+		h.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
 
 		passDelay()
 

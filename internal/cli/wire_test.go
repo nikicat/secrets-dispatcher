@@ -70,7 +70,7 @@ func TestAPIWire(t *testing.T) {
 			})
 
 			t.Run("history", func(t *testing.T) {
-				d := approval.Approval(approval.SurfaceWeb)
+				d := approval.Approval(approval.SessionName("phone"))
 				got := decodeAsCLI[historyList](t, api.HistoryResponse{
 					Entries: []api.HistoryEntry{{Request: apiRecord, Resolution: d.Resolution(), By: d.By(), ResolvedAt: wireResolved}},
 				})

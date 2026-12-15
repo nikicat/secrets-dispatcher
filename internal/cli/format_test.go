@@ -139,7 +139,7 @@ func TestFormatEntry_RequesterVariants(t *testing.T) {
 		{"remote:laptop", "Requester: remote:laptop (remote host)\n"},
 	} {
 		t.Run(string(tc.client), func(t *testing.T) {
-			entry := historyEntry(RequestRecord{ID: "abc", Requester: requesterForTest(tc.client, "ssh", 0, 1000)}, approval.Approval(approval.SurfaceWeb), time.Time{})
+			entry := historyEntry(RequestRecord{ID: "abc", Requester: requesterForTest(tc.client, "ssh", 0, 1000)}, approval.Approval(approval.SessionName("phone")), time.Time{})
 			out := render(t, func(f TextFormatter) error { return f.FormatEntry(entry) })
 			assert.Contains(t, out, tc.want)
 		})

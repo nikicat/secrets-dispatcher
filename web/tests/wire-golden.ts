@@ -1575,7 +1575,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -1660,7 +1661,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -1700,7 +1702,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -1783,7 +1786,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -1858,7 +1862,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -1893,7 +1898,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -1978,7 +1984,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -2059,7 +2066,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -2099,7 +2107,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -2182,7 +2191,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     },
     {
@@ -2296,7 +2306,8 @@ export const snapshot: WSMessage = {
       "by": {
         "kind": "user",
         "surface": "web",
-        "label": "via web"
+        "name": "phone",
+        "label": "via web (phone)"
       }
     }
   ],
@@ -2560,7 +2571,8 @@ export const historyEntry: WSMessage = {
     "by": {
       "kind": "user",
       "surface": "web",
-      "label": "via web"
+      "name": "phone",
+      "label": "via web (phone)"
     }
   }
 };

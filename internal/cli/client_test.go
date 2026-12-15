@@ -79,7 +79,7 @@ func TestClient_Pending(t *testing.T) {
 }
 
 func TestClient_History(t *testing.T) {
-	entry := historyEntry(RequestRecord{ID: "req-456", Type: approval.RequestTypeGetSecret}, approval.Approval(approval.SurfaceWeb), time.Now())
+	entry := historyEntry(RequestRecord{ID: "req-456", Type: approval.RequestTypeGetSecret}, approval.Approval(approval.SessionName("phone")), time.Now())
 
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v1/log", r.URL.Path)
@@ -190,7 +190,7 @@ func TestClient_Find_History(t *testing.T) {
 			json.NewEncoder(w).Encode(pendingList{})
 		case "/api/v1/log":
 			json.NewEncoder(w).Encode(historyListOf(
-				historyEntry(RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Target: approval.NewTargetName("old")}, approval.Approval(approval.SurfaceWeb), resolvedAt),
+				historyEntry(RequestRecord{ID: "old-req", Type: approval.RequestTypeGetSecret, Target: approval.NewTargetName("old")}, approval.Approval(approval.SessionName("phone")), resolvedAt),
 			))
 		}
 	})

@@ -64,11 +64,14 @@ self.addEventListener("message", (e) => {
     e.waitUntil(click(m.click.id, verdictOf(m.click.action)));
 });
 
+// What a notification calls a request.
+const approvalRequest = "Approval request";
+
 // A request's notification stays until just after the request ends, since
 // browsers drop a subscription whose pushes show nothing (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
   created: (m) =>
-    self.registration.showNotification(m.action ?? "New request", {
+    self.registration.showNotification(m.action ?? approvalRequest, {
       body: m.requester,
       tag: m.id,
       requireInteraction: true,
@@ -83,8 +86,8 @@ const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
 
 async function showEnded(id: RequestID): Promise<void> {
   const [shown] = await notificationsOf(id);
-  await self.registration.showNotification(shown?.title ?? "Approval request", {
-    body: "Approval request ended",
+  await self.registration.showNotification(shown?.title ?? approvalRequest, {
+    body: `${approvalRequest} ended`,
     tag: id,
     silent: true,
   });

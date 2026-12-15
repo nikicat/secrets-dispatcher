@@ -540,7 +540,7 @@ async function routeSnapshot(
   return { send, snapshotSent: snapshotSent.promise };
 }
 
-/** Returns `message` as a snapshot, or null for any other frame; logs one that does not parse. */
+/** Returns `message` as a snapshot, or null for any other frame. Logs a frame that does not parse. */
 function parseSnapshot(message: string | Buffer): WSSnapshotMessage | null {
   if (typeof message !== "string") return null;
   const frame = parseFrame(message);

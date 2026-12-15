@@ -15,15 +15,14 @@ import (
 // interface, and so that its zero value is usable.
 type Requester struct{ variant RequesterVariant }
 
-// The name that a frontend shows for a requester: a process's name, or a
-// remote host's client name.
+// The name that a frontend shows for a requester of any kind, even one it does
+// not know (ADR 0016).
 type RequesterName string
 
 // The variants of Requester: ProcessRequester, SSHAgentRequester,
 // RemoteRequester, and OtherRequester for a kind that this build does not know.
 // No other package can add one.
 type RequesterVariant interface {
-	// Returns the name that a frontend shows for the requester.
 	Name() RequesterName
 	kind() RequesterKind
 	// Returns the sender that the requester was made from, as
@@ -66,8 +65,8 @@ type OtherRequester struct {
 	sender.Info
 }
 
-func (r ProcessRequester) Name() RequesterName  { return RequesterName(r.DisplayName()) }
-func (r SSHAgentRequester) Name() RequesterName { return RequesterName(r.DisplayName()) }
+func (r ProcessRequester) Name() RequesterName  { return processName(r.Info) }
+func (r SSHAgentRequester) Name() RequesterName { return processName(r.Info) }
 func (r RemoteRequester) Name() RequesterName   { return RequesterName(r.Client) }
 func (r OtherRequester) Name() RequesterName    { return r.name }
 
@@ -77,11 +76,28 @@ func (RemoteRequester) kind() RequesterKind   { return RequesterRemote }
 func (r OtherRequester) kind() RequesterKind  { return r.Kind }
 
 func (r ProcessRequester) Subject(word func(procutil.Process) string) string {
-	return r.ChainText(word)
+	return processSubject(r.Info, word)
 }
 
 func (r SSHAgentRequester) Subject(word func(procutil.Process) string) string {
-	return r.ChainText(word)
+	return processSubject(r.Info, word)
+}
+
+// Returns the invoker's process name, or the systemd unit when there is none.
+func processName(i sender.Info) RequesterName {
+	if name := i.InvokerName(); name != "" {
+		return RequesterName(name)
+	}
+	return RequesterName(i.SystemdUnit)
+}
+
+// Returns a local process's chain with each process written by word, nearest
+// first, or its name when there is no chain.
+func processSubject(i sender.Info, word func(procutil.Process) string) string {
+	if len(i.ProcessChain) == 0 {
+		return string(processName(i))
+	}
+	return procutil.JoinChain(i.ProcessChain, word)
 }
 
 func (r RemoteRequester) Subject(func(procutil.Process) string) string { return string(r.Name()) }

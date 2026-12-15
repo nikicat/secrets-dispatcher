@@ -177,8 +177,8 @@ func TestSenderInfoResolver_Resolve_FiltersSelfExe(t *testing.T) {
 }
 
 func TestSenderInfoResolver_Resolve_FallbackToSystemd(t *testing.T) {
-	// absentPID has no /proc entry, so the display falls back to the unit from
-	// systemd GetUnitByPID.
+	// absentPID has no /proc entry, so only the unit from systemd GetUnitByPID
+	// names it.
 	client := &mockDBusClient{
 		pid:      absentPID,
 		uid:      1000,
@@ -189,7 +189,7 @@ func TestSenderInfoResolver_Resolve_FallbackToSystemd(t *testing.T) {
 	info := resolver.Resolve(":1.42")
 
 	assert.Nil(t, info.Invoker)
-	assert.Equal(t, "fallback.service", info.DisplayName())
+	assert.Equal(t, systemd.Unit("fallback.service"), info.SystemdUnit)
 	assert.Equal(t, new(absentPID), info.ConnectionPID)
 }
 

@@ -64,6 +64,12 @@ func TestRequesterUnmarshal_UnknownType(t *testing.T) {
 	assert.JSONEq(t, sent, string(again))
 }
 
+func TestProcessName(t *testing.T) {
+	assert.Equal(t, RequesterName("gh"), processName(sender.Info{Invoker: &procutil.Invoker{Name: "gh"}, SystemdUnit: "app-gh.scope"}))
+	assert.Equal(t, RequesterName("app-gh.scope"), processName(sender.Info{SystemdUnit: "app-gh.scope"}))
+	assert.Empty(t, processName(sender.Info{}))
+}
+
 func TestRequesterSubject(t *testing.T) {
 	chain := sender.Info{Invoker: &procutil.Invoker{Name: "gh", PID: 2}, ProcessChain: []procutil.Process{{Name: "gh", PID: 2}, {Name: "bash", PID: 1}}}
 	name := func(p procutil.Process) string { return string(p.Name) }

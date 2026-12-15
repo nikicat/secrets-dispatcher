@@ -46,6 +46,9 @@ func (m createdMessage) requestID() approval.RequestID { return m.ID }
 func (m createdMessage) ttl() time.Duration            { return time.Until(m.expires) }
 func (createdMessage) urgency() webpush.Urgency        { return webpush.UrgencyHigh }
 
+// smell: endedMessage.MarshalJSON repeats this body — kept, Go cannot embed a
+// type parameter and encoding/json has no inline. Fix when encoding/json/v2 is
+// the default.
 func (m createdMessage) MarshalJSON() ([]byte, error) {
 	type fields createdMessage
 	return json.Marshal(struct {

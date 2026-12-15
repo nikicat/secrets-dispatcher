@@ -40,7 +40,7 @@ test.afterAll(async () => {
 // -- Fixture data --
 
 /** A pending secret access request from an AI agent with process chain. */
-const secretRequest: Extract<WSMessage, { type: "request_created" }> = {
+const secretRequest: WSMessage = {
   type: "request_created",
   request: pendingRequest({
     id: "req-screenshot-secret-001",
@@ -84,7 +84,7 @@ const secretRequest: Extract<WSMessage, { type: "request_created" }> = {
 };
 
 /** A pending GPG commit signing request. */
-const gpgSignRequest: Extract<WSMessage, { type: "request_created" }> = {
+const gpgSignRequest: WSMessage = {
   type: "request_created",
   request: pendingRequest({
     id: "req-screenshot-gpg-001",

@@ -4,11 +4,10 @@ import {
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
-import type { ClickMessage } from "../src/sw.ts";
+import type { ClickMessage, Verdict } from "../src/sw.ts";
 import { serviceWorkerURL } from "../src/lib/service-worker.ts";
 
 // The service worker answers a request from a notification's action (ADR 0025).
-// A test cannot click a notification, so it sends the worker the click.
 
 let backend: TestBackend;
 
@@ -32,7 +31,12 @@ async function clickInWorker(page: Page, click: ClickMessage): Promise<void> {
   );
 }
 
-for (const action of ["approve", "deny"] as const) {
+const outcomes: Record<Verdict, RegExp> = {
+  approve: /approved/i,
+  deny: /denied/i,
+};
+
+for (const [action, outcome] of Object.entries(outcomes)) {
   test(`the ${action} action answers the request`, async ({ page }) => {
     await backend.authenticate(page);
     const id = await backend.createGPGSignRequest({}, "sw-test");
@@ -42,8 +46,6 @@ for (const action of ["approve", "deny"] as const) {
     await expect
       .poll(async () => (await backend.pending()).map((r) => r.id))
       .not.toContain(id);
-    await expect(historyRow(page, id)).toContainText(
-      action === "approve" ? /approved/i : /denied/i,
-    );
+    await expect(historyRow(page, id)).toContainText(outcome);
   });
 }

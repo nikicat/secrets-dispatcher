@@ -134,14 +134,21 @@ func (s *Store) Start(ctx context.Context, name approval.SessionName) (Cookie, e
 	return c, s.q.StartSession(ctx, query.StartSessionParams{Name: name, CookieHash: c.hash(), Now: sqlitetime.Time{Time: now}})
 }
 
+// Returns the live session that has the given cookie. Errors with
+// ErrNoSession when no live session has it.
+func (s *Store) find(ctx context.Context, c Cookie, now time.Time) (query.LookupSessionRow, error) {
+	row, err := s.q.LookupSession(ctx, query.LookupSessionParams{CookieHash: c.hash(), ExpiredBefore: s.expiredBefore(now)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, ErrNoSession
+	}
+	return row, err
+}
+
 // Returns the name of the live session whose cookie is c, and records its
 // use. Errors with ErrNoSession when no live session has it.
 func (s *Store) Lookup(ctx context.Context, c Cookie) (approval.SessionName, error) {
 	now := time.Now()
-	row, err := s.q.LookupSession(ctx, query.LookupSessionParams{CookieHash: c.hash(), ExpiredBefore: s.expiredBefore(now)})
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNoSession
-	}
+	row, err := s.find(ctx, c, now)
 	if err != nil {
 		return "", err
 	}
@@ -149,6 +156,15 @@ func (s *Store) Lookup(ctx context.Context, c Cookie) (approval.SessionName, err
 		err = s.q.TouchSession(ctx, query.TouchSessionParams{Name: row.Name, Now: sqlitetime.Time{Time: now}})
 	}
 	return row.Name, err
+}
+
+// Reports whether a live session has the given cookie, without recording a use.
+func (s *Store) Live(ctx context.Context, c Cookie) (bool, error) {
+	_, err := s.find(ctx, c, time.Now())
+	if errors.Is(err, ErrNoSession) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // Returns the live sessions, by name.

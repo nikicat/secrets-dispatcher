@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
@@ -56,19 +56,45 @@ func TestSessionPathRoundTripsThroughSessionPattern(t *testing.T) {
 	assert.Equal(t, name, got)
 }
 
-// Ending a session closes its WebSockets at once, and leaves the others open.
+// Ending a session, by revoking it or by a new login under its name, closes
+// its WebSockets at once and leaves the others open (ADR 0025).
 func TestEndingASessionClosesItsWebSockets(t *testing.T) {
-	f := newWSFixture(t)
-	phone, other := f.dialAs("phone"), f.dialAs("other")
-	f.read(phone, wsSnapshot)
-	f.read(other, wsSnapshot)
+	for _, tc := range []struct {
+		name string
+		end  func(browserSessions, approval.SessionName) error
+	}{
+		{"revoke", func(b browserSessions, name approval.SessionName) error { return b.revoke(t.Context(), name) }},
+		{"login", func(b browserSessions, name approval.SessionName) error {
+			_, err := b.start(t.Context(), name)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newWSFixture(t)
+			phone, other := f.dialAs("phone"), f.dialAs("other")
+			f.read(phone, wsSnapshot)
+			f.read(other, wsSnapshot)
 
-	f.handler.closeSession("phone")
+			require.NoError(t, tc.end(browserSessions{f.gate.sessions, f.handler}, "phone"))
+
+			_, _, err := phone.Read(f.ctx)
+			assert.Equal(t, websocket.StatusNormalClosure, websocket.CloseStatus(err))
+			f.handler.OnClientConnected(proxy.ClientInfo{Name: testClient})
+			f.read(other, wsClientConnected)
+		})
+	}
+}
+
+// A session that expires closes its WebSockets at the next ping (ADR 0025).
+func TestExpiredSessionClosesItsWebSockets(t *testing.T) {
+	handler := NewWSHandler(approval.NewManagerForTest(approval.ManagerConfig{}), oneClient(testClient, testSocket), 0)
+	handler.pingPeriod = 10 * time.Millisecond
+	f := serveWS(t, gate{newTestAuth(t), newTestSessionsIdle(t, time.Second)}, handler)
+	phone := f.dialAs("phone")
+	f.read(phone, wsSnapshot)
 
 	_, _, err := phone.Read(f.ctx)
 	assert.Equal(t, websocket.StatusNormalClosure, websocket.CloseStatus(err))
-	f.handler.OnClientConnected(proxy.ClientInfo{Name: testClient})
-	f.read(other, wsClientConnected)
 }
 
 // A session store failure answers 500 with a fixed body at every route that
@@ -82,13 +108,11 @@ func TestSessionStoreFailureAnswersAFixedBody(t *testing.T) {
 	byCookie := func(r *http.Request) { r.Header.Set("Cookie", cookie) }
 	byToken := func(r *http.Request) { h.auth.Token().Authorize(r.Header) }
 
-	loginRR := httptest.NewRecorder()
-	h.HandleLogin(loginRR, httptest.NewRequest(http.MethodPost, apiclient.PathAuth, strings.NewReader(`{"token":"`+token+`"}`)))
 	for name, rr := range map[string]*httptest.ResponseRecorder{
 		"gate":   serveRouted(h, http.MethodGet, apiclient.PathStatus, byCookie),
-		"login":  loginRR,
+		"login":  postLogin(t, h, token),
 		"list":   serveRouted(h, http.MethodGet, apiclient.PathSessions, byToken),
-		"revoke": serveRouted(h, http.MethodDelete, apiclient.PathSessions+"/phone", byToken),
+		"revoke": serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), byToken),
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertErrorBody(t, rr, http.StatusInternalServerError, errSessionStore.Error())

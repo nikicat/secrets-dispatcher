@@ -20,7 +20,8 @@ const (
 	// Time allowed to write a message to the peer.
 	writeWait = 10 * time.Second
 
-	// How often to ping the peer.
+	// How often to ping the peer and re-check its session, which bounds how long
+	// an expired session keeps its WebSockets (ADR 0025).
 	pingPeriod = 30 * time.Second
 
 	// Maximum message size allowed from peer.
@@ -141,6 +142,7 @@ type WSHandler struct {
 	manager           *approval.Manager
 	clientProvider    ClientProvider
 	notificationDelay time.Duration
+	pingPeriod        time.Duration
 
 	// Active connections
 	connsMu sync.RWMutex
@@ -152,6 +154,7 @@ func NewWSHandler(manager *approval.Manager, clientProvider ClientProvider, noti
 		manager:           manager,
 		clientProvider:    clientProvider,
 		notificationDelay: notificationDelay,
+		pingPeriod:        pingPeriod,
 		conns:             make(map[*wsConnection]struct{}),
 	}
 }
@@ -159,8 +162,8 @@ func NewWSHandler(manager *approval.Manager, clientProvider ClientProvider, noti
 // One WebSocket connection.
 type wsConnection struct {
 	handler *WSHandler
-	// The user whose request opened the connection.
-	by     approval.User
+	// The caller whose request opened the connection.
+	by     caller
 	conn   *websocket.Conn
 	send   chan []byte
 	ctx    context.Context
@@ -184,7 +187,7 @@ func (h *WSHandler) HandleWS(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	wsc := &wsConnection{
 		handler: h,
-		by:      userOf(r),
+		by:      callerOf(r),
 		conn:    conn,
 		send:    make(chan []byte, 256),
 		ctx:     ctx,
@@ -221,13 +224,12 @@ func (h *WSHandler) detach(wsc *wsConnection) {
 	h.connsMu.Unlock()
 }
 
-// Closes the WebSockets that the given session opened, so that revoking a
-// session ends them at once (ADR 0025).
+// Closes the WebSockets that the given session opened.
 func (h *WSHandler) closeSession(name approval.SessionName) {
 	h.connsMu.RLock()
 	var ended []*wsConnection
 	for wsc := range h.conns {
-		if wsc.by == approval.User(name) {
+		if wsc.by.user() == approval.User(name) {
 			ended = append(ended, wsc)
 		}
 	}
@@ -354,7 +356,7 @@ func (wsc *wsConnection) writeText(data []byte, kind writeKind) error {
 }
 
 func (wsc *wsConnection) writePump() {
-	ticker := time.NewTicker(pingPeriod)
+	ticker := time.NewTicker(wsc.handler.pingPeriod)
 	defer func() {
 		ticker.Stop()
 		wsc.close()
@@ -371,11 +373,22 @@ func (wsc *wsConnection) writePump() {
 			}
 
 		case <-ticker.C:
-			if wsc.write(wsc.conn.Ping, writePing) != nil {
+			if !wsc.live() || wsc.write(wsc.conn.Ping, writePing) != nil {
 				return
 			}
 		}
 	}
+}
+
+// Reports whether the connection's caller still gets in, so that an expired
+// session closes its WebSockets (ADR 0025). False when the check fails, which
+// it logs.
+func (wsc *wsConnection) live() bool {
+	live, err := wsc.by.live(wsc.ctx)
+	if err != nil {
+		slog.Error("Check a WebSocket's session", "error", err)
+	}
+	return live
 }
 
 // Reads only to notice that the WebSocket peer closed the connection. The peer

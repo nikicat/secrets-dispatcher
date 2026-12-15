@@ -134,3 +134,22 @@ func TestUnwrittenUseExpiresEarly(t *testing.T) {
 		assert.ErrorIs(t, err, ErrNoSession, "expired before idle after the last use")
 	})
 }
+
+// Checking that a cookie is live records no use, so the session still expires.
+func TestLiveRecordsNoUse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := open(t, dbFile(t))
+		c, err := s.Start(t.Context(), "phone")
+		require.NoError(t, err)
+
+		time.Sleep(idle - time.Minute)
+		live, err := s.Live(t.Context(), c)
+		require.NoError(t, err)
+		assert.True(t, live)
+		time.Sleep(2 * time.Minute)
+
+		live, err = s.Live(t.Context(), c)
+		require.NoError(t, err)
+		assert.False(t, live)
+	})
+}

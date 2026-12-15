@@ -55,8 +55,12 @@ func newWSFixture(t *testing.T) *wsFixture {
 // Serves a WSHandler over mgr and provider until the test ends.
 func newWSFixtureWith(t *testing.T, mgr *approval.Manager, provider ClientProvider) *wsFixture {
 	t.Helper()
-	g := newTestGate(t)
-	handler := NewWSHandler(mgr, provider, 0)
+	return serveWS(t, newTestGate(t), NewWSHandler(mgr, provider, 0))
+}
+
+// Serves the given handler behind the gate's middleware until the test ends.
+func serveWS(t *testing.T, g gate, handler *WSHandler) *wsFixture {
+	t.Helper()
 	server := httptest.NewServer(g.middleware(http.HandlerFunc(handler.HandleWS)))
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -64,7 +68,7 @@ func newWSFixtureWith(t *testing.T, mgr *approval.Manager, provider ClientProvid
 	return &wsFixture{
 		t:       t,
 		ctx:     ctx,
-		mgr:     mgr,
+		mgr:     handler.manager,
 		gate:    g,
 		handler: handler,
 		url:     apiclient.BaseURL(server.URL).WebSocketURL(""),

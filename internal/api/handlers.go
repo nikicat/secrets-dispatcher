@@ -59,7 +59,7 @@ func (h *Handlers) HandleApproveAndAddRule(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	writeResolved(w, h.manager.ApproveAndAddRule(pendingID(r), userOf(r), d), ActionApproved)
+	writeResolved(w, h.manager.ApproveAndAddRule(pendingID(r), callerOf(r).user(), d), ActionApproved)
 }
 
 // A request body that names the duration of the rule it makes.
@@ -89,7 +89,7 @@ func (h *Handlers) HandleCancel(w http.ResponseWriter, r *http.Request) {
 // given function makes for the user who sent the request. Writes the given
 // status, or the error.
 func (h *Handlers) resolvePending(w http.ResponseWriter, r *http.Request, decide func(approval.User) approval.Decision, status ActionStatus) {
-	writeResolved(w, h.manager.Decide(pendingID(r), decide(userOf(r))), status)
+	writeResolved(w, h.manager.Decide(pendingID(r), decide(callerOf(r).user())), status)
 }
 
 // Returns the ID of the pending request that r's path names.

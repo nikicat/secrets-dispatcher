@@ -27,7 +27,14 @@ func newTestAuth(t *testing.T) *Auth {
 // Opens a session store in a fresh directory, closed when the test ends.
 func newTestSessions(t *testing.T) *websession.Store {
 	t.Helper()
-	s, err := websession.Open(t.Context(), config.StateDir(t.TempDir()).Sessions(), time.Hour)
+	return newTestSessionsIdle(t, time.Hour)
+}
+
+// Opens a session store whose sessions expire after the given idle time, closed
+// when the test ends.
+func newTestSessionsIdle(t *testing.T, idle time.Duration) *websession.Store {
+	t.Helper()
+	s, err := websession.Open(t.Context(), config.StateDir(t.TempDir()).Sessions(), idle)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, s.Close()) })
 	return s
@@ -153,7 +160,11 @@ func TestLoginCookieNamesItsSession(t *testing.T) {
 func userByCookie(h sessionHandlers, value string) (approval.User, error) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: value})
-	return h.user(req)
+	c, err := h.caller(req)
+	if err != nil {
+		return nil, err
+	}
+	return c.user(), nil
 }
 
 // TestLoginJWTIsSingleUse verifies that a login JWT can be redeemed for a session

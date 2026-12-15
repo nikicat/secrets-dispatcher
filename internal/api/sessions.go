@@ -43,24 +43,50 @@ func sessionCookieOf(r *http.Request) (websession.Cookie, bool) {
 	return websession.Cookie(cookie.Value), true
 }
 
-type userKey struct{}
-
-// Returns the user of a request that the gate let through.
-func userOf(r *http.Request) approval.User { return r.Context().Value(userKey{}).(approval.User) }
-
-// Returns a copy of the request that carries the given user, for userOf to return.
-func withUser(r *http.Request, u approval.User) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), userKey{}, u))
+// Who sent a request that the gate let through: a browser by its session's
+// cookie, or the CLI by the master token.
+type caller interface {
+	user() approval.User
+	// Reports whether the credential still lets the caller in, without counting
+	// as a use of its session.
+	live(ctx context.Context) (bool, error)
 }
 
-// Returns the user that r carries: the session that its cookie names, or the
+type browserCaller struct {
+	sessions *websession.Store
+	name     approval.SessionName
+	cookie   websession.Cookie
+}
+
+type cliCaller struct{}
+
+func (b browserCaller) user() approval.User { return b.name }
+func (cliCaller) user() approval.User       { return approval.SurfaceCLI }
+
+func (b browserCaller) live(ctx context.Context) (bool, error) {
+	return b.sessions.Live(ctx, b.cookie)
+}
+func (cliCaller) live(context.Context) (bool, error) { return true, nil }
+
+type callerKey struct{}
+
+// Returns the caller of a request that the gate let through.
+func callerOf(r *http.Request) caller { return r.Context().Value(callerKey{}).(caller) }
+
+// Returns a copy of the request that carries the given caller, for callerOf to
+// return.
+func withCaller(r *http.Request, c caller) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), callerKey{}, c))
+}
+
+// Returns the caller that r carries: the session that its cookie names, or the
 // CLI when it carries the master token. Errors with errSessionStore when the
 // session store fails, and as checkBearer does when r carries neither.
-func (g gate) user(r *http.Request) (approval.User, error) {
+func (g gate) caller(r *http.Request) (caller, error) {
 	if cookie, ok := sessionCookieOf(r); ok {
 		name, err := g.sessions.Lookup(r.Context(), cookie)
 		if err == nil {
-			return name, nil
+			return browserCaller{g.sessions, name, cookie}, nil
 		}
 		if !errors.Is(err, websession.ErrNoSession) {
 			return nil, errors.Join(errSessionStore, err)
@@ -69,22 +95,22 @@ func (g gate) user(r *http.Request) (approval.User, error) {
 	if err := g.auth.checkBearer(r); err != nil {
 		return nil, err
 	}
-	return approval.SurfaceCLI, nil
+	return cliCaller{}, nil
 }
 
-// The session store failed, so the request's user is unknown.
+// The session store failed. Unlike a missing credential, it answers 500.
 var errSessionStore = errors.New("the session store failed")
 
-// Wraps next so that it serves only requests that carry a user, which userOf
-// then returns.
+// Wraps next so that it serves only requests that carry a caller, which
+// callerOf then returns.
 func (g gate) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, err := g.user(r)
+		c, err := g.caller(r)
 		if err != nil {
 			writeAuthError(w, err)
 			return
 		}
-		next.ServeHTTP(w, withUser(r, user))
+		next.ServeHTTP(w, withCaller(r, c))
 	})
 }
 
@@ -117,11 +143,41 @@ func writeStoreError(w http.ResponseWriter, err error, action string, attrs ...a
 	writeError(w, errSessionStore.Error(), http.StatusInternalServerError)
 }
 
+// Starts and revokes browser sessions, and closes the WebSockets of each
+// session that ends (ADR 0025).
+type browserSessions struct {
+	store *websession.Store
+	ws    *WSHandler
+}
+
+// Starts a session of the given name, as websession.Store.Start does, and
+// closes the WebSockets of the session it replaces.
+func (b browserSessions) start(ctx context.Context, name approval.SessionName) (websession.Cookie, error) {
+	cookie, err := b.store.Start(ctx, name)
+	if err == nil {
+		b.ws.closeSession(name)
+	}
+	return cookie, err
+}
+
+// Ends the live session of the given name and closes its WebSockets. Errors
+// with websession.ErrNoSession when no session of that name is live.
+func (b browserSessions) revoke(ctx context.Context, name approval.SessionName) error {
+	err := b.store.Revoke(ctx, name)
+	if err == nil {
+		b.ws.closeSession(name)
+	}
+	return err
+}
+
 // Logs browsers in, and lists and revokes their sessions (ADR 0025).
 type sessionHandlers struct {
 	gate
 	ws *WSHandler
 }
+
+// Returns the browser sessions in the gate's store.
+func (h sessionHandlers) browsers() browserSessions { return browserSessions{h.sessions, h.ws} }
 
 // Registers login and the session routes on the given mux. Listing and revoking
 // sessions take only the master token, so a session cannot make sessions (ADR 0025).
@@ -132,7 +188,8 @@ func (h sessionHandlers) register(mux *http.ServeMux) {
 }
 
 // Exchanges a login token for a session of the name that it carries, and sets
-// the session's cookie. A session of that name that was live ends.
+// the session's cookie. A live session of that name ends and its WebSockets
+// close.
 func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	var req AuthRequest
 	if !decodeBody(w, r, &req) {
@@ -147,12 +204,11 @@ func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, "invalid or expired token", http.StatusUnauthorized)
 		return
 	}
-	cookie, err := h.sessions.Start(r.Context(), name)
+	cookie, err := h.browsers().start(r.Context(), name)
 	if err != nil {
 		writeStoreError(w, err, "Start a browser session", "session", name)
 		return
 	}
-	h.ws.closeSession(name)
 	setSessionCookie(w, cookie)
 	writeJSON(w, ActionResponse{Status: ActionAuthenticated})
 }
@@ -169,7 +225,7 @@ func (h sessionHandlers) HandleList(w http.ResponseWriter, r *http.Request) {
 // Ends the session that r's path names, and closes its WebSockets.
 func (h sessionHandlers) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 	name := sessionName(r)
-	switch err := h.sessions.Revoke(r.Context(), name); {
+	switch err := h.browsers().revoke(r.Context(), name); {
 	case errors.Is(err, websession.ErrNoSession):
 		writeError(w, err.Error(), http.StatusNotFound)
 		return
@@ -177,6 +233,5 @@ func (h sessionHandlers) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "Revoke a browser session", "session", name)
 		return
 	}
-	h.ws.closeSession(name)
 	writeJSON(w, ActionResponse{Status: ActionRevoked})
 }

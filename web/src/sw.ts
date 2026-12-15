@@ -4,6 +4,7 @@
 // Shows each pushed request as a notification whose actions answer it
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
+import { endedShownFor } from "./lib/service-worker";
 import type {
   ClickMessage,
   NotificationAction,
@@ -63,7 +64,8 @@ self.addEventListener("message", (e) => {
     e.waitUntil(click(m.click.id, verdictOf(m.click.action)));
 });
 
-// Shows a created request, and says when it ends (ADR 0025).
+// A request's notification stays until just after the request ends, since
+// browsers drop a subscription whose pushes show nothing (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
   created: (m) =>
     self.registration.showNotification(m.action ?? "New request", {
@@ -73,24 +75,27 @@ const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
       actions,
     }),
   ended: async (m) => {
-    const [shown] = await self.registration.getNotifications({ tag: m.id });
-    await self.registration.showNotification(
-      shown?.title ?? "Approval request",
-      {
-        body: "Approval request ended",
-        tag: m.id,
-        silent: true,
-      },
-    );
-    setTimeout(() => void close(m.id), endedShownFor);
+    await showEnded(m.id);
+    // The close is not awaited, since Chrome checks once the push is handled (ADR 0025).
+    setTimeout(() => void closeNotifications(m.id), endedShownFor);
   },
 };
 
-// How long the notification of an ended request stays (ADR 0025).
-const endedShownFor = 5_000;
+async function showEnded(id: RequestID): Promise<void> {
+  const [shown] = await notificationsOf(id);
+  await self.registration.showNotification(shown?.title ?? "Approval request", {
+    body: "Approval request ended",
+    tag: id,
+    silent: true,
+  });
+}
 
-async function close(tag: string): Promise<void> {
-  for (const n of await self.registration.getNotifications({ tag })) n.close();
+async function closeNotifications(id: RequestID): Promise<void> {
+  for (const n of await notificationsOf(id)) n.close();
+}
+
+function notificationsOf(id: RequestID): Promise<Notification[]> {
+  return self.registration.getNotifications({ tag: id });
 }
 
 function dispatch<E extends PushKind>(m: PushOf<E> & { event: E }) {

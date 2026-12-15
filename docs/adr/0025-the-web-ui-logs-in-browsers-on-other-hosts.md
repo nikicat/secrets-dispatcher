@@ -111,23 +111,26 @@ opened.**
   request ended.
   Browsers police pushes that show nothing. Firefox checks 3 seconds after
   each push whether the site shows a notification. It allows a site 16 pushes
-  after which none shows, and then drops the subscription. Opening the site
-  resets the count. Closing the notification at once used two of the 16 per
-  request, since the ended push had closed it by the time of the first
-  push's check. Firefox's source and a test on 2026-12-15 confirm this. So
-  every close of a request's notification waits for Firefox's check of its
-  push. The page's close waits too, because the session that answered gets no
-  ended push to show at the check. Chrome checks when the worker
-  finishes handling the push, and the worker closes the notification after
-  that too. Considered: polling the request from the worker, which a browser
-  stops within a minute of the push.
-  A created push may arrive after the page answered its request, and no ended
-  push comes to close its notification. So the page records each request it
-  answers, in IndexedDB, until the request expires, as long as its created
-  push lives. The worker shows nothing for a created push of a recorded
-  request. Browsers allow that here, since the page that answered is open.
-  Firefox resets its count while a page of the site is open, and Chrome
-  demands no notification while a tab of the site is visible.
+  after which none shows, and then drops the subscription. While a tab of the
+  site is open, each push that arrives restores all 16. Closing the
+  notification at once used two of the 16 per request, since the ended push
+  had closed it by the time of the first push's check. Firefox's source and a
+  test on 2026-12-15 confirm this. So every close of a request's notification
+  waits for Firefox's check of its push. The page's close waits too, because
+  the session that answered gets no ended push to show at the check. Chrome
+  checks when the worker finishes handling the push, and the worker closes the
+  notification after that too. Considered: polling the request from the
+  worker, which a browser stops within a minute of the push. A created push
+  may arrive after the page answered its request, and no ended push comes to
+  close its notification. So the page records each request that it answers, in
+  IndexedDB. A record lasts until its request expires, since a created push
+  lives that long. The worker shows nothing for a created push of a recorded
+  request. Firefox allows that while a tab of the site is open, since each
+  push then restores all 16. Chrome allows it while a tab of the site is the
+  visible tab of its window, or while a notification of the site already
+  shows. Otherwise Chrome spends the site's budget for such pushes, and once
+  that runs out it shows its own notification that the site updated in the
+  background.
 - **The service worker is one classic script.** It is built apart from the
   page, since a shared build gives it chunks to import, and only a module
   service worker can import a chunk. Module service workers are newer than the

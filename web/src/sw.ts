@@ -1,11 +1,12 @@
 // smell: repeats tsconfig.sw.json's lib, kept since editors open sw.ts with no tsconfig.
 // Fix when tsconfig.json references tsconfig.sw.json.
 /// <reference lib="webworker" />
-// Shows each pushed request as a notification whose actions answer it
-// (ADR 0025).
+// For each pushed request that is unanswered, shows a notification whose
+// actions answer it (ADR 0025).
 import { approve, deny } from "./lib/api";
 import { JSONText, parseReceived } from "./lib/json";
 import {
+  answeredRequests,
   approvalRequest,
   endedBody,
   endedShownFor,
@@ -68,12 +69,13 @@ self.addEventListener("message", (e) => {
   if (m !== undefined) e.waitUntil(click(m.click.id, m.click.action));
 });
 
-// A request's notification stays until just after the request ends, since
-// browsers drop a subscription whose pushes show nothing (ADR 0025).
+// An unanswered request's notification stays until just after the request
+// ends, since browsers police pushes that show nothing (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
-  // A page that answered the request is open, so the browser lets this push show nothing (ADR 0025).
+  // Shows nothing for a request that a page of this browser answered, since a
+  // created push may arrive after the answer (ADR 0025).
   created: async (m) => {
-    if (await notifications.answered(m.id)) return;
+    if (await answeredRequests.has(m.id)) return;
     await notifications.show(m.id, m.action ?? approvalRequest, {
       body: m.requester,
       requireInteraction: true,

@@ -46,11 +46,11 @@ export const ProcessName = z.string();
 export type ProcessName = z.infer<typeof ProcessName>;
 
 // A process ID (procutil.PID).
-export const PID = z.number();
+export const PID = z.int().positive();
 export type PID = z.infer<typeof PID>;
 
 // A user ID (procutil.UID).
-export const UID = z.number();
+export const UID = z.int().nonnegative();
 export type UID = z.infer<typeof UID>;
 
 // An absolute file path (procutil.Path).
@@ -166,8 +166,8 @@ export const GPGSignInfo = z.discriminatedUnion("kind", [
     kind: z.literal("commit"),
     // Absent when zero or empty.
     changed_files: z.array(z.string()).optional(),
-    insertions: z.number().optional(),
-    deletions: z.number().optional(),
+    insertions: z.int().nonnegative().optional(),
+    deletions: z.int().nonnegative().optional(),
     parent_hash: ObjectHash.optional(),
   }),
   // target is the hash of the tagged object.
@@ -401,7 +401,7 @@ export type ClientInfo = z.infer<typeof ClientInfo>;
 export const StatusResponse = z.object({
   running: z.boolean(),
   clients: goSlice(ClientInfo),
-  pending_count: z.number(),
+  pending_count: z.int().nonnegative(),
   // Absent when the daemon serves no HTTPS listener (ADR 0025).
   https_url: BaseURL.optional(),
   vapid_public_key: VAPIDPublicKey,
@@ -511,7 +511,7 @@ export const WSSnapshotMessage = z.object({
   history: goSlice(HistoryEntry),
   config_rules: goSlice(ConfigRule),
   made_rules: goSlice(MadeRule),
-  notification_delay_ms: z.number().default(0),
+  notification_delay_ms: z.int().nonnegative().default(0),
 });
 export type WSSnapshotMessage = z.infer<typeof WSSnapshotMessage>;
 

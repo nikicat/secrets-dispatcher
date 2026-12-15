@@ -6,6 +6,7 @@
 import { approve, deny } from "./lib/api";
 import type {
   ClickMessage,
+  NotificationAction,
   PushMessage,
   RequestID,
   Verdict,
@@ -20,19 +21,20 @@ declare global {
   // TypeScript's lib leaves out the actions that a service worker's
   // notification takes.
   interface NotificationOptions {
-    actions?: { action: string; title: string }[];
+    actions?: NotificationAction[];
   }
 }
 
 // The verdicts that a notification offers as its actions (ADR 0025).
-const verdicts: Record<Verdict, { title: string; answer: typeof approve }> = {
-  approve: { title: "Approve", answer: approve },
-  deny: { title: "Deny", answer: deny },
+const verdicts: {
+  [V in Verdict]: { action: V; title: string; answer: typeof approve };
+} = {
+  approve: { action: "approve", title: "Approve", answer: approve },
+  deny: { action: "deny", title: "Deny", answer: deny },
 };
-const actions = Object.entries(verdicts).map(([action, v]) => ({
-  action,
-  title: v.title,
-}));
+const actions: NotificationAction[] = Object.values(verdicts).map(
+  ({ action, title }) => ({ action, title }),
+);
 
 // Returns the verdict that the action names. A tap on the notification itself
 // names none.

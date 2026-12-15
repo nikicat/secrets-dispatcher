@@ -10,6 +10,14 @@ import type {
 
 const API_BASE = "/api/v1";
 
+/** Returns the URL path of an API path given relative to the API base. */
+export function apiPath(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
+// The API path of the session's push subscription (ADR 0025).
+export const PUSH_PATH = "/push";
+
 class ApiError extends Error {
   constructor(
     public status: number,
@@ -26,8 +34,7 @@ export function failureMessage(e: unknown, fallback: string): string {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const url = `${API_BASE}${path}`;
-  const response = await fetch(url, {
+  const response = await fetch(apiPath(path), {
     ...options,
     credentials: "include", // Include cookies
     headers: {
@@ -50,7 +57,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
  */
 export async function exchangeToken(jwt: string): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/auth`, {
+    const response = await fetch(apiPath("/auth"), {
       method: "POST",
       credentials: "include",
       headers: {
@@ -145,7 +152,7 @@ export async function deleteRule(id: RuleID): Promise<ActionResponse> {
 export async function setPushSubscription(
   subscription: PushSubscriptionJSON,
 ): Promise<ActionResponse> {
-  return request<ActionResponse>("/push", {
+  return request<ActionResponse>(PUSH_PATH, {
     method: "PUT",
     body: JSON.stringify(subscription),
   });
@@ -155,5 +162,5 @@ export async function setPushSubscription(
  * Drops the session's push subscription.
  */
 export async function deletePushSubscription(): Promise<ActionResponse> {
-  return request<ActionResponse>("/push", { method: "DELETE" });
+  return request<ActionResponse>(PUSH_PATH, { method: "DELETE" });
 }

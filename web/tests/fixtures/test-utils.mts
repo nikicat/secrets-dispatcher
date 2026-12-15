@@ -1,5 +1,9 @@
 import { Buffer } from "node:buffer";
-import { type ChildProcess, spawn } from "node:child_process";
+import {
+  type ChildProcess,
+  spawn,
+  type StdioOptions,
+} from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import process from "node:process";
@@ -19,12 +23,14 @@ import {
 } from "@playwright/test";
 import type {
   Choice,
+  ClickMessage,
   Decider,
   HistoryEntry,
   SecretObject,
   MadeRule,
   PendingListResponse,
   PendingRequest,
+  RequestID,
   Rule,
   RuleID,
   RuleLabel,
@@ -32,10 +38,13 @@ import type {
   Requester,
   Resolution,
   SessionName,
+  Verdict,
   WSMessage,
   WSSnapshotMessage,
 } from "../../src/lib/types.ts";
 import type { SecretItemsRequest } from "../../src/lib/payload.ts";
+import { apiPath, PUSH_PATH } from "../../src/lib/api.ts";
+import { serviceWorkerURL } from "../../src/lib/service-worker.ts";
 
 // The suite runs with cwd web/. The root is not derived from `import.meta.url`
 // or `__dirname`, because Playwright may load this file in either module format.
@@ -46,7 +55,13 @@ if (!existsSync(join(PROJECT_ROOT, "go.mod"))) {
       "launch the E2E suite via `pnpm test:e2e`",
   );
 }
-const BINARY_PATH = join(PROJECT_ROOT, ".build", "secrets-dispatcher");
+
+/** Returns the path of a binary that `make` builds into .build/. */
+export function buildOutput(name: string): string {
+  return join(PROJECT_ROOT, ".build", name);
+}
+
+const BINARY_PATH = buildOutput("secrets-dispatcher");
 
 export interface TestBackend {
   url: string;
@@ -75,7 +90,16 @@ export interface TestBackend {
   createGPGSignRequest: (
     fields?: Partial<CommitFields>,
     client?: string,
-  ) => Promise<string>;
+  ) => Promise<RequestID>;
+  /**
+   * Resolves once the request is no longer pending and the page's History
+   * shows it answered with the given verdict.
+   */
+  expectAnswered: (
+    page: Page,
+    id: RequestID,
+    verdict: Verdict,
+  ) => Promise<void>;
   /** Fetches the given API path as fetch does, with the backend's token. */
   api: (path: string, init?: RequestInit) => Promise<Response>;
   /** Returns the pending requests. Errors when the API refuses. */
@@ -144,6 +168,40 @@ export function historyRow(page: Page, id: string): Locator {
   return page
     .locator(".history-entry")
     .filter({ has: page.locator(`.history-request-id[title="${id}"]`) });
+}
+
+// What the History shows for a request answered with each verdict.
+const outcomes: Record<Verdict, RegExp> = {
+  approve: /approved/i,
+  deny: /denied/i,
+};
+
+/** Every verdict that a notification's action can give. */
+export const VERDICTS = Object.keys(outcomes) as Verdict[];
+
+/** Registers the service worker in the logged-in page and sends it the click. */
+export async function clickInWorker(
+  page: Page,
+  click: ClickMessage,
+): Promise<void> {
+  await page.evaluate(
+    async ({ message, url }) => {
+      await navigator.serviceWorker.register(url);
+      const registration = await navigator.serviceWorker.ready;
+      registration.active!.postMessage(message);
+    },
+    { message: click, url: serviceWorkerURL },
+  );
+}
+
+/** Resolves once the page has given the backend its push subscription. */
+export async function pushSubscribed(page: Page): Promise<void> {
+  await page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === apiPath(PUSH_PATH) &&
+      r.request().method() === "PUT" &&
+      r.ok(),
+  );
 }
 
 /** Returns the value the page stored for the given setting, or null. */
@@ -560,18 +618,29 @@ function backendArgs(listenAddr: string, launch: BackendLaunch): string[] {
   ];
 }
 
+/** Parses a line that holds a JSON object. Returns undefined for any other line. */
+export function parseJSONLine(
+  line: string,
+): Record<string, unknown> | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
 /**
  * Parses the backend's startup record from one stderr line. Returns undefined
  * for any other line.
  */
 function parseReadyLine(line: string): BackendReady | undefined {
-  let record: { msg?: unknown; url?: unknown; cookie_file?: unknown };
-  try {
-    record = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
+  const record = parseJSONLine(line);
   if (
+    record === undefined ||
     record.msg !== READY_MESSAGE ||
     typeof record.url !== "string" ||
     typeof record.cookie_file !== "string"
@@ -584,14 +653,29 @@ function parseReadyLine(line: string): BackendReady | undefined {
   };
 }
 
+/** How to start a helper binary and recognise the line that says it is ready. */
+export interface HelperLaunch<Ready> {
+  path: string;
+  args?: readonly string[];
+  env?: NodeJS.ProcessEnv;
+  /** The stream that carries the ready line; the other goes to the test's output. */
+  readyOn: "stdout" | "stderr";
+  /** Parses the ready record from one line. Returns undefined for any other line. */
+  parseReady: (line: string) => Ready | undefined;
+}
+
 /**
- * Resolves with where the backend serves once it logs that it started. Errors
+ * Resolves with the first ready record on the child's ready stream. Errors
  * when the process fails to spawn, exits first, or is not ready within
  * READY_TIMEOUT_MS.
  */
-async function waitForReady(child: ChildProcess): Promise<BackendReady> {
+async function waitForReady<Ready>(
+  child: ChildProcess,
+  { path, readyOn, parseReady }: HelperLaunch<Ready>,
+): Promise<Ready> {
+  const stream = child[readyOn]!;
   const signal = AbortSignal.timeout(READY_TIMEOUT_MS);
-  const lines = createInterface({ input: child.stderr!, signal });
+  const lines = createInterface({ input: stream, signal });
   let spawnError: Error | undefined;
   child.on("error", (err) => {
     spawnError = err;
@@ -600,48 +684,48 @@ async function waitForReady(child: ChildProcess): Promise<BackendReady> {
   const output: string[] = [];
   try {
     for await (const line of lines) {
-      const ready = parseReadyLine(line);
+      const ready = parseReady(line);
       if (ready) return ready;
       output.push(line);
     }
   } finally {
     lines.close();
-    // Keep draining stderr so the backend never blocks on a full pipe.
-    child.stderr!.resume();
+    // Keep draining the stream so the process never blocks on a full pipe.
+    stream.resume();
   }
   if (spawnError) throw spawnError;
   const reason = signal.aborted
-    ? "Timeout waiting for backend to start"
-    : "Backend exited before it was ready";
-  throw new Error(`${reason}: ${output.join("\n")}`);
+    ? "was not ready in time"
+    : "exited before it was ready";
+  throw new Error(`${path} ${reason}: ${output.join("\n")}`);
 }
 
-/** A running backend process that has reported where it serves. */
-class BackendProcess {
+// Pipes the stream that carries the ready line, and passes the other through.
+const stdioFor = {
+  stdout: ["ignore", "pipe", "inherit"],
+  stderr: ["ignore", "inherit", "pipe"],
+} as const satisfies Record<HelperLaunch<unknown>["readyOn"], StdioOptions>;
+
+/** A running helper binary that has reported it is ready. */
+export class HelperProcess<Ready> {
   private constructor(
     private readonly child: ChildProcess,
-    readonly url: URL,
-    readonly cookieFile: string,
+    readonly ready: Ready,
   ) {}
 
   /**
-   * Starts a backend on listenAddr and resolves once it is ready. Errors as
-   * waitForReady does, after killing the process.
+   * Starts the binary and resolves once it is ready. Errors as waitForReady
+   * does, after killing the process.
    */
-  static async start(
-    listenAddr: string,
-    { version }: BackendOptions,
-    launch: BackendLaunch,
-  ): Promise<BackendProcess> {
-    const child = spawn(BINARY_PATH, backendArgs(listenAddr, launch), {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: version
-        ? { ...process.env, TEST_BUILD_VERSION: version }
-        : process.env,
+  static async start<Ready>(
+    launch: HelperLaunch<Ready>,
+  ): Promise<HelperProcess<Ready>> {
+    const child = spawn(launch.path, launch.args ?? [], {
+      stdio: stdioFor[launch.readyOn],
+      env: launch.env,
     });
     try {
-      const { url, cookieFile } = await waitForReady(child);
-      return new BackendProcess(child, url, cookieFile);
+      return new HelperProcess(child, await waitForReady(child, launch));
     } catch (err) {
       child.kill("SIGKILL");
       throw err;
@@ -668,6 +752,21 @@ class BackendProcess {
   }
 }
 
+/** Starts a backend on listenAddr and resolves once it is ready. */
+function startBackendProcess(
+  listenAddr: string,
+  { version }: BackendOptions,
+  launch: BackendLaunch,
+): Promise<HelperProcess<BackendReady>> {
+  return HelperProcess.start({
+    path: BINARY_PATH,
+    args: backendArgs(listenAddr, launch),
+    env: version ? { ...process.env, TEST_BUILD_VERSION: version } : undefined,
+    readyOn: "stderr",
+    parseReady: parseReadyLine,
+  });
+}
+
 /**
  * Starts an isolated backend in API-only mode behind a Vite preview server.
  * Returns a handle that mints login URLs, restarts the backend and cleans
@@ -688,13 +787,13 @@ export async function startTestBackend(
   };
 
   // Port 0 lets the OS pick; restarts reuse the port so the proxy reconnects.
-  let backend = await BackendProcess.start("127.0.0.1:0", options, launch);
+  let backend = await startBackendProcess("127.0.0.1:0", options, launch);
 
-  const frontend = await startFrontend(backend.url);
+  const frontend = await startFrontend(backend.ready.url);
   const url = `http://localhost:${(frontend.httpServer.address() as AddressInfo).port}`;
 
   const getAuthToken = async (): Promise<string> =>
-    (await readFile(backend.cookieFile, "utf-8")).trim();
+    (await readFile(backend.ready.cookieFile, "utf-8")).trim();
 
   const api = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -748,6 +847,12 @@ export async function startTestBackend(
       }
     },
     pending,
+    expectAnswered: async (page, id, verdict) => {
+      await expect
+        .poll(async () => (await pending()).map((r) => r.id))
+        .not.toContain(id);
+      await expect(historyRow(page, id)).toContainText(outcomes[verdict]);
+    },
     revoke: async (name = TEST_SESSION) => {
       const path = `/api/v1/sessions/${name}`;
       const res = await api(path, { method: "DELETE" });
@@ -769,7 +874,7 @@ export async function startTestBackend(
           },
         }),
       });
-      const newPendingID = async (): Promise<string> => {
+      const newPendingID = async (): Promise<RequestID> => {
         for (;;) {
           const fresh = (await pending()).find((r) => !before.has(r.id));
           if (fresh) return fresh.id;
@@ -787,8 +892,8 @@ export async function startTestBackend(
     },
     restart: async (restartOptions = {}) => {
       await backend.stop();
-      backend = await BackendProcess.start(
-        backend.url.host,
+      backend = await startBackendProcess(
+        backend.ready.url.host,
         restartOptions,
         launch,
       );

@@ -1,6 +1,6 @@
 ---
 status: todo
-deps: [Tssg81, Tpnw02, Ts81mb, Tr1t4w, Tx0zqr]
+deps: [Tssg81, Tpnw02, Ts81mb, Tr1t4w, Tx0zqr, Tbe6wg]
 tags: [approval, web]
 ---
 # Web Push tells a browser of a new request

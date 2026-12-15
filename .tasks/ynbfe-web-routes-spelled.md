@@ -12,7 +12,12 @@ Nothing checks that the two agree, so a renamed route breaks the web UI only
 at run time. Done when the web UI's routes come from the Go side, checked the
 way the wire golden checks messages.
 
-Found by unsmell run 20261215-170247 (finding b2-6).
+The tests spell the API base too: about 30 bare `/api/v1/…` paths in
+`web/tests/` and two in `web/src/lib/websocket.ts`, beside the `apiPath`
+that `api.ts` now exports. Those go through the same generated routes.
+
+Found by unsmell run 20261215-170247 (finding b2-6), widened by run
+20261215-191540 (finding r1-3).
 
 ## Next
 Follow `TestWebWireGolden` (`internal/api/webwire_test.go`): write the routes

@@ -1,6 +1,6 @@
 MAKEFLAGS += -j
 
-.PHONY: all build install deps-frontend frontend embed-frontend backend backend-dev backend-go notifstub notifprobe clean test test-go test-e2e test-e2e-all test-e2e-browser \
+.PHONY: all build install deps-frontend frontend embed-frontend backend backend-dev backend-go notifstub notifprobe pushstub clean test test-go test-e2e test-e2e-all test-e2e-browser \
 	test-e2e-gnome test-e2e-gnome-container test-e2e-gnome-vm demo playwright-install dev version release pre-commit screenshots \
 	check check-embed check-go check-go-fmt check-go-vet check-go-staticcheck check-go-gopls check-sqlc check-frontend check-frontend-fmt check-frontend-lint \
 	check-python check-python-lint check-python-fmt check-python-types check-python-test fmt fmt-go fmt-frontend fmt-python
@@ -87,17 +87,17 @@ test-go:
 	go test -tags $(GO_TAGS) -race ./...
 
 # E2E tests (no embed needed — proxy serves frontend from web/dist)
-test-e2e: backend-dev
+test-e2e: backend-dev pushstub
 	$(PNPM) test:e2e
 
 # E2E tests in all browsers (chromium + firefox)
-test-e2e-all: backend-dev
+test-e2e-all: backend-dev pushstub
 	ALL_BROWSERS=1 $(PNPM) test:e2e
 
 # E2E tests for a single browser (usage: make test-e2e-browser PLAYWRIGHT_BROWSER=firefox)
 # not BROWSER: that is the environment's URL opener, which VS Code and others set
 PLAYWRIGHT_BROWSER ?= chromium
-test-e2e-browser: backend-dev
+test-e2e-browser: backend-dev pushstub
 	ALL_BROWSERS=1 $(PNPM) test:e2e --project=$(PLAYWRIGHT_BROWSER)
 
 # Go-only dev binary (no frontend, no Node). Distinct output so it can't race
@@ -106,15 +106,12 @@ backend-go:
 	@mkdir -p .build
 	CGO_ENABLED=0 go build -tags $(GO_TAGS) -ldflags "-X main.version=$(VERSION)" -o .build/secrets-dispatcher-go .
 
-# Notification e2e helpers (ADR 0007): notifstub captures Notify args (Tier-1), notifprobe
-# asserts no expired-close against real gnome-shell (Tier-2, pushed into the VM).
-notifstub:
+# The e2e helpers. ADR 0007: notifstub captures Notify args (Tier-1), notifprobe asserts no
+# expired-close against real gnome-shell (Tier-2, pushed into the VM).
+E2E_HELPERS := e2e/pushstub e2e/gnome/notifstub e2e/gnome/notifprobe
+$(notdir $(E2E_HELPERS)):
 	@mkdir -p .build
-	CGO_ENABLED=0 go build -o .build/notifstub ./e2e/gnome/notifstub
-
-notifprobe:
-	@mkdir -p .build
-	CGO_ENABLED=0 go build -o .build/notifprobe ./e2e/gnome/notifprobe
+	CGO_ENABLED=0 go build -o .build/$@ ./$(filter %/$@,$(E2E_HELPERS))
 
 # Tier-1 GNOME e2e: real gnome-keyring behind the proxy on private buses.
 # Needs gnome-keyring + libsecret installed (Ubuntu/CI); elsewhere use

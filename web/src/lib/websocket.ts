@@ -129,19 +129,13 @@ export class ApprovalWebSocket {
     if (msg === undefined) return;
 
     switch (msg.type) {
-      case "snapshot": {
-        // Check for version mismatch on reconnect
-        if (this.clientVersion === null) {
-          // First connection - store version
-          this.clientVersion = msg.version;
-        } else if (this.clientVersion !== msg.version) {
-          // Version mismatch - server was updated
+      case "snapshot":
+        if (this.daemonUpdated(msg.version)) {
           this.callbacks.onVersionMismatch?.();
           return;
         }
         this.callbacks.onSnapshot?.(msg);
         break;
-      }
       case "request_created":
         this.callbacks.onRequestCreated?.(msg.request);
         break;
@@ -170,6 +164,18 @@ export class ApprovalWebSocket {
         this.callbacks.onRuleRemoved?.(msg.id);
         break;
     }
+  }
+
+  /**
+   * Records the first snapshot's version. Returns true when a later version
+   * differs.
+   */
+  private daemonUpdated(version: string): boolean {
+    if (this.clientVersion === null) {
+      this.clientVersion = version;
+      return false;
+    }
+    return this.clientVersion !== version;
   }
 
   private async verifyAuthAndReconnect(): Promise<void> {

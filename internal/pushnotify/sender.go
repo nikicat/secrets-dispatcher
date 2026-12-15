@@ -82,8 +82,11 @@ func (s *Sender) RequestEnded(e approval.HistoryEntry) {
 		return
 	}
 	s.rounds.start(func(ctx context.Context) {
-		<-created
-		s.send(ctx, endedMessage{ID: id})
+		select {
+		case <-created:
+			s.send(ctx, endedMessage{ID: id})
+		case <-ctx.Done():
+		}
 	})
 }
 

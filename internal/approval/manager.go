@@ -37,6 +37,8 @@ type Observer interface {
 	// Reports a request that now waits for the user.
 	RequestCreated(Pending)
 	// Reports a request that ended, with the entry that History records for it.
+	// For a request that waited, it comes only after RequestCreated has
+	// returned, so a RequestCreated that decides the request deadlocks.
 	RequestEnded(HistoryEntry)
 	// Reports a temporary rule that was made, or whose expiry a later grant
 	// extended.
@@ -148,15 +150,22 @@ func (m *Manager) notify(deliver func(Observer)) {
 	}
 }
 
-// Logs the end of the entry's request and records it in History, then runs
-// wake when it is set, then tells the observers. A woken waiter's own log line
-// and History read come after the end's, and no observer delays it.
-func (m *Manager) finish(entry HistoryEntry, wake func()) {
+// Records p's end in History and wakes its waiter before telling the
+// observers. The waiter therefore finds the end in History.
+func (m *Manager) finishPending(p *pendingRequest) {
+	m.record(p.outcome)
+	close(p.done)
+	<-p.announced
+	m.notifyEnded(p.outcome)
+}
+
+// Logs the end of the entry's request and records it in History.
+func (m *Manager) record(entry HistoryEntry) {
 	logResolved(entry)
 	m.pushHistory(entry)
-	if wake != nil {
-		wake()
-	}
+}
+
+func (m *Manager) notifyEnded(entry HistoryEntry) {
 	m.notify(func(o Observer) { o.RequestEnded(entry) })
 }
 
@@ -243,23 +252,18 @@ func (m *Manager) addPending(info RequestInfo) *pendingRequest {
 		Request:   req,
 		ExpiresAt: req.CreatedAt.Add(m.timeout),
 		done:      make(chan struct{}),
+		announced: make(chan struct{}),
 	}
 
 	m.mu.Lock()
 	m.pending[req.ID] = p
+	p.expiry = time.AfterFunc(time.Until(p.ExpiresAt), func() {
+		m.resolve(req.ID, decisionExpired, nil) //nolint:errcheck // resolved meanwhile is fine
+	})
 	m.mu.Unlock()
 
 	m.notify(func(o Observer) { o.RequestCreated(p.Pending) })
-
-	// Armed after the created event, so that observers never see the request
-	// expire before they see it created.
-	m.mu.Lock()
-	if _, ok := m.pending[req.ID]; ok {
-		p.expiry = time.AfterFunc(time.Until(p.ExpiresAt), func() {
-			m.resolve(req.ID, decisionExpired, nil) //nolint:errcheck // resolved meanwhile is fine
-		})
-	}
-	m.mu.Unlock()
+	close(p.announced)
 	return p
 }
 
@@ -294,16 +298,14 @@ func (m *Manager) resolve(id RequestID, d Decision, hold func(*Request) (HeldRul
 		p.held = held
 	}
 	delete(m.pending, id)
-	if p.expiry != nil {
-		p.expiry.Stop()
-	}
+	p.expiry.Stop()
 	p.outcome = p.Request.historyEntry(d)
 	m.mu.Unlock()
 
 	if d.Resolution().Approves() {
 		m.addBurstRulesFor(p.Request)
 	}
-	m.finish(p.outcome, func() { close(p.done) })
+	m.finishPending(p)
 	return nil
 }
 
@@ -419,7 +421,8 @@ func (m *Manager) Refuse(info RequestInfo) RequestID {
 // observers. Returns its History entry.
 func (m *Manager) settle(info RequestInfo, d Decision) HistoryEntry {
 	entry := m.settledEntry(info, d)
-	m.finish(entry, nil)
+	m.record(entry)
+	m.notifyEnded(entry)
 	return entry
 }
 

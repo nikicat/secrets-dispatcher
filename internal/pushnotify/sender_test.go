@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -319,4 +320,26 @@ func TestCloseWaitsForTheRoundInFlight(t *testing.T) {
 
 	release()
 	testutil.Recv(t, closed, 5*time.Second, "Close did not return")
+}
+
+// A created round that Close refuses still frees the ended round that waits
+// for it.
+func TestCreatedRoundRefusedByCloseFreesTheEndedRound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key, err := push.NewVAPIDKey()
+		require.NoError(t, err)
+		s := NewSender(nil, key, time.Minute)
+		s.RequestCreated(pending(newRequest("req-1")))
+		// Takes the created round's channel, as RequestEnded does.
+		created := s.created.take("req-1")
+		s.Close()
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		select {
+		case <-created:
+		default:
+			t.Fatal("the refused created round never closed its channel")
+		}
+	})
 }

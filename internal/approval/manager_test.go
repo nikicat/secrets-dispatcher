@@ -1475,6 +1475,41 @@ func TestManager_WaiterReturnsBeforeObservers(t *testing.T) {
 	})
 }
 
+// An observer that holds every RequestCreated until release is closed, and
+// hands each ended request to the test.
+type holdingCreatedObserver struct {
+	IgnoreEvents
+	release chan struct{}
+	ended   chan HistoryEntry
+}
+
+func (o holdingCreatedObserver) RequestCreated(Pending)      { <-o.release }
+func (o holdingCreatedObserver) RequestEnded(e HistoryEntry) { o.ended <- e }
+
+// A request decided while an observer is still being told of its creation
+// reaches that observer's RequestEnded only after its RequestCreated returns.
+func TestManager_EndedWaitsForCreated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManagerForTest(ManagerConfig{})
+		obs := holdingCreatedObserver{release: make(chan struct{}), ended: make(chan HistoryEntry, 1)}
+		mgr.Subscribe(obs)
+
+		call := startApproval(t.Context(), mgr, getSecretRequest())
+		id := waitPendingID(t, mgr)
+		decided := make(chan error, 1)
+		go func() { decided <- mgr.Decide(id, Approval(SurfaceCLI)) }()
+		synctest.Wait()
+		assert.Empty(t, obs.ended, "RequestEnded came before RequestCreated returned")
+
+		close(obs.release)
+		synctest.Wait()
+		require.NoError(t, <-decided)
+		require.Len(t, obs.ended, 1)
+		assert.Equal(t, id, (<-obs.ended).Request.ID)
+		call.wait()
+	})
+}
+
 // Await returns the History entry of a request that expires.
 func TestAwait_Expiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

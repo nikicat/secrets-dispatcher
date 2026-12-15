@@ -19,6 +19,9 @@ export type RuleLabel = string;
 // The name of the client that a request came through (approval.ClientName).
 export type ClientName = string;
 
+// The name that a frontend shows for a requester (approval.RequesterName, ADR 0016).
+export type RequesterName = string;
+
 // A process's name as /proc/<pid>/comm gives it, which the process can set for
 // itself (procutil.ProcessName).
 export type ProcessName = string;
@@ -239,7 +242,7 @@ export interface SSHSignPayload {
 // is named by its client. Every variant carries what its bus reported.
 export type Requester = SenderInfo & {
   type: "process" | "ssh_agent" | "remote";
-  name: string;
+  name: RequesterName;
 };
 
 // One answer that the user can give to a request (Go approval.Choice).

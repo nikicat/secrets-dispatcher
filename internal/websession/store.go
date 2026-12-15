@@ -68,28 +68,31 @@ type Store struct {
 	idle time.Duration
 }
 
-// Opens the store in the database file at path, which it creates readable by
-// its owner only, and brings the file's schema up to date.
-func Open(ctx context.Context, path string, idle time.Duration) (*Store, error) {
-	if err := createPrivate(path); err != nil {
+// The path of a sessions database.
+type File string
+
+// Opens the store in the given database file, which it creates readable by its
+// owner only, and brings the file's schema up to date.
+func Open(ctx context.Context, file File, idle time.Duration) (*Store, error) {
+	if err := createPrivate(file); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", string(file))
 	if err != nil {
 		return nil, err
 	}
 	// One connection, so that writes never meet SQLITE_BUSY.
 	db.SetMaxOpenConns(1)
 	if err := migrate(ctx, db); err != nil {
-		return nil, errors.Join(fmt.Errorf("migrate %s: %w", path, err), db.Close())
+		return nil, errors.Join(fmt.Errorf("migrate %s: %w", file, err), db.Close())
 	}
 	return &Store{db: db, q: query.New(db), idle: idle}, nil
 }
 
 // Creates the file if it is missing, readable by its owner only. An existing
 // file keeps its mode.
-func createPrivate(path string) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600)
+func createPrivate(file File) error {
+	f, err := os.OpenFile(string(file), os.O_CREATE|os.O_RDONLY, 0o600)
 	if err != nil {
 		return err
 	}

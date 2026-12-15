@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +27,7 @@ func newTestAuth(t *testing.T) *Auth {
 // Opens a session store in a fresh directory, closed when the test ends.
 func newTestSessions(t *testing.T) *websession.Store {
 	t.Helper()
-	s, err := websession.Open(t.Context(), filepath.Join(t.TempDir(), "sessions.db"), time.Hour)
+	s, err := websession.Open(t.Context(), config.StateDir(t.TempDir()).Sessions(), time.Hour)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, s.Close()) })
 	return s

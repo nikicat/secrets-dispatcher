@@ -15,18 +15,18 @@ import (
 
 const idle = time.Hour
 
-func open(t *testing.T, path string) *Store {
+func open(t *testing.T, file File) *Store {
 	t.Helper()
-	s, err := Open(t.Context(), path, idle)
+	s, err := Open(t.Context(), file, idle)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, s.Close()) })
 	return s
 }
 
-func dbPath(t *testing.T) string { return filepath.Join(t.TempDir(), "sessions.db") }
+func dbFile(t *testing.T) File { return File(filepath.Join(t.TempDir(), "sessions.db")) }
 
 func TestCookieNamesItsSession(t *testing.T) {
-	s := open(t, dbPath(t))
+	s := open(t, dbFile(t))
 	phone, err := s.Start(t.Context(), "phone")
 	require.NoError(t, err)
 	laptop, err := s.Start(t.Context(), "laptop")
@@ -43,27 +43,27 @@ func TestCookieNamesItsSession(t *testing.T) {
 
 // A session outlives its store, and the file keeps only the cookie's hash.
 func TestSessionOutlivesTheStore(t *testing.T) {
-	path := dbPath(t)
-	first, err := Open(t.Context(), path, idle)
+	file := dbFile(t)
+	first, err := Open(t.Context(), file, idle)
 	require.NoError(t, err)
 	c, err := first.Start(t.Context(), "phone")
 	require.NoError(t, err)
 	require.NoError(t, first.Close())
 
-	info, err := os.Stat(path)
+	info, err := os.Stat(string(file))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(string(file))
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), string(c))
 
-	name, err := open(t, path).Lookup(t.Context(), c)
+	name, err := open(t, file).Lookup(t.Context(), c)
 	require.NoError(t, err)
 	assert.Equal(t, approval.SessionName("phone"), name)
 }
 
 func TestStartUnderATakenNameEndsTheOldSession(t *testing.T) {
-	s := open(t, dbPath(t))
+	s := open(t, dbFile(t))
 	old, err := s.Start(t.Context(), "phone")
 	require.NoError(t, err)
 	_, err = s.Start(t.Context(), "phone")
@@ -77,7 +77,7 @@ func TestStartUnderATakenNameEndsTheOldSession(t *testing.T) {
 }
 
 func TestRevoke(t *testing.T) {
-	s := open(t, dbPath(t))
+	s := open(t, dbFile(t))
 	c, err := s.Start(t.Context(), "phone")
 	require.NoError(t, err)
 
@@ -90,7 +90,7 @@ func TestRevoke(t *testing.T) {
 // A session expires after its idle time without use, and each use restarts it.
 func TestIdleExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := open(t, dbPath(t))
+		s := open(t, dbFile(t))
 		used, err := s.Start(t.Context(), "used")
 		require.NoError(t, err)
 		_, err = s.Start(t.Context(), "idle")
@@ -117,7 +117,7 @@ func TestIdleExpiry(t *testing.T) {
 // session expires sooner than its idle time after that use.
 func TestUnwrittenUseExpiresEarly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := open(t, dbPath(t))
+		s := open(t, dbFile(t))
 		c, err := s.Start(t.Context(), "phone")
 		require.NoError(t, err)
 

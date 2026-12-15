@@ -85,14 +85,13 @@ opened.**
   ([ADR 0021](0021-a-request-is-subject-action-target-description.md)) and
   the requester's name, and no description or data, since it can show on a
   locked screen. It waits for the notification delay, as a desktop
-  notification does. When the request ends, a second push lets the browser
-  close its notification. A push service that answers 404 or 410 has dropped
-  the subscription, so the dispatcher drops it too. It drops only the
-  subscription whose endpoint failed, so a subscription that the session set
-  while the push was in flight stays. Considered: an ntfy-style topic, which
-  needs an extra server or app and sees the text unless encrypted separately;
-  and keeping the page open, which works today but phones suspend background
-  tabs.
+  notification does. When the request ends, the dispatcher sends a second
+  push. A push service that answers 404 or 410 has dropped the subscription,
+  so the dispatcher drops it too. It drops only the subscription whose
+  endpoint failed, so a subscription that the session set while the push was
+  in flight stays. Considered: an ntfy-style topic, which needs an extra
+  server or app and sees the text unless encrypted separately; and keeping
+  the page open, which works today but phones suspend background tabs.
 - **The notification answers the request.** A service worker shows each
   pushed request as a notification with Approve and Deny actions, since a
   D-Bus client gives up after about 25 seconds and opening the page often
@@ -103,14 +102,17 @@ opened.**
   can say why. While a browser takes pushes, its page shows no notifications
   of its own, so a request is not announced twice.
 - **An ended request says so before its notification closes.** The second
-  push replaces the notification with one that says the request ended, and
-  closes it 5 seconds later. Browsers police pushes that show nothing.
-  Firefox charges a push after which the site shows no notification 3
-  seconds later, and drops the subscription after 16 such pushes (measured
-  2026-12-15: closing at once cost two charges per request, both pushes).
-  Chrome checks when the push is handled, so the worker closes the
-  notification after that. Considered: polling the request from the worker,
-  which a browser stops within a minute of the push.
+  push replaces the notification with one that says the request ended.
+  Browsers police pushes that show nothing. Firefox checks 3 seconds after
+  each push whether the site shows a notification. It allows a site 16 pushes
+  after which none shows, and then drops the subscription. Opening the site
+  resets the count. Closing the notification at once used two of the 16 per
+  request, since the second push had closed it by the time of the first
+  push's check. Firefox's source and a test on 2026-12-15 confirm this. So
+  the worker closes the notification only after Firefox's check has passed.
+  Chrome checks when the worker finishes handling the push, and the worker
+  closes the notification after that too. Considered: polling the request
+  from the worker, which a browser stops within a minute of the push.
 - **The service worker is one classic script.** It is built apart from the
   page, since a shared build gives it chunks to import, and only a module
   service worker can import a chunk. Module service workers are newer than the

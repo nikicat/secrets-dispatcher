@@ -54,8 +54,8 @@ func withUser(r *http.Request, u approval.User) *http.Request {
 }
 
 // Returns the user that r carries: the session that its cookie names, or the
-// CLI when it carries the master token. Errors as checkBearer does when it
-// carries neither.
+// CLI when it carries the master token. Errors with errSessionStore when the
+// session store fails, and as checkBearer does when r carries neither.
 func (g gate) user(r *http.Request) (approval.User, error) {
 	if cookie, ok := sessionCookieOf(r); ok {
 		name, err := g.sessions.Lookup(r.Context(), cookie)
@@ -73,7 +73,7 @@ func (g gate) user(r *http.Request) (approval.User, error) {
 }
 
 // The session store failed, so the request's user is unknown.
-var errSessionStore = errors.New("read the browser sessions")
+var errSessionStore = errors.New("the session store failed")
 
 // Wraps next so that it serves only requests that carry a user, which userOf
 // then returns.
@@ -102,13 +102,19 @@ func (g gate) masterOnly(next http.Handler) http.Handler {
 func writeAuthError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errSessionStore):
-		slog.Error("Authenticate a request", "error", err)
-		writeError(w, errSessionStore.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err, "Authenticate a request")
 	case errors.Is(err, config.ErrNoAuthorization):
 		writeError(w, "unauthorized", http.StatusUnauthorized)
 	default:
 		writeError(w, err.Error(), http.StatusUnauthorized)
 	}
+}
+
+// Logs a session store failure under the given action and log attributes, and
+// answers 500 with a fixed body that leaves the failure out.
+func writeStoreError(w http.ResponseWriter, err error, action string, attrs ...any) {
+	slog.Error(action, append(attrs, "error", err)...)
+	writeError(w, errSessionStore.Error(), http.StatusInternalServerError)
 }
 
 // Logs browsers in, and lists and revokes their sessions (ADR 0025).
@@ -143,8 +149,7 @@ func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie, err := h.sessions.Start(r.Context(), name)
 	if err != nil {
-		slog.Error("Start a browser session", "session", name, "error", err)
-		writeError(w, "failed to create session", http.StatusInternalServerError)
+		writeStoreError(w, err, "Start a browser session", "session", name)
 		return
 	}
 	h.ws.closeSession(name)
@@ -155,7 +160,7 @@ func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 func (h sessionHandlers) HandleList(w http.ResponseWriter, r *http.Request) {
 	list, err := h.sessions.List(r.Context())
 	if err != nil {
-		writeError(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err, "List the browser sessions")
 		return
 	}
 	writeJSON(w, SessionList{Sessions: list})
@@ -169,7 +174,7 @@ func (h sessionHandlers) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err.Error(), http.StatusNotFound)
 		return
 	case err != nil:
-		writeError(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err, "Revoke a browser session", "session", name)
 		return
 	}
 	h.ws.closeSession(name)

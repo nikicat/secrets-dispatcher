@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/coder/websocket"
@@ -68,4 +69,29 @@ func TestEndingASessionClosesItsWebSockets(t *testing.T) {
 	assert.Equal(t, websocket.StatusNormalClosure, websocket.CloseStatus(err))
 	f.handler.OnClientConnected(proxy.ClientInfo{Name: testClient})
 	f.read(other, wsClientConnected)
+}
+
+// A session store failure answers 500 with a fixed body at every route that
+// reads the store.
+func TestSessionStoreFailureAnswersAFixedBody(t *testing.T) {
+	h := newTestSessionHandlers(t)
+	cookie := mintSession(t, h.gate, "phone")
+	token, err := h.auth.GenerateJWT("laptop")
+	require.NoError(t, err)
+	require.NoError(t, h.sessions.Close())
+	byCookie := func(r *http.Request) { r.Header.Set("Cookie", cookie) }
+	byToken := func(r *http.Request) { h.auth.Token().Authorize(r.Header) }
+
+	loginRR := httptest.NewRecorder()
+	h.HandleLogin(loginRR, httptest.NewRequest(http.MethodPost, apiclient.PathAuth, strings.NewReader(`{"token":"`+token+`"}`)))
+	for name, rr := range map[string]*httptest.ResponseRecorder{
+		"gate":   serveRouted(h, http.MethodGet, apiclient.PathStatus, byCookie),
+		"login":  loginRR,
+		"list":   serveRouted(h, http.MethodGet, apiclient.PathSessions, byToken),
+		"revoke": serveRouted(h, http.MethodDelete, apiclient.PathSessions+"/phone", byToken),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertErrorBody(t, rr, http.StatusInternalServerError, errSessionStore.Error())
+		})
+	}
 }

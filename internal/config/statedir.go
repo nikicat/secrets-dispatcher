@@ -65,24 +65,29 @@ func (d StateDir) OrDefault() (StateDir, error) {
 
 // Returns the file that holds the API's auth token.
 func (d StateDir) Cookie() SecretFile[AuthToken] {
-	return SecretFile[AuthToken](filepath.Join(string(d), cookieName))
+	return SecretFile[AuthToken](d.path(cookieName))
 }
 
 // Returns the file that holds the VAPID key that signs Web Push messages, so
 // that browsers' subscriptions outlive a restart (ADR 0025).
 func (d StateDir) VAPIDKey() SecretFile[push.VAPIDKey] {
-	return SecretFile[push.VAPIDKey](filepath.Join(string(d), vapidKeyName))
+	return SecretFile[push.VAPIDKey](d.path(vapidKeyName))
 }
 
 // Returns the file of the browser sessions (ADR 0025).
 func (d StateDir) Sessions() websession.File {
-	return websession.File(filepath.Join(string(d), sessionsName))
+	return websession.File(d.path(sessionsName))
 }
 
 // Returns the file that keeps the client secret, so that it is read from the
 // Secret Service, with approval, only once (ADR 0022).
 func (d StateDir) ClientSecret(id httpproxy.ClientSecretID) SecretFile[httpproxy.ClientSecret] {
-	return SecretFile[httpproxy.ClientSecret](filepath.Join(string(d), id.Client.Dir(), string(id.API)+clientSecretExt))
+	return SecretFile[httpproxy.ClientSecret](d.path(id.Client.Dir(), string(id.API)+clientSecretExt))
+}
+
+// Returns the path of elem inside the directory.
+func (d StateDir) path(elem ...string) string {
+	return filepath.Join(append([]string{string(d)}, elem...)...)
 }
 
 // A file that keeps a secret, which only its owner may read.
@@ -108,33 +113,35 @@ func (f SecretFile[T]) Write(secret T) error {
 }
 
 // Returns the secret that the file keeps. When it keeps none, returns what
-// create returns and keeps that. Errors when the file cannot be read or
-// written, unlike ReadOr.
+// create returns and keeps that. Errors when create fails or the file cannot be
+// read or written. ReadOr instead only logs a failed write.
 func (f SecretFile[T]) ReadOrCreate(create func() (T, error)) (T, error) {
-	secret, err := f.Read()
-	if !errors.Is(err, os.ErrNotExist) {
-		return secret, err
-	}
-	if secret, err = create(); err != nil {
-		return secret, err
-	}
-	return secret, f.Write(secret)
+	return f.readOrKeep(create, func(err error) error { return err })
 }
 
 // Returns the secret that the file keeps. When it keeps none, returns what
-// fetch returns and keeps that. A failure to write the file is logged, not
-// returned, so the next ReadOr calls fetch again.
+// fetch returns and keeps that. Errors when fetch fails or the file cannot be
+// read. A failed write is logged, not returned, so the next call fetches again.
 func (f SecretFile[T]) ReadOr(fetch func() (T, error)) (T, error) {
+	return f.readOrKeep(fetch, func(err error) error {
+		slog.Warn("cannot keep the secret; the next read fetches it again", "file", f, "error", err)
+		return nil
+	})
+}
+
+// Returns the secret that the file keeps, or else what produce returns, which
+// it then keeps. A failed write is passed to onWriteError, and its result is
+// returned.
+func (f SecretFile[T]) readOrKeep(produce func() (T, error), onWriteError func(error) error) (T, error) {
 	secret, err := f.Read()
 	if !errors.Is(err, os.ErrNotExist) {
 		return secret, err
 	}
-	secret, err = fetch()
-	if err != nil {
+	if secret, err = produce(); err != nil {
 		return secret, err
 	}
 	if err := f.Write(secret); err != nil {
-		slog.Warn("cannot keep the secret; the next read fetches it again", "file", f, "error", err)
+		return secret, onWriteError(err)
 	}
 	return secret, nil
 }

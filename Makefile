@@ -106,20 +106,12 @@ backend-go:
 	@mkdir -p .build
 	CGO_ENABLED=0 go build -tags $(GO_TAGS) -ldflags "-X main.version=$(VERSION)" -o .build/secrets-dispatcher-go .
 
-# The push service that the Web Push e2e test points Firefox at (task Tr1t4w).
-pushstub:
+# The e2e helpers. ADR 0007: notifstub captures Notify args (Tier-1), notifprobe asserts no
+# expired-close against real gnome-shell (Tier-2, pushed into the VM).
+E2E_HELPERS := e2e/pushstub e2e/gnome/notifstub e2e/gnome/notifprobe
+$(notdir $(E2E_HELPERS)):
 	@mkdir -p .build
-	CGO_ENABLED=0 go build -o .build/pushstub ./e2e/pushstub
-
-# Notification e2e helpers (ADR 0007): notifstub captures Notify args (Tier-1), notifprobe
-# asserts no expired-close against real gnome-shell (Tier-2, pushed into the VM).
-notifstub:
-	@mkdir -p .build
-	CGO_ENABLED=0 go build -o .build/notifstub ./e2e/gnome/notifstub
-
-notifprobe:
-	@mkdir -p .build
-	CGO_ENABLED=0 go build -o .build/notifprobe ./e2e/gnome/notifprobe
+	CGO_ENABLED=0 go build -o .build/$@ ./$(filter %/$@,$(E2E_HELPERS))
 
 # Tier-1 GNOME e2e: real gnome-keyring behind the proxy on private buses.
 # Needs gnome-keyring + libsecret installed (Ubuntu/CI); elsewhere use

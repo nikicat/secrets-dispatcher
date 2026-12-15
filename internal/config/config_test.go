@@ -513,7 +513,7 @@ func TestResolveValidates(t *testing.T) {
 				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
 				HTTPS:          &HTTPSConfig{Listen: "100.64.0.1:8443", Cert: "/c.crt"},
 			}},
-			wantErr: "serve.https needs listen, cert and key",
+			wantErr: "serve.https: needs listen, cert and key",
 		},
 		{
 			name: "https listener",

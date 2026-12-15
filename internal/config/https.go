@@ -15,13 +15,10 @@ type HTTPSConfig struct {
 	Key  string `yaml:"key"`
 }
 
-// Errors when the listener lacks its address or a file. A nil one is valid.
-func (h *HTTPSConfig) check() error {
-	if h == nil {
-		return nil
-	}
+// Errors when the listener lacks its address or a file.
+func (h *HTTPSConfig) validate() error {
 	if h.Listen == "" || h.Cert == "" || h.Key == "" {
-		return errors.New("serve.https needs listen, cert and key")
+		return errors.New("needs listen, cert and key")
 	}
 	return nil
 }

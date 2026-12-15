@@ -64,9 +64,6 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 	if err != nil {
 		return ServeSettings{}, err
 	}
-	if err := s.HTTPS.check(); err != nil {
-		return ServeSettings{}, err
-	}
 	out := ServeSettings{
 		LogLevel:                s.LogLevel.OrDefault(),
 		LogFormat:               s.LogFormat.OrDefault(),
@@ -142,7 +139,7 @@ func (cfg *Config) Resolve() (*Settings, error) {
 	return out, nil
 }
 
-// Errors when the settings are inconsistent.
+// Errors when the settings are incomplete or inconsistent.
 func (cfg *Settings) validate() error {
 	s := &cfg.Serve
 	if err := s.TopologyConfig.validate(); err != nil {
@@ -154,6 +151,11 @@ func (cfg *Settings) validate() error {
 	}
 	if err := uniqueNames("profiles", s.Profiles, func(p ProfileConfig) approval.ProfileName { return p.Name }); err != nil {
 		return err
+	}
+	if s.HTTPS != nil {
+		if err := s.HTTPS.validate(); err != nil {
+			return fmt.Errorf("serve.https: %w", err)
+		}
 	}
 	if i, err := s.HTTPAPIs.Validate(); err != nil {
 		return fmt.Errorf("http_apis[%d]: %w", i, err)

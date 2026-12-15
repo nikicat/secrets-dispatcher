@@ -4,7 +4,7 @@ import {
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
-import type { ClickMessage, Verdict } from "../src/sw.ts";
+import type { ClickMessage, Verdict } from "../src/lib/types.ts";
 import { serviceWorkerURL } from "../src/lib/service-worker.ts";
 
 // The service worker answers a request from a notification's action (ADR 0025).

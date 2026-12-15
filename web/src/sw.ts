@@ -1,8 +1,15 @@
+// smell: repeats tsconfig.sw.json's lib, kept since editors open sw.ts with no tsconfig.
+// Fix when tsconfig.json references tsconfig.sw.json.
 /// <reference lib="webworker" />
 // Shows each pushed request as a notification whose actions answer it
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
-import type { PushMessage, RequestID } from "./lib/types";
+import type {
+  ClickMessage,
+  PushMessage,
+  RequestID,
+  Verdict,
+} from "./lib/types";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -18,11 +25,10 @@ declare global {
 }
 
 // The verdicts that a notification offers as its actions (ADR 0025).
-const verdicts = {
+const verdicts: Record<Verdict, { title: string; answer: typeof approve }> = {
   approve: { title: "Approve", answer: approve },
   deny: { title: "Deny", answer: deny },
-} as const;
-export type Verdict = keyof typeof verdicts;
+};
 const actions = Object.entries(verdicts).map(([action, v]) => ({
   action,
   title: v.title,
@@ -35,11 +41,6 @@ function verdictOf(action: string | undefined): Verdict | undefined {
     ? (action as Verdict)
     : undefined;
 }
-
-// A tap on a notification, which a test posts to the worker since it cannot
-// tap one. Every build accepts it, since it grants nothing that the cookie
-// does not (ADR 0025).
-export type ClickMessage = { click: { id: RequestID; action?: string } };
 
 self.addEventListener("install", () => void self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));

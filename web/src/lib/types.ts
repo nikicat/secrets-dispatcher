@@ -22,11 +22,16 @@ function namesNoVariant(error: z.ZodError): boolean {
   );
 }
 
-// A variant that this build does not know, keeping the name the daemon sent.
-type OtherVariant<Tag extends string, Base> = Omit<Base, Tag> &
-  Record<Tag, "other"> & { sent: string };
+// The tag of a variant that this build does not know.
+const OTHER = "other";
 
-// Returns the known union, open to tags this build does not know (ADR 0016).
+// A value of a variant that this build does not know. Its sent field holds the
+// tag value that the daemon sent.
+type OtherVariant<Tag extends string, Base> = Omit<Base, Tag> &
+  Record<Tag, typeof OTHER> & { sent: string };
+
+// Returns a schema that parses a known variant with the given union. A value
+// whose tag this build does not know keeps only the fields of base (ADR 0016).
 function openUnion<
   Options extends readonly z.core.SomeType[],
   Tag extends string,
@@ -36,9 +41,11 @@ function openUnion<
   const tag = known.def.discriminator;
   const other = base
     .extend({ [tag]: z.string() })
+    // The computed key types the object by an index signature that drops the
+    // fields of base, so a cast puts them back.
     .transform(
       ({ [tag]: sent, ...shared }) =>
-        ({ ...shared, [tag]: "other", sent }) as Other,
+        ({ ...shared, [tag]: OTHER, sent }) as Other,
     );
   return z.unknown().transform((value, ctx): z.output<typeof known> | Other => {
     const parsed = known.safeParse(value);

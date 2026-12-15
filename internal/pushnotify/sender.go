@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/SherClockHolmes/webpush-go"
@@ -27,7 +29,8 @@ const subject = "https://github.com/nikicat/secrets-dispatcher"
 // that was offline still closes the request's notification.
 const endedTTL = 24 * time.Hour
 
-// How long one round of pushes may take.
+// How long one round of pushes may take, and how long Close waits for the
+// rounds in flight.
 const sendTimeout = 30 * time.Second
 
 // What happened to a request.
@@ -48,8 +51,8 @@ type Message struct {
 }
 
 // Pushes each request to every live session's subscription, and an ended
-// message when it ends. A request that ends within the delay pushes nothing,
-// as desktop notifications do.
+// message when it ends. It waits for the notification delay, as a desktop
+// notification does (ADR 0025).
 type Sender struct {
 	// Rules show only in the web UI.
 	approval.IgnoreEvents
@@ -60,6 +63,10 @@ type Sender struct {
 	base    webpush.Options
 	delay   time.Duration
 	pending *delaygroup.Group[approval.RequestID]
+	rounds  *rounds
+	// A request's ended round waits for its created round, so that no push
+	// service gets the ended push first.
+	created createdRounds
 }
 
 var _ approval.Observer = (*Sender)(nil)
@@ -76,28 +83,45 @@ func NewSender(store *websession.Store, key push.VAPIDKey, delay time.Duration) 
 		},
 		delay:   delay,
 		pending: delaygroup.New[approval.RequestID](),
+		rounds:  newRounds(),
+		created: createdRounds{done: make(map[approval.RequestID]chan struct{})},
 	}
 }
 
 func (s *Sender) RequestCreated(p approval.Pending) {
-	s.afterDelay(p.ID, func() { s.send(created(p)) })
+	done := s.created.add(p.ID)
+	s.pending.Schedule(p.ID, s.delay, func() { s.startCreated(p, done) })
 }
 
 func (s *Sender) RequestEnded(e approval.HistoryEntry) {
-	if !e.Decision.EndsPending() || s.pending.Cancel(e.Request.ID) {
+	if !e.Decision.EndsPending() {
 		return
 	}
-	go s.send(ended(e.Request.ID))
+	id := e.Request.ID
+	created := s.created.take(id)
+	if s.pending.Cancel(id) {
+		return
+	}
+	s.rounds.start(func(ctx context.Context) {
+		<-created
+		s.send(ctx, ended(id))
+	})
 }
 
-// Runs send once the delay has passed, unless the request ends first.
-func (s *Sender) afterDelay(id approval.RequestID, send func()) {
-	if s.delay <= 0 {
-		go send()
-		return
+// Starts the created round of p, and closes done once it has run or will not
+// run.
+func (s *Sender) startCreated(p approval.Pending, done chan<- struct{}) {
+	started := s.rounds.start(func(ctx context.Context) {
+		defer close(done)
+		s.send(ctx, created(p))
+	})
+	if !started {
+		close(done)
 	}
-	s.pending.Schedule(id, s.delay, send)
 }
+
+// Waits for the rounds in flight, at most sendTimeout, and starts no more.
+func (s *Sender) Close() { s.rounds.close() }
 
 // A message and how long and how urgently a push service should try to
 // deliver it.
@@ -130,8 +154,8 @@ func (d delivery) options(base webpush.Options) *webpush.Options {
 }
 
 // Pushes d to every push target.
-func (s *Sender) send(d delivery) {
-	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+func (s *Sender) send(ctx context.Context, d delivery) {
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	log := slog.With(d.message.ID.LogAttr())
 	body, err := json.Marshal(d.message)
@@ -139,15 +163,19 @@ func (s *Sender) send(d delivery) {
 		log.Error("encode a push message", "error", err)
 		return
 	}
+	// webpush-go appends to the body, which the pushes share.
+	body = slices.Clip(body)
 	targets, err := s.store.PushTargets(ctx)
 	if err != nil {
 		log.Error("list the push subscriptions", "error", err)
 		return
 	}
 	opts := d.options(s.base)
+	var pushes sync.WaitGroup
 	for _, t := range targets {
-		s.push(ctx, t, body, opts)
+		pushes.Go(func() { s.push(ctx, t, body, opts) })
 	}
+	pushes.Wait()
 }
 
 // Pushes body to one target. A push service that no longer has the

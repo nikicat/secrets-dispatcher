@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/push"
+	"github.com/nikicat/secrets-dispatcher/internal/testutil"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
@@ -42,13 +44,25 @@ type received struct {
 type fakePushService struct {
 	*httptest.Server
 	pushes chan received
+	// Lets the held pushes be answered.
+	release func()
 }
 
 func newFakePushService(t *testing.T, status int) *fakePushService {
-	f := &fakePushService{pushes: make(chan received, 8)}
+	f := newHeldPushService(t, status)
+	f.release()
+	return f
+}
+
+// Returns a push service that answers each push only once released, as the
+// test ends at the latest.
+func newHeldPushService(t *testing.T, status int) *fakePushService {
+	answer := make(chan struct{})
+	f := &fakePushService{pushes: make(chan received, 8), release: sync.OnceFunc(func() { close(answer) })}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		f.pushes <- received{r.Header.Clone(), body}
+		<-answer
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(f.Close)
@@ -208,8 +222,6 @@ func TestEverySubscriptionIsPushed(t *testing.T) {
 	service.next(t)
 }
 
-// A request that ends within the delay pushes nothing, as desktop
-// notifications show nothing for it.
 func TestRequestEndedWithinTheDelayPushesNothing(t *testing.T) {
 	store := openStore(t)
 	service := newFakePushService(t, http.StatusCreated)
@@ -256,4 +268,40 @@ func TestGoneSubscriptionIsDropped(t *testing.T) {
 		targets, err := store.PushTargets(t.Context())
 		return err == nil && len(targets) == 0
 	}, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestEndedIsPushedAfterTheCreatedRound(t *testing.T) {
+	store := openStore(t)
+	service := newHeldPushService(t, http.StatusCreated)
+	phone := subscribe(t, store, "phone", service.URL+"/phone")
+	s := NewSender(store, newKey(t), 0)
+	t.Cleanup(s.Close)
+	t.Cleanup(service.release)
+	req := newRequest("req-1")
+
+	s.RequestCreated(approval.Pending{Request: req, ExpiresAt: time.Now().Add(time.Minute)})
+	service.next(t)
+	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionExpiredForTest})
+	time.Sleep(100 * time.Millisecond)
+	testutil.NoRecv(t, service.pushes, "ended pushed while the created push is in flight")
+
+	service.release()
+	assert.Equal(t, Message{Event: EventEnded, ID: "req-1"}, phone.decrypt(t, service.next(t).body))
+}
+
+func TestCloseWaitsForTheRoundInFlight(t *testing.T) {
+	store := openStore(t)
+	service := newHeldPushService(t, http.StatusCreated)
+	subscribe(t, store, "phone", service.URL+"/phone")
+	s := NewSender(store, newKey(t), 0)
+	t.Cleanup(service.release)
+
+	s.RequestCreated(approval.Pending{Request: newRequest("req-1"), ExpiresAt: time.Now().Add(time.Minute)})
+	service.next(t)
+	closed := testutil.Go(func() struct{} { s.Close(); return struct{}{} })
+	time.Sleep(100 * time.Millisecond)
+	testutil.NoRecv(t, closed, "Close returned while a push is in flight")
+
+	service.release()
+	testutil.Recv(t, closed, 5*time.Second, "Close did not return")
 }

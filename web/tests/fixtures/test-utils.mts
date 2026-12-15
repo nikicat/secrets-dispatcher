@@ -365,9 +365,9 @@ export type RequestFields = Partial<
     requester?: Partial<Requester>;
   };
 
-/** Returns the time the given number of milliseconds from now, as the API writes it. */
-export function expiresIn(ms: number): string {
-  return new Date(Date.now() + ms).toISOString();
+/** Returns the time the given number of milliseconds from now. */
+export function expiresIn(ms: number): Timestamp {
+  return new Date(Date.now() + ms);
 }
 
 /** Returns the decider that is the given rule. */
@@ -415,7 +415,7 @@ export function historyEntry(
   return {
     request: pendingRequest(fields),
     resolution,
-    resolved_at: new Date().toISOString(),
+    resolved_at: new Date(),
     by,
   };
 }
@@ -478,8 +478,8 @@ export function pendingRequest({
     ...secretKind("get_secret", secretItem("default", "Test Secret")),
     description: "",
     requester: { name: name ?? "", ...sender },
-    created_at: new Date().toISOString(),
-    expires_at: new Date(Date.now() + 300_000).toISOString(),
+    created_at: new Date(),
+    expires_at: expiresIn(300_000),
     choices: choicesWithAddRule(addedRuleOf("test")),
     ...fields,
   };

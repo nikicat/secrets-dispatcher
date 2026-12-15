@@ -274,10 +274,8 @@
     settings.configRulesOpen.set(configRulesOpen);
   }
 
-  function formatRelativeTime(dateString: Timestamp): string {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
+  function formatRelativeTime(date: Timestamp): string {
+    const diffMs = Date.now() - date.getTime();
     const diffSec = Math.floor(diffMs / 1000);
 
     if (diffSec < 60) {
@@ -298,18 +296,17 @@
     return `${diffDay} day${diffDay !== 1 ? "s" : ""} ago`;
   }
 
-  function formatAbsoluteTime(dateString: Timestamp): string {
-    const date = new Date(dateString);
+  function formatAbsoluteTime(date: Timestamp): string {
     const h = String(date.getHours()).padStart(2, "0");
     const m = String(date.getMinutes()).padStart(2, "0");
     const s = String(date.getSeconds()).padStart(2, "0");
     return `${h}:${m}:${s}`;
   }
 
-  function formatTime(dateString: Timestamp): string {
+  function formatTime(date: Timestamp): string {
     return timeFormat === "absolute"
-      ? formatAbsoluteTime(dateString)
-      : formatRelativeTime(dateString);
+      ? formatAbsoluteTime(date)
+      : formatRelativeTime(date);
   }
 
   async function handleDeleteRule(ruleId: RuleID) {
@@ -323,7 +320,7 @@
 
   // Takes `_tick` only so that the template re-renders the countdown every second.
   function formatRuleExpiry(expiresAt: Timestamp, _tick: number): string {
-    const diff = new Date(expiresAt).getTime() - Date.now();
+    const diff = expiresAt.getTime() - Date.now();
     if (diff <= 0) return "expired";
     const min = Math.floor(diff / 60000);
     const sec = Math.floor((diff % 60000) / 1000);
@@ -365,7 +362,7 @@
 
   let pendingNewestFirst = $derived(
     requests.toSorted(
-      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+      (a, b) => b.created_at.getTime() - a.created_at.getTime(),
     ),
   );
 
@@ -384,7 +381,7 @@
       // Clean up expired rules
       if (madeRules.length > 0) {
         madeRules = madeRules.filter(
-          (r) => new Date(r.expires_at).getTime() > Date.now(),
+          (r) => r.expires_at.getTime() > Date.now(),
         );
       }
     }, 1000);

@@ -42,7 +42,7 @@ class AnsweredRequests {
   // Records the request until it expires, and forgets the requests that have expired.
   async add(request: PendingRequest): Promise<void> {
     const now = Date.now();
-    await set(request.id, Date.parse(request.expires_at), this.#store);
+    await set(request.id, request.expires_at.getTime(), this.#store);
     const expired = (await entries(this.#store))
       .filter(([, at]) => !AnsweredRequests.#live(at, now))
       .map(([id]) => id);

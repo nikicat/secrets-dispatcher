@@ -24,9 +24,7 @@
   let timeLeft = $state("");
 
   function updateTimeLeft() {
-    const now = Date.now();
-    const expires = new Date(request.expires_at).getTime();
-    const diff = expires - now;
+    const diff = request.expires_at.getTime() - Date.now();
 
     if (diff <= 0) {
       timeLeft = "Expired";

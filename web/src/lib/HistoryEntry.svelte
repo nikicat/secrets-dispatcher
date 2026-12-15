@@ -29,7 +29,7 @@
     open?: boolean;
     tick: number;
     madeRules: MadeRule[];
-    formatTime: (dateString: Timestamp) => string;
+    formatTime: (date: Timestamp) => string;
     toggleTimeFormat: () => void;
   }
 
@@ -121,9 +121,7 @@
   <details class="history-details disclosure" bind:open={detailsOpen}>
     <summary>Details</summary>
     <RequestPayload {request} />
-    <PropsTable
-      rows={{ resolved: new Date(entry.resolved_at).toLocaleString() }}
-    />
+    <PropsTable rows={{ resolved: entry.resolved_at.toLocaleString() }} />
     {#if request.type === "http_request" && request.data.draft}
       <h4>Declare the operation</h4>
       <h4>

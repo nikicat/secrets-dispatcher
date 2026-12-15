@@ -45,8 +45,8 @@ export function failureMessage(e: unknown, fallback: string): string {
 }
 
 // Returns the body of the API call, parsed by its schema (ADR 0029). Errors
-// with ApiError when the call fails, and with a ZodError when the body does
-// not parse.
+// with ApiError when the call fails, and with a ZodError when the body is not
+// JSON or does not match the schema.
 async function request<S extends z.ZodType>(
   schema: S,
   path: string,
@@ -63,7 +63,7 @@ async function request<S extends z.ZodType>(
 
   if (!response.ok) throw await ApiError.from(response);
 
-  return schema.parse(await response.json());
+  return JSONText.pipe(schema).parse(await response.text());
 }
 
 /**

@@ -495,16 +495,15 @@ export interface SnapshotEdit {
  */
 export type SendToPage = ((message: WSMessage) => void) & { drop: () => void };
 
-// A page's WebSocket route, and when it has passed the page its first snapshot.
 interface SnapshotRoute {
   send: SendToPage;
+  /** Resolves once the page has its first snapshot and the messages after it. */
   snapshotSent: Promise<void>;
 }
 
 /**
  * Connects the page's WebSocket to the backend, with each snapshot rewritten
  * by `rewrite` and followed by `after`. Every other message passes unchanged.
- * Resolves to the route, with a function that sends the page further messages.
  */
 async function routeSnapshot(
   page: Page,
@@ -831,8 +830,8 @@ export async function startTestBackend(
   ): Promise<SendToPage> => {
     const route = await routeSnapshot(page, edit);
     await authenticate(page);
-    // The page shows itself connected from an HTTP status, before the
-    // snapshot, which would replace a request sent ahead of it.
+    // The page shows itself connected before its first snapshot arrives.
+    // That snapshot would replace any request sent to the page before it.
     await route.snapshotSent;
     return route.send;
   };

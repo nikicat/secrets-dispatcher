@@ -31,6 +31,7 @@ import type {
   Timestamp,
   Requester,
   Resolution,
+  SessionName,
   WSMessage,
   WSSnapshotMessage,
 } from "../../src/lib/types.ts";
@@ -99,8 +100,7 @@ export interface LoginClaims {
   // Login JWTs are single-use, keyed by jti: without a fresh nonce the backend
   // rejects every login after the first as a replay.
   jti?: string;
-  // The browser session that the login starts (ADR 0025).
-  name: string;
+  name: SessionName;
 }
 
 /**

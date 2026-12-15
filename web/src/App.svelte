@@ -12,6 +12,7 @@
     RequestID,
     RuleID,
     Timestamp,
+    VAPIDPublicKey,
   } from "./lib/types";
   import { exchangeToken, getStatus, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
@@ -23,6 +24,7 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
+  import { PushSubscriber } from "./lib/push";
   import {
     ruleClient,
     ruleProcess,
@@ -51,6 +53,8 @@
   let version = $state("");
   let timeFormat = $state(settings.timeFormat.get());
   let notificationsEnabled = $state(settings.notificationsEnabled.get());
+  let vapidKey: VAPIDPublicKey | null = null;
+  const pusher = new PushSubscriber();
 
   // Single-request mode: when opened from a desktop notification
   let focusRequestId = $state<RequestID | null>(null);
@@ -95,17 +99,30 @@
   function toggleNotifications() {
     notificationsEnabled = !notificationsEnabled;
     settings.notificationsEnabled.set(notificationsEnabled);
-    if (notificationsEnabled) {
-      requestPermission();
-    }
+    syncPushes();
+  }
+
+  // Subscribes this browser to pushes once permission to notify is granted, or
+  // ends its pushes while notifications are off.
+  async function syncPushes() {
+    if (notificationsEnabled && !(await requestPermission())) return;
+    pusher.sync(notificationsEnabled ? vapidKey : null);
+  }
+
+  // Checks whether the page shows its own notifications. It does not while
+  // this browser takes pushes (ADR 0025).
+  function pageNotifies(): boolean {
+    return notificationsEnabled && !pusher.active;
   }
 
   let ws: ApprovalWebSocket | null = null;
 
-  async function checkAuth(): Promise<boolean> {
+  // Resolves to false when the session is not logged in.
+  async function loadStatus(): Promise<boolean> {
     const status = await getStatus();
     if (status !== null) {
       clients = status.clients || [];
+      vapidKey = status.vapid_public_key;
       return true;
     }
     return false;
@@ -123,17 +140,17 @@
         notificationDelayMS = snapshot.notification_delay_ms;
         loading = false;
         error = null;
-        if (notificationsEnabled) requestPermission();
+        syncPushes();
       },
       onRequestCreated: (req) => {
         requests = [...requests, req];
-        if (notificationsEnabled) {
+        if (pageNotifies()) {
           if (notificationDelayMS > 0) {
             pendingNotifications.set(
               req.id,
               setTimeout(() => {
                 pendingNotifications.delete(req.id);
-                showRequestNotification(req);
+                if (pageNotifies()) showRequestNotification(req);
               }, notificationDelayMS),
             );
           } else {
@@ -213,23 +230,20 @@
       const remaining = params.toString();
       window.history.replaceState({}, "", remaining ? `/?${remaining}` : "/");
 
-      if (success) {
-        authState = "authenticated";
-        startWebSocket();
-      } else {
+      if (!success) {
         authState = "unauthenticated";
         error = "Invalid or expired login link";
         loading = false;
+        return;
       }
+    }
+
+    const isAuth = await loadStatus();
+    authState = isAuth ? "authenticated" : "unauthenticated";
+    if (isAuth) {
+      startWebSocket();
     } else {
-      // Check if we have a valid session
-      const isAuth = await checkAuth();
-      authState = isAuth ? "authenticated" : "unauthenticated";
-      if (isAuth) {
-        startWebSocket();
-      } else {
-        loading = false;
-      }
+      loading = false;
     }
   }
 

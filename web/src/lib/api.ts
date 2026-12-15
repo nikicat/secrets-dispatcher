@@ -138,3 +138,22 @@ export async function deleteRule(id: RuleID): Promise<ActionResponse> {
     method: "DELETE",
   });
 }
+
+/**
+ * Gives this browser's push subscription to its session (ADR 0025).
+ */
+export async function setPushSubscription(
+  subscription: PushSubscriptionJSON,
+): Promise<ActionResponse> {
+  return request<ActionResponse>("/push", {
+    method: "PUT",
+    body: JSON.stringify(subscription),
+  });
+}
+
+/**
+ * Drops the session's push subscription.
+ */
+export async function deletePushSubscription(): Promise<ActionResponse> {
+  return request<ActionResponse>("/push", { method: "DELETE" });
+}

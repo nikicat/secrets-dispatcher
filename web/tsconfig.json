@@ -15,5 +15,7 @@
     "checkJs": true,
     "allowJs": true
   },
-  "include": ["src", "tests", "*.ts", "*.js"]
+  "include": ["src", "tests", "*.ts", "*.js"],
+  // The service worker is its own program, in tsconfig.sw.json.
+  "exclude": ["src/sw.ts"]
 }

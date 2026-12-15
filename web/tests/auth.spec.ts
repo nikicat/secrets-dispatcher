@@ -33,7 +33,11 @@ test.describe("Authentication", () => {
   test("login with valid JWT sets cookie and shows connected status", async ({
     page,
   }) => {
+    const statusLoaded = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/status") && r.ok(),
+    );
     await backend.authenticate(page);
+    await statusLoaded;
 
     // Should redirect to / without token in URL
     await expect(page).toHaveURL(backend.url + "/");

@@ -8,9 +8,9 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.sw.config.ts",
     "preview": "vite preview",
-    "check": "svelte-check",
+    "check": "svelte-check && tsc -p tsconfig.sw.json",
     "fmt": "prettier --write .",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui"

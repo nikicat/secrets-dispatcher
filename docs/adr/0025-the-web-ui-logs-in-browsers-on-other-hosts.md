@@ -81,15 +81,18 @@ opened.**
   since each subscription is bound to its public key and a new key would
   orphan every subscription. When a request is created, the dispatcher sends
   an encrypted Web Push message (VAPID, RFC 8291), so the push service sees
-  only ciphertext and timing. The message carries the request id, its type's
-  label and the requester's name, and no description or data, since it can
-  show on a locked screen. It waits for the notification delay, as a desktop
+  only ciphertext and timing. The message carries the request id, its action
+  ([ADR 0021](0021-a-request-is-subject-action-target-description.md)) and
+  the requester's name, and no description or data, since it can show on a
+  locked screen. It waits for the notification delay, as a desktop
   notification does. When the request ends, a second push lets the browser
-  close its notification, and a push service that answers 404 or 410 has
-  dropped the subscription, so the dispatcher drops it too. Considered: an
-  ntfy-style topic, which needs an extra server or app and sees the text
-  unless encrypted separately; and keeping the page open, which works today
-  but phones suspend background tabs.
+  close its notification. A push service that answers 404 or 410 has dropped
+  the subscription, so the dispatcher drops it too. It drops only the
+  subscription whose endpoint failed, so a subscription that the session set
+  while the push was in flight stays. Considered: an ntfy-style topic, which
+  needs an extra server or app and sees the text unless encrypted separately;
+  and keeping the page open, which works today but phones suspend background
+  tabs.
 - **History names the session.** An answer given in the web UI is recorded
   with `by` of kind `user`, surface `web`, and the session's name
   ([ADR 0016](0016-approval-request-model-for-frontends.md)). The log line

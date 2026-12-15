@@ -27,9 +27,13 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// How often a session's last use is written. A session expires up to this
-// much later than its idle time.
+// How often a session's last use is written. The stored last use lags the real
+// one by up to this much, so a session can expire that much sooner than its
+// idle time after its last use.
 const touchEvery = time.Minute
+
+// Reports whether a use is due to be written over the stored last use.
+func touchDue(lastSeen, now time.Time) bool { return now.Sub(lastSeen) >= touchEvery }
 
 const cookieSize = 32 // bytes, 256 bits
 
@@ -129,7 +133,7 @@ func (s *Store) Lookup(ctx context.Context, c Cookie) (approval.SessionName, err
 	if err != nil {
 		return "", err
 	}
-	if now.Sub(row.LastSeen.Time) >= touchEvery {
+	if touchDue(row.LastSeen.Time, now) {
 		err = s.q.TouchSession(ctx, query.TouchSessionParams{Name: row.Name, Now: sqlitetime.Time{Time: now}})
 	}
 	return row.Name, err

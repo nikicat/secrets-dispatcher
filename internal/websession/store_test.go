@@ -112,3 +112,25 @@ func TestIdleExpiry(t *testing.T) {
 		assert.ErrorIs(t, err, ErrNoSession)
 	})
 }
+
+// A use within touchEvery of the last written one is not written, so the
+// session expires sooner than its idle time after that use.
+func TestUnwrittenUseExpiresEarly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := open(t, dbPath(t))
+		c, err := s.Start(t.Context(), "phone")
+		require.NoError(t, err)
+
+		time.Sleep(touchEvery - time.Second)
+		_, err = s.Lookup(t.Context(), c)
+		require.NoError(t, err)
+		time.Sleep(idle - touchEvery)
+
+		list, err := s.List(t.Context())
+		require.NoError(t, err)
+		assert.Len(t, list, 1, "live until idle after the written use")
+		time.Sleep(2 * time.Second)
+		_, err = s.Lookup(t.Context(), c)
+		assert.ErrorIs(t, err, ErrNoSession, "expired before idle after the last use")
+	})
+}

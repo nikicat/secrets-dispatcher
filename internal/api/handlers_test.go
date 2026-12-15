@@ -56,7 +56,7 @@ func decodeResponse[T any](t *testing.T, rr *httptest.ResponseRecorder, wantStat
 // CLI, and returns the response.
 func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, body)
-	req = req.WithContext(context.WithValue(req.Context(), userKey{}, approval.User(approval.SurfaceCLI)))
+	req = withUser(req, approval.SurfaceCLI)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

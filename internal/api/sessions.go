@@ -48,6 +48,11 @@ type userKey struct{}
 // Returns the user of a request that the gate let through.
 func userOf(r *http.Request) approval.User { return r.Context().Value(userKey{}).(approval.User) }
 
+// Returns a copy of the request that carries the given user, for userOf to return.
+func withUser(r *http.Request, u approval.User) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), userKey{}, u))
+}
+
 // Returns the user that r carries: the session that its cookie names, or the
 // CLI when it carries the master token. Errors as checkBearer does when it
 // carries neither.
@@ -79,7 +84,7 @@ func (g gate) middleware(next http.Handler) http.Handler {
 			writeAuthError(w, err)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+		next.ServeHTTP(w, withUser(r, user))
 	})
 }
 

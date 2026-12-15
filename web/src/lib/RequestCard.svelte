@@ -8,6 +8,7 @@
     ruleDuration,
   } from "./RuleDurationSelect.svelte";
   import { displayPID, requesterText } from "./requester";
+  import { pageNotifications } from "./service-worker";
 
   interface Props {
     request: PendingRequest;
@@ -43,8 +44,9 @@
     return () => clearInterval(interval);
   });
 
-  // Sends the choice through call, and shows the API's message, or fallback,
-  // when it fails.
+  // Sends the choice through call, and closes the request's notifications once
+  // the answer succeeds (ADR 0025). Shows the API's message, or fallback, when
+  // it fails.
   async function choose(
     choice: Choice["id"],
     call: (id: RequestID) => Promise<unknown>,
@@ -54,6 +56,7 @@
     error = null;
     try {
       await call(request.id);
+      void pageNotifications().then((n) => n?.close(request.id));
     } catch (e) {
       error = failureMessage(e, fallback);
     } finally {

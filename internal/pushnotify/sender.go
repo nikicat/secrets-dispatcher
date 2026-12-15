@@ -31,8 +31,8 @@ const subject = "https://github.com/nikicat/secrets-dispatcher"
 // waits before it cancels the rounds in flight.
 const sendTimeout = 30 * time.Second
 
-// Pushes each request to every live session's subscription, and an ended
-// message when it ends. It waits for the notification delay, as a desktop
+// Pushes a request's created and ended messages to the live sessions'
+// subscriptions. It waits for the notification delay, as a desktop
 // notification does (ADR 0025).
 type Sender struct {
 	// Rules show only in the web UI.
@@ -135,11 +135,10 @@ func (s *Sender) send(ctx context.Context, m message) {
 		slog.Error("list the push subscriptions", m.requestID().LogAttr(), "error", err)
 		return
 	}
+	targets = slices.DeleteFunc(targets, func(t websession.PushTarget) bool { return m.skips(t.Session) })
 	var pushes sync.WaitGroup
 	for _, t := range targets {
-		if !m.skips(t.Session) {
-			pushes.Go(func() { s.push(ctx, t, out) })
-		}
+		pushes.Go(func() { s.push(ctx, t, out) })
 	}
 	pushes.Wait()
 }

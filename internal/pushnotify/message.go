@@ -60,8 +60,7 @@ func (m createdMessage) MarshalJSON() ([]byte, error) {
 	}{m.event(), fields(m)})
 }
 
-// Lets a browser close the notification of a request that has ended. The
-// session that answered gets none, since its answer closed it (ADR 0025).
+// Lets a browser close the notification of a request that has ended.
 type endedMessage struct {
 	ID       approval.RequestID `json:"id"`
 	decision approval.Decision
@@ -74,6 +73,8 @@ func (m endedMessage) requestID() approval.RequestID { return m.ID }
 // notification.
 func (endedMessage) ttl() time.Duration       { return 24 * time.Hour }
 func (endedMessage) urgency() webpush.Urgency { return webpush.UrgencyNormal }
+
+// The session that answered the request gets no ended push (ADR 0025).
 func (m endedMessage) skips(session approval.SessionName) bool {
 	return m.decision.MadeBy(session)
 }

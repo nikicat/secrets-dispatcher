@@ -24,7 +24,7 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
-  import { closePushedNotification, PushSubscriber } from "./lib/push";
+  import { PushSubscriber } from "./lib/push";
   import {
     ruleClient,
     ruleProcess,
@@ -89,7 +89,6 @@
   // A request left the pending list: it was resolved, expired or cancelled.
   function endRequest(id: RequestID) {
     cancelPendingNotification(id);
-    void closePushedNotification(id);
     requests = requests.filter((r) => r.id !== id);
   }
 

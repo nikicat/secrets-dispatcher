@@ -18,7 +18,11 @@ import {
   type RequestID,
   Verdict,
 } from "../src/lib/types.ts";
-import { endedShownFor, serviceWorkerURL } from "../src/lib/service-worker.ts";
+import {
+  endedBody,
+  endedShownFor,
+  serviceWorkerURL,
+} from "../src/lib/service-worker.ts";
 
 // A real browser push client shows a pushed request, and its action answers it (ADR 0025).
 
@@ -169,6 +173,7 @@ declare global {
 // What a shown notification carries.
 interface Shown {
   title: string;
+  body: string;
   actions: string[];
 }
 
@@ -178,6 +183,7 @@ function notifications(page: Page, id: RequestID): Promise<Shown[]> {
     const registration = await navigator.serviceWorker.ready;
     return (await registration.getNotifications({ tag })).map((n) => ({
       title: n.title,
+      body: n.body,
       actions: n.actions.map((a) => a.action),
     }));
   }, id);
@@ -196,7 +202,46 @@ const firefoxQuota = 16;
 // One request more than the quota covers, since each request sends two pushes.
 const requests = firefoxQuota / 2 + 1;
 
-test("the worker shows a pushed request with its actions, a click on an action answers it, and the ended push closes it", async ({
+test("the worker shows a pushed request with its actions, and a click on an action closes it and answers it", async ({
+  page,
+  backend,
+  pushStub,
+}) => {
+  await subscribe(page, backend, pushStub);
+
+  const id = await backend.createGPGSignRequest({}, "push-test");
+  const { action, requester } = (await backend.pending()).find(
+    (r) => r.id === id,
+  )!;
+  await expect
+    .poll(() => notifications(page, id))
+    .toEqual([
+      { title: action, body: requester.name, actions: Verdict.options },
+    ]);
+
+  await clickInWorker(page, { click: { id, action: "approve" } });
+
+  await backend.expectAnswered(page, id, "approve");
+  await expect.poll(() => notifications(page, id)).toEqual([]);
+});
+
+test("an answer given in the page closes the request's pushed notification", async ({
+  page,
+  backend,
+  pushStub,
+}) => {
+  await subscribe(page, backend, pushStub);
+
+  const id = await backend.createGPGSignRequest({}, "push-test");
+  await expect.poll(async () => (await notifications(page, id)).length).toBe(1);
+
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+
+  await backend.expectAnswered(page, id, "approve");
+  await expect.poll(() => notifications(page, id)).toEqual([]);
+});
+
+test("a request answered outside this session shows as ended, then closes", async ({
   page,
   backend,
   pushStub,
@@ -205,15 +250,16 @@ test("the worker shows a pushed request with its actions, a click on an action a
 
   const id = await backend.createGPGSignRequest({}, "push-test");
   const { action } = (await backend.pending()).find((r) => r.id === id)!;
+  await expect.poll(async () => (await notifications(page, id)).length).toBe(1);
+
+  // The backend's own token answers, so this browser's session gets the ended push.
+  await backend.resolve(id, "approve");
+
   await expect
     .poll(() => notifications(page, id))
-    .toEqual([{ title: action, actions: Verdict.options }]);
-
-  await clickInWorker(page, { click: { id, action: "approve" } });
-
-  await backend.expectAnswered(page, id, "approve");
+    .toEqual([{ title: action, body: endedBody, actions: [] }]);
+  // Twice the time the worker keeps it, as slack for a slow push.
   await expect
-    // Twice the time the worker keeps an ended request's notification, so a slow push fits.
     .poll(() => notifications(page, id), { timeout: 2 * endedShownFor })
     .toEqual([]);
 });

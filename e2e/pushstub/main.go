@@ -1,7 +1,7 @@
 // pushstub is a push service for the e2e tests (ADR 0025). Firefox connects
 // to it as dom.push.serverURL, and it hands each Web Push that the daemon posts
-// to the browser that registered the endpoint. It prints its ready record on
-// stdout.
+// to the browser that registered the endpoint, or holds it until a test
+// releases it. It prints its ready record on stdout.
 package main
 
 import (
@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"maps"
@@ -32,6 +33,8 @@ const (
 	browserPath    = "/"
 	endpointPrefix = "/push/"
 	countsPath     = "/counts"
+	holdPath       = "/hold"
+	releasePath    = "/release"
 )
 
 // The type of a message of Firefox's push protocol. A ping has none.
@@ -83,13 +86,27 @@ var handlers = map[messageType]func(*stub, *websocket.Conn, request) reply{
 }
 
 type stub struct {
-	base   url.URL
-	hellos atomic.Int64
-	pushes atomic.Int64
+	base     url.URL
+	hellos   atomic.Int64
+	received atomic.Int64
+	pushes   atomic.Int64
 
 	mu       sync.Mutex
 	channels map[string]*websocket.Conn
+	holding  bool
+	// The pushes received while the stub holds them, in the order they came.
+	held []push
 }
+
+// A Web Push that the daemon posted, for the browser that registered its channel.
+type push struct {
+	channel  string
+	body     []byte
+	encoding string
+}
+
+// The error of a push whose channel no connected browser registered.
+var errUnknownChannel = errors.New("unknown channel")
 
 func newStub(addr net.Addr) *stub {
 	return &stub{base: url.URL{Scheme: "http", Host: addr.String()}, channels: map[string]*websocket.Conn{}}
@@ -100,19 +117,24 @@ func (s *stub) routes() *http.ServeMux {
 	mux.HandleFunc("GET "+browserPath+"{$}", s.serveBrowser)
 	mux.HandleFunc("POST "+endpointPrefix+"{channel}", s.servePush)
 	mux.HandleFunc("GET "+countsPath, s.serveCounts)
+	mux.HandleFunc("POST "+holdPath, s.serveHold)
+	mux.HandleFunc("POST "+releasePath, s.serveRelease)
 	return mux
 }
 
 // Where a test finds the stub, printed as one JSON line once it listens.
 type ready struct {
-	ServerURL string `json:"serverURL"`
-	CountsURL string `json:"countsURL"`
+	ServerURL  string `json:"serverURL"`
+	CountsURL  string `json:"countsURL"`
+	HoldURL    string `json:"holdURL"`
+	ReleaseURL string `json:"releaseURL"`
 }
 
 func (s *stub) ready() ready {
 	server := s.base
 	server.Scheme = "ws"
-	return ready{ServerURL: server.JoinPath(browserPath).String(), CountsURL: s.base.JoinPath(countsPath).String()}
+	return ready{ServerURL: server.JoinPath(browserPath).String(), CountsURL: s.base.JoinPath(countsPath).String(),
+		HoldURL: s.base.JoinPath(holdPath).String(), ReleaseURL: s.base.JoinPath(releasePath).String()}
 }
 
 func main() {
@@ -189,40 +211,93 @@ func (s *stub) forget(conn *websocket.Conn) {
 	maps.DeleteFunc(s.channels, func(_ string, c *websocket.Conn) bool { return c == conn })
 }
 
-// Hands a posted push to the browser that registered its channel. Answers 410
-// for a channel that no connected browser registered, as a push service does.
+// Hands a posted push to the browser that registered its channel, or holds it
+// while the stub holds pushes. Answers 410 for a channel that no connected
+// browser registered, as a push service does.
 func (s *stub) servePush(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("channel")
-	s.mu.Lock()
-	conn := s.channels[id]
-	s.mu.Unlock()
-	if conn == nil {
-		http.Error(w, "unknown channel", http.StatusGone)
-		return
-	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// A cancelled write closes the browser's connection; the poster's hang-up must not.
-	ctx := context.WithoutCancel(r.Context())
-	if err := wsjson.Write(ctx, conn, newNotification(id, body, r.Header.Get("Content-Encoding"))); err != nil {
+	s.received.Add(1)
+	p := push{channel: r.PathValue("channel"), body: body, encoding: r.Header.Get("Content-Encoding")}
+	if s.hold(p) {
+		w.WriteHeader(http.StatusCreated)
+		return
+	}
+	// The poster's hang-up must not cancel the write, which would close the browser's connection.
+	switch err := s.deliver(context.WithoutCancel(r.Context()), p); {
+	case errors.Is(err, errUnknownChannel):
+		http.Error(w, err.Error(), http.StatusGone)
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	default:
+		w.WriteHeader(http.StatusCreated)
+	}
+}
+
+// Keeps p for the release, and reports whether it did, which it does while
+// the stub holds pushes.
+func (s *stub) hold(p push) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.holding {
+		s.held = append(s.held, p)
+	}
+	return s.holding
+}
+
+// Hands p to the browser that registered its channel.
+func (s *stub) deliver(ctx context.Context, p push) error {
+	s.mu.Lock()
+	conn := s.channels[p.channel]
+	s.mu.Unlock()
+	if conn == nil {
+		return errUnknownChannel
+	}
+	if err := wsjson.Write(ctx, conn, newNotification(p.channel, p.body, p.encoding)); err != nil {
+		return err
+	}
+	s.pushes.Add(1)
+	return nil
+}
+
+// Holds every push received from now until the release.
+func (s *stub) serveHold(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	s.holding = true
+	s.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Hands the held pushes on in the order they came, and stops holding. Answers
+// 502 when a push fails to reach its browser.
+func (s *stub) serveRelease(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	held := s.held
+	s.holding, s.held = false, nil
+	s.mu.Unlock()
+	var errs []error
+	for _, p := range held {
+		errs = append(errs, s.deliver(context.WithoutCancel(r.Context()), p))
+	}
+	if err := errors.Join(errs...); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	s.pushes.Add(1)
-	w.WriteHeader(http.StatusCreated)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // What the stub has counted since it started.
 type counts struct {
-	Hellos int64 `json:"hellos"`
-	Pushes int64 `json:"pushes"`
+	Hellos   int64 `json:"hellos"`
+	Received int64 `json:"received"`
+	Pushes   int64 `json:"pushes"`
 }
 
 func (s *stub) serveCounts(w http.ResponseWriter, _ *http.Request) {
-	_ = json.NewEncoder(w).Encode(counts{Hellos: s.hellos.Load(), Pushes: s.pushes.Load()})
+	_ = json.NewEncoder(w).Encode(counts{Hellos: s.hellos.Load(), Received: s.received.Load(), Pushes: s.pushes.Load()})
 }
 
 // Returns a user agent id in the form Firefox expects: 32 hex digits.

@@ -4,15 +4,16 @@ import {
   type LaunchOptions,
   type Page,
 } from "@playwright/test";
+import { z } from "zod";
 import {
   buildOutput,
   clickInWorker,
   HelperProcess,
-  parseJSONLine,
   pushSubscribed,
   startTestBackend,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
+import { JSONText } from "../src/lib/json.ts";
 import {
   type NotificationAction,
   type RequestID,
@@ -26,24 +27,34 @@ import {
 
 // A real browser push client shows a pushed request, and its action answers it (ADR 0025).
 
+// Where the stub's ready line says to find it.
+const Ready = z.object({
+  serverURL: z.url(),
+  countsURL: z.url(),
+  holdURL: z.url(),
+  releaseURL: z.url(),
+});
+type Ready = z.infer<typeof Ready>;
+
+// What the stub has counted since it started.
+const Counts = z.object({
+  // The hellos that browsers have sent.
+  hellos: z.number(),
+  // The pushes that the daemon has posted to the stub.
+  received: z.number(),
+  // The pushes that the stub has handed to browsers.
+  pushes: z.number(),
+});
+type Counts = z.infer<typeof Counts>;
+
 // The push service that e2e/pushstub runs, as its ready line reports it.
 class PushStub {
-  private constructor(
-    private readonly serverURL: URL,
-    private readonly countsURL: URL,
-  ) {}
+  private constructor(private readonly urls: Ready) {}
 
   /** Parses the stub's ready line. Returns undefined for any other line. */
   static parse(line: string): PushStub | undefined {
-    const record = parseJSONLine(line);
-    if (
-      record === undefined ||
-      typeof record.serverURL !== "string" ||
-      typeof record.countsURL !== "string"
-    ) {
-      return undefined;
-    }
-    return new PushStub(new URL(record.serverURL), new URL(record.countsURL));
+    const ready = JSONText.pipe(Ready).safeParse(line).data;
+    return ready && new PushStub(ready);
   }
 
   /** Firefox prefs that point its push client at the stub and grant notifications. */
@@ -51,7 +62,7 @@ class PushStub {
     return {
       "dom.push.enabled": true,
       "dom.push.connection.enabled": true,
-      "dom.push.serverURL": this.serverURL.href,
+      "dom.push.serverURL": this.urls.serverURL,
       "dom.push.testing.allowInsecureServerURL": true,
       "permissions.default.desktop-notification": 1,
     };
@@ -59,28 +70,49 @@ class PushStub {
 
   /** Returns the stub's counts so far. Errors when the stub refuses. */
   async counts(): Promise<Counts> {
-    const res = await fetch(this.countsURL);
-    if (!res.ok) throw new Error(`GET ${this.countsURL} failed: ${res.status}`);
-    return (await res.json()) as Counts;
+    const url = this.urls.countsURL;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`GET ${url} failed: ${res.status}`);
+    return Counts.parse(await res.json());
+  }
+
+  /** Runs the given send and returns its result once the stub has received one more push. */
+  receiving<T>(send: () => Promise<T>): Promise<T> {
+    return this.counting("received", send);
   }
 
   /** Runs the given send and returns its result once the stub has handed one more push to a browser. */
-  async delivering<T>(send: () => Promise<T>): Promise<T> {
-    const before = (await this.counts()).pushes;
+  delivering<T>(send: () => Promise<T>): Promise<T> {
+    return this.counting("pushes", send);
+  }
+
+  /** Runs the given run while the stub holds pushes, then hands the held pushes on. */
+  async holding<T>(run: () => Promise<T>): Promise<T> {
+    await post(this.urls.holdURL);
+    try {
+      return await run();
+    } finally {
+      await post(this.urls.releaseURL);
+    }
+  }
+
+  private async counting<T>(
+    count: keyof Counts,
+    send: () => Promise<T>,
+  ): Promise<T> {
+    const before = (await this.counts())[count];
     const result = await send();
     await expect
-      .poll(async () => (await this.counts()).pushes)
+      .poll(async () => (await this.counts())[count])
       .toBeGreaterThan(before);
     return result;
   }
 }
 
-// What the stub has counted since it started.
-interface Counts {
-  // The hellos that browsers have sent.
-  hellos: number;
-  // The pushes that the stub has handed to browsers.
-  pushes: number;
+// Posts to the URL with no body. Errors when the server refuses.
+async function post(url: string): Promise<void> {
+  const res = await fetch(url, { method: "POST" });
+  if (!res.ok) throw new Error(`POST ${url} failed: ${res.status}`);
 }
 
 const test = base.extend<
@@ -189,6 +221,19 @@ function notifications(page: Page, id: RequestID): Promise<Shown[]> {
   }, id);
 }
 
+// How long a test watches for a notification that must not show, and how often it looks, in milliseconds.
+const watchedFor = 3_000;
+const watchInterval = 250;
+
+// Expects that the worker shows no notification for the request while the test watches.
+async function expectNoneShown(page: Page, id: RequestID): Promise<void> {
+  const until = Date.now() + watchedFor;
+  while (Date.now() < until) {
+    expect(await notifications(page, id)).toEqual([]);
+    await page.waitForTimeout(watchInterval);
+  }
+}
+
 // Returns the endpoint of the worker's push subscription, or undefined when it has none.
 function endpoint(page: Page): Promise<string | undefined> {
   return page.evaluate(async () => {
@@ -239,6 +284,28 @@ test("an answer given in the page closes the request's pushed notification", asy
 
   await backend.expectAnswered(page, id, "approve");
   await expect.poll(() => notifications(page, id)).toEqual([]);
+});
+
+test("a request answered in the page before its push arrives shows no notification", async ({
+  page,
+  backend,
+  pushStub,
+}) => {
+  await subscribe(page, backend, pushStub);
+
+  // The backend sends the created push once its delay passes, and the stub keeps it from the browser until the answer.
+  const id = await pushStub.delivering(() =>
+    pushStub.holding(async () => {
+      const id = await pushStub.receiving(() =>
+        backend.createGPGSignRequest({}, "push-test"),
+      );
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await backend.expectAnswered(page, id, "approve");
+      return id;
+    }),
+  );
+
+  await expectNoneShown(page, id);
 });
 
 test("a request answered outside this session shows as ended, then closes", async ({

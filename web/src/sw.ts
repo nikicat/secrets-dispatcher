@@ -71,12 +71,15 @@ self.addEventListener("message", (e) => {
 // A request's notification stays until just after the request ends, since
 // browsers drop a subscription whose pushes show nothing (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
-  created: (m) =>
-    notifications.show(m.id, m.action ?? approvalRequest, {
+  // A page that answered the request is open, so the browser lets this push show nothing (ADR 0025).
+  created: async (m) => {
+    if (await notifications.answered(m.id)) return;
+    await notifications.show(m.id, m.action ?? approvalRequest, {
       body: m.requester,
       requireInteraction: true,
       actions,
-    }),
+    });
+  },
   ended: async (m) => {
     await showEnded(m.id);
     // The close is not awaited, since Chrome checks once the push is handled (ADR 0025).

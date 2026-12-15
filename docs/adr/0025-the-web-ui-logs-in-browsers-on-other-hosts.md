@@ -3,7 +3,8 @@
 Date: 2026-12-11 · Status: accepted (amended 2026-12-15: it was "approve from a
 remote device", with a device session restricted to answering requests and a
 UI mode of its own; it is now one web UI and one kind of session for every
-browser; amended 2026-12-16: the session that answers gets no ended push)
+browser; amended 2026-12-16: the session that answers gets no ended push,
+and its worker shows nothing for a request that its page answered)
 
 ## Context
 
@@ -119,9 +120,14 @@ opened.**
   ended push to show at the check. Chrome checks when the worker
   finishes handling the push, and the worker closes the notification after
   that too. Considered: polling the request from the worker, which a browser
-  stops within a minute of the push. Without the polling, a notification whose
-  created push arrives after the page answered stays until the user dismisses
-  it, since no ended push comes to close it.
+  stops within a minute of the push.
+  A created push may arrive after the page answered its request, and no ended
+  push comes to close its notification. So the page records each request it
+  answers, in IndexedDB, until the request expires, as long as its created
+  push lives. The worker shows nothing for a created push of a recorded
+  request. Browsers allow that here, since the page that answered is open.
+  Firefox resets its count while a page of the site is open, and Chrome
+  demands no notification while a tab of the site is visible.
 - **The service worker is one classic script.** It is built apart from the
   page, since a shared build gives it chunks to import, and only a module
   service worker can import a chunk. Module service workers are newer than the

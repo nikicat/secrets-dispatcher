@@ -628,9 +628,7 @@ function backendArgs(listenAddr: string, launch: BackendLaunch): string[] {
 }
 
 /** Parses a line that holds a JSON object. Returns undefined for any other line. */
-export function parseJSONLine(
-  line: string,
-): Record<string, unknown> | undefined {
+function parseJSONLine(line: string): Record<string, unknown> | undefined {
   return JSONText.pipe(z.record(z.string(), z.unknown())).safeParse(line).data;
 }
 

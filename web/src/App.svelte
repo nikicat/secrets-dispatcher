@@ -30,6 +30,7 @@
     ruleProcess,
     ruleParams,
     secretObjects,
+    typeName,
   } from "./lib/payload";
 
   let authState = $state<AuthState>("checking");
@@ -356,7 +357,7 @@
       "settled",
       e.resolution,
       JSON.stringify(e.by),
-      e.request.type,
+      typeName(e.request),
       e.request.requester.name,
       ...items,
     ];

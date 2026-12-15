@@ -93,7 +93,7 @@
   <div class="history-entry-header">
     <div class="history-entry-badges">
       <span class="history-type history-type--{request.type}">
-        {typeLabel(request.type)}
+        {typeLabel(request)}
       </span>
       <span class="history-resolution {resolutionClasses[entry.resolution]}"
         >{entry.resolution}</span

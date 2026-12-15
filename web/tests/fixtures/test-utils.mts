@@ -276,10 +276,14 @@ export function secretItem(collection: string, label: string): SecretObject {
   };
 }
 
-/** A request's type with the data, the action and the target of that type. */
-export type RequestKind<R = PendingRequest> = R extends PendingRequest
-  ? Pick<R, "type" | "data" | "action" | "target">
-  : never;
+/**
+ * A known request's type with the data, the action and the target of that
+ * type.
+ */
+export type RequestKind<R = Exclude<PendingRequest, { type: "other" }>> =
+  R extends PendingRequest
+    ? Pick<R, "type" | "data" | "action" | "target">
+    : never;
 
 export type SecretRequestType = SecretItemsRequest["type"];
 

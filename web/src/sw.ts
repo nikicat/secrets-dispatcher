@@ -5,7 +5,12 @@
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
 import { JSONText, parseReceived } from "./lib/json";
-import { endedShownFor, RequestNotifications } from "./lib/service-worker";
+import {
+  approvalRequest,
+  endedBody,
+  endedShownFor,
+  RequestNotifications,
+} from "./lib/service-worker";
 import {
   ClickMessage,
   type NotificationAction,
@@ -50,16 +55,18 @@ self.addEventListener("push", (e) => {
 
 self.addEventListener("notificationclick", (e) => {
   // A tap on the notification itself names no verdict.
-  e.waitUntil(click(e.notification.tag, Verdict.safeParse(e.action).data));
+  e.waitUntil(
+    click(
+      RequestNotifications.requestOf(e.notification),
+      Verdict.safeParse(e.action).data,
+    ),
+  );
 });
 
 self.addEventListener("message", (e) => {
   const m = parseReceived("message", ClickMessage, e.data);
   if (m !== undefined) e.waitUntil(click(m.click.id, m.click.action));
 });
-
-// What a notification calls a request.
-const approvalRequest = "Approval request";
 
 // A request's notification stays until just after the request ends, since
 // browsers drop a subscription whose pushes show nothing (ADR 0025).
@@ -80,7 +87,7 @@ const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
 async function showEnded(id: RequestID): Promise<void> {
   const [shown] = await notifications.shown(id);
   await notifications.show(id, shown?.title ?? approvalRequest, {
-    body: `${approvalRequest} ended`,
+    body: endedBody,
     silent: true,
   });
 }

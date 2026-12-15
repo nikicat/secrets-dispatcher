@@ -115,7 +115,7 @@ func TestJWTDifferentSecrets(t *testing.T) {
 func TestGenerateLoginURL(t *testing.T) {
 	auth := newTestAuth(t)
 
-	loginURL, err := auth.GenerateLoginURL("127.0.0.1:8484", "test")
+	loginURL, err := auth.GenerateLoginURL("http://127.0.0.1:8484", "test")
 	require.NoError(t, err, "GenerateLoginURL")
 
 	u, err := url.Parse(loginURL)

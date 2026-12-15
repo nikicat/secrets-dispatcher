@@ -20,7 +20,7 @@ func serveRouted(h sessionHandlers, method, path string, authorize func(*http.Re
 	req := httptest.NewRequest(method, path, nil)
 	authorize(req)
 	rr := httptest.NewRecorder()
-	newRouter(&Handlers{}, h.ws, h.gate).ServeHTTP(rr, req)
+	routes{&Handlers{}, h}.local().ServeHTTP(rr, req)
 	return rr
 }
 

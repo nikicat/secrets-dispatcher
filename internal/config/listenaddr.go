@@ -3,10 +3,8 @@ package config
 import (
 	"fmt"
 	"net"
-	"net/url"
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
-	"github.com/nikicat/secrets-dispatcher/internal/approval"
 )
 
 // The host:port on which serve's HTTP API and web UI listen, such as
@@ -18,10 +16,8 @@ func (a ListenAddr) String() string { return string(a) }
 // Parses a listen address. An empty text is unset (ARCHITECTURE.md, "Command
 // line and settings"). Errors when text is not a host:port.
 func (a *ListenAddr) UnmarshalText(text []byte) error {
-	if len(text) > 0 {
-		if _, _, err := net.SplitHostPort(string(text)); err != nil {
-			return fmt.Errorf("listen address %q: %w", text, err)
-		}
+	if err := parseHostPort(text); err != nil {
+		return err
 	}
 	*a = ListenAddr(text)
 	return nil
@@ -38,17 +34,25 @@ func (a ListenAddr) OrDefault() ListenAddr {
 // Returns the root URL of the API and the web UI.
 func (a ListenAddr) BaseURL() apiclient.BaseURL { return apiclient.BaseURL("http://" + string(a)) }
 
-// Returns the web UI link that exchanges the given login token for a browser
-// session (ADR 0006).
-func (a ListenAddr) LoginURL(token string) string {
-	return a.webUIURL(url.Values{"token": {token}})
+// The host:port on which serve's HTTPS listener faces other hosts (ADR 0025).
+type HTTPSAddr string
+
+// Parses an HTTPS address. An empty text is unset. Errors as parseHostPort does.
+func (a *HTTPSAddr) UnmarshalText(text []byte) error {
+	if err := parseHostPort(text); err != nil {
+		return err
+	}
+	*a = HTTPSAddr(text)
+	return nil
 }
 
-// Returns the web UI link that shows only the pending request with the given id.
-func (a ListenAddr) RequestURL(id approval.RequestID) string {
-	return a.webUIURL(url.Values{"request": {string(id)}})
-}
-
-func (a ListenAddr) webUIURL(query url.Values) string {
-	return a.BaseURL().URL("/?" + query.Encode())
+// Errors when a non-empty text is not a host:port.
+func parseHostPort(text []byte) error {
+	if len(text) == 0 {
+		return nil
+	}
+	if _, _, err := net.SplitHostPort(string(text)); err != nil {
+		return fmt.Errorf("listen address %q: %w", text, err)
+	}
+	return nil
 }

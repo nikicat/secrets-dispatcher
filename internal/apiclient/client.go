@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -62,7 +63,7 @@ func sessionPath(segment string) string { return PathSessions + "/" + segment }
 // trailing slash.
 type BaseURL string
 
-// Returns the http URL of the given path on the server.
+// Returns the URL of the given path on the server.
 func (u BaseURL) URL(path string) string { return string(u) + path }
 
 // Returns the WebSocket URL of the given path on the server.
@@ -71,6 +72,19 @@ func (u BaseURL) WebSocketURL(path string) string {
 }
 
 func (u BaseURL) String() string { return string(u) }
+
+// Returns the web UI link that exchanges the given login token for a browser
+// session (ADR 0006).
+func (u BaseURL) LoginURL(token string) string {
+	return u.webUIURL(url.Values{"token": {token}})
+}
+
+// Returns the web UI link that shows only the pending request with the given id.
+func (u BaseURL) RequestURL(id approval.RequestID) string {
+	return u.webUIURL(url.Values{"request": {string(id)}})
+}
+
+func (u BaseURL) webUIURL(query url.Values) string { return u.URL("/?" + query.Encode()) }
 
 type Client struct {
 	baseURL    BaseURL

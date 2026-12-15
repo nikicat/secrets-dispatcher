@@ -10,6 +10,12 @@ serve:
   approval_window: 5s              # an approval also answers the same sender's repeats
   notification_delay: 1s           # suppress short-lived requests
   session_idle: 24h                # a browser session ends after this long unused
+  # The web UI on an HTTPS address, for a browser on another host such as a
+  # phone (ADR 0025). Log one in with `secrets-dispatcher login --remote <name>`.
+  # https:
+  #   listen: 100.64.0.1:8443        # e.g. the host's tailnet address
+  #   cert: /etc/secrets-dispatcher/https.crt
+  #   key: /etc/secrets-dispatcher/https.key
   notifications: true              # desktop notifications
   ignore_chrome_dummy_secret: true # suppress Chrome's dummy secret probe
 

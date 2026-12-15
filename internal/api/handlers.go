@@ -23,14 +23,16 @@ type Handlers struct {
 	signer         *GPGSigner
 	clientProvider ClientProvider
 	chains         sender.ChainReader
+	httpsURL       apiclient.BaseURL
 }
 
-func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
+func NewHandlers(cfg ServerConfig, provider ClientProvider, httpsURL apiclient.BaseURL) *Handlers {
 	return &Handlers{
 		manager:        cfg.Manager,
 		signer:         NewGPGSigner(cfg.Manager, cfg.SlowCalls),
 		clientProvider: provider,
 		chains:         cfg.Chains,
+		httpsURL:       httpsURL,
 	}
 }
 
@@ -39,6 +41,7 @@ func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
 		Running:      true,
 		Clients:      h.clientProvider.Clients(),
 		PendingCount: h.manager.PendingCount(),
+		HTTPSURL:     h.httpsURL,
 	})
 }
 

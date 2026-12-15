@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
@@ -15,6 +16,8 @@ type StatusResponse struct {
 	Running      bool               `json:"running"`
 	Clients      []proxy.ClientInfo `json:"clients"`
 	PendingCount int                `json:"pending_count"`
+	// Absent when the daemon serves no HTTPS listener.
+	HTTPSURL apiclient.BaseURL `json:"https_url,omitempty"`
 }
 
 // The body of GET /api/v1/pending.

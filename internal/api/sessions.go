@@ -23,13 +23,14 @@ type gate struct {
 const sessionCookieName = "session"
 
 // Sets the cookie that names a browser's session, HttpOnly and SameSite=Strict
-// (ADR 0006).
-func setSessionCookie(w http.ResponseWriter, cookie websession.Cookie) {
+// (ADR 0006), and Secure when the request came over HTTPS (ADR 0025).
+func setSessionCookie(w http.ResponseWriter, r *http.Request, cookie websession.Cookie) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    string(cookie),
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 	})
 }
@@ -179,12 +180,15 @@ type sessionHandlers struct {
 // Returns the browser sessions in the gate's store.
 func (h sessionHandlers) browsers() browserSessions { return browserSessions{h.sessions, h.ws} }
 
-// Registers login and the session routes on the given mux. Listing and revoking
-// sessions take only the master token, so a session cannot make sessions (ADR 0025).
-func (h sessionHandlers) register(mux *http.ServeMux) {
-	mux.HandleFunc("POST "+apiclient.PathAuth, h.HandleLogin)
+// Listing and revoking sessions take only the master token, so a session cannot
+// make sessions (ADR 0025).
+func (h sessionHandlers) registerMaster(mux *http.ServeMux) {
 	mux.Handle("GET "+apiclient.PathSessions, h.masterOnly(http.HandlerFunc(h.HandleList)))
 	mux.Handle("DELETE "+apiclient.SessionPattern, h.masterOnly(http.HandlerFunc(h.HandleRevoke)))
+}
+
+func (h sessionHandlers) registerLogin(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+apiclient.PathAuth, h.HandleLogin)
 }
 
 // Exchanges a login token for a session of the name that it carries, and sets
@@ -209,7 +213,7 @@ func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "Start a browser session", "session", name)
 		return
 	}
-	setSessionCookie(w, cookie)
+	setSessionCookie(w, r, cookie)
 	writeJSON(w, ActionResponse{Status: ActionAuthenticated})
 }
 

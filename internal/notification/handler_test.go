@@ -143,7 +143,7 @@ func passDelay() {
 func newTestHandlerWithDelay(delay time.Duration) (*Handler, *mockNotifier, *mockApprover) {
 	mock := &mockNotifier{}
 	approver := &mockApprover{}
-	h := NewHandler(mock, approver, HandlerConfig{ListenAddr: "127.0.0.1:8484", NotificationDelay: delay})
+	h := NewHandler(mock, approver, HandlerConfig{WebUI: "http://127.0.0.1:8484", NotificationDelay: delay})
 	return h, mock, approver
 }
 
@@ -476,7 +476,7 @@ func TestHandler_FormatBody_ProcessChainExact(t *testing.T) {
 		{false, "<b>My Secret @ a&lt;b ← secret-tool</b>"},
 		{true, "<b>My Secret @ a&lt;b[100] ← secret-tool[200]</b>"},
 	} {
-		h := NewHandler(&mockNotifier{}, &mockApprover{}, HandlerConfig{ListenAddr: "127.0.0.1:8484", ShowPIDs: tt.showPIDs})
+		h := NewHandler(&mockNotifier{}, &mockApprover{}, HandlerConfig{WebUI: "http://127.0.0.1:8484", ShowPIDs: tt.showPIDs})
 		assert.Equal(t, tt.want, h.formatBody(req), "showPIDs=%v", tt.showPIDs)
 	}
 }

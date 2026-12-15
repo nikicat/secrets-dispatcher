@@ -75,6 +75,7 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		ApprovalWindow:          cmp.Or(s.ApprovalWindow, Duration(DefaultApprovalWindow)),
 		NotificationDelay:       cmp.Or(s.NotificationDelay, Duration(DefaultNotificationDelay)),
 		SessionIdle:             cmp.Or(s.SessionIdle, Duration(DefaultSessionIdle)),
+		HTTPS:                   s.HTTPS,
 		IgnoreChromeDummySecret: orDefault(s.IgnoreChromeDummySecret, DefaultIgnoreChromeDummySecret),
 		UpstreamSlowThreshold:   orDefault(s.UpstreamSlowThreshold, Duration(DefaultUpstreamSlowThreshold)),
 		UpstreamSlowAlways:      orDefault(s.UpstreamSlowAlways, DefaultUpstreamSlowAlways),
@@ -138,7 +139,7 @@ func (cfg *Config) Resolve() (*Settings, error) {
 	return out, nil
 }
 
-// Errors when the settings are inconsistent.
+// Errors when the settings are incomplete or inconsistent.
 func (cfg *Settings) validate() error {
 	s := &cfg.Serve
 	if err := s.TopologyConfig.validate(); err != nil {
@@ -150,6 +151,11 @@ func (cfg *Settings) validate() error {
 	}
 	if err := uniqueNames("profiles", s.Profiles, func(p ProfileConfig) approval.ProfileName { return p.Name }); err != nil {
 		return err
+	}
+	if s.HTTPS != nil {
+		if err := s.HTTPS.validate(); err != nil {
+			return fmt.Errorf("serve.https: %w", err)
+		}
 	}
 	if i, err := s.HTTPAPIs.Validate(); err != nil {
 		return fmt.Errorf("http_apis[%d]: %w", i, err)
@@ -267,8 +273,10 @@ type ServeConfig struct {
 	ApprovalWindow    Duration  `yaml:"approval_window"`
 	NotificationDelay Duration  `yaml:"notification_delay"`
 	// How long a browser session lasts unused (ADR 0025).
-	SessionIdle             Duration `yaml:"session_idle"`
-	IgnoreChromeDummySecret *bool    `yaml:"ignore_chrome_dummy_secret"`
+	SessionIdle Duration `yaml:"session_idle"`
+	// When unset, the daemon serves no HTTPS listener.
+	HTTPS                   *HTTPSConfig `yaml:"https,omitempty"`
+	IgnoreChromeDummySecret *bool        `yaml:"ignore_chrome_dummy_secret"`
 	// How long a call may take before it is reported as slow.
 	// Unset means DefaultUpstreamSlowThreshold, and 0 turns the report off.
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
@@ -339,6 +347,7 @@ type ServeSettings struct {
 	ApprovalWindow          Duration                    `yaml:"approval_window"`
 	NotificationDelay       Duration                    `yaml:"notification_delay"`
 	SessionIdle             Duration                    `yaml:"session_idle"`
+	HTTPS                   *HTTPSConfig                `yaml:"https,omitempty"`
 	IgnoreChromeDummySecret bool                        `yaml:"ignore_chrome_dummy_secret"`
 	UpstreamSlowThreshold   Duration                    `yaml:"upstream_slow_threshold"`
 	UpstreamSlowAlways      bool                        `yaml:"upstream_slow_always"`

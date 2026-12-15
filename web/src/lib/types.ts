@@ -45,6 +45,9 @@ export type SystemdUnit = string;
 // The name of a browser session, given at login (approval.SessionName, ADR 0025).
 export type SessionName = string;
 
+// The root URL of an HTTP server, with no trailing slash (apiclient.BaseURL).
+export type BaseURL = string;
+
 // A time in RFC 3339 form.
 export type Timestamp = string;
 
@@ -279,8 +282,8 @@ export interface StatusResponse {
   running: boolean;
   clients: ClientInfo[];
   pending_count: number;
-  // The root URL of the web UI on the HTTPS listener, when the daemon serves one (ADR 0025).
-  https_url?: string;
+  // Absent when the daemon serves no HTTPS listener (ADR 0025).
+  https_url?: BaseURL;
 }
 
 export interface PendingListResponse {

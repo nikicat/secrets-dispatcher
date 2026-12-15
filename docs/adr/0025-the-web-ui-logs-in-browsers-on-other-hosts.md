@@ -98,7 +98,19 @@ opened.**
   D-Bus client gives up after about 25 seconds and opening the page often
   takes longer. An action posts the verdict with the session's cookie, as the
   page does, so it is that session's answer. Tapping the notification opens
-  the request in the web UI. The "ended" push closes the notification.
+  the request in the web UI. An action that fails opens the request too, for
+  example when the request has ended or the session has expired, so the page
+  can say why. While a browser takes pushes, its page shows no notifications
+  of its own, so a request is not announced twice.
+- **The service worker is one classic script.** It is built apart from the
+  page, since a shared build gives it chunks to import, and only a module
+  service worker can import a chunk. Module service workers are newer than the
+  browsers that the web UI supports
+  ([ADR 0013](0013-web-ui-browser-floor-es2025.md)). The worker
+  also accepts a "click" message that a test posts to it, in every build. The
+  message grants nothing new, since any page of the same origin can already
+  post a verdict with the cookie. The end-to-end tests can then run the build
+  that ships.
 - **History names the session.** An answer given in the web UI is recorded
   with `by` of kind `user`, surface `web`, and the session's name
   ([ADR 0016](0016-approval-request-model-for-frontends.md)). The log line
@@ -110,10 +122,10 @@ opened.**
   lives, and read requests' metadata and the history. It cannot read a
   secret, since no endpoint returns one, nor the master token, nor log in
   another browser. Revoking its session ends that.
-- Whoever holds the phone can approve a request from its notification, even
-  while the phone is locked, since a web page cannot require an unlock for a
-  notification's action. The docs say to hide the browser's notifications on
-  the lock screen for a user who does not want that.
+- Whoever holds a phone whose browser is logged in can approve a request from
+  its notification, even while the phone is locked, since a web page cannot
+  require an unlock for a notification's action. The docs say to hide the
+  browser's notifications on the lock screen for a user who does not want that.
 - A stolen cookie is as good as the session until it is revoked or sits idle
   for its idle time.
 - A requesting host is never made an approver by this. Its socket still serves

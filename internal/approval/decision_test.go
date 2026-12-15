@@ -41,6 +41,7 @@ func TestDecider_Other(t *testing.T) {
 		{`{"kind":"bogus","name":"web","label":"web"}`, "web"},
 		{`{"kind":"user","surface":"expiry","label":"expiry"}`, "expiry"},
 		{`{"kind":"settled","name":"expiry","label":"expiry"}`, "expiry"},
+		{`{"kind":"user","surface":"cli","name":"x","label":"x"}`, "x"},
 		{`{"kind":"bogus","name":"x","label":"Some label"}`, "Some label"},
 	} {
 		t.Run(tc.wire, func(t *testing.T) {

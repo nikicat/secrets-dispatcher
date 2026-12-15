@@ -141,7 +141,7 @@ func (ruleDecider) endsPending() bool   { return false }
 func (otherDecider) endsPending() bool  { return false }
 func (s Surface) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
 func (n SessionName) logAttrs() []slog.Attr {
-	return []slog.Attr{slog.String("by", string(SurfaceWeb)), slog.String("session", string(n))}
+	return append(SurfaceWeb.logAttrs(), slog.String("session", string(n)))
 }
 func (e ender) logAttrs() []slog.Attr   { return []slog.Attr{slog.String("by", string(e))} }
 func (s settler) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
@@ -153,7 +153,9 @@ func (o otherDecider) logAttrs() []slog.Attr {
 }
 func (s Surface) wire() deciderWire { return deciderWire{Kind: kindUser, Surface: s} }
 func (n SessionName) wire() deciderWire {
-	return deciderWire{Kind: kindUser, Surface: SurfaceWeb, Name: string(n)}
+	w := SurfaceWeb.wire()
+	w.Name = string(n)
+	return w
 }
 func (e ender) wire() deciderWire        { return deciderWire{Kind: kindEnded, Name: string(e)} }
 func (s settler) wire() deciderWire      { return deciderWire{Kind: kindSettled, Name: string(s)} }
@@ -214,10 +216,14 @@ func (d *Decider) UnmarshalJSON(b []byte) error {
 // Parses a decider of each kind from its wire.
 var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 	kindUser: func(w deciderWire) (decider, error) {
-		if w.Surface == SurfaceWeb && w.Name != "" {
+		switch {
+		case w.Name == "":
+			return oneOf(surfaces, w.Surface, w), nil
+		case w.Surface == SurfaceWeb:
 			return SessionName(w.Name), nil
+		default:
+			return otherDecider(w), nil
 		}
-		return oneOf(surfaces, w.Surface, w), nil
 	},
 	kindRule: func(w deciderWire) (decider, error) {
 		if w.Rule == "" {

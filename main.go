@@ -34,6 +34,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/service"
 	"github.com/nikicat/secrets-dispatcher/internal/sshagent"
 	"github.com/nikicat/secrets-dispatcher/internal/unixsock"
+	"github.com/nikicat/secrets-dispatcher/internal/websession"
 	"gopkg.in/yaml.v3"
 )
 
@@ -136,6 +137,7 @@ func helpVars() kong.Vars {
 type commandLine struct {
 	Serve        serveCmd               `cmd:"" help:"Start the proxy server and API."`
 	Login        loginCmd               `cmd:"" help:"Generate a login URL for the web UI."`
+	Sessions     sessionsCmd            `cmd:"" help:"List or revoke the web UI's browser sessions."`
 	List         listCmd                `cmd:"" help:"List pending approval requests."`
 	Show         showCmd                `cmd:"" help:"Show details of a request (pending or resolved)."`
 	Approve      decideCmd[cli.Approve] `cmd:"" help:"Approve a pending request."`
@@ -153,6 +155,7 @@ type commandLine struct {
 type loginCmd struct {
 	settingsFlags
 	listenFlag
+	Name approval.SessionName `arg:"" optional:"" default:"local" help:"The session's name, which sessions list shows and history records. A live session of that name ends."`
 }
 
 func (c loginCmd) Run() error {
@@ -160,7 +163,7 @@ func (c loginCmd) Run() error {
 	if err != nil {
 		return err
 	}
-	url, err := endpoint.Auth.GenerateLoginURL(endpoint.Addr)
+	url, err := endpoint.Auth.GenerateLoginURL(endpoint.Addr, c.Name)
 	if err != nil {
 		return fmt.Errorf("generate login URL: %w", err)
 	}
@@ -267,6 +270,38 @@ func (c historyCmd) Run(ctx context.Context) error {
 		return err
 	}
 	return c.formatter().FormatHistory(entries)
+}
+
+type sessionsCmd struct {
+	List   sessionsListCmd   `cmd:"" default:"withargs" help:"List the live browser sessions."`
+	Revoke sessionsRevokeCmd `cmd:"" help:"End a browser session, and close its open pages' connections."`
+}
+
+type sessionsListCmd struct{ clientFlags }
+
+func (c sessionsListCmd) Run(ctx context.Context) error {
+	client, err := c.client()
+	if err != nil {
+		return err
+	}
+	sessions, err := client.Sessions(ctx)
+	if err != nil {
+		return err
+	}
+	return c.formatter().FormatSessions(sessions)
+}
+
+type sessionsRevokeCmd struct {
+	clientFlags
+	Name approval.SessionName `arg:"" help:"The session's name."`
+}
+
+func (c sessionsRevokeCmd) Run(ctx context.Context) error {
+	client, err := c.client()
+	if err != nil {
+		return err
+	}
+	return client.Revoke(ctx, c.Name)
 }
 
 type configCmd struct {
@@ -520,6 +555,15 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create auth: %w", err)
 	}
+	sessions, err := websession.Open(ctx, stateDir.Sessions(), time.Duration(settings.Serve.SessionIdle))
+	if err != nil {
+		return fmt.Errorf("open the browser sessions: %w", err)
+	}
+	defer func() {
+		if err := sessions.Close(); err != nil {
+			slog.Warn("Close the browser sessions", "error", err)
+		}
+	}()
 	chains, err := sender.NewChainReader(settings.Serve.ChainEnd())
 	if err != nil {
 		return err
@@ -538,6 +582,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 		Addr:              settings.Listen,
 		Manager:           d.approvals,
 		Auth:              auth,
+		Sessions:          sessions,
 		SlowCalls:         slowCalls,
 		Chains:            chains,
 		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),

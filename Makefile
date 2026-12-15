@@ -197,7 +197,12 @@ pre-commit: check test
 # --- Checks (linters, formatters, static analysis) ---
 
 # Run all checks
-check: check-go check-frontend check-python
+check: check-go check-sqlc check-frontend check-python
+
+# The queries that sqlc generates match their SQL (go generate rewrites them).
+SQLC_DIRS = internal/websession
+check-sqlc:
+	@for d in $(SQLC_DIRS); do (cd $$d && go tool sqlc diff) || { echo "$$d: run go generate ./$$d"; exit 1; }; done
 
 # The files that the checks cover, as paths from the repo root
 tracked_files = $(wildcard $(shell git ls-files -co --exclude-standard '$(1)'))
@@ -229,9 +234,10 @@ check-go-staticcheck:
 	go tool staticcheck -tags $(GO_TAGS) $(GO_PKGS)
 
 # gopls's own analyzers (writestring and others), which vet and staticcheck lack,
+# on the files that no generator writes,
 # hints included. Fails when gopls prints a finding or exits nonzero.
 check-go-gopls:
-	@out=$$(GOFLAGS=-tags=$(GO_TAGS) go tool gopls check -severity=hint $(GO_FILES)) && [ -z "$$out" ] || { echo "$$out"; exit 1; }
+	@out=$$(GOFLAGS=-tags=$(GO_TAGS) go tool gopls check -severity=hint $$(grep -L '^// Code generated .* DO NOT EDIT\.$$' $(GO_FILES))) && [ -z "$$out" ] || { echo "$$out"; exit 1; }
 
 # All frontend checks (types + formatting + lint)
 check-frontend: check-frontend-fmt check-frontend-lint deps-frontend

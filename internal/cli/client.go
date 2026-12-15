@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
+	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
 type Client struct {
@@ -103,6 +105,18 @@ func (Approve) action() apiclient.Action        { return apiclient.ActionApprove
 func (Approve) resolution() approval.Resolution { return approval.ResolutionApproved }
 func (Deny) action() apiclient.Action           { return apiclient.ActionDeny }
 func (Deny) resolution() approval.Resolution    { return approval.ResolutionDenied }
+
+// Returns the live browser sessions (ADR 0025).
+func (c *Client) Sessions(ctx context.Context) ([]websession.Session, error) {
+	result, err := apiclient.GetJSON[api.SessionList](ctx, c.api, apiclient.PathSessions)
+	return result.Sessions, err
+}
+
+// Ends the browser session named name, and closes its WebSockets. Errors when
+// no live session has that name.
+func (c *Client) Revoke(ctx context.Context, name approval.SessionName) error {
+	return c.api.Delete(ctx, apiclient.PathSessions+"/"+url.PathEscape(string(name)))
+}
 
 // Resolves the pending request that the given prefix names with the given
 // verdict, and returns the request's ID. The prefix matches as matchID does.

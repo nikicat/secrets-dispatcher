@@ -18,7 +18,7 @@ func TestJWTGenerateAndValidate(t *testing.T) {
 	auth := newTestAuth(t)
 
 	before := time.Now()
-	token, err := auth.GenerateJWT()
+	token, err := auth.GenerateJWT("test")
 	require.NoError(t, err, "GenerateJWT")
 
 	assert.Len(t, strings.Split(token, "."), 3)
@@ -33,7 +33,7 @@ func TestJWTGenerateAndValidate(t *testing.T) {
 func TestJWTInvalidSignature(t *testing.T) {
 	auth := newTestAuth(t)
 
-	token, err := auth.GenerateJWT()
+	token, err := auth.GenerateJWT("test")
 	require.NoError(t, err, "GenerateJWT")
 
 	// Tamper with the signature
@@ -91,7 +91,7 @@ func TestJWTDifferentSecrets(t *testing.T) {
 	auth2 := newTestAuth(t)
 
 	// Generate token with auth1
-	token, err := auth1.GenerateJWT()
+	token, err := auth1.GenerateJWT("test")
 	require.NoError(t, err, "GenerateJWT")
 
 	// Should validate with auth1
@@ -106,7 +106,7 @@ func TestJWTDifferentSecrets(t *testing.T) {
 func TestGenerateLoginURL(t *testing.T) {
 	auth := newTestAuth(t)
 
-	loginURL, err := auth.GenerateLoginURL("127.0.0.1:8484")
+	loginURL, err := auth.GenerateLoginURL("127.0.0.1:8484", "test")
 	require.NoError(t, err, "GenerateLoginURL")
 
 	u, err := url.Parse(loginURL)
@@ -134,7 +134,7 @@ func TestAuthPersistsToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, auth.Token(), loaded.Token(), "LoadAuth")
 
-	token, err := auth.GenerateJWT()
+	token, err := auth.GenerateJWT("test")
 	require.NoError(t, err)
 	_, err = loaded.ValidateJWT(token)
 	assert.NoError(t, err, "a JWT validates with the loaded auth")

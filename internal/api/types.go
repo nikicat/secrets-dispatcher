@@ -7,6 +7,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
 // The body of GET /api/v1/status.
@@ -140,6 +141,7 @@ const (
 	ActionCreated       ActionStatus = "created"
 	ActionDeleted       ActionStatus = "deleted"
 	ActionAuthenticated ActionStatus = "authenticated"
+	ActionRevoked       ActionStatus = "revoked"
 )
 
 // The body that an endpoint acting on the daemon's state answers with.
@@ -178,4 +180,9 @@ type HistoryList[D any] struct {
 // The request body of POST /api/v1/auth.
 type AuthRequest struct {
 	Token string `json:"token"`
+}
+
+// The live browser sessions (ADR 0025).
+type SessionList struct {
+	Sessions []websession.Session `json:"sessions"`
 }

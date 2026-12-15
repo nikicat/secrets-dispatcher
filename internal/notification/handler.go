@@ -18,7 +18,7 @@ import (
 type Approver interface {
 	Decide(id approval.RequestID, d approval.Decision) error
 	AddRuleFromCancelled(requestID approval.RequestID, d approval.RuleDuration) error
-	ApproveAndAddRule(id approval.RequestID, by approval.Surface, d approval.RuleDuration) error
+	ApproveAndAddRule(id approval.RequestID, by approval.User, d approval.RuleDuration) error
 }
 
 var _ Approver = (*approval.Manager)(nil)

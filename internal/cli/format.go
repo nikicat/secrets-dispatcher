@@ -11,6 +11,7 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
+	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
 // Writes the CLI's output: JSONFormatter for scripts, TextFormatter for people.
@@ -21,6 +22,7 @@ type Formatter interface {
 	// Writes the resolution that the given verdict gave the request with the
 	// given ID.
 	FormatVerdict(v Verdict, id approval.RequestID) error
+	FormatSessions(sessions []websession.Session) error
 }
 
 // Writes each value as one line of JSON.
@@ -28,9 +30,10 @@ type JSONFormatter struct{ W io.Writer }
 
 func (f JSONFormatter) encode(v any) error { return json.NewEncoder(f.W).Encode(v) }
 
-func (f JSONFormatter) FormatPending(entries []PendingEntry) error { return f.encode(entries) }
-func (f JSONFormatter) FormatEntry(e Entry) error                  { return f.encode(e) }
-func (f JSONFormatter) FormatHistory(entries []HistoryEntry) error { return f.encode(entries) }
+func (f JSONFormatter) FormatPending(entries []PendingEntry) error  { return f.encode(entries) }
+func (f JSONFormatter) FormatEntry(e Entry) error                   { return f.encode(e) }
+func (f JSONFormatter) FormatHistory(entries []HistoryEntry) error  { return f.encode(entries) }
+func (f JSONFormatter) FormatSessions(s []websession.Session) error { return f.encode(s) }
 
 func (f JSONFormatter) FormatVerdict(v Verdict, id approval.RequestID) error {
 	return f.encode(struct {
@@ -320,6 +323,25 @@ func (f TextFormatter) FormatHistory(entries []HistoryEntry) error {
 	t.writeHeader(f.W)
 	for _, entry := range entries {
 		t.writeRow(f.W, entry)
+	}
+	return nil
+}
+
+func (f TextFormatter) FormatSessions(sessions []websession.Session) error {
+	if len(sessions) == 0 {
+		fmt.Fprintln(f.W, "No browser sessions")
+		return nil
+	}
+	t := table[websession.Session]{
+		columns: []column[websession.Session]{
+			{title: "NAME", width: 20, value: func(s websession.Session) string { return string(s.Name) }},
+			{title: "CREATED", width: 20, value: func(s websession.Session) string { return formatAgo(s.Created) }},
+		},
+		last: lastColumn[websession.Session]{title: "LAST USED", value: func(s websession.Session) string { return formatAgo(s.LastSeen) }},
+	}
+	t.writeHeader(f.W)
+	for _, s := range sessions {
+		t.writeRow(f.W, s)
 	}
 	return nil
 }

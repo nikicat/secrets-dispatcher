@@ -140,7 +140,6 @@ func (clientDisconnectedMsg) wsType() wsType { return wsClientDisconnected }
 type WSHandler struct {
 	manager           *approval.Manager
 	clientProvider    ClientProvider
-	auth              *Auth
 	notificationDelay time.Duration
 
 	// Active connections
@@ -148,11 +147,10 @@ type WSHandler struct {
 	conns   map[*wsConnection]struct{}
 }
 
-func NewWSHandler(manager *approval.Manager, clientProvider ClientProvider, auth *Auth, notificationDelay time.Duration) *WSHandler {
+func NewWSHandler(manager *approval.Manager, clientProvider ClientProvider, notificationDelay time.Duration) *WSHandler {
 	return &WSHandler{
 		manager:           manager,
 		clientProvider:    clientProvider,
-		auth:              auth,
 		notificationDelay: notificationDelay,
 		conns:             make(map[*wsConnection]struct{}),
 	}
@@ -161,20 +159,17 @@ func NewWSHandler(manager *approval.Manager, clientProvider ClientProvider, auth
 // One WebSocket connection.
 type wsConnection struct {
 	handler *WSHandler
-	conn    *websocket.Conn
-	send    chan []byte
-	ctx     context.Context
-	cancel  context.CancelFunc
+	// The user whose request opened the connection.
+	by     approval.User
+	conn   *websocket.Conn
+	send   chan []byte
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 var _ approval.Observer = (*wsConnection)(nil)
 
 func (h *WSHandler) HandleWS(w http.ResponseWriter, r *http.Request) {
-	if !h.auth.ValidateRequest(r) {
-		writeError(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-
 	// websocket.Accept's default Origin check keeps out pages on other
 	// localhost ports (ADR 0006).
 	conn, err := websocket.Accept(w, r, nil)
@@ -189,6 +184,7 @@ func (h *WSHandler) HandleWS(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	wsc := &wsConnection{
 		handler: h,
+		by:      userOf(r),
 		conn:    conn,
 		send:    make(chan []byte, 256),
 		ctx:     ctx,
@@ -223,6 +219,21 @@ func (h *WSHandler) detach(wsc *wsConnection) {
 	h.connsMu.Lock()
 	delete(h.conns, wsc)
 	h.connsMu.Unlock()
+}
+
+// Closes the connections that the session named name opened.
+func (h *WSHandler) closeSession(name approval.SessionName) {
+	h.connsMu.RLock()
+	var ended []*wsConnection
+	for wsc := range h.conns {
+		if wsc.by == approval.User(name) {
+			ended = append(ended, wsc)
+		}
+	}
+	h.connsMu.RUnlock()
+	for _, wsc := range ended {
+		wsc.close()
+	}
 }
 
 // Returns the messages that tell the WebSocket peer a request ended, in

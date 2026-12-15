@@ -27,6 +27,8 @@ const (
 	PathAuth    = "/api/v1/auth"
 	PathGPGSign = "/api/v1/gpg-sign/request"
 	PathRules   = "/api/v1/rules"
+	// The browser sessions, which only the master token may list or revoke (ADR 0025).
+	PathSessions = "/api/v1/sessions"
 )
 
 // The last segment of a pending request's route that acts on it.
@@ -154,6 +156,15 @@ func decode[Answer any](resp *http.Response) (Answer, error) {
 // Client.do does.
 func (c Client) PostAction(ctx context.Context, id approval.RequestID, action Action) error {
 	resp, err := c.do(ctx, http.MethodPost, ActionPath(id, action), nil)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// DELETEs the given path. Errors as Client.do does.
+func (c Client) Delete(ctx context.Context, path string) error {
+	resp, err := c.do(ctx, http.MethodDelete, path, nil)
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -24,7 +23,6 @@ type Handlers struct {
 	signer         *GPGSigner
 	clientProvider ClientProvider
 	chains         sender.ChainReader
-	auth           *Auth
 }
 
 func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
@@ -32,7 +30,6 @@ func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
 		manager:        cfg.Manager,
 		signer:         NewGPGSigner(cfg.Manager, cfg.SlowCalls),
 		clientProvider: provider,
-		auth:           cfg.Auth,
 		chains:         cfg.Chains,
 	}
 }
@@ -62,7 +59,7 @@ func (h *Handlers) HandleApproveAndAddRule(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	writeResolved(w, h.manager.ApproveAndAddRule(pendingID(r), h.auth.surface(r), d), ActionApproved)
+	writeResolved(w, h.manager.ApproveAndAddRule(pendingID(r), userOf(r), d), ActionApproved)
 }
 
 // A request body that names the duration of the rule it makes.
@@ -89,9 +86,9 @@ func (h *Handlers) HandleCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 // Ends the pending request that r's path names with the decision that decide
-// makes for r's surface, and writes status or the error.
-func (h *Handlers) resolvePending(w http.ResponseWriter, r *http.Request, decide func(approval.Surface) approval.Decision, status ActionStatus) {
-	writeResolved(w, h.manager.Decide(pendingID(r), decide(h.auth.surface(r))), status)
+// makes for r's user, and writes status or the error.
+func (h *Handlers) resolvePending(w http.ResponseWriter, r *http.Request, decide func(approval.User) approval.Decision, status ActionStatus) {
+	writeResolved(w, h.manager.Decide(pendingID(r), decide(userOf(r))), status)
 }
 
 // Returns the ID of the pending request that r's path names.
@@ -203,36 +200,4 @@ func decodeBody(w http.ResponseWriter, r *http.Request, body any) bool {
 		return false
 	}
 	return true
-}
-
-// Exchanges a JWT for a session cookie.
-func (h *Handlers) HandleAuth(w http.ResponseWriter, r *http.Request) {
-	var req AuthRequest
-	if !decodeBody(w, r, &req) {
-		return
-	}
-
-	if req.Token == "" {
-		writeError(w, "missing token", http.StatusBadRequest)
-		return
-	}
-
-	claims, err := h.auth.ValidateJWT(req.Token)
-	if err != nil {
-		writeError(w, "invalid or expired token", http.StatusUnauthorized)
-		return
-	}
-
-	if !h.auth.consumeJTI(jti(claims.Jti), time.Unix(claims.Exp, 0)) {
-		writeError(w, "invalid or expired token", http.StatusUnauthorized)
-		return
-	}
-
-	// Set the session cookie
-	if err := h.auth.SetSessionCookie(w); err != nil {
-		writeError(w, "failed to create session", http.StatusInternalServerError)
-		return
-	}
-
-	writeJSON(w, ActionResponse{Status: ActionAuthenticated})
 }

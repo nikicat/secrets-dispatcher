@@ -22,6 +22,13 @@ repos:
         pass_filenames: false
         files: ^(go\.(mod|sum)|Makefile)$
 
+      - id: check-sqlc
+        name: make check-sqlc
+        entry: make check-sqlc
+        language: system
+        pass_filenames: false
+        files: (\.sql|sqlc\.yaml|/query/.*\.go)$
+
       - id: check-frontend
         name: make check-frontend (changed files)
         entry: sh -c 'make check-frontend WEB_FILES="$*"' --

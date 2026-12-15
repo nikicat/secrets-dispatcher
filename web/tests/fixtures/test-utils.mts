@@ -99,6 +99,8 @@ export interface LoginClaims {
   // Login JWTs are single-use, keyed by jti: without a fresh nonce the backend
   // rejects every login after the first as a replay.
   jti?: string;
+  // The browser session that the login starts (ADR 0025).
+  name: string;
 }
 
 /**
@@ -119,6 +121,7 @@ export function generateJWT(
       iat: now,
       exp: now + 300,
       jti: randomBytes(16).toString("hex"),
+      name: "test",
       ...overrides,
     }),
   ).toString("base64url");

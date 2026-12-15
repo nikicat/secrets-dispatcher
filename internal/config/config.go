@@ -25,6 +25,7 @@ const (
 	DefaultLogFormat               = LogText
 	DefaultApprovalWindow          = 5 * time.Second
 	DefaultNotificationDelay       = 500 * time.Millisecond
+	DefaultSessionIdle             = 24 * time.Hour
 	DefaultUpstreamSlowThreshold   = 1500 * time.Millisecond
 	DefaultUpstreamSlowAlways      = false
 	DefaultNotifications           = true
@@ -72,6 +73,7 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		TrimProcessChain:        orDefault(s.TrimProcessChain, DefaultTrimProcessChain),
 		ApprovalWindow:          cmp.Or(s.ApprovalWindow, Duration(DefaultApprovalWindow)),
 		NotificationDelay:       cmp.Or(s.NotificationDelay, Duration(DefaultNotificationDelay)),
+		SessionIdle:             cmp.Or(s.SessionIdle, Duration(DefaultSessionIdle)),
 		IgnoreChromeDummySecret: orDefault(s.IgnoreChromeDummySecret, DefaultIgnoreChromeDummySecret),
 		UpstreamSlowThreshold:   orDefault(s.UpstreamSlowThreshold, Duration(DefaultUpstreamSlowThreshold)),
 		UpstreamSlowAlways:      orDefault(s.UpstreamSlowAlways, DefaultUpstreamSlowAlways),
@@ -253,17 +255,19 @@ func (t TopologyConfig) WithDefaults(rd RuntimeDir) TopologyConfig {
 
 // The settings of the serve command.
 type ServeConfig struct {
-	TopologyConfig          `yaml:",inline"`
-	LogLevel                LogLevel  `yaml:"log_level"`
-	LogFormat               LogFormat `yaml:"log_format"`
-	Timeout                 Duration  `yaml:"timeout"`
-	HistoryLimit            int       `yaml:"history_limit"`
-	Notifications           *bool     `yaml:"notifications"`
-	ShowPIDs                *bool     `yaml:"show_pids"`
-	TrimProcessChain        *bool     `yaml:"trim_process_chain"`
-	ApprovalWindow          Duration  `yaml:"approval_window"`
-	NotificationDelay       Duration  `yaml:"notification_delay"`
-	IgnoreChromeDummySecret *bool     `yaml:"ignore_chrome_dummy_secret"`
+	TopologyConfig    `yaml:",inline"`
+	LogLevel          LogLevel  `yaml:"log_level"`
+	LogFormat         LogFormat `yaml:"log_format"`
+	Timeout           Duration  `yaml:"timeout"`
+	HistoryLimit      int       `yaml:"history_limit"`
+	Notifications     *bool     `yaml:"notifications"`
+	ShowPIDs          *bool     `yaml:"show_pids"`
+	TrimProcessChain  *bool     `yaml:"trim_process_chain"`
+	ApprovalWindow    Duration  `yaml:"approval_window"`
+	NotificationDelay Duration  `yaml:"notification_delay"`
+	// How long a browser session lasts unused (ADR 0025).
+	SessionIdle             Duration `yaml:"session_idle"`
+	IgnoreChromeDummySecret *bool    `yaml:"ignore_chrome_dummy_secret"`
 	// How long a call may take before it is reported as slow.
 	// Unset means DefaultUpstreamSlowThreshold, and 0 turns the report off.
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
@@ -333,6 +337,7 @@ type ServeSettings struct {
 	TrimProcessChain        bool                        `yaml:"trim_process_chain"`
 	ApprovalWindow          Duration                    `yaml:"approval_window"`
 	NotificationDelay       Duration                    `yaml:"notification_delay"`
+	SessionIdle             Duration                    `yaml:"session_idle"`
 	IgnoreChromeDummySecret bool                        `yaml:"ignore_chrome_dummy_secret"`
 	UpstreamSlowThreshold   Duration                    `yaml:"upstream_slow_threshold"`
 	UpstreamSlowAlways      bool                        `yaml:"upstream_slow_always"`

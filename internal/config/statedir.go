@@ -60,6 +60,9 @@ func (d StateDir) Cookie() SecretFile[AuthToken] {
 	return SecretFile[AuthToken](filepath.Join(string(d), cookieName))
 }
 
+// Returns the database of the browser sessions (ADR 0025).
+func (d StateDir) Sessions() string { return filepath.Join(string(d), "sessions.db") }
+
 // Returns the file that keeps the client secret, so that it is read from the
 // Secret Service, with approval, only once (ADR 0022).
 func (d StateDir) ClientSecret(id httpproxy.ClientSecretID) SecretFile[httpproxy.ClientSecret] {

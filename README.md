@@ -126,7 +126,7 @@ When a request isn't already covered by a rule, you see the full picture — wha
 
 ![secrets-dispatcher web UI: a pending secret-access request showing the full process chain, with Approve and Deny buttons](docs/screenshots/webui-overview.png)
 
-- **Web UI** — real-time dashboard at `http://127.0.0.1:8484` (`secrets-dispatcher login`)
+- **Web UI** — real-time dashboard at `http://127.0.0.1:8484` (`secrets-dispatcher login [name]`). A browser stays logged in across restarts until it sits unused for `serve.session_idle` (a day); `secrets-dispatcher sessions list` shows the sessions and `sessions revoke <name>` ends one.
 - **Desktop notifications** — inline Approve / Deny buttons
 - **CLI** — `secrets-dispatcher list` · `approve <id>` · `deny <id>`
 

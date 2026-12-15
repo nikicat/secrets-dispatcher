@@ -84,7 +84,7 @@ type mockApprover struct {
 // One call that adds a rule. AddRuleFromCancelled leaves by empty.
 type ruleCall struct {
 	id approval.RequestID
-	by approval.Surface
+	by approval.User
 	d  approval.RuleDuration
 }
 
@@ -112,7 +112,7 @@ func (a *mockApprover) AddRuleFromCancelled(id approval.RequestID, d approval.Ru
 	return a.addRule(ruleCall{id: id, d: d})
 }
 
-func (a *mockApprover) ApproveAndAddRule(id approval.RequestID, by approval.Surface, d approval.RuleDuration) error {
+func (a *mockApprover) ApproveAndAddRule(id approval.RequestID, by approval.User, d approval.RuleDuration) error {
 	return a.addRule(ruleCall{id: id, by: by, d: d})
 }
 

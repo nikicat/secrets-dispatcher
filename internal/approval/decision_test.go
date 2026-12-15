@@ -15,6 +15,7 @@ func TestDecider_Wire(t *testing.T) {
 		wire string
 	}{
 		{SurfaceWeb, `{"kind":"user","surface":"web","label":"via web"}`},
+		{SessionName("phone"), `{"kind":"user","surface":"web","name":"phone","label":"via web (phone)"}`},
 		{ruleDecider("gh-reads"), `{"kind":"rule","rule":"gh-reads","label":"rule gh-reads"}`},
 		{byBurst, `{"kind":"settled","name":"burst","label":"burst"}`},
 		{byExpiry, `{"kind":"ended","name":"expiry","label":"expiry"}`},

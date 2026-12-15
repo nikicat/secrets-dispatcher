@@ -89,6 +89,19 @@ const (
 
 var surfaces = []Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}
 
+// The name of a browser session, given at login. An answer given in the web UI
+// is the user's through the session of that name (ADR 0025).
+type SessionName string
+
+// The user as a decider: through a surface, or in the web UI through a session.
+type User interface {
+	decider
+	user()
+}
+
+func (Surface) user()     {}
+func (SessionName) user() {}
+
 // A decider, neither the user nor a rule, that ends a pending request.
 type ender string
 
@@ -121,11 +134,15 @@ type ruleDecider RuleLabel
 type otherDecider deciderWire
 
 func (Surface) endsPending() bool       { return true }
+func (SessionName) endsPending() bool   { return true }
 func (ender) endsPending() bool         { return true }
 func (settler) endsPending() bool       { return false }
 func (ruleDecider) endsPending() bool   { return false }
 func (otherDecider) endsPending() bool  { return false }
 func (s Surface) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
+func (n SessionName) logAttrs() []slog.Attr {
+	return []slog.Attr{slog.String("by", string(SurfaceWeb)), slog.String("session", string(n))}
+}
 func (e ender) logAttrs() []slog.Attr   { return []slog.Attr{slog.String("by", string(e))} }
 func (s settler) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }
 func (r ruleDecider) logAttrs() []slog.Attr {
@@ -134,18 +151,23 @@ func (r ruleDecider) logAttrs() []slog.Attr {
 func (o otherDecider) logAttrs() []slog.Attr {
 	return []slog.Attr{slog.String("by", string(o.Kind)), slog.String("name", o.label())}
 }
-func (s Surface) wire() deciderWire      { return deciderWire{Kind: kindUser, Surface: s} }
+func (s Surface) wire() deciderWire { return deciderWire{Kind: kindUser, Surface: s} }
+func (n SessionName) wire() deciderWire {
+	return deciderWire{Kind: kindUser, Surface: SurfaceWeb, Name: string(n)}
+}
 func (e ender) wire() deciderWire        { return deciderWire{Kind: kindEnded, Name: string(e)} }
 func (s settler) wire() deciderWire      { return deciderWire{Kind: kindSettled, Name: string(s)} }
 func (r ruleDecider) wire() deciderWire  { return deciderWire{Kind: kindRule, Rule: RuleLabel(r)} }
 func (o otherDecider) wire() deciderWire { return deciderWire(o) }
 func (s Surface) label() string          { return "via " + string(s) }
+func (n SessionName) label() string      { return SurfaceWeb.label() + " (" + string(n) + ")" }
 func (e ender) label() string            { return string(e) }
 func (s settler) label() string          { return string(s) }
 func (r ruleDecider) label() string      { return "rule " + string(r) }
 func (o otherDecider) label() string     { return o.Label }
 
 func (Surface) err(res Resolution) error      { return res.err() }
+func (SessionName) err(res Resolution) error  { return res.err() }
 func (ender) err(res Resolution) error        { return res.err() }
 func (settler) err(res Resolution) error      { return res.err() }
 func (otherDecider) err(res Resolution) error { return res.err() }
@@ -192,6 +214,9 @@ func (d *Decider) UnmarshalJSON(b []byte) error {
 // Parses a decider of each kind from its wire.
 var deciderParsers = map[deciderKind]func(deciderWire) (decider, error){
 	kindUser: func(w deciderWire) (decider, error) {
+		if w.Surface == SurfaceWeb && w.Name != "" {
+			return SessionName(w.Name), nil
+		}
 		return oneOf(surfaces, w.Surface, w), nil
 	},
 	kindRule: func(w deciderWire) (decider, error) {
@@ -219,14 +244,13 @@ func oneOf[D interface {
 	return d
 }
 
-// Returns the user's approval through the given surface.
-func Approval(by Surface) Decision { return Decision{ResolutionApproved, by} }
+func Approval(by User) Decision { return Decision{ResolutionApproved, by} }
 
-// Returns the user's denial through the given surface.
-func Denial(by Surface) Decision { return Decision{ResolutionDenied, by} }
+func Denial(by User) Decision { return Decision{ResolutionDenied, by} }
 
-// Returns DecisionCancelled, for a request that its client withdrew through any surface.
-func Cancellation(Surface) Decision { return DecisionCancelled }
+// Returns DecisionCancelled, for a request that its client withdrew, whoever
+// asks.
+func Cancellation(User) Decision { return DecisionCancelled }
 
 var (
 	// Ends a request that its client withdrew or went away from.

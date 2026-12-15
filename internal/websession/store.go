@@ -1,0 +1,155 @@
+// Package websession keeps the web UI's browser sessions, local and remote
+// alike, across restarts (ADR 0025).
+package websession
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"time"
+
+	"github.com/pressly/goose/v3"
+	_ "modernc.org/sqlite"
+
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/randhex"
+	"github.com/nikicat/secrets-dispatcher/internal/sqlitetime"
+	"github.com/nikicat/secrets-dispatcher/internal/websession/query"
+)
+
+//go:generate go tool sqlc generate
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// How often a session's last use is written. A session expires up to this
+// much later than its idle time.
+const touchEvery = time.Minute
+
+const cookieSize = 32 // bytes, 256 bits
+
+// The value of a session's cookie. The store keeps only its hash, so the
+// database holds no usable cookie.
+type Cookie string
+
+func (c Cookie) hash() []byte {
+	h := sha256.Sum256([]byte(c))
+	return h[:]
+}
+
+// A live session.
+type Session struct {
+	Name     approval.SessionName `json:"name"`
+	Created  time.Time            `json:"created"`
+	LastSeen time.Time            `json:"last_seen"`
+}
+
+// No live session has the given cookie or name.
+var ErrNoSession = errors.New("no such session")
+
+// The sessions in one database. A session expires after it goes unused for
+// the store's idle time.
+type Store struct {
+	db   *sql.DB
+	q    *query.Queries
+	idle time.Duration
+}
+
+// Opens the store in the database file at path, which it creates readable by
+// its owner only, and brings the file's schema up to date.
+func Open(ctx context.Context, path string, idle time.Duration) (*Store, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	// One connection, so that writes never meet SQLITE_BUSY.
+	db.SetMaxOpenConns(1)
+	if err := migrate(ctx, db); err != nil {
+		return nil, errors.Join(fmt.Errorf("migrate %s: %w", path, err), db.Close())
+	}
+	return &Store{db: db, q: query.New(db), idle: idle}, nil
+}
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	dir, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return err
+	}
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, dir)
+	if err != nil {
+		return err
+	}
+	_, err = p.Up(ctx)
+	return err
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// Returns the time before which a session's last use makes it expired.
+func (s *Store) expiredBefore(now time.Time) sqlitetime.Time {
+	return sqlitetime.Time{Time: now.Add(-s.idle)}
+}
+
+// Starts a session named name and returns its cookie. A session of that name
+// that was live ends.
+func (s *Store) Start(ctx context.Context, name approval.SessionName) (Cookie, error) {
+	token, err := randhex.String(cookieSize)
+	if err != nil {
+		return "", err
+	}
+	c := Cookie(token)
+	now := time.Now()
+	// Expired sessions are dropped here, since nothing else deletes them.
+	if err := s.q.DeleteExpired(ctx, s.expiredBefore(now)); err != nil {
+		return "", err
+	}
+	return c, s.q.StartSession(ctx, query.StartSessionParams{Name: name, CookieHash: c.hash(), Now: sqlitetime.Time{Time: now}})
+}
+
+// Returns the name of the live session whose cookie is c, and records its
+// use. Errors with ErrNoSession when no live session has it.
+func (s *Store) Lookup(ctx context.Context, c Cookie) (approval.SessionName, error) {
+	now := time.Now()
+	row, err := s.q.LookupSession(ctx, query.LookupSessionParams{CookieHash: c.hash(), ExpiredBefore: s.expiredBefore(now)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNoSession
+	}
+	if err != nil {
+		return "", err
+	}
+	if now.Sub(row.LastSeen.Time) >= touchEvery {
+		err = s.q.TouchSession(ctx, query.TouchSessionParams{Name: row.Name, Now: sqlitetime.Time{Time: now}})
+	}
+	return row.Name, err
+}
+
+// Returns the live sessions, by name.
+func (s *Store) List(ctx context.Context) ([]Session, error) {
+	rows, err := s.q.ListSessions(ctx, s.expiredBefore(time.Now()))
+	out := make([]Session, len(rows))
+	for i, r := range rows {
+		out[i] = Session{Name: r.Name, Created: r.Created.Time, LastSeen: r.LastSeen.Time}
+	}
+	return out, err
+}
+
+// Ends the live session named name. Errors with ErrNoSession when none is.
+func (s *Store) Revoke(ctx context.Context, name approval.SessionName) error {
+	n, err := s.q.RevokeSession(ctx, query.RevokeSessionParams{Name: name, ExpiredBefore: s.expiredBefore(time.Now())})
+	if err == nil && n == 0 {
+		err = ErrNoSession
+	}
+	return err
+}

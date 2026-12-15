@@ -575,6 +575,7 @@ serve:
     trim_process_chain: true
     approval_window: 5s
     notification_delay: 500ms
+    session_idle: 24h0m0s
     ignore_chrome_dummy_secret: true
     upstream_slow_threshold: 1.5s
     upstream_slow_always: false
@@ -607,6 +608,7 @@ serve:
     trim_process_chain: false
     approval_window: 5s
     notification_delay: 500ms
+    session_idle: 24h0m0s
     ignore_chrome_dummy_secret: false
     upstream_slow_threshold: 0s
     upstream_slow_always: true

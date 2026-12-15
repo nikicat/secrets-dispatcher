@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/randhex"
 )
 
@@ -22,16 +23,18 @@ type jwtHeader struct {
 }
 
 // The claims of a login token. Exp and Iat are in unix seconds. Jti is a random
-// nonce, so that the server can redeem each token once (ADR 0006).
+// nonce, so that the server can redeem each token once (ADR 0006). Name is the
+// session that the token starts (ADR 0025).
 type jwtClaims struct {
-	Exp int64  `json:"exp"`
-	Iat int64  `json:"iat"`
-	Jti string `json:"jti"`
+	Exp  int64                `json:"exp"`
+	Iat  int64                `json:"iat"`
+	Jti  string               `json:"jti"`
+	Name approval.SessionName `json:"name"`
 }
 
-// Returns a new login token, valid for LoginLinkLifetime and redeemable once
-// (ADR 0006).
-func (a *Auth) GenerateJWT() (string, error) {
+// Returns a new login token for a session of the given name, valid for
+// LoginLinkLifetime and redeemable once (ADR 0006).
+func (a *Auth) GenerateJWT(name approval.SessionName) (string, error) {
 	now := time.Now()
 
 	nonce, err := randhex.String(16)
@@ -45,9 +48,10 @@ func (a *Auth) GenerateJWT() (string, error) {
 	}
 
 	claims := jwtClaims{
-		Iat: now.Unix(),
-		Exp: now.Add(LoginLinkLifetime).Unix(),
-		Jti: nonce,
+		Iat:  now.Unix(),
+		Exp:  now.Add(LoginLinkLifetime).Unix(),
+		Jti:  nonce,
+		Name: name,
 	}
 
 	headerJSON, err := json.Marshal(header)
@@ -121,6 +125,9 @@ func (a *Auth) ValidateJWT(tokenString string) (*jwtClaims, error) {
 	// silently breaking replay protection — reject it as malformed instead.
 	if claims.Jti == "" {
 		return nil, fmt.Errorf("missing jti claim")
+	}
+	if claims.Name == "" {
+		return nil, fmt.Errorf("missing name claim")
 	}
 
 	return &claims, nil

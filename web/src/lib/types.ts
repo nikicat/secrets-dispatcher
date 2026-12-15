@@ -310,7 +310,12 @@ export type ResolvedResult = Extract<Resolution, "approved" | "denied">;
 // Settled and ended names are open: a newer daemon may send one this build
 // does not know (ADR 0016).
 export type Decider = { label: string } & (
-  | { kind: "user"; surface: "notification" | "web" | "cli" }
+  | {
+      kind: "user";
+      surface: "notification" | "web" | "cli";
+      // The browser session that answered in the web UI (ADR 0025).
+      name?: string;
+    }
   | { kind: "rule"; rule: RuleLabel }
   | { kind: "settled"; name: string }
   | { kind: "ended"; name: string }

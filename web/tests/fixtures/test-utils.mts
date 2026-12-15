@@ -73,7 +73,8 @@ export interface TestBackend {
   authenticate: (page: Page) => Promise<void>;
   /**
    * Logs the page in, with its snapshot changed as the given edit says.
-   * Resolves to a function that sends further messages to the page.
+   * Resolves once the page has that snapshot, to a function that sends the
+   * page more messages.
    */
   openWith: (page: Page, edit?: SnapshotEdit) => Promise<SendToPage>;
   /**
@@ -494,16 +495,22 @@ export interface SnapshotEdit {
  */
 export type SendToPage = ((message: WSMessage) => void) & { drop: () => void };
 
+interface SnapshotRoute {
+  send: SendToPage;
+  /** Resolves once the page has its first snapshot and the messages after it. */
+  snapshotSent: Promise<void>;
+}
+
 /**
  * Connects the page's WebSocket to the backend, with each snapshot rewritten
  * by `rewrite` and followed by `after`. Every other message passes unchanged.
- * Resolves to a function that sends further messages to the page.
  */
 async function routeSnapshot(
   page: Page,
   { rewrite = (snapshot) => snapshot, after = [] }: SnapshotEdit = {},
-): Promise<SendToPage> {
+): Promise<SnapshotRoute> {
   let latest: WebSocketRoute | undefined;
+  const snapshotSent = Promise.withResolvers<void>();
   await page.routeWebSocket("**/api/v1/ws", (ws) => {
     latest = ws;
     const server = ws.connectToServer();
@@ -515,16 +522,18 @@ async function routeSnapshot(
       }
       ws.send(JSON.stringify(rewrite(snapshot)));
       for (const next of after) ws.send(JSON.stringify(next));
+      snapshotSent.resolve();
     });
   });
   const opened = (): WebSocketRoute => {
     if (!latest) throw new Error("the page has not opened its WebSocket");
     return latest;
   };
-  return Object.assign(
+  const send = Object.assign(
     (message: WSMessage) => opened().send(JSON.stringify(message)),
     { drop: () => opened().close({ code: 1006, reason: "test-induced drop" }) },
   );
+  return { send, snapshotSent: snapshotSent.promise };
 }
 
 /** Returns `message` as a snapshot, or null for any other frame. */
@@ -819,9 +828,12 @@ export async function startTestBackend(
     page: Page,
     edit?: SnapshotEdit,
   ): Promise<SendToPage> => {
-    const sendToPage = await routeSnapshot(page, edit);
+    const route = await routeSnapshot(page, edit);
     await authenticate(page);
-    return sendToPage;
+    // The page shows itself connected before its first snapshot arrives.
+    // That snapshot would replace any request sent to the page before it.
+    await route.snapshotSent;
+    return route.send;
   };
 
   return {

@@ -31,7 +31,7 @@ const subprotocol = "push-notification"
 const (
 	browserPath    = "/"
 	endpointPrefix = "/push/"
-	hellosPath     = "/hellos"
+	countsPath     = "/counts"
 )
 
 // The type of a message of Firefox's push protocol. A ping has none.
@@ -85,6 +85,7 @@ var handlers = map[messageType]func(*stub, *websocket.Conn, request) reply{
 type stub struct {
 	base   url.URL
 	hellos atomic.Int64
+	pushes atomic.Int64
 
 	mu       sync.Mutex
 	channels map[string]*websocket.Conn
@@ -98,20 +99,20 @@ func (s *stub) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+browserPath+"{$}", s.serveBrowser)
 	mux.HandleFunc("POST "+endpointPrefix+"{channel}", s.servePush)
-	mux.HandleFunc("GET "+hellosPath, s.serveHellos)
+	mux.HandleFunc("GET "+countsPath, s.serveCounts)
 	return mux
 }
 
 // Where a test finds the stub, printed as one JSON line once it listens.
 type ready struct {
 	ServerURL string `json:"serverURL"`
-	HellosURL string `json:"hellosURL"`
+	CountsURL string `json:"countsURL"`
 }
 
 func (s *stub) ready() ready {
 	server := s.base
 	server.Scheme = "ws"
-	return ready{ServerURL: server.JoinPath(browserPath).String(), HellosURL: s.base.JoinPath(hellosPath).String()}
+	return ready{ServerURL: server.JoinPath(browserPath).String(), CountsURL: s.base.JoinPath(countsPath).String()}
 }
 
 func main() {
@@ -210,12 +211,18 @@ func (s *stub) servePush(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
+	s.pushes.Add(1)
 	w.WriteHeader(http.StatusCreated)
 }
 
-// Writes how many hellos browsers have sent.
-func (s *stub) serveHellos(w http.ResponseWriter, _ *http.Request) {
-	_ = json.NewEncoder(w).Encode(s.hellos.Load())
+// What the stub has counted since it started.
+type counts struct {
+	Hellos int64 `json:"hellos"`
+	Pushes int64 `json:"pushes"`
+}
+
+func (s *stub) serveCounts(w http.ResponseWriter, _ *http.Request) {
+	_ = json.NewEncoder(w).Encode(counts{Hellos: s.hellos.Load(), Pushes: s.pushes.Load()})
 }
 
 // Returns a user agent id in the form Firefox expects: 32 hex digits.

@@ -4,6 +4,7 @@
 // Shows each pushed request as a notification whose actions answer it
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
+import { endedShownFor } from "./lib/service-worker";
 import type {
   ClickMessage,
   NotificationAction,
@@ -63,21 +64,42 @@ self.addEventListener("message", (e) => {
     e.waitUntil(click(m.click.id, verdictOf(m.click.action)));
 });
 
-// Shows a created request, and closes its notification once it ends
-// (ADR 0025).
+// What a notification calls a request.
+const approvalRequest = "Approval request";
+
+// A request's notification stays until just after the request ends, since
+// browsers drop a subscription whose pushes show nothing (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
   created: (m) =>
-    self.registration.showNotification(m.action ?? "New request", {
+    self.registration.showNotification(m.action ?? approvalRequest, {
       body: m.requester,
       tag: m.id,
       requireInteraction: true,
       actions,
     }),
   ended: async (m) => {
-    for (const n of await self.registration.getNotifications({ tag: m.id }))
-      n.close();
+    await showEnded(m.id);
+    // The close is not awaited, since Chrome checks once the push is handled (ADR 0025).
+    setTimeout(() => void closeNotifications(m.id), endedShownFor);
   },
 };
+
+async function showEnded(id: RequestID): Promise<void> {
+  const [shown] = await notificationsOf(id);
+  await self.registration.showNotification(shown?.title ?? approvalRequest, {
+    body: `${approvalRequest} ended`,
+    tag: id,
+    silent: true,
+  });
+}
+
+async function closeNotifications(id: RequestID): Promise<void> {
+  for (const n of await notificationsOf(id)) n.close();
+}
+
+function notificationsOf(id: RequestID): Promise<Notification[]> {
+  return self.registration.getNotifications({ tag: id });
+}
 
 function dispatch<E extends PushKind>(m: PushOf<E> & { event: E }) {
   return onPush[m.event](m);

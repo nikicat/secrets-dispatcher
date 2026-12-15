@@ -31,6 +31,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/notification"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/proxy"
+	"github.com/nikicat/secrets-dispatcher/internal/pushnotify"
 	"github.com/nikicat/secrets-dispatcher/internal/secretservice"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
 	"github.com/nikicat/secrets-dispatcher/internal/service"
@@ -618,6 +619,10 @@ func (c serveCmd) Run(ctx context.Context) error {
 		return err
 	}
 	defer closeSessions()
+	pushes := pushnotify.NewSender(sessions, vapidKey, time.Duration(settings.Serve.NotificationDelay))
+	d.approvals.Subscribe(pushes)
+	// After approvals.Close, so it waits for the ended pushes of the requests that shutdown ends.
+	defer pushes.Close()
 	chains, err := sender.NewChainReader(settings.Serve.ChainEnd())
 	if err != nil {
 		return err

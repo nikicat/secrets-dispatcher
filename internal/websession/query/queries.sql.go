@@ -37,6 +37,20 @@ func (q *Queries) DeletePushSubscription(ctx context.Context, arg DeletePushSubs
 	return err
 }
 
+const deletePushTarget = `-- name: DeletePushTarget :exec
+DELETE FROM push_subscriptions WHERE session = ?1 AND endpoint = ?2
+`
+
+type DeletePushTargetParams struct {
+	Session  approval.SessionName
+	Endpoint push.Endpoint
+}
+
+func (q *Queries) DeletePushTarget(ctx context.Context, arg DeletePushTargetParams) error {
+	_, err := q.db.ExecContext(ctx, deletePushTarget, arg.Session, arg.Endpoint)
+	return err
+}
+
 const listPushSubscriptions = `-- name: ListPushSubscriptions :many
 SELECT p.session, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
 JOIN sessions s ON s.name = p.session WHERE s.last_seen >= ?1 ORDER BY p.session

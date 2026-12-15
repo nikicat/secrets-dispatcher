@@ -49,6 +49,8 @@ func sessionCookieOf(r *http.Request) (websession.Cookie, bool) {
 // cookie, or the CLI by the master token.
 type caller interface {
 	user() approval.User
+	// Returns the attributes that name the caller's session in a log line.
+	logAttrs() []slog.Attr
 	// Reports whether the credential still lets the caller in, without counting
 	// as a use of its session.
 	live(ctx context.Context) (bool, error)
@@ -74,6 +76,9 @@ type cliCaller struct{}
 
 func (b browserCaller) user() approval.User { return b.name }
 func (cliCaller) user() approval.User       { return approval.SurfaceCLI }
+
+func (b browserCaller) logAttrs() []slog.Attr { return []slog.Attr{b.name.LogAttr()} }
+func (cliCaller) logAttrs() []slog.Attr       { return nil }
 
 func (b browserCaller) live(ctx context.Context) (bool, error) {
 	return b.sessions.Live(ctx, b.cookie)
@@ -162,8 +167,8 @@ func writeAuthError(w http.ResponseWriter, err error) {
 
 // Logs a session store failure under the given action and log attributes, and
 // answers 500 with a fixed body that leaves the failure out.
-func writeStoreError(w http.ResponseWriter, err error, action string, attrs ...any) {
-	slog.Error(action, append(attrs, "error", err)...)
+func writeStoreError(w http.ResponseWriter, err error, action string, attrs ...slog.Attr) {
+	slog.LogAttrs(context.Background(), slog.LevelError, action, append(attrs, slog.Any("error", err))...)
 	writeError(w, errSessionStore.Error(), http.StatusInternalServerError)
 }
 
@@ -240,7 +245,7 @@ func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie, err := h.browsers().start(r.Context(), name)
 	if err != nil {
-		writeStoreError(w, err, "Start a browser session", "session", name)
+		writeStoreError(w, err, "Start a browser session", name.LogAttr())
 		return
 	}
 	setSessionCookie(w, r, cookie)
@@ -264,7 +269,7 @@ func (h sessionHandlers) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err.Error(), http.StatusNotFound)
 		return
 	case err != nil:
-		writeStoreError(w, err, "Revoke a browser session", "session", name)
+		writeStoreError(w, err, "Revoke a browser session", name.LogAttr())
 		return
 	}
 	writeJSON(w, ActionResponse{Status: ActionRevoked})
@@ -294,7 +299,7 @@ func writePushResult(w http.ResponseWriter, r *http.Request, err error, done Act
 	case errors.Is(err, websession.ErrNoSession):
 		writeError(w, err.Error(), http.StatusUnauthorized)
 	case err != nil:
-		writeStoreError(w, err, "Change a push subscription", "session", callerOf(r).user())
+		writeStoreError(w, err, "Change a push subscription", callerOf(r).logAttrs()...)
 	default:
 		writeJSON(w, ActionResponse{Status: done})
 	}

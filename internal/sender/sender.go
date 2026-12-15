@@ -53,24 +53,6 @@ func (i Info) InvokerName() procutil.ProcessName {
 	return i.Invoker.Name
 }
 
-// Names the caller for display: the invoker's process name, or else its
-// systemd unit.
-func (i Info) DisplayName() string {
-	if name := i.InvokerName(); name != "" {
-		return string(name)
-	}
-	return string(i.SystemdUnit)
-}
-
-// Returns the process chain with each process written by word, nearest first,
-// or the display name when there is no chain.
-func (i Info) ChainText(word func(procutil.Process) string) string {
-	if len(i.ProcessChain) == 0 {
-		return i.DisplayName()
-	}
-	return procutil.JoinChain(i.ProcessChain, word)
-}
-
 // Returns the PID to show for the caller: the invoker's, or else the
 // connection's. Reports false when neither is known.
 func (i Info) DisplayPID() (procutil.PID, bool) {

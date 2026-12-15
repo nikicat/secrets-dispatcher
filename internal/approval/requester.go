@@ -15,12 +15,15 @@ import (
 // interface, and so that its zero value is usable.
 type Requester struct{ variant RequesterVariant }
 
+// The name that a frontend shows for a requester of any kind, even one it does
+// not know (ADR 0016).
+type RequesterName string
+
 // The variants of Requester: ProcessRequester, SSHAgentRequester,
 // RemoteRequester, and OtherRequester for a kind that this build does not know.
 // No other package can add one.
 type RequesterVariant interface {
-	// Returns the name that a frontend shows for the requester.
-	Name() string
+	Name() RequesterName
 	kind() RequesterKind
 	// Returns the sender that the requester was made from, as
 	// SenderInfo.Requester takes it.
@@ -58,14 +61,14 @@ type RemoteRequester struct {
 // A frontend still shows its name (ADR 0016).
 type OtherRequester struct {
 	Kind RequesterKind
-	name string
+	name RequesterName
 	sender.Info
 }
 
-func (r ProcessRequester) Name() string  { return r.DisplayName() }
-func (r SSHAgentRequester) Name() string { return r.DisplayName() }
-func (r RemoteRequester) Name() string   { return string(r.Client) }
-func (r OtherRequester) Name() string    { return r.name }
+func (r ProcessRequester) Name() RequesterName  { return processName(r.Info) }
+func (r SSHAgentRequester) Name() RequesterName { return processName(r.Info) }
+func (r RemoteRequester) Name() RequesterName   { return RequesterName(r.Client) }
+func (r OtherRequester) Name() RequesterName    { return r.name }
 
 func (ProcessRequester) kind() RequesterKind  { return RequesterProcess }
 func (SSHAgentRequester) kind() RequesterKind { return RequesterSSHAgent }
@@ -73,15 +76,32 @@ func (RemoteRequester) kind() RequesterKind   { return RequesterRemote }
 func (r OtherRequester) kind() RequesterKind  { return r.Kind }
 
 func (r ProcessRequester) Subject(word func(procutil.Process) string) string {
-	return r.ChainText(word)
+	return processSubject(r.Info, word)
 }
 
 func (r SSHAgentRequester) Subject(word func(procutil.Process) string) string {
-	return r.ChainText(word)
+	return processSubject(r.Info, word)
 }
 
-func (r RemoteRequester) Subject(func(procutil.Process) string) string { return r.Name() }
-func (r OtherRequester) Subject(func(procutil.Process) string) string  { return r.Name() }
+// Returns the invoker's process name, or the systemd unit when there is none.
+func processName(i sender.Info) RequesterName {
+	if name := i.InvokerName(); name != "" {
+		return RequesterName(name)
+	}
+	return RequesterName(i.SystemdUnit)
+}
+
+// Returns a local process's chain with each process written by word, nearest
+// first, or its name when there is no chain.
+func processSubject(i sender.Info, word func(procutil.Process) string) string {
+	if len(i.ProcessChain) == 0 {
+		return string(processName(i))
+	}
+	return procutil.JoinChain(i.ProcessChain, word)
+}
+
+func (r RemoteRequester) Subject(func(procutil.Process) string) string { return string(r.Name()) }
+func (r OtherRequester) Subject(func(procutil.Process) string) string  { return string(r.Name()) }
 
 // A client that the daemon could not identify comes back as ClientLocal.
 func (r ProcessRequester) senderInfo() SenderInfo {
@@ -128,7 +148,7 @@ func (r Requester) SenderInfo() SenderInfo { return r.Variant().senderInfo() }
 func (r Requester) Info() sender.Info { return r.Variant().senderInfo().Info }
 
 // Returns the requester's name, which is empty for the zero value.
-func (r Requester) Name() string { return r.Variant().Name() }
+func (r Requester) Name() RequesterName { return r.Variant().Name() }
 
 // Returns the requester's subject, as RequesterVariant.Subject writes it. It
 // is empty for the zero value.
@@ -143,7 +163,7 @@ func (r Requester) Kind() RequesterKind { return r.Variant().kind() }
 // and its name.
 type requesterWire struct {
 	Kind RequesterKind `json:"type"`
-	Name string        `json:"name"`
+	Name RequesterName `json:"name"`
 	sender.Info
 }
 

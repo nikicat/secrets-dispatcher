@@ -44,12 +44,6 @@ func TestInfoLeavesUnknownsOut(t *testing.T) {
 	assert.JSONEq(t, `{}`, string(data))
 }
 
-func TestInfoDisplayName(t *testing.T) {
-	assert.Equal(t, "gh", Info{Invoker: &procutil.Invoker{Name: "gh"}, SystemdUnit: "app-gh.scope"}.DisplayName())
-	assert.Equal(t, "app-gh.scope", Info{SystemdUnit: "app-gh.scope"}.DisplayName())
-	assert.Empty(t, Info{}.DisplayName())
-}
-
 func TestChainReaderLeavesOutSelfExe(t *testing.T) {
 	exe, err := os.Executable()
 	require.NoError(t, err)

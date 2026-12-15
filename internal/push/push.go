@@ -32,8 +32,13 @@ func (k VAPIDKey) PublicKey() VAPIDPublicKey {
 	return VAPIDPublicKey(b64.EncodeToString(k.key.PublicKey().Bytes()))
 }
 
+// Returns the private key in base64url, as the key file and webpush-go hold it.
+func (k VAPIDKey) PrivateKeyText() string {
+	return b64.EncodeToString(k.key.Bytes())
+}
+
 func (k VAPIDKey) MarshalText() ([]byte, error) {
-	return b64.AppendEncode(nil, k.key.Bytes()), nil
+	return []byte(k.PrivateKeyText()), nil
 }
 
 // Errors when text is not a P-256 private key.

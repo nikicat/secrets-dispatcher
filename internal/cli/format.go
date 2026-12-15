@@ -138,7 +138,7 @@ func requestTable[R Entry](columns []column[R], last lastColumn[R]) table[R] {
 func requestColumns[R Entry]() []column[R] {
 	return []column[R]{
 		{title: "ID", width: 8, value: func(e R) string { return string(e.Record().ID) }},
-		{title: "REQUESTER", width: 20, value: func(e R) string { return e.Record().Requester.Name() }},
+		{title: "REQUESTER", width: 20, value: func(e R) string { return string(e.Record().Requester.Name()) }},
 		{title: "PID", width: 7, right: true, value: func(e R) string {
 			if pid, ok := e.Record().Requester.Info().DisplayPID(); ok {
 				return pid.String()
@@ -260,7 +260,7 @@ var requesterNotes = map[approval.RequesterKind]string{
 
 // Writes who asks: the requester's name and kind, then what its sender is.
 func (d *details) requester(r approval.Requester) {
-	d.field("Requester", r.Name()+requesterNotes[r.Kind()])
+	d.field("Requester", string(r.Name())+requesterNotes[r.Kind()])
 	d.sender(r.Info())
 }
 

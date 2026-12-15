@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"time"
 
@@ -216,6 +217,11 @@ type PushTarget struct {
 	Subscription push.Subscription
 }
 
+// Returns the attribute that names the target in a log line.
+func (t PushTarget) LogAttr() slog.Attr {
+	return slog.Group("push_target", t.Session.LogAttr(), slog.String("endpoint", string(t.Subscription.Endpoint)))
+}
+
 // Returns the push subscriptions of the live sessions, by session name.
 func (s *Store) PushTargets(ctx context.Context) ([]PushTarget, error) {
 	rows, err := s.q.ListPushSubscriptions(ctx, s.expiredBefore(time.Now()))
@@ -224,4 +230,10 @@ func (s *Store) PushTargets(ctx context.Context) ([]PushTarget, error) {
 		out[i] = PushTarget{r.Session, push.Subscription{Endpoint: r.Endpoint, Keys: push.Keys{P256dh: r.P256dh, Auth: r.Auth}}}
 	}
 	return out, err
+}
+
+// Deletes the given push subscription, and not a newer one of its session
+// (ADR 0025).
+func (s *Store) DeletePushTarget(ctx context.Context, t PushTarget) error {
+	return s.q.DeletePushTarget(ctx, query.DeletePushTargetParams{Session: t.Session, Endpoint: t.Subscription.Endpoint})
 }

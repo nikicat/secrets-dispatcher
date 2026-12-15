@@ -73,11 +73,11 @@ func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 
 	handlers := NewHandlers(cfg, provider, httpsURL)
 	wsHandler := NewWSHandler(cfg.Manager, provider, cfg.NotificationDelay)
-	g := gate{cfg.Auth, cfg.Sessions}
+	r := routes{handlers, sessionHandlers{gate{cfg.Auth, cfg.Sessions}, wsHandler}}
 	var https *httpsServer
 	if httpsListener != nil {
 		https = &httpsServer{
-			server:   &http.Server{Handler: newBrowserRouter(handlers, wsHandler, g)},
+			server:   &http.Server{Handler: r.browser()},
 			listener: httpsListener,
 			url:      httpsURL,
 		}
@@ -85,7 +85,7 @@ func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 
 	return &Server{
 		httpServer: &http.Server{
-			Handler:     newRouter(handlers, wsHandler, g),
+			Handler:     r.local(),
 			ConnContext: connContext,
 		},
 		handlers:  handlers,
@@ -111,30 +111,35 @@ func listenHTTPS(cfg config.HTTPSConfig) (net.Listener, apiclient.BaseURL, error
 	return tls.NewListener(listener, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert.TLS}}), url, nil
 }
 
+type routes struct {
+	handlers *Handlers
+	sessions sessionHandlers
+}
+
 // Returns the router of the local listener: the browser routes, and the ones
 // that local clients and the master token use.
-func newRouter(handlers *Handlers, ws *WSHandler, g gate) http.Handler {
-	rootMux, apiMux := browserMuxes(handlers, ws, g)
-	handlers.registerSigning(apiMux)
-	sessionHandlers{g, ws}.register(rootMux)
-	return rootMux
+func (r routes) local() http.Handler {
+	root, api := r.browserMuxes()
+	r.handlers.registerSigning(api)
+	r.sessions.registerMaster(root)
+	return root
 }
 
 // Returns the router of the HTTPS listener: the browser routes only, so other
 // hosts reach no route that a browser does not use (ADR 0025).
-func newBrowserRouter(handlers *Handlers, ws *WSHandler, g gate) http.Handler {
-	rootMux, _ := browserMuxes(handlers, ws, g)
-	sessionHandlers{g, ws}.registerLogin(rootMux)
-	return rootMux
+func (r routes) browser() http.Handler {
+	root, _ := r.browserMuxes()
+	return root
 }
 
-// Returns the root mux with the web UI and the API behind the gate, and the
-// API's mux, which holds the routes that browsers use.
-func browserMuxes(handlers *Handlers, ws *WSHandler, g gate) (root, api *http.ServeMux) {
+// Returns the root mux with login, the web UI and the API behind the gate, and
+// the API's mux, which holds the routes that browsers use.
+func (r routes) browserMuxes() (root, api *http.ServeMux) {
 	root, api = http.NewServeMux(), http.NewServeMux()
-	handlers.register(api)
-	api.HandleFunc("GET "+apiclient.PathWS, ws.HandleWS)
-	root.Handle("/api/", g.middleware(api))
+	r.handlers.registerBrowser(api)
+	api.HandleFunc("GET "+apiclient.PathWS, r.sessions.ws.HandleWS)
+	r.sessions.registerLogin(root)
+	root.Handle("/api/", r.sessions.middleware(api))
 	root.Handle("/", NewSPAHandler())
 	return root, api
 }
@@ -145,7 +150,7 @@ func (h *Handlers) registerSigning(mux *http.ServeMux) {
 }
 
 // Registers the API's routes that browsers use, all but the WebSocket.
-func (h *Handlers) register(mux *http.ServeMux) {
+func (h *Handlers) registerBrowser(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+apiclient.PathStatus, h.HandleStatus)
 	mux.HandleFunc("GET "+apiclient.PathPending, h.HandlePendingList)
 	mux.HandleFunc("GET "+apiclient.PathLog, h.HandleLog)

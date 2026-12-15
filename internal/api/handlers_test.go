@@ -61,7 +61,7 @@ func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.Re
 		req.Header.Set("Content-Type", "application/json")
 	}
 	mux := http.NewServeMux()
-	handlers.register(mux)
+	handlers.registerBrowser(mux)
 	handlers.registerSigning(mux)
 	rr := httptest.NewRecorder()
 	mux.ServeHTTP(rr, req)

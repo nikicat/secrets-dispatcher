@@ -257,7 +257,7 @@ func TestAuth_UserDecides(t *testing.T) {
 			g := newTestGate(t)
 			pending := startPending(t, mgr, approval.SecretObject{Path: "/test/item"})
 			mux := http.NewServeMux()
-			handlers.register(mux)
+			handlers.registerBrowser(mux)
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/pending/"+string(pending.ID)+"/deny", nil)
 			tc.authorize(req, g)
 

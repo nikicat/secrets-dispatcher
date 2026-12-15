@@ -180,15 +180,13 @@ type sessionHandlers struct {
 // Returns the browser sessions in the gate's store.
 func (h sessionHandlers) browsers() browserSessions { return browserSessions{h.sessions, h.ws} }
 
-// Registers login and the session routes on the given mux. Listing and revoking
-// sessions take only the master token, so a session cannot make sessions (ADR 0025).
-func (h sessionHandlers) register(mux *http.ServeMux) {
-	h.registerLogin(mux)
+// Listing and revoking sessions take only the master token, so a session cannot
+// make sessions (ADR 0025).
+func (h sessionHandlers) registerMaster(mux *http.ServeMux) {
 	mux.Handle("GET "+apiclient.PathSessions, h.masterOnly(http.HandlerFunc(h.HandleList)))
 	mux.Handle("DELETE "+apiclient.SessionPattern, h.masterOnly(http.HandlerFunc(h.HandleRevoke)))
 }
 
-// Registers login on the given mux.
 func (h sessionHandlers) registerLogin(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+apiclient.PathAuth, h.HandleLogin)
 }

@@ -63,7 +63,7 @@ func sessionPath(segment string) string { return PathSessions + "/" + segment }
 // trailing slash.
 type BaseURL string
 
-// Returns the http URL of the given path on the server.
+// Returns the URL of the given path on the server.
 func (u BaseURL) URL(path string) string { return string(u) + path }
 
 // Returns the WebSocket URL of the given path on the server.

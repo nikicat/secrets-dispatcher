@@ -169,6 +169,7 @@ declare global {
 // What a shown notification carries.
 interface Shown {
   title: string;
+  body: string;
   actions: string[];
 }
 
@@ -178,6 +179,7 @@ function notifications(page: Page, id: RequestID): Promise<Shown[]> {
     const registration = await navigator.serviceWorker.ready;
     return (await registration.getNotifications({ tag })).map((n) => ({
       title: n.title,
+      body: n.body,
       actions: n.actions.map((a) => a.action),
     }));
   }, id);
@@ -204,10 +206,14 @@ test("the worker shows a pushed request with its actions, and a click on an acti
   await subscribe(page, backend, pushStub);
 
   const id = await backend.createGPGSignRequest({}, "push-test");
-  const { action } = (await backend.pending()).find((r) => r.id === id)!;
+  const { action, requester } = (await backend.pending()).find(
+    (r) => r.id === id,
+  )!;
   await expect
     .poll(() => notifications(page, id))
-    .toEqual([{ title: action, actions: Verdict.options }]);
+    .toEqual([
+      { title: action, body: requester.name, actions: Verdict.options },
+    ]);
 
   await clickInWorker(page, { click: { id, action: "approve" } });
 
@@ -229,6 +235,29 @@ test("an answer given in the page closes the request's pushed notification", asy
 
   await backend.expectAnswered(page, id, "approve");
   await expect.poll(() => notifications(page, id)).toEqual([]);
+});
+
+test("a request answered outside this session shows as ended, then closes", async ({
+  page,
+  backend,
+  pushStub,
+}) => {
+  await subscribe(page, backend, pushStub);
+
+  const id = await backend.createGPGSignRequest({}, "push-test");
+  const { action } = (await backend.pending()).find((r) => r.id === id)!;
+  await expect.poll(async () => (await notifications(page, id)).length).toBe(1);
+
+  // The backend's own token answers, so this browser's session gets the ended push.
+  await backend.resolve(id, "approve");
+
+  await expect
+    .poll(() => notifications(page, id))
+    .toEqual([{ title: action, body: "Approval request ended", actions: [] }]);
+  // Twice the time the worker keeps it, as slack for a slow push.
+  await expect
+    .poll(() => notifications(page, id), { timeout: 2 * endedShownFor })
+    .toEqual([]);
 });
 
 test("requests that end do not spend the subscription", async ({

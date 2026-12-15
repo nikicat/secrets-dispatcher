@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -115,7 +114,7 @@ func (c *Client) Sessions(ctx context.Context) ([]websession.Session, error) {
 // Ends the browser session named name, and closes its WebSockets. Errors when
 // no live session has that name.
 func (c *Client) Revoke(ctx context.Context, name approval.SessionName) error {
-	return c.api.Delete(ctx, apiclient.PathSessions+"/"+url.PathEscape(string(name)))
+	return c.api.Delete(ctx, apiclient.SessionPath(name))
 }
 
 // Resolves the pending request that the given prefix names with the given

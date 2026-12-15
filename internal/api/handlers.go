@@ -96,6 +96,11 @@ func pendingID(r *http.Request) approval.RequestID {
 	return approval.RequestID(r.PathValue("id"))
 }
 
+// Returns the name of the session that the request's path names.
+func sessionName(r *http.Request) approval.SessionName {
+	return approval.SessionName(r.PathValue(apiclient.SessionParam))
+}
+
 // Writes status, or the error of resolving a pending request.
 func writeResolved(w http.ResponseWriter, err error, status ActionStatus) {
 	if err != nil {

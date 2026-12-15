@@ -47,6 +47,17 @@ func ActionPath(id approval.RequestID, action Action) string {
 	return PathPending + "/" + string(id) + "/" + string(action)
 }
 
+// The wildcard of SessionPattern that holds the session's name.
+const SessionParam = "name"
+
+// The router's pattern for the route of one browser session.
+var SessionPattern = sessionPath("{" + SessionParam + "}")
+
+// Returns the route of the browser session of the given name.
+func SessionPath(name approval.SessionName) string { return sessionPath(string(name)) }
+
+func sessionPath(segment string) string { return PathSessions + "/" + segment }
+
 // The root URL of an HTTP server, such as "http://127.0.0.1:8484", with no
 // trailing slash.
 type BaseURL string

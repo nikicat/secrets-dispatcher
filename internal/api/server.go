@@ -76,14 +76,7 @@ func newRouter(handlers *Handlers, ws *WSHandler, g gate) http.Handler {
 	handlers.register(apiMux)
 	apiMux.HandleFunc("GET "+apiclient.PathWS, ws.HandleWS)
 
-	sessions := sessionHandlers{g, ws}
-	sessionMux := http.NewServeMux()
-	sessionMux.HandleFunc("GET "+apiclient.PathSessions, sessions.HandleList)
-	sessionMux.HandleFunc("DELETE "+apiclient.PathSessions+"/{name}", sessions.HandleRevoke)
-
-	rootMux.HandleFunc("POST "+apiclient.PathAuth, sessions.HandleLogin)
-	rootMux.Handle(apiclient.PathSessions, g.masterOnly(sessionMux))
-	rootMux.Handle(apiclient.PathSessions+"/", g.masterOnly(sessionMux))
+	sessionHandlers{g, ws}.register(rootMux)
 	rootMux.Handle("/api/", g.middleware(apiMux))
 	rootMux.Handle("/", NewSPAHandler())
 

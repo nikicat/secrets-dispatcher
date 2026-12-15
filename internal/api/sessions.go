@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/websession"
@@ -88,6 +89,14 @@ type sessionHandlers struct {
 	ws *WSHandler
 }
 
+// Registers login and the session routes on the given mux. Listing and revoking
+// sessions take only the master token, so a session cannot make sessions (ADR 0025).
+func (h sessionHandlers) register(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+apiclient.PathAuth, h.HandleLogin)
+	mux.Handle("GET "+apiclient.PathSessions, h.masterOnly(http.HandlerFunc(h.HandleList)))
+	mux.Handle("DELETE "+apiclient.SessionPattern, h.masterOnly(http.HandlerFunc(h.HandleRevoke)))
+}
+
 // Exchanges a login token for a session of the name that it carries, and sets
 // the session's cookie. A session of that name that was live ends.
 func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +141,7 @@ func (h sessionHandlers) HandleList(w http.ResponseWriter, r *http.Request) {
 
 // Ends the session that r's path names, and closes its WebSockets.
 func (h sessionHandlers) HandleRevoke(w http.ResponseWriter, r *http.Request) {
-	name := approval.SessionName(r.PathValue("name"))
+	name := sessionName(r)
 	switch err := h.sessions.Revoke(r.Context(), name); {
 	case errors.Is(err, websession.ErrNoSession):
 		writeError(w, err.Error(), http.StatusNotFound)

@@ -32,15 +32,27 @@ func TestSessionRoutesTakeOnlyTheMasterToken(t *testing.T) {
 	byToken := func(r *http.Request) { h.auth.Token().Authorize(r.Header) }
 
 	requireStatus(t, serveRouted(h, http.MethodGet, apiclient.PathSessions, byCookie), http.StatusUnauthorized)
-	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.PathSessions+"/phone", byCookie), http.StatusUnauthorized)
+	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), byCookie), http.StatusUnauthorized)
 
 	list := decodeResponse[SessionList](t, serveRouted(h, http.MethodGet, apiclient.PathSessions, byToken), http.StatusOK)
 	require.Len(t, list.Sessions, 1)
 	assert.Equal(t, approval.SessionName("phone"), list.Sessions[0].Name)
 
-	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.PathSessions+"/phone", byToken), http.StatusOK)
-	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.PathSessions+"/phone", byToken), http.StatusNotFound)
+	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), byToken), http.StatusOK)
+	requireStatus(t, serveRouted(h, http.MethodDelete, apiclient.SessionPath("phone"), byToken), http.StatusNotFound)
 	requireStatus(t, serveRouted(h, http.MethodGet, apiclient.PathStatus, byCookie), http.StatusUnauthorized)
+}
+
+// A session's name reaches the revoke handler unchanged.
+func TestSessionPathRoundTripsThroughSessionPattern(t *testing.T) {
+	name := approval.SessionName("phone-2")
+	var got approval.SessionName
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE "+apiclient.SessionPattern, func(_ http.ResponseWriter, r *http.Request) { got = sessionName(r) })
+
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, apiclient.SessionPath(name), nil))
+
+	assert.Equal(t, name, got)
 }
 
 // Ending a session closes its WebSockets at once, and leaves the others open.

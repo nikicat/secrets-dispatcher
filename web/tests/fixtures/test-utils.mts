@@ -40,8 +40,8 @@ import type {
   SessionName,
   Verdict,
   WSMessage,
-  WSSnapshotMessage,
 } from "../../src/lib/types.ts";
+import { WSSnapshotMessage } from "../../src/lib/types.ts";
 import type { SecretItemsRequest } from "../../src/lib/payload.ts";
 import { apiPath, PUSH_PATH } from "../../src/lib/api.ts";
 import { serviceWorkerURL } from "../../src/lib/service-worker.ts";
@@ -539,12 +539,14 @@ async function routeSnapshot(
 /** Returns `message` as a snapshot, or null for any other frame. */
 function parseSnapshot(message: string | Buffer): WSSnapshotMessage | null {
   if (typeof message !== "string") return null;
+  let value: unknown;
   try {
-    const parsed = JSON.parse(message) as WSMessage;
-    return parsed.type === "snapshot" ? parsed : null;
+    value = JSON.parse(message);
   } catch {
     return null; // not JSON
   }
+  const snapshot = WSSnapshotMessage.safeParse(value);
+  return snapshot.success ? snapshot.data : null;
 }
 
 /**

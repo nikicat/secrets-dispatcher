@@ -15,7 +15,7 @@ import type {
   Decider,
   Resolution,
   ConfigRule,
-  WSRequestCreatedMessage,
+  WSMessage,
 } from "../src/lib/types.ts";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
@@ -40,7 +40,7 @@ test.afterAll(async () => {
 // -- Fixture data --
 
 /** A pending secret access request from an AI agent with process chain. */
-const secretRequest: WSRequestCreatedMessage = {
+const secretRequest: Extract<WSMessage, { type: "request_created" }> = {
   type: "request_created",
   request: pendingRequest({
     id: "req-screenshot-secret-001",
@@ -84,7 +84,7 @@ const secretRequest: WSRequestCreatedMessage = {
 };
 
 /** A pending GPG commit signing request. */
-const gpgSignRequest: WSRequestCreatedMessage = {
+const gpgSignRequest: Extract<WSMessage, { type: "request_created" }> = {
   type: "request_created",
   request: pendingRequest({
     id: "req-screenshot-gpg-001",

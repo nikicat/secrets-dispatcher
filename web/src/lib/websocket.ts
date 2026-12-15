@@ -1,18 +1,18 @@
-import type {
-  ClientInfo,
-  HistoryEntry,
-  PendingRequest,
-  RequestID,
-  ResolvedResult,
-  MadeRule,
-  RuleID,
+import { z } from "zod";
+import {
+  type ClientInfo,
+  type HistoryEntry,
+  type PendingRequest,
+  type RequestID,
+  type ResolvedResult,
+  type MadeRule,
+  type RuleID,
   WSMessage,
-  WSSnapshotMessage,
+  type WSSnapshotMessage,
 } from "./types";
 import { Backoff } from "./backoff";
 
-// A snapshot message whose absent fields are filled in.
-export type Snapshot = Required<Omit<WSSnapshotMessage, "type">>;
+export type Snapshot = Omit<WSSnapshotMessage, "type">;
 
 export interface ApprovalWebSocketCallbacks {
   onSnapshot?: (snapshot: Snapshot) => void;
@@ -125,35 +125,31 @@ export class ApprovalWebSocket {
   }
 
   private handleMessage(data: string): void {
-    let msg: WSMessage;
-    try {
-      msg = JSON.parse(data);
-    } catch {
-      console.error("Failed to parse WebSocket message:", data);
+    const parsed = WSMessage.safeParse(parseJSON(data));
+    if (!parsed.success) {
+      console.error(
+        "Dropped a WebSocket message:",
+        z.prettifyError(parsed.error),
+        data,
+      );
       return;
     }
+    const msg = parsed.data;
 
     switch (msg.type) {
-      case "snapshot":
+      case "snapshot": {
         // Check for version mismatch on reconnect
         if (this.clientVersion === null) {
           // First connection - store version
-          this.clientVersion = msg.version ?? "";
-        } else if (this.clientVersion !== (msg.version ?? "")) {
+          this.clientVersion = msg.version;
+        } else if (this.clientVersion !== msg.version) {
           // Version mismatch - server was updated
           this.callbacks.onVersionMismatch?.();
           return;
         }
-        this.callbacks.onSnapshot?.({
-          requests: msg.requests ?? [],
-          clients: msg.clients ?? [],
-          history: msg.history ?? [],
-          version: msg.version ?? "",
-          config_rules: msg.config_rules ?? [],
-          made_rules: msg.made_rules ?? [],
-          notification_delay_ms: msg.notification_delay_ms ?? 0,
-        });
+        this.callbacks.onSnapshot?.(msg);
         break;
+      }
       case "request_created":
         this.callbacks.onRequestCreated?.(msg.request);
         break;
@@ -226,5 +222,14 @@ export class ApprovalWebSocket {
 
   get connected(): boolean {
     return this.isConnected;
+  }
+}
+
+// Returns the JSON value of text, or undefined when it is not JSON.
+function parseJSON(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }

@@ -1,0 +1,25 @@
+import { expect, test } from "@playwright/test";
+import { WSMessage } from "../src/lib/types";
+import * as wire from "./wire-golden.ts";
+
+// The WebSocket messages of the golden that Go writes.
+const messages = Object.entries(wire).filter(([, value]) => "type" in value);
+
+for (const [name, message] of messages) {
+  test(`the schema parses Go's ${name} message unchanged`, () => {
+    expect(WSMessage.parse(message)).toEqual(message);
+  });
+}
+
+test("a list Go encodes as null parses as empty", () => {
+  const parsed = WSMessage.parse({
+    ...wire.snapshot,
+    requests: null,
+    made_rules: null,
+  });
+  expect(parsed).toMatchObject({ requests: [], made_rules: [] });
+});
+
+test("a message of an unknown type fails", () => {
+  expect(WSMessage.safeParse({ type: "newer_event" }).success).toBe(false);
+});

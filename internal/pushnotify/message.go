@@ -19,6 +19,8 @@ type message interface {
 	// is offline.
 	ttl() time.Duration
 	urgency() webpush.Urgency
+	// Reports whether the session's browser goes without the message.
+	skips(session approval.SessionName) bool
 }
 
 // What happened to a request, as the event field of a message names it.
@@ -45,6 +47,7 @@ func (createdMessage) event() event                    { return eventCreated }
 func (m createdMessage) requestID() approval.RequestID { return m.ID }
 func (m createdMessage) ttl() time.Duration            { return time.Until(m.expires) }
 func (createdMessage) urgency() webpush.Urgency        { return webpush.UrgencyHigh }
+func (createdMessage) skips(approval.SessionName) bool { return false }
 
 // smell: endedMessage.MarshalJSON repeats this body — kept, Go cannot embed a
 // type parameter and encoding/json has no inline. Fix when encoding/json/v2 is
@@ -57,9 +60,11 @@ func (m createdMessage) MarshalJSON() ([]byte, error) {
 	}{m.event(), fields(m)})
 }
 
-// Lets a browser close the notification of a request that has ended.
+// Lets a browser close the notification of a request that has ended. The
+// session that answered gets none, since its answer closed it (ADR 0025).
 type endedMessage struct {
-	ID approval.RequestID `json:"id"`
+	ID       approval.RequestID `json:"id"`
+	decision approval.Decision
 }
 
 func (endedMessage) event() event                    { return eventEnded }
@@ -69,6 +74,9 @@ func (m endedMessage) requestID() approval.RequestID { return m.ID }
 // notification.
 func (endedMessage) ttl() time.Duration       { return 24 * time.Hour }
 func (endedMessage) urgency() webpush.Urgency { return webpush.UrgencyNormal }
+func (m endedMessage) skips(session approval.SessionName) bool {
+	return m.decision.MadeBy(session)
+}
 
 func (m endedMessage) MarshalJSON() ([]byte, error) {
 	type fields endedMessage

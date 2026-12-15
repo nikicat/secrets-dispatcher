@@ -3,7 +3,7 @@
 // it (ADR 0025).
 import { deletePushSubscription, setPushSubscription } from "./api";
 import { serviceWorkerURL } from "./service-worker";
-import type { VAPIDPublicKey } from "./types";
+import type { RequestID, VAPIDPublicKey } from "./types";
 
 // This browser's push subscription, which follows the latest wanted VAPID key.
 export class PushSubscriber {
@@ -77,4 +77,14 @@ function namedKey(subscription: PushSubscription): VAPIDPublicKey | null {
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "");
+}
+
+// Closes the request's pushed notification. A request this session answers
+// gets no ended push to close it (ADR 0025).
+export async function closePushedNotification(id: RequestID): Promise<void> {
+  if (!isSupported()) return;
+  const registration =
+    await navigator.serviceWorker.getRegistration(serviceWorkerURL);
+  const shown = (await registration?.getNotifications({ tag: id })) ?? [];
+  for (const n of shown) n.close();
 }

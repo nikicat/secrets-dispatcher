@@ -241,10 +241,25 @@ func TestNewRequestIsPushedEncryptedAndEndedClosesIt(t *testing.T) {
 	assert.Len(t, created.header.Get("Topic"), 32)
 	assert.Equal(t, createdMessage{ID: "req-1", Action: req.Text.Action, Requester: "gh"}, receive[createdMessage](t, phone, created))
 
-	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
+	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceNotification)})
 	ended := f.service.next(t)
 	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, phone, ended))
 	assert.Equal(t, created.header.Get("Topic"), ended.header.Get("Topic"))
+}
+
+func TestEndedSkipsTheSessionThatAnswered(t *testing.T) {
+	f := newFixture(t, http.StatusCreated)
+	f.subscribe(t, "phone")
+	laptop := f.subscribe(t, "laptop")
+	s := f.sender(t, 0)
+	req := newRequest("req-1")
+
+	s.RequestCreated(pending(req))
+	f.service.next(t)
+	f.service.next(t)
+	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
+	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, laptop, f.service.next(t)))
+	f.service.assertNoPush(t)
 }
 
 func TestEverySubscriptionIsPushed(t *testing.T) {

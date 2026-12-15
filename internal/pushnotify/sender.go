@@ -84,7 +84,7 @@ func (s *Sender) RequestEnded(e approval.HistoryEntry) {
 	s.rounds.start(func(ctx context.Context) {
 		select {
 		case <-created:
-			s.send(ctx, endedMessage{ID: id})
+			s.send(ctx, endedMessage{ID: id, decision: e.Decision})
 		case <-ctx.Done():
 		}
 	})
@@ -125,7 +125,7 @@ func newOutgoing(m message, base webpush.Options) outgoing {
 	return outgoing{slices.Clip(body), &base}
 }
 
-// Pushes m to every push target.
+// Pushes m to every push target that it does not skip.
 func (s *Sender) send(ctx context.Context, m message) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
@@ -137,7 +137,9 @@ func (s *Sender) send(ctx context.Context, m message) {
 	}
 	var pushes sync.WaitGroup
 	for _, t := range targets {
-		pushes.Go(func() { s.push(ctx, t, out) })
+		if !m.skips(t.Session) {
+			pushes.Go(func() { s.push(ctx, t, out) })
+		}
 	}
 	pushes.Wait()
 }

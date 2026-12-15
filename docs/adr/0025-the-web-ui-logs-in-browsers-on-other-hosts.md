@@ -3,7 +3,7 @@
 Date: 2026-12-11 · Status: accepted (amended 2026-12-15: it was "approve from a
 remote device", with a device session restricted to answering requests and a
 UI mode of its own; it is now one web UI and one kind of session for every
-browser)
+browser; amended 2026-12-16: the session that answers gets no ended push)
 
 ## Context
 
@@ -61,7 +61,7 @@ opened.**
   the HTTPS listener.
 - **Login differs only in how the URL reaches the browser.** `login` opens the
   URL on the local listener in a local browser, as today. `login --remote
-  <name>` prints a QR code of the URL on the HTTPS listener for another host
+<name>` prints a QR code of the URL on the HTTPS listener for another host
   to scan. Either URL holds a one-use code that expires in minutes and dies on
   first use.
 - **A session cannot make sessions.** Minting a login URL and revoking a
@@ -101,8 +101,12 @@ opened.**
   example when the request has ended or the session has expired, so the page
   can say why. While a browser takes pushes, its page shows no notifications
   of its own, so a request is not announced twice.
-- **An ended request says so before its notification closes.** The second
-  push replaces the notification with one that says the request ended.
+- **The session that answers gets no ended push.** Its notification action
+  closes the notification, and its page closes it on an answer given there,
+  so the browser that answered sees no second notification.
+- **An ended request says so before its notification closes.** In every
+  other session, the second push replaces the notification with one that
+  says the request ended.
   Browsers police pushes that show nothing. Firefox checks 3 seconds after
   each push whether the site shows a notification. It allows a site 16 pushes
   after which none shows, and then drops the subscription. Opening the site

@@ -46,6 +46,16 @@ func TestProxyClientNameUnmarshalText(t *testing.T) {
 	}
 }
 
+// A session name parses when it is a slug, and nothing else parses.
+func TestSessionNameUnmarshalText(t *testing.T) {
+	var got SessionName
+	require.NoError(t, got.UnmarshalText([]byte("phone-2")))
+	assert.Equal(t, SessionName("phone-2"), got)
+	for _, text := range []string{"", "Phone", "a/b", "my phone", "-phone"} {
+		assert.Error(t, got.UnmarshalText([]byte(text)), text)
+	}
+}
+
 // A null or empty param value in config decodes to the zero Glob, which
 // Validate refuses.
 func TestValidateRejectsEmptyParamGlob(t *testing.T) {

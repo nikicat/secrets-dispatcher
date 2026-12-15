@@ -126,6 +126,7 @@ func (a *Auth) ValidateJWT(tokenString string) (*jwtClaims, error) {
 	if claims.Jti == "" {
 		return nil, fmt.Errorf("missing jti claim")
 	}
+	// An absent claim decodes to "" without UnmarshalText.
 	if claims.Name == "" {
 		return nil, fmt.Errorf("missing name claim")
 	}

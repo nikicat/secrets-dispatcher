@@ -206,6 +206,18 @@ func TestValidateJWTRejectsMissingName(t *testing.T) {
 	assert.ErrorContains(t, err, "name")
 }
 
+// A login token whose name claim is not a session name is malformed.
+func TestValidateJWTRejectsMalformedName(t *testing.T) {
+	auth := newTestAuth(t)
+
+	claims := liveClaims()
+	claims.Name = "a/b"
+	token := signJWT(t, auth, claims)
+
+	_, err := auth.ValidateJWT(token)
+	assert.ErrorContains(t, err, "session name")
+}
+
 // The same login token cannot be exchanged for a session cookie twice.
 func TestHandleLoginRejectsReplayedToken(t *testing.T) {
 	h := newTestSessionHandlers(t)

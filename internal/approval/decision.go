@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+
+	"github.com/nikicat/secrets-dispatcher/internal/strs"
 )
 
 // How a request ended and who or what decided it. The API's wire carries them
@@ -89,9 +91,14 @@ const (
 
 var surfaces = []Surface{SurfaceNotification, SurfaceWeb, SurfaceCLI}
 
-// The name of a browser session, given at login. An answer given in the web UI
-// is the user's through the session of that name (ADR 0025).
+// The name of a browser session, a slug given at login. An answer given in the
+// web UI is the user's through the session of that name (ADR 0025).
 type SessionName string
+
+func (n *SessionName) UnmarshalText(text []byte) (err error) {
+	*n, err = strs.ParseSlug[SessionName]("session name", string(text))
+	return err
+}
 
 // The user as a decider: through a surface, or in the web UI through a session.
 type User interface {

@@ -12,8 +12,10 @@ from the cause, or shows wrong data without failing. The last change to a
 WebSocket message, which dropped `auto_approve_duration_seconds` and added
 `by`, was found that way.
 
-The types also exist twice, once in Go and once in `web/src/lib/types.ts`,
-with nothing to tell when they part.
+The types also exist twice, once in Go and once in `web/src/lib/types.ts`.
+Type-checking the frontend against `web/tests/wire-golden.ts`, which Go writes,
+catches a key that the two spell differently. Nothing checks a message when it
+arrives.
 
 ## Decision
 

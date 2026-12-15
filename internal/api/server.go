@@ -153,6 +153,7 @@ func (r routes) browser() http.Handler {
 func (r routes) browserMuxes() (root, api *http.ServeMux) {
 	root, api = http.NewServeMux(), http.NewServeMux()
 	r.handlers.registerBrowser(api)
+	r.sessions.registerBrowser(api)
 	api.HandleFunc("GET "+apiclient.PathWS, r.sessions.ws.HandleWS)
 	r.sessions.registerLogin(root)
 	root.Handle("/api/", r.sessions.middleware(api))
@@ -165,7 +166,8 @@ func (h *Handlers) registerSigning(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+apiclient.PathGPGSign, h.HandleGPGSignRequest)
 }
 
-// Registers the API's routes that browsers use, all but the WebSocket.
+// Registers the API's routes that browsers use, all but the WebSocket and the
+// push subscription.
 func (h *Handlers) registerBrowser(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+apiclient.PathStatus, h.HandleStatus)
 	mux.HandleFunc("GET "+apiclient.PathPending, h.HandlePendingList)
@@ -173,8 +175,6 @@ func (h *Handlers) registerBrowser(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+apiclient.PathRules, h.HandleRuleList)
 	mux.HandleFunc("POST "+apiclient.PathRules, h.HandleRuleCreate)
 	mux.HandleFunc("DELETE "+apiclient.PathRules+"/{id}", h.HandleRuleDelete)
-	mux.HandleFunc("PUT "+apiclient.PathPush, h.HandlePushSubscribe)
-	mux.HandleFunc("DELETE "+apiclient.PathPush, h.HandlePushUnsubscribe)
 	for action, handle := range map[apiclient.Action]http.HandlerFunc{
 		apiclient.ActionApprove:           h.HandleApprove,
 		apiclient.ActionApproveAndAddRule: h.HandleApproveAndAddRule,

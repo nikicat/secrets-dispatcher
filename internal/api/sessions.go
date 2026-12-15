@@ -53,14 +53,15 @@ type caller interface {
 	// as a use of its session.
 	live(ctx context.Context) (bool, error)
 	// Sets the push subscription of the caller's session. Errors with
-	// errNotABrowser for a caller without one.
+	// errNotABrowser for the CLI, and with websession.ErrNoSession when the
+	// session has ended.
 	setPushSubscription(ctx context.Context, sub push.Subscription) error
 	// Deletes the push subscription of the caller's session. Errors with
-	// errNotABrowser for a caller without one.
+	// errNotABrowser for the CLI.
 	deletePushSubscription(ctx context.Context) error
 }
 
-// Only a browser session has a push subscription.
+// The CLI has no session, so it has no push subscription.
 var errNotABrowser = errors.New("only a browser session has a push subscription")
 
 type browserCaller struct {
@@ -209,6 +210,13 @@ func (h sessionHandlers) registerMaster(mux *http.ServeMux) {
 	mux.Handle("DELETE "+apiclient.SessionPattern, h.masterOnly(http.HandlerFunc(h.HandleRevoke)))
 }
 
+// Registers the routes that change the calling browser session's push
+// subscription.
+func (h sessionHandlers) registerBrowser(mux *http.ServeMux) {
+	mux.HandleFunc("PUT "+apiclient.PathPush, h.HandlePushSubscribe)
+	mux.HandleFunc("DELETE "+apiclient.PathPush, h.HandlePushUnsubscribe)
+}
+
 func (h sessionHandlers) registerLogin(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+apiclient.PathAuth, h.HandleLogin)
 }
@@ -260,4 +268,34 @@ func (h sessionHandlers) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, ActionResponse{Status: ActionRevoked})
+}
+
+// Sets the push subscription of the calling browser session.
+func (h sessionHandlers) HandlePushSubscribe(w http.ResponseWriter, r *http.Request) {
+	var sub push.Subscription
+	if !decodeBody(w, r, &sub) {
+		return
+	}
+	writePushResult(w, r, callerOf(r).setPushSubscription(r.Context(), sub), ActionSubscribed)
+}
+
+// Deletes the push subscription of the calling browser session.
+func (h sessionHandlers) HandlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
+	writePushResult(w, r, callerOf(r).deletePushSubscription(r.Context()), ActionUnsubscribed)
+}
+
+// Answers a change to the push subscription of r's caller with an
+// ActionResponse of the given status. Answers 403 to the CLI, and 401 when the
+// session has ended, as the gate does.
+func writePushResult(w http.ResponseWriter, r *http.Request, err error, done ActionStatus) {
+	switch {
+	case errors.Is(err, errNotABrowser):
+		writeError(w, err.Error(), http.StatusForbidden)
+	case errors.Is(err, websession.ErrNoSession):
+		writeError(w, err.Error(), http.StatusUnauthorized)
+	case err != nil:
+		writeStoreError(w, err, "Change a push subscription", "session", callerOf(r).user())
+	default:
+		writeJSON(w, ActionResponse{Status: done})
+	}
 }

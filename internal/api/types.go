@@ -149,6 +149,8 @@ const (
 	ActionDeleted       ActionStatus = "deleted"
 	ActionAuthenticated ActionStatus = "authenticated"
 	ActionRevoked       ActionStatus = "revoked"
+	ActionSubscribed    ActionStatus = "subscribed"
+	ActionUnsubscribed  ActionStatus = "unsubscribed"
 )
 
 // The body that an endpoint acting on the daemon's state answers with.

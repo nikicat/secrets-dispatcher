@@ -300,7 +300,9 @@ export interface ActionResponse {
     | "cancelled"
     | "created"
     | "deleted"
-    | "authenticated";
+    | "authenticated"
+    | "subscribed"
+    | "unsubscribed";
 }
 
 export interface ErrorResponse {

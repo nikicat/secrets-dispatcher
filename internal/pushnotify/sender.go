@@ -27,8 +27,8 @@ import (
 // names the project, never its user.
 const subject = "https://github.com/nikicat/secrets-dispatcher"
 
-// How long one round of pushes may take, and how long Close waits for the
-// rounds in flight.
+// How long a message may take to reach every push service, and how long Close
+// waits before it cancels the rounds in flight.
 const sendTimeout = 30 * time.Second
 
 // Pushes each request to every live session's subscription, and an ended
@@ -102,7 +102,8 @@ func (s *Sender) startCreated(p approval.Pending, done chan<- struct{}) {
 	}
 }
 
-// Waits for the rounds in flight, at most sendTimeout, and starts no more.
+// Waits for the rounds in flight, and cancels them once it has waited
+// sendTimeout. Starts no more rounds.
 func (s *Sender) Close() { s.rounds.close() }
 
 // What every target of a round gets.
@@ -157,7 +158,7 @@ func (s *Sender) push(ctx context.Context, t websession.PushTarget, out outgoing
 var errSubscriptionGone = errors.New("push subscription gone")
 
 // Sends one push. Errors with errSubscriptionGone when the push service answers
-// 404 or 410, and when it does not accept the push otherwise.
+// 404 or 410. Errors when it answers any other status of 300 or more.
 func (o outgoing) post(ctx context.Context, sub push.Subscription) error {
 	resp, err := webpush.SendNotificationWithContext(ctx, o.body, webSubscription(sub), o.opts)
 	if err != nil {

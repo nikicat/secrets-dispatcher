@@ -10,7 +10,7 @@ import (
 
 // The rounds of pushes in flight. Once closed, it starts no more.
 type rounds struct {
-	// Ends when close stops waiting for the rounds in flight.
+	// Cancelled once close has waited sendTimeout.
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -36,7 +36,6 @@ func (r *rounds) start(round func(context.Context)) bool {
 	return true
 }
 
-// Waits for the rounds in flight, at most sendTimeout.
 func (r *rounds) close() {
 	r.mu.Lock()
 	r.closed = true
@@ -47,8 +46,9 @@ func (r *rounds) close() {
 	r.cancel()
 }
 
-// The created rounds of the requests that have not ended. Each channel closes
-// once its round has run or will not run.
+// The created rounds of the requests that have not ended. A channel closes once
+// its round has run, or once Close has refused it. The channel of a round that
+// the request's end cancels is dropped unclosed.
 type createdRounds struct {
 	mu   sync.Mutex
 	done map[approval.RequestID]chan struct{}

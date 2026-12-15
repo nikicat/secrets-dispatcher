@@ -72,7 +72,7 @@ func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.Re
 // gpg that returns testSignature.
 func testHandlers(t *testing.T, mgr *approval.Manager) *Handlers {
 	t.Helper()
-	h := NewHandlers(ServerConfig{Manager: mgr}, oneClient(testClient, testSocket))
+	h := NewHandlers(ServerConfig{Manager: mgr}, oneClient(testClient, testSocket), "")
 	h.signer.gpg = &fakeGPGRunner{res: testSignature}
 	return h
 }

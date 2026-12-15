@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,37 +16,38 @@ import (
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	"github.com/nikicat/secrets-dispatcher/internal/testutil"
+	"github.com/nikicat/secrets-dispatcher/internal/config/configtest"
 )
 
-// Starts a server with an HTTPS listener for "localhost", and returns it with
-// a client that trusts its certificate and the root URL that it reports.
-func startHTTPS(t *testing.T, g gate) (*Server, *http.Client, apiclient.BaseURL) {
+// The DNS name of the test certificate.
+const testHost = "localhost"
+
+// Starts a server with an HTTPS listener for testHost. Returns a client that
+// trusts its certificate, and the root URL that the server reports.
+func startHTTPS(t *testing.T, g gate) (*http.Client, apiclient.BaseURL) {
 	t.Helper()
-	certFile, keyFile := testutil.WriteCert(t, t.TempDir(), "localhost")
-	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-	require.NoError(t, err)
+	https := configtest.WriteCert(t, testHost)
 	server, err := NewServer(ServerConfig{
 		Addr:     "127.0.0.1:0",
 		Manager:  approval.NewManagerForTest(approval.ManagerConfig{}),
 		Auth:     g.auth,
 		Sessions: g.sessions,
-		HTTPS:    &HTTPSListener{Addr: "127.0.0.1:0", Cert: cert},
+		HTTPS:    &https,
 	}, oneClient(testClient, testSocket))
 	require.NoError(t, err)
 	require.NoError(t, server.Start())
 	t.Cleanup(func() { server.Shutdown(context.Background()) })
 
-	pem, err := os.ReadFile(certFile)
+	pem, err := os.ReadFile(https.Cert)
 	require.NoError(t, err)
 	roots := x509.NewCertPool()
 	require.True(t, roots.AppendCertsFromPEM(pem))
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: "localhost"},
+		TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: testHost},
 	}}
 	url, ok := server.HTTPSURL()
 	require.True(t, ok)
-	return server, client, url
+	return client, url
 }
 
 // Sends a request to the given URL with the given credential, and returns its status.
@@ -64,7 +66,7 @@ func statusOf(t *testing.T, client *http.Client, method, url string, authorize f
 // opens the API (ADR 0025).
 func TestHTTPSLoginSetsASecureCookie(t *testing.T) {
 	g := newTestGate(t)
-	_, client, base := startHTTPS(t, g)
+	client, base := startHTTPS(t, g)
 
 	token, err := g.auth.GenerateJWT("phone")
 	require.NoError(t, err)
@@ -80,16 +82,16 @@ func TestHTTPSLoginSetsASecureCookie(t *testing.T) {
 	assert.Equal(t, http.StatusOK, statusOf(t, client, http.MethodGet, base.URL(apiclient.PathStatus), byCookie))
 }
 
-// The HTTPS listener serves only the routes that browsers use, so neither a
-// signing request nor the master token's session routes reach it (ADR 0025).
+// The HTTPS listener takes no new signing request and neither session route
+// that needs the master token (ADR 0025).
 func TestHTTPSListenerServesOnlyBrowserRoutes(t *testing.T) {
 	g := newTestGate(t)
-	_, client, base := startHTTPS(t, g)
+	client, base := startHTTPS(t, g)
 	byToken := func(r *http.Request) { g.auth.Token().Authorize(r.Header) }
 
 	status, err := apiclient.GetJSON[StatusResponse](t.Context(), apiclient.New(base, g.auth.Token(), client), apiclient.PathStatus)
 	require.NoError(t, err)
-	assert.Regexp(t, `^https://localhost:\d+$`, status.HTTPSURL)
+	assert.Regexp(t, `^https://`+regexp.QuoteMeta(testHost)+`:\d+$`, status.HTTPSURL)
 	for _, route := range []struct{ method, path string }{
 		{http.MethodPost, apiclient.PathGPGSign},
 		{http.MethodGet, apiclient.PathSessions},
@@ -107,21 +109,4 @@ func TestLocalLoginCookieIsNotSecure(t *testing.T) {
 	cookies := postLogin(t, h, token).Result().Cookies()
 	require.Len(t, cookies, 1)
 	assert.False(t, cookies[0].Secure)
-}
-
-// A certificate that names no DNS host gives a browser no name to verify, so
-// the server refuses it.
-func TestHTTPSListenerNeedsACertificateWithADNSName(t *testing.T) {
-	certFile, keyFile := testutil.WriteCert(t, t.TempDir())
-	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-	require.NoError(t, err)
-	g := newTestGate(t)
-	_, err = NewServer(ServerConfig{
-		Addr:     "127.0.0.1:0",
-		Manager:  approval.NewManagerForTest(approval.ManagerConfig{}),
-		Auth:     g.auth,
-		Sessions: g.sessions,
-		HTTPS:    &HTTPSListener{Addr: "127.0.0.1:0", Cert: cert},
-	}, oneClient(testClient, testSocket))
-	assert.ErrorContains(t, err, "names no DNS host")
 }

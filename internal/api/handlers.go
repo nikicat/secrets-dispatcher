@@ -23,16 +23,16 @@ type Handlers struct {
 	signer         *GPGSigner
 	clientProvider ClientProvider
 	chains         sender.ChainReader
-	// The root URL of the web UI on the HTTPS listener. Empty when there is none.
-	httpsURL apiclient.BaseURL
+	httpsURL       apiclient.BaseURL
 }
 
-func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
+func NewHandlers(cfg ServerConfig, provider ClientProvider, httpsURL apiclient.BaseURL) *Handlers {
 	return &Handlers{
 		manager:        cfg.Manager,
 		signer:         NewGPGSigner(cfg.Manager, cfg.SlowCalls),
 		clientProvider: provider,
 		chains:         cfg.Chains,
+		httpsURL:       httpsURL,
 	}
 }
 

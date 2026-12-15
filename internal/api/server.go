@@ -24,8 +24,7 @@ type Server struct {
 	handlers   *Handlers
 	wsHandler  *WSHandler
 	listener   net.Listener
-	// Nil unless the config names an HTTPS listener (ADR 0025).
-	https *httpsServer
+	https      *httpsServer
 	// Empty until ServeAPISocket runs.
 	runtimeDir config.RuntimeDir
 	channels   []servedChannel
@@ -46,78 +45,70 @@ type ServerConfig struct {
 	// How long browser clients wait before notifying of a new request. Zero
 	// notifies at once.
 	NotificationDelay time.Duration
-	// The listener for browsers on other hosts. Nil serves none.
-	HTTPS *HTTPSListener
+	HTTPS             *config.HTTPSConfig
 }
 
-// The web UI's HTTPS listener, for browsers on other hosts (ADR 0025).
-type HTTPSListener struct {
-	Addr config.ListenAddr
-	Cert tls.Certificate
-}
-
-// The HTTPS server and the listener it serves on.
 type httpsServer struct {
 	server   *http.Server
 	listener net.Listener
-	// The root URL of the web UI on the listener, under the first DNS name of
-	// its certificate, since that is the name a browser can verify (ADR 0025).
-	url apiclient.BaseURL
+	url      apiclient.BaseURL
 }
 
-// Creates an API server listening on cfg.Addr.
+// Creates an API server listening on cfg.Addr, and over HTTPS on
+// cfg.HTTPS.Listen when cfg.HTTPS is set.
 func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 	// Create listeners first to catch address-in-use errors early
 	listener, err := net.Listen("tcp", string(cfg.Addr))
 	if err != nil {
 		return nil, err
 	}
-	https, err := listenHTTPS(cfg.HTTPS)
-	if err != nil {
-		listener.Close()
-		return nil, err
+	var httpsListener net.Listener
+	var httpsURL apiclient.BaseURL
+	if cfg.HTTPS != nil {
+		if httpsListener, httpsURL, err = listenHTTPS(*cfg.HTTPS); err != nil {
+			listener.Close()
+			return nil, err
+		}
 	}
 
-	handlers := NewHandlers(cfg, provider)
+	handlers := NewHandlers(cfg, provider, httpsURL)
 	wsHandler := NewWSHandler(cfg.Manager, provider, cfg.NotificationDelay)
 	g := gate{cfg.Auth, cfg.Sessions}
-	httpServer := &http.Server{
-		Handler:     newRouter(handlers, wsHandler, g),
-		ConnContext: connContext,
-	}
-	if https != nil {
-		handlers.httpsURL = https.url
-		https.server.Handler = newBrowserRouter(handlers, wsHandler, g)
+	var https *httpsServer
+	if httpsListener != nil {
+		https = &httpsServer{
+			server:   &http.Server{Handler: newBrowserRouter(handlers, wsHandler, g)},
+			listener: httpsListener,
+			url:      httpsURL,
+		}
 	}
 
 	return &Server{
-		httpServer: httpServer,
-		handlers:   handlers,
-		wsHandler:  wsHandler,
-		listener:   listener,
-		https:      https,
+		httpServer: &http.Server{
+			Handler:     newRouter(handlers, wsHandler, g),
+			ConnContext: connContext,
+		},
+		handlers:  handlers,
+		wsHandler: wsHandler,
+		listener:  listener,
+		https:     https,
 	}, nil
 }
 
-// Opens the given HTTPS listener. Returns nil when the listener is nil. Errors
-// when its certificate names no DNS host.
-func listenHTTPS(l *HTTPSListener) (*httpsServer, error) {
-	if l == nil {
-		return nil, nil
-	}
-	if len(l.Cert.Leaf.DNSNames) == 0 {
-		return nil, errors.New("the HTTPS certificate names no DNS host")
-	}
-	listener, err := net.Listen("tcp", string(l.Addr))
+// Listens over TLS on the address that cfg names, and returns the listener
+// with the root URL of the web UI on it.
+func listenHTTPS(cfg config.HTTPSConfig) (net.Listener, apiclient.BaseURL, error) {
+	cert, err := cfg.LoadCert()
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	listener, err := net.Listen("tcp", string(cfg.Listen))
+	if err != nil {
+		return nil, "", err
 	}
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
-	return &httpsServer{
-		server:   &http.Server{},
-		listener: tls.NewListener(listener, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{l.Cert}}),
-		url:      apiclient.BaseURL("https://" + net.JoinHostPort(l.Cert.Leaf.DNSNames[0], port)),
-	}, nil
+	url := apiclient.BaseURL("https://" + net.JoinHostPort(cert.Host, port))
+	return tls.NewListener(listener, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert.TLS}}), url, nil
 }
 
 // Returns the router of the local listener: the browser routes, and the ones

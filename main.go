@@ -227,19 +227,6 @@ func printLoginLink(url string) {
 	fmt.Printf("(Single-use link; expires in %d minutes)\n", int(api.LoginLinkLifetime.Minutes()))
 }
 
-// Returns the HTTPS listener that the given config names, with its
-// certificate read. Returns nil when the config names none.
-func httpsListener(https *config.HTTPSConfig) (*api.HTTPSListener, error) {
-	if https == nil {
-		return nil, nil
-	}
-	cert, err := https.LoadCert()
-	if err != nil {
-		return nil, err
-	}
-	return &api.HTTPSListener{Addr: https.Listen, Cert: cert}, nil
-}
-
 // The flags of a command that talks to serve's API.
 type apiFlags struct {
 	settingsFlags
@@ -641,10 +628,6 @@ func (c serveCmd) Run(ctx context.Context) error {
 		runners = append(runners, run)
 	}
 
-	https, err := httpsListener(settings.Serve.HTTPS)
-	if err != nil {
-		return err
-	}
 	apiServer, err := api.NewServer(api.ServerConfig{
 		Addr:              settings.Listen,
 		Manager:           d.approvals,
@@ -653,7 +636,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 		SlowCalls:         slowCalls,
 		Chains:            chains,
 		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),
-		HTTPS:             https,
+		HTTPS:             settings.Serve.HTTPS,
 	}, down)
 	if err != nil {
 		return fmt.Errorf("create API server: %w", err)

@@ -23,11 +23,23 @@ func (h *HTTPSConfig) validate() error {
 	return nil
 }
 
-// Reads the certificate and its key. Errors when the files do not hold them.
-func (h HTTPSConfig) LoadCert() (tls.Certificate, error) {
+// A certificate that names at least one DNS host.
+type ServerCert struct {
+	TLS tls.Certificate
+	// The certificate's first DNS name, since that is the name a phone can
+	// verify (ADR 0025).
+	Host string
+}
+
+// Reads the certificate and its key. Errors when the files do not hold them,
+// or when the certificate names no DNS host.
+func (h HTTPSConfig) LoadCert() (ServerCert, error) {
 	cert, err := tls.LoadX509KeyPair(h.Cert, h.Key)
 	if err != nil {
-		return tls.Certificate{}, fmt.Errorf("load the certificate %s: %w", h.Cert, err)
+		return ServerCert{}, fmt.Errorf("load the certificate %s: %w", h.Cert, err)
 	}
-	return cert, nil
+	if len(cert.Leaf.DNSNames) == 0 {
+		return ServerCert{}, fmt.Errorf("the certificate %s names no DNS host", h.Cert)
+	}
+	return ServerCert{TLS: cert, Host: cert.Leaf.DNSNames[0]}, nil
 }

@@ -12,7 +12,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -40,44 +39,72 @@ type received struct {
 	body   []byte
 }
 
-// A push service that answers every push with status and hands it to the test.
+// A push service that answers every push with one status and hands the push to
+// the test.
 type fakePushService struct {
 	*httptest.Server
 	pushes chan received
-	// Lets the held pushes be answered.
-	release func()
+	// Held while the test holds the answers.
+	answering sync.RWMutex
 }
 
 func newFakePushService(t *testing.T, status int) *fakePushService {
-	f := newHeldPushService(t, status)
-	f.release()
-	return f
-}
-
-// Returns a push service that answers each push only once released, as the
-// test ends at the latest.
-func newHeldPushService(t *testing.T, status int) *fakePushService {
-	answer := make(chan struct{})
-	f := &fakePushService{pushes: make(chan received, 8), release: sync.OnceFunc(func() { close(answer) })}
+	f := &fakePushService{pushes: make(chan received, 8)}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		f.pushes <- received{r.Header.Clone(), body}
-		<-answer
+		f.answering.RLock()
+		defer f.answering.RUnlock()
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(f.Close)
 	return f
 }
 
+// Holds the answers to pushes until release is called, or the test ends.
+func (f *fakePushService) hold(t *testing.T) (release func()) {
+	f.answering.Lock()
+	release = sync.OnceFunc(f.answering.Unlock)
+	t.Cleanup(release)
+	return release
+}
+
 func (f *fakePushService) next(t *testing.T) received {
 	t.Helper()
-	select {
-	case p := <-f.pushes:
-		return p
-	case <-time.After(5 * time.Second):
-		t.Fatal("no push arrived")
-		return received{}
-	}
+	return testutil.Recv(t, f.pushes, 5*time.Second, "no push arrived")
+}
+
+// Fails the test when a push arrives within a short wait.
+func (f *fakePushService) assertNoPush(t *testing.T) {
+	t.Helper()
+	time.Sleep(100 * time.Millisecond)
+	testutil.NoRecv(t, f.pushes, "unexpected push")
+}
+
+// What a test pushes with: a session store, a push service and the daemon's
+// VAPID key.
+type fixture struct {
+	store   *websession.Store
+	service *fakePushService
+	key     push.VAPIDKey
+}
+
+// Returns a fixture whose push service answers every push with status.
+func newFixture(t *testing.T, status int) fixture {
+	t.Helper()
+	store, err := websession.Open(t.Context(), websession.File(filepath.Join(t.TempDir(), "sessions.db")), time.Hour)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, store.Close()) })
+	key, err := push.NewVAPIDKey()
+	require.NoError(t, err)
+	return fixture{store, newFakePushService(t, status), key}
+}
+
+// Returns a Sender that the test closes when it ends.
+func (f fixture) sender(t *testing.T, delay time.Duration) *Sender {
+	s := NewSender(f.store, f.key, delay)
+	t.Cleanup(s.Close)
+	return s
 }
 
 // A subscribed browser: the keys that decrypt what is pushed to it.
@@ -86,18 +113,24 @@ type browser struct {
 	auth []byte
 }
 
-func subscribe(t *testing.T, store *websession.Store, name approval.SessionName, endpoint string) browser {
+// Starts a session of the given name, and subscribes it at an endpoint of the
+// push service.
+func (f fixture) subscribe(t *testing.T, name approval.SessionName) browser {
 	t.Helper()
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	b := browser{key, make([]byte, 16)}
 	_, _ = rand.Read(b.auth)
-	cookie, err := store.Start(t.Context(), name)
+	cookie, err := f.store.Start(t.Context(), name)
 	require.NoError(t, err)
-	var sub push.Subscription
-	require.NoError(t, json.Unmarshal(fmt.Appendf(nil, `{"endpoint":%q,"keys":{"p256dh":%q,"auth":%q}}`,
-		endpoint, b64.EncodeToString(key.PublicKey().Bytes()), b64.EncodeToString(b.auth)), &sub))
-	require.NoError(t, store.SetPushSubscription(t.Context(), cookie, sub))
+	sub := push.Subscription{
+		Endpoint: push.Endpoint(f.service.URL + "/" + string(name)),
+		Keys: push.Keys{
+			P256dh: push.BrowserKey(b64.EncodeToString(key.PublicKey().Bytes())),
+			Auth:   push.AuthSecret(b64.EncodeToString(b.auth)),
+		},
+	}
+	require.NoError(t, f.store.SetPushSubscription(t.Context(), cookie, sub))
 	return b
 }
 
@@ -147,6 +180,9 @@ func receive[M message](t *testing.T, b browser, p received) M {
 	return m
 }
 
+// smell: hand-rolled JWT check — kept as an oracle independent of golang-jwt,
+// which signs the push (RFC 8292). Fix if webpush-go stops using golang-jwt.
+
 // Checks the push's VAPID Authorization (RFC 8292): the daemon's public key
 // and a JWT that it signed for the push service's origin.
 func assertVAPID(t *testing.T, h http.Header, key push.VAPIDKey, origin string) {
@@ -177,14 +213,6 @@ func assertVAPID(t *testing.T, h http.Header, key push.VAPIDKey, origin string) 
 	assert.Equal(t, subject, claims.Sub)
 }
 
-func openStore(t *testing.T) *websession.Store {
-	t.Helper()
-	s, err := websession.Open(t.Context(), websession.File(filepath.Join(t.TempDir(), "sessions.db")), time.Hour)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, s.Close()) })
-	return s
-}
-
 func newRequest(id approval.RequestID) *approval.Request {
 	req := approval.RequestForTest(approval.RequestInfo{
 		SenderInfo: approval.LocalSenderForTest("gh", "/usr/bin/gh"),
@@ -194,126 +222,101 @@ func newRequest(id approval.RequestID) *approval.Request {
 	return req
 }
 
-func newKey(t *testing.T) push.VAPIDKey {
-	t.Helper()
-	key, err := push.NewVAPIDKey()
-	require.NoError(t, err)
-	return key
+func pending(req *approval.Request) approval.Pending {
+	return approval.Pending{Request: req, ExpiresAt: time.Now().Add(time.Minute)}
 }
 
 func TestNewRequestIsPushedEncryptedAndEndedClosesIt(t *testing.T) {
-	store, key := openStore(t), newKey(t)
-	service := newFakePushService(t, http.StatusCreated)
-	phone := subscribe(t, store, "phone", service.URL+"/phone")
-	s := NewSender(store, key, 0)
+	f := newFixture(t, http.StatusCreated)
+	phone := f.subscribe(t, "phone")
+	s := f.sender(t, 0)
 	req := newRequest("req-1")
 
-	s.RequestCreated(approval.Pending{Request: req, ExpiresAt: time.Now().Add(time.Minute)})
-	created := service.next(t)
-	assertVAPID(t, created.header, key, service.URL)
+	s.RequestCreated(pending(req))
+	created := f.service.next(t)
+	assertVAPID(t, created.header, f.key, f.service.URL)
 	assert.Equal(t, "aes128gcm", created.header.Get("Content-Encoding"))
 	assert.Equal(t, "high", created.header.Get("Urgency"))
 	assert.Len(t, created.header.Get("Topic"), 32)
 	assert.Equal(t, createdMessage{ID: "req-1", Action: req.Text.Action, Requester: "gh"}, receive[createdMessage](t, phone, created))
 
 	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
-	ended := service.next(t)
+	ended := f.service.next(t)
 	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, phone, ended))
 	assert.Equal(t, created.header.Get("Topic"), ended.header.Get("Topic"))
 }
 
-// Every live session's subscription gets the push.
 func TestEverySubscriptionIsPushed(t *testing.T) {
-	store := openStore(t)
-	service := newFakePushService(t, http.StatusCreated)
-	subscribe(t, store, "phone", service.URL+"/phone")
-	subscribe(t, store, "laptop", service.URL+"/laptop")
+	f := newFixture(t, http.StatusCreated)
+	f.subscribe(t, "phone")
+	f.subscribe(t, "laptop")
 
-	NewSender(store, newKey(t), 0).RequestCreated(approval.Pending{Request: newRequest("req-1"), ExpiresAt: time.Now().Add(time.Minute)})
-	service.next(t)
-	service.next(t)
+	f.sender(t, 0).RequestCreated(pending(newRequest("req-1")))
+	f.service.next(t)
+	f.service.next(t)
 }
 
 func TestRequestEndedWithinTheDelayPushesNothing(t *testing.T) {
-	store := openStore(t)
-	service := newFakePushService(t, http.StatusCreated)
-	subscribe(t, store, "phone", service.URL+"/phone")
-	s := NewSender(store, newKey(t), time.Hour)
+	f := newFixture(t, http.StatusCreated)
+	f.subscribe(t, "phone")
+	s := f.sender(t, time.Hour)
 	req := newRequest("req-1")
 
-	s.RequestCreated(approval.Pending{Request: req, ExpiresAt: time.Now().Add(time.Minute)})
+	s.RequestCreated(pending(req))
 	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionExpiredForTest})
-
-	select {
-	case p := <-service.pushes:
-		t.Fatalf("unexpected push %v", p.header)
-	case <-time.After(100 * time.Millisecond):
-	}
+	f.service.assertNoPush(t)
 }
 
 func TestRequestSettledWithoutWaitingPushesNothing(t *testing.T) {
-	store := openStore(t)
-	service := newFakePushService(t, http.StatusCreated)
-	subscribe(t, store, "phone", service.URL+"/phone")
-	s := NewSender(store, newKey(t), 0)
+	f := newFixture(t, http.StatusCreated)
+	f.subscribe(t, "phone")
+	s := f.sender(t, 0)
 
 	s.RequestEnded(approval.HistoryEntry{Request: newRequest("req-1"), Decision: approval.RuleDecisionForTest("gh", approval.RuleApprove)})
 	s.RequestEnded(approval.HistoryEntry{Request: newRequest("req-2"), Decision: approval.DecisionNoOperationForTest})
-
-	select {
-	case p := <-service.pushes:
-		t.Fatalf("unexpected push %v", p.header)
-	case <-time.After(100 * time.Millisecond):
-	}
+	f.service.assertNoPush(t)
 }
 
-// A push service that no longer has the subscription answers 410, and the
-// store drops it.
 func TestGoneSubscriptionIsDropped(t *testing.T) {
-	store := openStore(t)
-	service := newFakePushService(t, http.StatusGone)
-	subscribe(t, store, "phone", service.URL+"/phone")
+	f := newFixture(t, http.StatusGone)
+	f.subscribe(t, "phone")
 
-	NewSender(store, newKey(t), 0).RequestCreated(approval.Pending{Request: newRequest("req-1"), ExpiresAt: time.Now().Add(time.Minute)})
-	service.next(t)
+	f.sender(t, 0).RequestCreated(pending(newRequest("req-1")))
+	f.service.next(t)
 	assert.Eventually(t, func() bool {
-		targets, err := store.PushTargets(t.Context())
+		targets, err := f.store.PushTargets(t.Context())
 		return err == nil && len(targets) == 0
 	}, 5*time.Second, 10*time.Millisecond)
 }
 
 func TestEndedIsPushedAfterTheCreatedRound(t *testing.T) {
-	store := openStore(t)
-	service := newHeldPushService(t, http.StatusCreated)
-	phone := subscribe(t, store, "phone", service.URL+"/phone")
-	s := NewSender(store, newKey(t), 0)
-	t.Cleanup(s.Close)
-	t.Cleanup(service.release)
+	f := newFixture(t, http.StatusCreated)
+	phone := f.subscribe(t, "phone")
+	s := f.sender(t, 0)
+	release := f.service.hold(t)
 	req := newRequest("req-1")
 
-	s.RequestCreated(approval.Pending{Request: req, ExpiresAt: time.Now().Add(time.Minute)})
-	service.next(t)
+	s.RequestCreated(pending(req))
+	f.service.next(t)
 	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.DecisionExpiredForTest})
-	time.Sleep(100 * time.Millisecond)
-	testutil.NoRecv(t, service.pushes, "ended pushed while the created push is in flight")
+	f.service.assertNoPush(t)
 
-	service.release()
-	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, phone, service.next(t)))
+	release()
+	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, phone, f.service.next(t)))
 }
 
 func TestCloseWaitsForTheRoundInFlight(t *testing.T) {
-	store := openStore(t)
-	service := newHeldPushService(t, http.StatusCreated)
-	subscribe(t, store, "phone", service.URL+"/phone")
-	s := NewSender(store, newKey(t), 0)
-	t.Cleanup(service.release)
+	f := newFixture(t, http.StatusCreated)
+	f.subscribe(t, "phone")
+	s := f.sender(t, 0)
+	release := f.service.hold(t)
 
-	s.RequestCreated(approval.Pending{Request: newRequest("req-1"), ExpiresAt: time.Now().Add(time.Minute)})
-	service.next(t)
+	s.RequestCreated(pending(newRequest("req-1")))
+	f.service.next(t)
 	closed := testutil.Go(func() struct{} { s.Close(); return struct{}{} })
 	time.Sleep(100 * time.Millisecond)
 	testutil.NoRecv(t, closed, "Close returned while a push is in flight")
 
-	service.release()
+	release()
 	testutil.Recv(t, closed, 5*time.Second, "Close did not return")
 }

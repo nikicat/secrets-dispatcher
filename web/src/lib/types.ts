@@ -526,12 +526,12 @@ export const WSMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("request_expired"),
     id: RequestID,
-    result: z.literal("expired"),
+    result: Resolution.extract(["expired"]),
   }),
   z.object({
     type: z.literal("request_cancelled"),
     id: RequestID,
-    result: z.literal("cancelled"),
+    result: Resolution.extract(["cancelled"]),
   }),
   z.object({ type: z.literal("client_connected"), client: ClientInfo }),
   z.object({ type: z.literal("client_disconnected"), client: ClientInfo }),

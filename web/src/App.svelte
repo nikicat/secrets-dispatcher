@@ -124,7 +124,8 @@
 
   let ws: ApprovalWebSocket | null = null;
 
-  async function checkAuth(): Promise<boolean> {
+  // Resolves to false when the session is not logged in.
+  async function loadStatus(): Promise<boolean> {
     const status = await getStatus();
     if (status !== null) {
       clients = status.clients || [];
@@ -236,23 +237,20 @@
       const remaining = params.toString();
       window.history.replaceState({}, "", remaining ? `/?${remaining}` : "/");
 
-      if (success) {
-        authState = "authenticated";
-        startWebSocket();
-      } else {
+      if (!success) {
         authState = "unauthenticated";
         error = "Invalid or expired login link";
         loading = false;
+        return;
       }
+    }
+
+    const isAuth = await loadStatus();
+    authState = isAuth ? "authenticated" : "unauthenticated";
+    if (isAuth) {
+      startWebSocket();
     } else {
-      // Check if we have a valid session
-      const isAuth = await checkAuth();
-      authState = isAuth ? "authenticated" : "unauthenticated";
-      if (isAuth) {
-        startWebSocket();
-      } else {
-        loading = false;
-      }
+      loading = false;
     }
   }
 

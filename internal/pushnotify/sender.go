@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -58,8 +60,7 @@ type Sender struct {
 	approval.IgnoreEvents
 
 	store *websession.Store
-	// The options that every push shares: the VAPID key, the subject and the
-	// HTTP client.
+	// The options that every push shares.
 	base    webpush.Options
 	delay   time.Duration
 	pending *delaygroup.Group[approval.RequestID]
@@ -72,14 +73,13 @@ type Sender struct {
 var _ approval.Observer = (*Sender)(nil)
 
 func NewSender(store *websession.Store, key push.VAPIDKey, delay time.Duration) *Sender {
-	private, _ := key.MarshalText() // never fails
 	return &Sender{
 		store: store,
 		base: webpush.Options{
 			HTTPClient:      http.DefaultClient,
 			Subscriber:      subject,
 			VAPIDPublicKey:  string(key.PublicKey()),
-			VAPIDPrivateKey: string(private),
+			VAPIDPrivateKey: key.PrivateKeyText(),
 		},
 		delay:   delay,
 		pending: delaygroup.New[approval.RequestID](),
@@ -123,8 +123,6 @@ func (s *Sender) startCreated(p approval.Pending, done chan<- struct{}) {
 // Waits for the rounds in flight, at most sendTimeout, and starts no more.
 func (s *Sender) Close() { s.rounds.close() }
 
-// A message and how long and how urgently a push service should try to
-// deliver it.
 type delivery struct {
 	message Message
 	ttl     time.Duration
@@ -145,70 +143,80 @@ func ended(id approval.RequestID) delivery {
 	return delivery{message: Message{Event: EventEnded, ID: id}, ttl: endedTTL, urgency: webpush.UrgencyNormal}
 }
 
-// Returns base with the delivery's own options.
-func (d delivery) options(base webpush.Options) *webpush.Options {
+// What every target of a round gets.
+type outgoing struct {
+	body []byte
+	opts *webpush.Options
+}
+
+// Returns the push of d, with base and the delivery's own options.
+func (d delivery) prepare(base webpush.Options) outgoing {
+	body, err := json.Marshal(d.message)
+	if err != nil {
+		panic(err) // a Message holds only text
+	}
 	base.Topic = topic(d.message.ID)
 	base.TTL = max(0, int(d.ttl.Seconds()))
 	base.Urgency = d.urgency
-	return &base
+	// webpush-go appends to the body, which the pushes share.
+	return outgoing{slices.Clip(body), &base}
 }
 
 // Pushes d to every push target.
 func (s *Sender) send(ctx context.Context, d delivery) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	log := slog.With(d.message.ID.LogAttr())
-	body, err := json.Marshal(d.message)
-	if err != nil {
-		log.Error("encode a push message", "error", err)
-		return
-	}
-	// webpush-go appends to the body, which the pushes share.
-	body = slices.Clip(body)
+	out := d.prepare(s.base)
 	targets, err := s.store.PushTargets(ctx)
 	if err != nil {
-		log.Error("list the push subscriptions", "error", err)
+		slog.Error("list the push subscriptions", d.message.ID.LogAttr(), "error", err)
 		return
 	}
-	opts := d.options(s.base)
 	var pushes sync.WaitGroup
 	for _, t := range targets {
-		pushes.Go(func() { s.push(ctx, t, body, opts) })
+		pushes.Go(func() { s.push(ctx, t, out) })
 	}
 	pushes.Wait()
 }
 
-// Pushes body to one target. A push service that no longer has the
-// subscription makes the store drop it too.
-func (s *Sender) push(ctx context.Context, t websession.PushTarget, body []byte, opts *webpush.Options) {
+// Pushes out to one target, and drops a subscription that its push service no
+// longer has (ADR 0025).
+func (s *Sender) push(ctx context.Context, t websession.PushTarget, out outgoing) {
 	log := slog.With("session", t.Session, "endpoint", t.Subscription.Endpoint)
-	status, err := post(ctx, t.Subscription, body, opts)
+	err := out.post(ctx, t.Subscription)
 	switch {
+	case errors.Is(err, errSubscriptionGone):
+		s.drop(ctx, t, log)
 	case err != nil:
 		log.Warn("push failed", "error", err)
-	case gone(status):
-		s.drop(ctx, t, log)
-	case status >= http.StatusMultipleChoices:
-		log.Warn("push service refused a push", "status", status)
 	}
 }
 
-// Sends one push and returns the push service's status.
-func post(ctx context.Context, sub push.Subscription, body []byte, opts *webpush.Options) (int, error) {
-	resp, err := webpush.SendNotificationWithContext(ctx, body, &webpush.Subscription{
+// The push service no longer has the subscription (RFC 8030).
+var errSubscriptionGone = errors.New("push subscription gone")
+
+// Sends one push. Errors with errSubscriptionGone when the push service answers
+// 404 or 410, and when it does not accept the push otherwise.
+func (o outgoing) post(ctx context.Context, sub push.Subscription) error {
+	resp, err := webpush.SendNotificationWithContext(ctx, o.body, webSubscription(sub), o.opts)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		return errSubscriptionGone
+	case resp.StatusCode >= http.StatusMultipleChoices:
+		return fmt.Errorf("push service answered %s", resp.Status)
+	}
+	return nil
+}
+
+func webSubscription(sub push.Subscription) *webpush.Subscription {
+	return &webpush.Subscription{
 		Endpoint: string(sub.Endpoint),
 		Keys:     webpush.Keys{P256dh: string(sub.Keys.P256dh), Auth: string(sub.Keys.Auth)},
-	}, opts)
-	if err != nil {
-		return 0, err
 	}
-	return resp.StatusCode, resp.Body.Close()
-}
-
-// Reports whether a push service's status says it no longer has the
-// subscription (RFC 8030).
-func gone(status int) bool {
-	return status == http.StatusNotFound || status == http.StatusGone
 }
 
 func (s *Sender) drop(ctx context.Context, t websession.PushTarget, log *slog.Logger) {

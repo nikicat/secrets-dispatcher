@@ -37,9 +37,14 @@ func touchDue(lastSeen, now time.Time) bool { return now.Sub(lastSeen) >= touchE
 
 const cookieSize = 32 // bytes, 256 bits
 
-// The value of a session's cookie. The store keeps only its hash, so the
-// database holds no usable cookie.
+// The store keeps only the cookie's hash, so the database holds no usable
+// cookie (ADR 0025).
 type Cookie string
+
+func newCookie() (Cookie, error) {
+	token, err := randhex.String(cookieSize)
+	return Cookie(token), err
+}
 
 func (c Cookie) hash() []byte {
 	h := sha256.Sum256([]byte(c))
@@ -56,8 +61,7 @@ type Session struct {
 // No live session has the given cookie or name.
 var ErrNoSession = errors.New("no such session")
 
-// The sessions in one database. A session expires after it goes unused for
-// the store's idle time.
+// A session expires after it goes unused for the store's idle time (ADR 0025).
 type Store struct {
 	db   *sql.DB
 	q    *query.Queries
@@ -67,11 +71,7 @@ type Store struct {
 // Opens the store in the database file at path, which it creates readable by
 // its owner only, and brings the file's schema up to date.
 func Open(ctx context.Context, path string, idle time.Duration) (*Store, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := f.Close(); err != nil {
+	if err := createPrivate(path); err != nil {
 		return nil, err
 	}
 	db, err := sql.Open("sqlite", path)
@@ -84,6 +84,16 @@ func Open(ctx context.Context, path string, idle time.Duration) (*Store, error) 
 		return nil, errors.Join(fmt.Errorf("migrate %s: %w", path, err), db.Close())
 	}
 	return &Store{db: db, q: query.New(db), idle: idle}, nil
+}
+
+// Creates the file if it is missing, readable by its owner only. An existing
+// file keeps its mode.
+func createPrivate(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -106,14 +116,13 @@ func (s *Store) expiredBefore(now time.Time) sqlitetime.Time {
 	return sqlitetime.Time{Time: now.Add(-s.idle)}
 }
 
-// Starts a session named name and returns its cookie. A session of that name
-// that was live ends.
+// Starts a session with the given name and returns its cookie. A live session
+// of that name ends.
 func (s *Store) Start(ctx context.Context, name approval.SessionName) (Cookie, error) {
-	token, err := randhex.String(cookieSize)
+	c, err := newCookie()
 	if err != nil {
 		return "", err
 	}
-	c := Cookie(token)
 	now := time.Now()
 	// Expired sessions are dropped here, since nothing else deletes them.
 	if err := s.q.DeleteExpired(ctx, s.expiredBefore(now)); err != nil {
@@ -149,7 +158,8 @@ func (s *Store) List(ctx context.Context) ([]Session, error) {
 	return out, err
 }
 
-// Ends the live session named name. Errors with ErrNoSession when none is.
+// Ends the live session with the given name. Errors with ErrNoSession when no
+// live session has that name.
 func (s *Store) Revoke(ctx context.Context, name approval.SessionName) error {
 	n, err := s.q.RevokeSession(ctx, query.RevokeSessionParams{Name: name, ExpiredBefore: s.expiredBefore(time.Now())})
 	if err == nil && n == 0 {

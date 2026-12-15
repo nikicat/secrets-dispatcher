@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { expectConnected, startTestBackend } from "./fixtures/test-utils.mts";
 
-// These tests verify the version mismatch auto-reload and the session across
-// daemon restarts and revocation (ADR 0025).
+// How long a page takes to reconnect after the backend restarts or drops it.
+const RECONNECT_TIMEOUT_MS = 15_000;
 
-test.describe("Sessions Across Restart", () => {
+// Sessions are stored and revocable (ADR 0025).
+test.describe("Browser sessions", () => {
   test("a session outlives a restart, and a new version reloads the page", async ({
     page,
   }) => {
@@ -14,11 +15,13 @@ test.describe("Sessions Across Restart", () => {
       await backend.authenticate(page);
       await expect(page.getByText("No pending requests")).toBeVisible();
 
-      const reloadPromise = page.waitForEvent("load", { timeout: 15000 });
+      const reloadPromise = page.waitForEvent("load", {
+        timeout: RECONNECT_TIMEOUT_MS,
+      });
       await backend.restart({ version: "version_bbb2" });
       await reloadPromise;
 
-      await expectConnected(page, { timeout: 15000 });
+      await expectConnected(page, { timeout: RECONNECT_TIMEOUT_MS });
     } finally {
       await backend.cleanup();
     }
@@ -31,13 +34,10 @@ test.describe("Sessions Across Restart", () => {
       await backend.authenticate(page);
       await expect(page.getByText("No pending requests")).toBeVisible();
 
-      const res = await backend.api("/api/v1/sessions/test", {
-        method: "DELETE",
-      });
-      expect(res.ok).toBe(true);
+      await backend.revoke();
 
       await expect(page.getByText("Authentication Required")).toBeVisible({
-        timeout: 15000,
+        timeout: RECONNECT_TIMEOUT_MS,
       });
     } finally {
       await backend.cleanup();
@@ -70,17 +70,17 @@ test.describe("Version Mismatch Auto-Reload", () => {
 
       // Force a reconnect with the SAME version — no reload expected.
       toPage.drop();
-      await expectConnected(page, { timeout: 15000 });
+      await expectConnected(page, { timeout: RECONNECT_TIMEOUT_MS });
       await page.waitForTimeout(1000);
       expect(reloadCount).toBe(0);
 
       // Force a reconnect with a DIFFERENT version — the page must reload.
-      const reloadPromise = page.waitForEvent("load", { timeout: 15000 });
+      const reloadPromise = page.waitForEvent("load", {
+        timeout: RECONNECT_TIMEOUT_MS,
+      });
       toPage.drop();
       await reloadPromise;
 
-      // After reload the session cookie is still valid (no restart happened),
-      // so the page comes back up authenticated.
       await expect(page.getByText("No pending requests")).toBeVisible();
     } finally {
       await backend.cleanup();

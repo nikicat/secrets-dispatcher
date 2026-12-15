@@ -85,6 +85,8 @@ export interface TestBackend {
    * when the API refuses.
    */
   resolve: (id: string, action: "approve" | "deny" | "cancel") => Promise<void>;
+  /** Revokes the browser session of the given name. Errors when the API refuses. */
+  revoke: (name?: SessionName) => Promise<void>;
 }
 
 /** Settings that may change on each start of the backend, restarts included. */
@@ -92,6 +94,9 @@ export interface BackendOptions {
   /** Overrides the build version the backend reports. */
   version?: string;
 }
+
+/** The browser session that every fixture login starts (ADR 0025). */
+export const TEST_SESSION: SessionName = "test";
 
 /** The claims of a login JWT. */
 export interface LoginClaims {
@@ -121,7 +126,7 @@ export function generateJWT(
       iat: now,
       exp: now + 300,
       jti: randomBytes(16).toString("hex"),
-      name: "test",
+      name: TEST_SESSION,
       ...overrides,
     }),
   ).toString("base64url");
@@ -743,6 +748,11 @@ export async function startTestBackend(
       }
     },
     pending,
+    revoke: async (name = TEST_SESSION) => {
+      const path = `/api/v1/sessions/${name}`;
+      const res = await api(path, { method: "DELETE" });
+      if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`);
+    },
     createGPGSignRequest: async (fields = {}, client = "test-repo") => {
       const before = new Set((await pending()).map((r) => r.id));
       const commit = testCommit(fields);

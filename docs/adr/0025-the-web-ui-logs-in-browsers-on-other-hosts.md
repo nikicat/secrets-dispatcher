@@ -40,11 +40,14 @@ opened.**
   address, over HTTPS, with a certificate and key whose files the config
   names, since phones need a secure context and a certificate they trust
   (`tailscale cert` writes such files). Which address, and who can reach it,
-  is the admin's choice; the dispatcher does not judge it. The UI is the same
-  on both listeners, and the HTTPS one serves only the routes that browsers
-  use: neither a signing request nor the session routes that take the master
-  token. `login --remote` puts the certificate's first DNS name in its URL,
-  since that is the name a phone can verify.
+  is the admin's choice; the dispatcher does not judge it. The dispatcher
+  reads the certificate once, at start, so a renewed certificate takes effect
+  after a restart. The UI is the same on both listeners. The HTTPS one serves
+  only the routes that browsers use, so it takes no new signing request and
+  neither session route that needs the master token. The daemon names the
+  HTTPS listener's URL by the certificate's first DNS name, since that is the
+  name a phone can verify. `login --remote` asks the running daemon for that
+  URL, so the CLI never reads the certificate.
 - **One kind of session.** Every browser session is named at login, stored in
   a SQLite database in the state directory, and outlives a restart. The
   database holds a hash of each session's cookie, never the cookie. A session

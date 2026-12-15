@@ -18,6 +18,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/lmittmann/tint"
+	"github.com/mdp/qrterminal/v3"
 	"github.com/nikicat/secrets-dispatcher/internal/api"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/cli"
@@ -156,7 +157,8 @@ type commandLine struct {
 type loginCmd struct {
 	settingsFlags
 	listenFlag
-	Name approval.SessionName `arg:"" optional:"" default:"${default_session_name}" help:"The session's name, which sessions list shows and history records. A live session of that name ends."`
+	Name   approval.SessionName `arg:"" optional:"" default:"${default_session_name}" help:"The session's name, which sessions list shows and history records. A live session of that name ends."`
+	Remote bool                 `help:"Print a QR code of a login link on the HTTPS listener (serve.https), for a browser on another host to scan. Never log in a browser on a host that sends requests (ADR 0011)."`
 }
 
 func (c loginCmd) Run() error {
@@ -164,19 +166,45 @@ func (c loginCmd) Run() error {
 	if err != nil {
 		return err
 	}
-	url, err := endpoint.Auth.GenerateLoginURL(endpoint.Addr, c.Name)
+	base := endpoint.Addr.BaseURL()
+	if c.Remote {
+		if base, err = cli.NewClient(endpoint.Addr, endpoint.Auth.Token()).HTTPSURL(context.Background()); err != nil {
+			return err
+		}
+	}
+	url, err := endpoint.Auth.GenerateLoginURL(base, c.Name)
 	if err != nil {
 		return fmt.Errorf("generate login URL: %w", err)
 	}
 
-	fmt.Println("Open this URL to access the Web UI:")
+	if c.Remote {
+		fmt.Println("Scan this code on the other host to open the Web UI:")
+		qrterminal.GenerateHalfBlock(url, qrterminal.L, os.Stdout)
+	} else {
+		fmt.Println("Open this URL to access the Web UI:")
+	}
 	fmt.Println(url)
 	fmt.Println()
 	fmt.Printf("(Single-use link; expires in %d minutes)\n", int(api.LoginLinkLifetime.Minutes()))
 
-	// The URL is printed above, so a failed open needs no report.
-	_ = notification.OpenURL(url)
+	if !c.Remote {
+		// The URL is printed above, so a failed open needs no report.
+		_ = notification.OpenURL(url)
+	}
 	return nil
+}
+
+// Returns the HTTPS listener that the given config names, with its
+// certificate read. Returns nil when the config names none.
+func httpsListener(https *config.HTTPSConfig) (*api.HTTPSListener, error) {
+	if https == nil {
+		return nil, nil
+	}
+	cert, err := https.LoadCert()
+	if err != nil {
+		return nil, err
+	}
+	return &api.HTTPSListener{Addr: https.Listen, Cert: cert}, nil
 }
 
 // The flags of a command that talks to serve's API.
@@ -580,6 +608,10 @@ func (c serveCmd) Run(ctx context.Context) error {
 		runners = append(runners, run)
 	}
 
+	https, err := httpsListener(settings.Serve.HTTPS)
+	if err != nil {
+		return err
+	}
 	apiServer, err := api.NewServer(api.ServerConfig{
 		Addr:              settings.Listen,
 		Manager:           d.approvals,
@@ -588,6 +620,7 @@ func (c serveCmd) Run(ctx context.Context) error {
 		SlowCalls:         slowCalls,
 		Chains:            chains,
 		NotificationDelay: time.Duration(settings.Serve.NotificationDelay),
+		HTTPS:             https,
 	}, down)
 	if err != nil {
 		return fmt.Errorf("create API server: %w", err)
@@ -603,6 +636,9 @@ func (c serveCmd) Run(ctx context.Context) error {
 	slog.Info("API server started",
 		"url", apiServer.Addr().BaseURL(),
 		"cookie_file", stateDir.Cookie())
+	if url, ok := apiServer.HTTPSURL(); ok {
+		slog.Info("HTTPS listener started", "url", url)
+	}
 	defer shutdownAPI(apiServer)
 	// Before the API shuts down, which waits for the requests that wait for the user.
 	defer d.approvals.Close()

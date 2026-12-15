@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -104,6 +105,19 @@ func (Approve) action() apiclient.Action        { return apiclient.ActionApprove
 func (Approve) resolution() approval.Resolution { return approval.ResolutionApproved }
 func (Deny) action() apiclient.Action           { return apiclient.ActionDeny }
 func (Deny) resolution() approval.Resolution    { return approval.ResolutionDenied }
+
+// Returns the root URL of the web UI on the daemon's HTTPS listener (ADR
+// 0025). Errors when the daemon serves none.
+func (c *Client) HTTPSURL(ctx context.Context) (apiclient.BaseURL, error) {
+	status, err := apiclient.GetJSON[api.StatusResponse](ctx, c.api, apiclient.PathStatus)
+	if err != nil {
+		return "", err
+	}
+	if status.HTTPSURL == "" {
+		return "", errors.New("the daemon serves no HTTPS listener; set serve.https in its config (ADR 0025)")
+	}
+	return status.HTTPSURL, nil
+}
 
 // Returns the live browser sessions (ADR 0025).
 func (c *Client) Sessions(ctx context.Context) ([]websession.Session, error) {

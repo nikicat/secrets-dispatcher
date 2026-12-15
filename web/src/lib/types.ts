@@ -279,6 +279,8 @@ export interface StatusResponse {
   running: boolean;
   clients: ClientInfo[];
   pending_count: number;
+  // The root URL of the web UI on the HTTPS listener, when the daemon serves one (ADR 0025).
+  https_url?: string;
 }
 
 export interface PendingListResponse {

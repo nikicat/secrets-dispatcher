@@ -126,7 +126,7 @@ When a request isn't already covered by a rule, you see the full picture — wha
 
 ![secrets-dispatcher web UI: a pending secret-access request showing the full process chain, with Approve and Deny buttons](docs/screenshots/webui-overview.png)
 
-- **Web UI** — real-time dashboard at `http://127.0.0.1:8484` (`secrets-dispatcher login [name]`). A browser stays logged in across restarts until it sits unused for `serve.session_idle` (a day); `secrets-dispatcher sessions list` shows the sessions and `sessions revoke <name>` ends one.
+- **Web UI** — real-time dashboard at `http://127.0.0.1:8484` (`secrets-dispatcher login [name]`). A browser stays logged in across restarts until it sits unused for `serve.session_idle` (a day); `secrets-dispatcher sessions list` shows the sessions and `sessions revoke <name>` ends one. With `serve.https` set, the web UI also listens on that HTTPS address, and `secrets-dispatcher login --remote <name>` prints a QR code that logs in a browser on another host, such as a phone on the tailnet. Never log in a browser on a host that sends requests: that would make it its own approver (ADR 0011, ADR 0025).
 - **Desktop notifications** — inline Approve / Deny buttons
 - **CLI** — `secrets-dispatcher list` · `approve <id>` · `deny <id>`
 

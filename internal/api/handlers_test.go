@@ -52,8 +52,8 @@ func decodeResponse[T any](t *testing.T, rr *httptest.ResponseRecorder, wantStat
 }
 
 // Serves a request with the given method, path and JSON body through the routes
-// that the given handlers register, as the server does behind its gate for the
-// CLI, and returns the response.
+// that the given handlers register on the local listener, as the server does
+// behind its gate for the CLI, and returns the response.
 func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, body)
 	req = withCaller(req, cliCaller{})
@@ -62,6 +62,7 @@ func serve(handlers *Handlers, method, path string, body io.Reader) *httptest.Re
 	}
 	mux := http.NewServeMux()
 	handlers.register(mux)
+	handlers.registerSigning(mux)
 	rr := httptest.NewRecorder()
 	mux.ServeHTTP(rr, req)
 	return rr

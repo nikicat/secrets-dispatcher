@@ -64,6 +64,9 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 	if err != nil {
 		return ServeSettings{}, err
 	}
+	if err := s.HTTPS.check(); err != nil {
+		return ServeSettings{}, err
+	}
 	out := ServeSettings{
 		LogLevel:                s.LogLevel.OrDefault(),
 		LogFormat:               s.LogFormat.OrDefault(),
@@ -75,6 +78,7 @@ func (s ServeConfig) withDefaults() (ServeSettings, error) {
 		ApprovalWindow:          cmp.Or(s.ApprovalWindow, Duration(DefaultApprovalWindow)),
 		NotificationDelay:       cmp.Or(s.NotificationDelay, Duration(DefaultNotificationDelay)),
 		SessionIdle:             cmp.Or(s.SessionIdle, Duration(DefaultSessionIdle)),
+		HTTPS:                   s.HTTPS,
 		IgnoreChromeDummySecret: orDefault(s.IgnoreChromeDummySecret, DefaultIgnoreChromeDummySecret),
 		UpstreamSlowThreshold:   orDefault(s.UpstreamSlowThreshold, Duration(DefaultUpstreamSlowThreshold)),
 		UpstreamSlowAlways:      orDefault(s.UpstreamSlowAlways, DefaultUpstreamSlowAlways),
@@ -267,8 +271,11 @@ type ServeConfig struct {
 	ApprovalWindow    Duration  `yaml:"approval_window"`
 	NotificationDelay Duration  `yaml:"notification_delay"`
 	// How long a browser session lasts unused (ADR 0025).
-	SessionIdle             Duration `yaml:"session_idle"`
-	IgnoreChromeDummySecret *bool    `yaml:"ignore_chrome_dummy_secret"`
+	SessionIdle Duration `yaml:"session_idle"`
+	// The web UI's listener for browsers on other hosts (ADR 0025). Unset
+	// serves none.
+	HTTPS                   *HTTPSConfig `yaml:"https,omitempty"`
+	IgnoreChromeDummySecret *bool        `yaml:"ignore_chrome_dummy_secret"`
 	// How long a call may take before it is reported as slow.
 	// Unset means DefaultUpstreamSlowThreshold, and 0 turns the report off.
 	UpstreamSlowThreshold *Duration `yaml:"upstream_slow_threshold"`
@@ -339,6 +346,7 @@ type ServeSettings struct {
 	ApprovalWindow          Duration                    `yaml:"approval_window"`
 	NotificationDelay       Duration                    `yaml:"notification_delay"`
 	SessionIdle             Duration                    `yaml:"session_idle"`
+	HTTPS                   *HTTPSConfig                `yaml:"https,omitempty"`
 	IgnoreChromeDummySecret bool                        `yaml:"ignore_chrome_dummy_secret"`
 	UpstreamSlowThreshold   Duration                    `yaml:"upstream_slow_threshold"`
 	UpstreamSlowAlways      bool                        `yaml:"upstream_slow_always"`

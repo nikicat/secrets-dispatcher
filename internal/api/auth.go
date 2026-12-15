@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/expiring"
@@ -73,12 +74,12 @@ func LoadAuth(dir config.StateDir) (*Auth, error) {
 	return newAuth(token), nil
 }
 
-// Returns a login URL on the given address that carries a fresh JWT, which
+// Returns a login URL under the given root that carries a fresh JWT, which
 // starts a session of the given name.
-func (a *Auth) GenerateLoginURL(addr config.ListenAddr, name approval.SessionName) (string, error) {
+func (a *Auth) GenerateLoginURL(base apiclient.BaseURL, name approval.SessionName) (string, error) {
 	jwt, err := a.GenerateJWT(name)
 	if err != nil {
 		return "", err
 	}
-	return addr.LoginURL(jwt), nil
+	return base.LoginURL(jwt), nil
 }

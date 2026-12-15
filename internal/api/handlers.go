@@ -23,6 +23,8 @@ type Handlers struct {
 	signer         *GPGSigner
 	clientProvider ClientProvider
 	chains         sender.ChainReader
+	// The root URL of the web UI on the HTTPS listener. Empty when there is none.
+	httpsURL apiclient.BaseURL
 }
 
 func NewHandlers(cfg ServerConfig, provider ClientProvider) *Handlers {
@@ -39,6 +41,7 @@ func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
 		Running:      true,
 		Clients:      h.clientProvider.Clients(),
 		PendingCount: h.manager.PendingCount(),
+		HTTPSURL:     h.httpsURL,
 	})
 }
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net"
@@ -23,6 +24,8 @@ type Server struct {
 	handlers   *Handlers
 	wsHandler  *WSHandler
 	listener   net.Listener
+	// Nil unless the config names an HTTPS listener (ADR 0025).
+	https *httpsServer
 	// Empty until ServeAPISocket runs.
 	runtimeDir config.RuntimeDir
 	channels   []servedChannel
@@ -43,22 +46,48 @@ type ServerConfig struct {
 	// How long browser clients wait before notifying of a new request. Zero
 	// notifies at once.
 	NotificationDelay time.Duration
+	// The listener for browsers on other hosts. Nil serves none.
+	HTTPS *HTTPSListener
+}
+
+// The web UI's HTTPS listener, for browsers on other hosts (ADR 0025).
+type HTTPSListener struct {
+	Addr config.ListenAddr
+	Cert tls.Certificate
+}
+
+// The HTTPS server and the listener it serves on.
+type httpsServer struct {
+	server   *http.Server
+	listener net.Listener
+	// The root URL of the web UI on the listener, under the first DNS name of
+	// its certificate, since that is the name a browser can verify (ADR 0025).
+	url apiclient.BaseURL
 }
 
 // Creates an API server listening on cfg.Addr.
 func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
-	handlers := NewHandlers(cfg, provider)
-	wsHandler := NewWSHandler(cfg.Manager, provider, cfg.NotificationDelay)
-
-	// Create listener first to catch address-in-use errors early
+	// Create listeners first to catch address-in-use errors early
 	listener, err := net.Listen("tcp", string(cfg.Addr))
 	if err != nil {
 		return nil, err
 	}
+	https, err := listenHTTPS(cfg.HTTPS)
+	if err != nil {
+		listener.Close()
+		return nil, err
+	}
 
+	handlers := NewHandlers(cfg, provider)
+	wsHandler := NewWSHandler(cfg.Manager, provider, cfg.NotificationDelay)
+	g := gate{cfg.Auth, cfg.Sessions}
 	httpServer := &http.Server{
-		Handler:     newRouter(handlers, wsHandler, gate{cfg.Auth, cfg.Sessions}),
+		Handler:     newRouter(handlers, wsHandler, g),
 		ConnContext: connContext,
+	}
+	if https != nil {
+		handlers.httpsURL = https.url
+		https.server.Handler = newBrowserRouter(handlers, wsHandler, g)
 	}
 
 	return &Server{
@@ -66,29 +95,69 @@ func NewServer(cfg ServerConfig, provider ClientProvider) (*Server, error) {
 		handlers:   handlers,
 		wsHandler:  wsHandler,
 		listener:   listener,
+		https:      https,
 	}, nil
 }
 
+// Opens the given HTTPS listener. Returns nil when the listener is nil. Errors
+// when its certificate names no DNS host.
+func listenHTTPS(l *HTTPSListener) (*httpsServer, error) {
+	if l == nil {
+		return nil, nil
+	}
+	if len(l.Cert.Leaf.DNSNames) == 0 {
+		return nil, errors.New("the HTTPS certificate names no DNS host")
+	}
+	listener, err := net.Listen("tcp", string(l.Addr))
+	if err != nil {
+		return nil, err
+	}
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	return &httpsServer{
+		server:   &http.Server{},
+		listener: tls.NewListener(listener, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{l.Cert}}),
+		url:      apiclient.BaseURL("https://" + net.JoinHostPort(l.Cert.Leaf.DNSNames[0], port)),
+	}, nil
+}
+
+// Returns the router of the local listener: the browser routes, and the ones
+// that local clients and the master token use.
 func newRouter(handlers *Handlers, ws *WSHandler, g gate) http.Handler {
-	rootMux := http.NewServeMux()
-
-	apiMux := http.NewServeMux()
-	handlers.register(apiMux)
-	apiMux.HandleFunc("GET "+apiclient.PathWS, ws.HandleWS)
-
+	rootMux, apiMux := browserMuxes(handlers, ws, g)
+	handlers.registerSigning(apiMux)
 	sessionHandlers{g, ws}.register(rootMux)
-	rootMux.Handle("/api/", g.middleware(apiMux))
-	rootMux.Handle("/", NewSPAHandler())
-
 	return rootMux
 }
 
-// Registers the API's routes that need auth on mux, all but the WebSocket.
+// Returns the router of the HTTPS listener: the browser routes only, so other
+// hosts reach no route that a browser does not use (ADR 0025).
+func newBrowserRouter(handlers *Handlers, ws *WSHandler, g gate) http.Handler {
+	rootMux, _ := browserMuxes(handlers, ws, g)
+	sessionHandlers{g, ws}.registerLogin(rootMux)
+	return rootMux
+}
+
+// Returns the root mux with the web UI and the API behind the gate, and the
+// API's mux, which holds the routes that browsers use.
+func browserMuxes(handlers *Handlers, ws *WSHandler, g gate) (root, api *http.ServeMux) {
+	root, api = http.NewServeMux(), http.NewServeMux()
+	handlers.register(api)
+	api.HandleFunc("GET "+apiclient.PathWS, ws.HandleWS)
+	root.Handle("/api/", g.middleware(api))
+	root.Handle("/", NewSPAHandler())
+	return root, api
+}
+
+// Registers the signing request that the local thin client sends (ADR 0008).
+func (h *Handlers) registerSigning(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+apiclient.PathGPGSign, h.HandleGPGSignRequest)
+}
+
+// Registers the API's routes that browsers use, all but the WebSocket.
 func (h *Handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+apiclient.PathStatus, h.HandleStatus)
 	mux.HandleFunc("GET "+apiclient.PathPending, h.HandlePendingList)
 	mux.HandleFunc("GET "+apiclient.PathLog, h.HandleLog)
-	mux.HandleFunc("POST "+apiclient.PathGPGSign, h.HandleGPGSignRequest)
 	mux.HandleFunc("GET "+apiclient.PathRules, h.HandleRuleList)
 	mux.HandleFunc("POST "+apiclient.PathRules, h.HandleRuleCreate)
 	mux.HandleFunc("DELETE "+apiclient.PathRules+"/{id}", h.HandleRuleDelete)
@@ -124,15 +193,28 @@ func (s *Server) serveInBackground(srv *http.Server, listener net.Listener, fail
 	})
 }
 
-// Begins serving HTTP requests in the background.
+// Begins serving HTTP requests in the background, and HTTPS ones when the
+// server has an HTTPS listener.
 func (s *Server) Start() error {
 	s.serveInBackground(s.httpServer, s.listener, "HTTP server error")
+	if s.https != nil {
+		s.serveInBackground(s.https.server, s.https.listener, "HTTPS server error")
+	}
 	return nil
 }
 
 // Returns the address that the server listens on.
 func (s *Server) Addr() config.ListenAddr {
 	return config.ListenAddr(s.listener.Addr().String())
+}
+
+// Returns the root URL of the web UI on the HTTPS listener, and false when the
+// server has none.
+func (s *Server) HTTPSURL() (apiclient.BaseURL, bool) {
+	if s.https == nil {
+		return "", false
+	}
+	return s.https.url, true
 }
 
 // Gracefully shuts down the server, the remotes' sockets and the profiles'
@@ -144,6 +226,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		errs = append(errs, ch.server.Shutdown(ctx))
 	}
 	errs = append(errs, s.httpServer.Shutdown(ctx))
+	if s.https != nil {
+		errs = append(errs, s.https.server.Shutdown(ctx))
+	}
 	s.serving.Wait()
 	for _, ch := range s.channels {
 		errs = append(errs, ch.Close())

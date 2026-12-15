@@ -507,6 +507,21 @@ func TestResolveValidates(t *testing.T) {
 			}},
 			wantErr: `rules[0]: action "ignore" requires operation "secret.write"`,
 		},
+		{
+			name: "https listener without its key",
+			cfg: Config{Serve: ServeConfig{
+				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				HTTPS:          &HTTPSConfig{Listen: "100.64.0.1:8443", Cert: "/c.crt"},
+			}},
+			wantErr: "serve.https needs listen, cert and key",
+		},
+		{
+			name: "https listener",
+			cfg: Config{Serve: ServeConfig{
+				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				HTTPS:          &HTTPSConfig{Listen: "100.64.0.1:8443", Cert: "/c.crt", Key: "/c.key"},
+			}},
+		},
 	}
 
 	for _, tc := range tests {

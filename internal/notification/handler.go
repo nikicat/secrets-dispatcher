@@ -49,7 +49,7 @@ var (
 	openAction = notificationAction{
 		Key: "default",
 		run: func(h *Handler, req approval.RequestID) error {
-			return h.openURL(h.listenAddr.RequestURL(req))
+			return h.openURL(h.listenAddr.BaseURL().RequestURL(req))
 		},
 	}
 	approveAction = notificationAction{

@@ -28,7 +28,7 @@ type jwtHeader struct {
 type jwtClaims struct {
 	Exp  int64                `json:"exp"`
 	Iat  int64                `json:"iat"`
-	Jti  string               `json:"jti"`
+	Jti  jti                  `json:"jti"`
 	Name approval.SessionName `json:"name"`
 }
 
@@ -50,7 +50,7 @@ func (a *Auth) GenerateJWT(name approval.SessionName) (string, error) {
 	claims := jwtClaims{
 		Iat:  now.Unix(),
 		Exp:  now.Add(LoginLinkLifetime).Unix(),
-		Jti:  nonce,
+		Jti:  jti(nonce),
 		Name: name,
 	}
 
@@ -131,6 +131,20 @@ func (a *Auth) ValidateJWT(tokenString string) (*jwtClaims, error) {
 	}
 
 	return &claims, nil
+}
+
+// Returns the session name that a login token carries, and records the token's
+// nonce so that it is redeemable once (ADR 0006). Errors when the token is
+// invalid, expired or already redeemed.
+func (a *Auth) redeemLoginToken(token string) (approval.SessionName, error) {
+	claims, err := a.ValidateJWT(token)
+	if err != nil {
+		return "", err
+	}
+	if !a.usedJTIs.Add(claims.Jti, time.Unix(claims.Exp, 0)) {
+		return "", fmt.Errorf("login token already redeemed or expired")
+	}
+	return claims.Name, nil
 }
 
 // Returns the HMAC-SHA256 of the given data, keyed with the auth token.

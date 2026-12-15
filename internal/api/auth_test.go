@@ -152,14 +152,13 @@ func TestLoginJWTIsSingleUse(t *testing.T) {
 	token, err := auth.GenerateJWT("test")
 	require.NoError(t, err)
 
-	claims, err := auth.ValidateJWT(token)
-	require.NoError(t, err)
-	require.NotEmpty(t, claims.Jti, "generated JWT must carry a jti nonce")
-
 	// First redemption succeeds.
-	assert.True(t, auth.consumeJTI(jti(claims.Jti), time.Unix(claims.Exp, 0)))
-	// Replay of the same nonce is rejected.
-	assert.False(t, auth.consumeJTI(jti(claims.Jti), time.Unix(claims.Exp, 0)))
+	name, err := auth.redeemLoginToken(token)
+	require.NoError(t, err)
+	assert.Equal(t, approval.SessionName("test"), name)
+	// Replay of the same token is rejected.
+	_, err = auth.redeemLoginToken(token)
+	assert.Error(t, err)
 
 	// The signature/expiry are still valid — only single-use blocks the replay.
 	_, err = auth.ValidateJWT(token)

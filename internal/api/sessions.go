@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
@@ -108,18 +107,18 @@ func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, "missing token", http.StatusBadRequest)
 		return
 	}
-	claims, err := h.auth.ValidateJWT(req.Token)
-	if err != nil || !h.auth.consumeJTI(jti(claims.Jti), time.Unix(claims.Exp, 0)) {
+	name, err := h.auth.redeemLoginToken(req.Token)
+	if err != nil {
 		writeError(w, "invalid or expired token", http.StatusUnauthorized)
 		return
 	}
-	cookie, err := h.sessions.Start(r.Context(), claims.Name)
+	cookie, err := h.sessions.Start(r.Context(), name)
 	if err != nil {
-		slog.Error("Start a browser session", "session", claims.Name, "error", err)
+		slog.Error("Start a browser session", "session", name, "error", err)
 		writeError(w, "failed to create session", http.StatusInternalServerError)
 		return
 	}
-	h.ws.closeSession(claims.Name)
+	h.ws.closeSession(name)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    string(cookie),

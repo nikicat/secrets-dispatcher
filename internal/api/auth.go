@@ -4,7 +4,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
@@ -84,10 +83,4 @@ func (a *Auth) GenerateLoginURL(addr config.ListenAddr, name approval.SessionNam
 		return "", err
 	}
 	return addr.LoginURL(jwt), nil
-}
-
-// Records the nonce id as redeemed until exp. Reports false when the nonce
-// was already redeemed or exp has passed (ADR 0006).
-func (a *Auth) consumeJTI(id jti, exp time.Time) bool {
-	return a.usedJTIs.Add(id, exp)
 }

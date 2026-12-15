@@ -141,13 +141,12 @@ func (s *Sender) send(ctx context.Context, m message) {
 // Pushes out to one target, and drops a subscription that its push service no
 // longer has (ADR 0025).
 func (s *Sender) push(ctx context.Context, t websession.PushTarget, out outgoing) {
-	log := slog.With("session", t.Session, "endpoint", t.Subscription.Endpoint)
 	err := out.post(ctx, t.Subscription)
 	switch {
 	case errors.Is(err, errSubscriptionGone):
-		s.drop(ctx, t, log)
+		s.drop(ctx, t)
 	case err != nil:
-		log.Warn("push failed", "error", err)
+		slog.Warn("push failed", t.LogAttr(), "error", err)
 	}
 }
 
@@ -178,12 +177,12 @@ func webSubscription(sub push.Subscription) *webpush.Subscription {
 	}
 }
 
-func (s *Sender) drop(ctx context.Context, t websession.PushTarget, log *slog.Logger) {
+func (s *Sender) drop(ctx context.Context, t websession.PushTarget) {
 	if err := s.store.DeletePushTarget(ctx, t); err != nil {
-		log.Error("drop a gone push subscription", "error", err)
+		slog.Error("drop a gone push subscription", t.LogAttr(), "error", err)
 		return
 	}
-	log.Info("dropped a push subscription that its push service no longer has")
+	slog.Info("dropped a push subscription that its push service no longer has", t.LogAttr())
 }
 
 // Returns the Topic of a request's pushes, so a push service keeps only the

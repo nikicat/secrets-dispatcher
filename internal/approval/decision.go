@@ -103,6 +103,9 @@ var hostSurfaces = []HostSurface{SurfaceNotification, SurfaceCLI}
 // answer given in the web UI with the name of its session (ADR 0025).
 type SessionName string
 
+// Returns the attribute that names the session in a log line.
+func (n SessionName) LogAttr() slog.Attr { return slog.String("session", string(n)) }
+
 func (n *SessionName) UnmarshalText(text []byte) (err error) {
 	*n, err = strs.ParseSlug[SessionName]("session name", string(text))
 	return err
@@ -156,7 +159,7 @@ func (ruleDecider) endsPending() bool       { return false }
 func (otherDecider) endsPending() bool      { return false }
 func (s HostSurface) logAttrs() []slog.Attr { return Surface(s).logAttrs() }
 func (n SessionName) logAttrs() []slog.Attr {
-	return append(SurfaceWeb.logAttrs(), slog.String("session", string(n)))
+	return append(SurfaceWeb.logAttrs(), n.LogAttr())
 }
 func (e ender) logAttrs() []slog.Attr   { return []slog.Attr{slog.String("by", string(e))} }
 func (s settler) logAttrs() []slog.Attr { return []slog.Attr{slog.String("by", string(s))} }

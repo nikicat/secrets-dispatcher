@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"time"
 
@@ -214,6 +215,11 @@ func (s *Store) DeletePushSubscription(ctx context.Context, c Cookie) error {
 type PushTarget struct {
 	Session      approval.SessionName
 	Subscription push.Subscription
+}
+
+// Returns the attribute that names the target in a log line.
+func (t PushTarget) LogAttr() slog.Attr {
+	return slog.Group("push_target", t.Session.LogAttr(), slog.String("endpoint", string(t.Subscription.Endpoint)))
 }
 
 // Returns the push subscriptions of the live sessions, by session name.

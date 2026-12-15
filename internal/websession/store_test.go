@@ -220,3 +220,23 @@ func TestExpiredSessionIsNoPushTarget(t *testing.T) {
 		assert.ErrorIs(t, s.SetPushSubscription(t.Context(), c, subscription("https://push.example/again")), ErrNoSession)
 	})
 }
+
+// A drop after a failed push spares a subscription the session set since.
+func TestDeletePushTargetSparesANewerSubscription(t *testing.T) {
+	s := open(t, dbFile(t))
+	phone := start(t, s, "phone")
+	require.NoError(t, s.SetPushSubscription(t.Context(), phone, subscription("https://push.example/old")))
+	old, err := s.PushTargets(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, s.SetPushSubscription(t.Context(), phone, subscription("https://push.example/new")))
+
+	require.NoError(t, s.DeletePushTarget(t.Context(), old[0]))
+	targets, err := s.PushTargets(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []PushTarget{{"phone", subscription("https://push.example/new")}}, targets)
+
+	require.NoError(t, s.DeletePushTarget(t.Context(), targets[0]))
+	targets, err = s.PushTargets(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, targets)
+}

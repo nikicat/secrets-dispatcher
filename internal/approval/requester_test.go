@@ -16,7 +16,7 @@ func TestSenderInfoRequester(t *testing.T) {
 	tests := []struct {
 		client ClientName
 		want   any
-		name   string
+		name   RequesterName
 		json   string
 	}{
 		{ClientLocal, ProcessRequester{info}, "gh", `{"type":"process","name":"gh","connection_pid":42,"uid":1000,"invoker":{"name":"gh","pid":42},"systemd_unit":"app.service"}`},
@@ -57,7 +57,7 @@ func TestRequesterUnmarshal_UnknownType(t *testing.T) {
 	var r Requester
 	require.NoError(t, json.Unmarshal([]byte(sent), &r))
 	assert.Equal(t, RequesterKind("robot"), r.Kind())
-	assert.Equal(t, "r2", r.Name())
+	assert.Equal(t, RequesterName("r2"), r.Name())
 	assert.Equal(t, new(procutil.PID(7)), r.Info().ConnectionPID)
 	again, err := json.Marshal(r)
 	require.NoError(t, err)

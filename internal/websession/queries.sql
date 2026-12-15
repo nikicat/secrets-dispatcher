@@ -28,3 +28,6 @@ DELETE FROM push_subscriptions WHERE session = (
 -- name: ListPushSubscriptions :many
 SELECT p.session, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
 JOIN sessions s ON s.name = p.session WHERE s.last_seen >= @expired_before ORDER BY p.session;
+
+-- name: DeletePushTarget :exec
+DELETE FROM push_subscriptions WHERE session = @session AND endpoint = @endpoint;

@@ -216,6 +216,6 @@ func TestClient_Unauthorized(t *testing.T) {
 func TestPendingEntryDecodesRequester(t *testing.T) {
 	var req PendingEntry
 	require.NoError(t, json.Unmarshal([]byte(`{"type":"get_secret","data":{},"requester":{"type":"process","name":"gh","invoker":{"name":"gh","pid":42}}}`), &req))
-	assert.Equal(t, "gh", req.Record().Requester.Name())
+	assert.Equal(t, approval.RequesterName("gh"), req.Record().Requester.Name())
 	assert.Equal(t, procutil.PID(42), req.Record().Requester.SenderInfo().Invoker.PID)
 }

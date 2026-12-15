@@ -225,3 +225,9 @@ func (s *Store) PushTargets(ctx context.Context) ([]PushTarget, error) {
 	}
 	return out, err
 }
+
+// Deletes the given push subscription. A subscription that its session set
+// since stays.
+func (s *Store) DeletePushTarget(ctx context.Context, t PushTarget) error {
+	return s.q.DeletePushTarget(ctx, query.DeletePushTargetParams{Session: t.Session, Endpoint: t.Subscription.Endpoint})
+}

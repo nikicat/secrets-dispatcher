@@ -4,15 +4,28 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"path/filepath"
 )
 
 // The web UI's HTTPS listener, for browsers on other hosts (ADR 0025). Which
 // address it listens on, and who can reach it, is the admin's choice.
 type HTTPSConfig struct {
 	Listen HTTPSAddr `yaml:"listen"`
-	// The files of the certificate and its key, in PEM.
-	Cert string `yaml:"cert"`
-	Key  string `yaml:"key"`
+	Cert   PEMFile   `yaml:"cert"`
+	Key    PEMFile   `yaml:"key"`
+}
+
+// A PEM file's absolute path, so the daemon's working directory never matters.
+type PEMFile string
+
+// Parses a PEM file's path. Errors when text is a relative path.
+func (f *PEMFile) UnmarshalText(text []byte) error {
+	v := PEMFile(text)
+	if v != "" && !filepath.IsAbs(string(v)) {
+		return fmt.Errorf("PEM file must be an absolute path: %q", v)
+	}
+	*f = v
+	return nil
 }
 
 // Errors when the listener lacks its address or a file.
@@ -34,7 +47,7 @@ type ServerCert struct {
 // Reads the certificate and its key. Errors when the files do not hold them,
 // or when the certificate names no DNS host.
 func (h HTTPSConfig) LoadCert() (ServerCert, error) {
-	cert, err := tls.LoadX509KeyPair(h.Cert, h.Key)
+	cert, err := tls.LoadX509KeyPair(string(h.Cert), string(h.Key))
 	if err != nil {
 		return ServerCert{}, fmt.Errorf("load the certificate %s: %w", h.Cert, err)
 	}

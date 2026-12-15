@@ -38,7 +38,7 @@ func startHTTPS(t *testing.T, g gate) (*http.Client, apiclient.BaseURL) {
 	require.NoError(t, server.Start())
 	t.Cleanup(func() { server.Shutdown(context.Background()) })
 
-	pem, err := os.ReadFile(https.Cert)
+	pem, err := os.ReadFile(string(https.Cert))
 	require.NoError(t, err)
 	roots := x509.NewCertPool()
 	require.True(t, roots.AppendCertsFromPEM(pem))

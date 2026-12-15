@@ -40,10 +40,10 @@ func WriteCert(t *testing.T, names ...string) config.HTTPSConfig {
 	dir := t.TempDir()
 	https := config.HTTPSConfig{
 		Listen: "127.0.0.1:0",
-		Cert:   filepath.Join(dir, "cert.pem"),
-		Key:    filepath.Join(dir, "key.pem"),
+		Cert:   config.PEMFile(filepath.Join(dir, "cert.pem")),
+		Key:    config.PEMFile(filepath.Join(dir, "key.pem")),
 	}
-	require.NoError(t, os.WriteFile(https.Cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
-	require.NoError(t, os.WriteFile(https.Key, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
+	require.NoError(t, os.WriteFile(string(https.Cert), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
+	require.NoError(t, os.WriteFile(string(https.Key), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
 	return https
 }

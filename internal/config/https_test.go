@@ -12,7 +12,7 @@ import (
 
 func TestHTTPSLoadCertErrorsWithoutTheFiles(t *testing.T) {
 	dir := t.TempDir()
-	_, err := config.HTTPSConfig{Cert: dir + "/cert.pem", Key: dir + "/key.pem"}.LoadCert()
+	_, err := config.HTTPSConfig{Cert: config.PEMFile(dir + "/cert.pem"), Key: config.PEMFile(dir + "/key.pem")}.LoadCert()
 	assert.Error(t, err)
 }
 

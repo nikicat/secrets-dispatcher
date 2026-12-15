@@ -700,3 +700,8 @@ serve:
 	assert.Equal(t, want, settings.Serve.Operations)
 	assert.Equal(t, want, settings.Serve.ManagerConfig().Templates)
 }
+
+func TestHTTPSRejectsARelativeCertPath(t *testing.T) {
+	_, err := yamlFile(t, "serve:\n  https:\n    listen: 127.0.0.1:8443\n    cert: cert.pem\n    key: /k.pem\n").Load()
+	assert.ErrorContains(t, err, `PEM file must be an absolute path: "cert.pem"`)
+}

@@ -102,6 +102,15 @@ opened.**
   example when the request has ended or the session has expired, so the page
   can say why. While a browser takes pushes, its page shows no notifications
   of its own, so a request is not announced twice.
+- **An ended request says so before its notification closes.** The second
+  push replaces the notification with one that says the request ended, and
+  closes it 5 seconds later. Browsers police pushes that show nothing.
+  Firefox charges a push after which the site shows no notification 3
+  seconds later, and drops the subscription after 16 such pushes (measured
+  2026-12-15: closing at once cost two charges per request, both pushes).
+  Chrome checks when the push is handled, so the worker closes the
+  notification after that. Considered: polling the request from the worker,
+  which a browser stops within a minute of the push.
 - **The service worker is one classic script.** It is built apart from the
   page, since a shared build gives it chunks to import, and only a module
   service worker can import a chunk. Module service workers are newer than the

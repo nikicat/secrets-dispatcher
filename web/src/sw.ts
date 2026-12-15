@@ -63,8 +63,7 @@ self.addEventListener("message", (e) => {
     e.waitUntil(click(m.click.id, verdictOf(m.click.action)));
 });
 
-// Shows a created request, and closes its notification once it ends
-// (ADR 0025).
+// Shows a created request, and says when it ends (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
   created: (m) =>
     self.registration.showNotification(m.action ?? "New request", {
@@ -74,10 +73,25 @@ const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
       actions,
     }),
   ended: async (m) => {
-    for (const n of await self.registration.getNotifications({ tag: m.id }))
-      n.close();
+    const [shown] = await self.registration.getNotifications({ tag: m.id });
+    await self.registration.showNotification(
+      shown?.title ?? "Approval request",
+      {
+        body: "Approval request ended",
+        tag: m.id,
+        silent: true,
+      },
+    );
+    setTimeout(() => void close(m.id), endedShownFor);
   },
 };
+
+// How long the notification of an ended request stays (ADR 0025).
+const endedShownFor = 5_000;
+
+async function close(tag: string): Promise<void> {
+  for (const n of await self.registration.getNotifications({ tag })) n.close();
+}
 
 function dispatch<E extends PushKind>(m: PushOf<E> & { event: E }) {
   return onPush[m.event](m);

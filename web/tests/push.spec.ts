@@ -160,5 +160,53 @@ test("the worker shows a pushed request with its actions, a click on an action a
   await clickInWorker(page, { click: { id, action: "approve" } });
 
   await backend.expectAnswered(page, id, "approve");
-  await expect.poll(() => notifications(page, id)).toEqual([]);
+  await expect
+    .poll(() => notifications(page, id), { timeout: 10_000 })
+    .toEqual([]);
+});
+
+// Returns the endpoint of the worker's push subscription, or undefined when it has none.
+function endpoint(page: Page): Promise<string | undefined> {
+  return page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return (await registration.pushManager.getSubscription())?.endpoint;
+  });
+}
+
+// Firefox drops a subscription whose pushes show nothing (ADR 0025). The test
+// runs in a persistent context, since Firefox charges every push in the
+// container that each new context gets.
+test("requests that end do not spend the subscription", async ({
+  backend,
+  pushStub,
+  launchOptions,
+  playwright,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const context = await playwright.firefox.launchPersistentContext(
+    testInfo.outputPath("profile"),
+    launchOptions,
+  );
+  try {
+    const page = context.pages()[0] ?? (await context.newPage());
+    await startPushClient(page, backend, pushStub);
+    const subscribed = pushSubscribed(page);
+    await backend.authenticate(page);
+    await subscribed;
+    const before = await endpoint(page);
+    await page.goto("about:blank");
+
+    for (let i = 0; i < 10; i++) {
+      const id = await backend.createGPGSignRequest({}, "push-test");
+      await page.waitForTimeout(1000);
+      await backend.resolve(id, "approve");
+      await page.waitForTimeout(4000);
+    }
+
+    // The worker's own script is a page of the site that does not subscribe again.
+    await page.goto(new URL(serviceWorkerURL, backend.url).href);
+    expect(await endpoint(page)).toBe(before);
+  } finally {
+    await context.close();
+  }
 });

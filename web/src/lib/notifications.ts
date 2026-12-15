@@ -61,7 +61,7 @@ export function showRequestNotification(request: PendingRequest): void {
     return;
   }
 
-  const title = `${typeLabel(request.type)} request`;
+  const title = `${typeLabel(request)} request`;
   const body = formatBody(request);
 
   // Use window.Notification to ensure we use the (potentially mocked) global

@@ -12,8 +12,10 @@ from the cause, or shows wrong data without failing. The last change to a
 WebSocket message, which dropped `auto_approve_duration_seconds` and added
 `by`, was found that way.
 
-The types also exist twice, once in Go and once in `web/src/lib/types.ts`,
-with nothing to tell when they part.
+The types also exist twice, once in Go and once in `web/src/lib/types.ts`.
+Type-checking the frontend against `web/tests/wire-golden.ts`, which Go writes,
+catches a key that the two spell differently. Nothing checks a message when it
+arrives.
 
 ## Decision
 
@@ -30,7 +32,11 @@ with nothing to tell when they part.
   is.
 - **What a newer daemon may add still parses.** Unknown fields are stripped,
   and the open names of [ADR 0016](0016-approval-request-model-for-frontends.md)
-  stay open strings. An unknown WebSocket message type is dropped.
+  stay open. A request type, a choice id or a decider kind that this build
+  does not know parses as the variant `other`, which keeps the tag value that
+  the daemon sent. A user decider on a surface that this build does not know
+  parses as `other` too. A requester type stays a plain string. An unknown
+  WebSocket message type is dropped.
 - **A default the client assumes lives in the schema**, such as an absent
   list read as empty, rather than at each read.
 

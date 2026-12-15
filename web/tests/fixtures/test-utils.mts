@@ -15,6 +15,7 @@ import { createInterface } from "node:readline";
 import { createHmac, randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { preview, type PreviewServer } from "vite";
+import { z } from "zod";
 import {
   expect,
   type Locator,
@@ -40,9 +41,10 @@ import type {
   SessionName,
   Verdict,
   WSMessage,
+  WSSnapshotMessage,
 } from "../../src/lib/types.ts";
-import { WSSnapshotMessage } from "../../src/lib/types.ts";
-import { parseJSON } from "../../src/lib/json.ts";
+import { JSONText } from "../../src/lib/json.ts";
+import { parseFrame } from "../../src/lib/websocket.ts";
 import type { SecretItemsRequest } from "../../src/lib/payload.ts";
 import { apiPath, PUSH_PATH } from "../../src/lib/api.ts";
 import { serviceWorkerURL } from "../../src/lib/service-worker.ts";
@@ -178,9 +180,6 @@ const outcomes: Record<Verdict, RegExp> = {
   deny: /denied/i,
 };
 
-/** Every verdict that a notification's action can give. */
-export const VERDICTS = Object.keys(outcomes) as Verdict[];
-
 /** Registers the service worker in the logged-in page and sends it the click. */
 export async function clickInWorker(
   page: Page,
@@ -277,10 +276,14 @@ export function secretItem(collection: string, label: string): SecretObject {
   };
 }
 
-/** A request's type with the data, the action and the target of that type. */
-export type RequestKind<R = PendingRequest> = R extends PendingRequest
-  ? Pick<R, "type" | "data" | "action" | "target">
-  : never;
+/**
+ * A known request's type with the data, the action and the target of that
+ * type.
+ */
+export type RequestKind<R = Exclude<PendingRequest, { type: "other" }>> =
+  R extends PendingRequest
+    ? Pick<R, "type" | "data" | "action" | "target">
+    : never;
 
 export type SecretRequestType = SecretItemsRequest["type"];
 
@@ -537,11 +540,11 @@ async function routeSnapshot(
   return { send, snapshotSent: snapshotSent.promise };
 }
 
-/** Returns `message` as a snapshot, or null for any other frame. */
+/** Returns `message` as a snapshot, or null for any other frame. Logs a frame that does not parse. */
 function parseSnapshot(message: string | Buffer): WSSnapshotMessage | null {
   if (typeof message !== "string") return null;
-  const snapshot = WSSnapshotMessage.safeParse(parseJSON(message));
-  return snapshot.success ? snapshot.data : null;
+  const frame = parseFrame(message);
+  return frame?.type === "snapshot" ? frame : null;
 }
 
 /**
@@ -628,15 +631,7 @@ function backendArgs(listenAddr: string, launch: BackendLaunch): string[] {
 export function parseJSONLine(
   line: string,
 ): Record<string, unknown> | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return JSONText.pipe(z.record(z.string(), z.unknown())).safeParse(line).data;
 }
 
 /**

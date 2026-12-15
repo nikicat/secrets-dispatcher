@@ -21,6 +21,9 @@
     <SSHSignView data={request.data} />
   {:else if isSecretItems(request)}
     <SecretItemsView {request} />
+  {:else if request.type === "other"}
+    <!-- A type that this build does not know shows its data as text (ADR 0016). -->
+    <pre class="text-block">{JSON.stringify(request.data, null, 2)}</pre>
   {/if}
 </div>
 

@@ -17,7 +17,8 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the web/tests golden files")
 
-// A Go value whose JSON the golden file types as TSType.
+// A Go value that the golden file writes as a constant of type TSType.
+// The file pairs it with the schema that is also named TSType.
 type Value struct {
 	Name, TSType string
 	Value        any
@@ -45,7 +46,8 @@ func Check(t *testing.T, file string, values []Value) {
 	assert.Equal(t, string(want), got, "the JSON changed; run with -update and fix web/src/lib/types.ts if svelte-check fails")
 }
 
-// Returns values as TypeScript constants, under a header that names the test at path test.
+// Returns values as TypeScript constants and as a table that pairs each with its schema.
+// The header names the test and the file it is in.
 func render(t *testing.T, test string, values []Value) string {
 	t.Helper()
 	var b strings.Builder
@@ -53,7 +55,7 @@ func render(t *testing.T, test string, values []Value) string {
 	fmt.Fprintf(&b, "// Rewrite with: go test -tags dev ./%s -run %s -update\n", filepath.Dir(test), t.Name())
 	b.WriteString("// svelte-check types each value, so a key that Go and types.ts spell\n")
 	b.WriteString("// differently fails the frontend check.\n\n")
-	b.WriteString("import type {\n")
+	b.WriteString("import {\n")
 	seen := map[string]bool{}
 	for _, v := range values {
 		if !seen[v.TSType] {
@@ -67,5 +69,10 @@ func render(t *testing.T, test string, values []Value) string {
 		require.NoError(t, err, v.Name)
 		fmt.Fprintf(&b, "\nexport const %s: %s = %s;\n", v.Name, v.TSType, data)
 	}
+	b.WriteString("\n// Each value with the schema of its type.\nexport const golden = [\n")
+	for _, v := range values {
+		fmt.Fprintf(&b, "  [%q, %s, %s],\n", v.Name, v.TSType, v.Name)
+	}
+	b.WriteString("] as const;\n")
 	return b.String()
 }

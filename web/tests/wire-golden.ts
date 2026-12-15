@@ -3,7 +3,7 @@
 // svelte-check types each value, so a key that Go and types.ts spell
 // differently fails the frontend check.
 
-import type {
+import {
   StatusResponse,
   PendingListResponse,
   ActionResponse,
@@ -2691,3 +2691,22 @@ export const requestCancelled: WSMessage = {
   "id": "req-0",
   "result": "cancelled"
 };
+
+// Each value with the schema of its type.
+export const golden = [
+  ["status", StatusResponse, status],
+  ["pendingList", PendingListResponse, pendingList],
+  ["actionResponse", ActionResponse, actionResponse],
+  ["errorResponse", ErrorResponse, errorResponse],
+  ["snapshot", WSMessage, snapshot],
+  ["requestCreated", WSMessage, requestCreated],
+  ["historyEntry", WSMessage, historyEntry],
+  ["ruleAdded", WSMessage, ruleAdded],
+  ["ruleRemoved", WSMessage, ruleRemoved],
+  ["clientConnected", WSMessage, clientConnected],
+  ["clientDisconnected", WSMessage, clientDisconnected],
+  ["historyEntryRefused", WSMessage, historyEntryRefused],
+  ["requestApproved", WSMessage, requestApproved],
+  ["requestExpired", WSMessage, requestExpired],
+  ["requestCancelled", WSMessage, requestCancelled],
+] as const;

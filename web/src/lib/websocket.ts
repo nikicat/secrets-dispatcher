@@ -10,9 +10,14 @@ import {
   type WSSnapshotMessage,
 } from "./types";
 import { Backoff } from "./backoff";
-import { parseJSON, parseReceived } from "./json";
+import { JSONText, parseReceived } from "./json";
 
 export type Snapshot = Omit<WSSnapshotMessage, "type">;
+
+/** Returns the message in a frame from the daemon, parsed as parseReceived does. */
+export function parseFrame(text: string): WSMessage | undefined {
+  return parseReceived("WebSocket message", JSONText.pipe(WSMessage), text);
+}
 
 export interface ApprovalWebSocketCallbacks {
   onSnapshot?: (snapshot: Snapshot) => void;
@@ -125,23 +130,17 @@ export class ApprovalWebSocket {
   }
 
   private handleMessage(data: string): void {
-    const msg = parseReceived("WebSocket message", WSMessage, parseJSON(data));
+    const msg = parseFrame(data);
     if (msg === undefined) return;
 
     switch (msg.type) {
-      case "snapshot": {
-        // Check for version mismatch on reconnect
-        if (this.clientVersion === null) {
-          // First connection - store version
-          this.clientVersion = msg.version;
-        } else if (this.clientVersion !== msg.version) {
-          // Version mismatch - server was updated
+      case "snapshot":
+        if (this.daemonUpdated(msg.version)) {
           this.callbacks.onVersionMismatch?.();
           return;
         }
         this.callbacks.onSnapshot?.(msg);
         break;
-      }
       case "request_created":
         this.callbacks.onRequestCreated?.(msg.request);
         break;
@@ -170,6 +169,18 @@ export class ApprovalWebSocket {
         this.callbacks.onRuleRemoved?.(msg.id);
         break;
     }
+  }
+
+  /**
+   * Records the first snapshot's version. Returns true when a later version
+   * differs.
+   */
+  private daemonUpdated(version: string): boolean {
+    if (this.clientVersion === null) {
+      this.clientVersion = version;
+      return false;
+    }
+    return this.clientVersion !== version;
   }
 
   private async verifyAuthAndReconnect(): Promise<void> {

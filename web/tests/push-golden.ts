@@ -3,7 +3,7 @@
 // svelte-check types each value, so a key that Go and types.ts spell
 // differently fails the frontend check.
 
-import type {
+import {
   PushMessage,
 } from "../src/lib/types.ts";
 
@@ -18,3 +18,9 @@ export const ended: PushMessage = {
   "event": "ended",
   "id": "req-0"
 };
+
+// Each value with the schema of its type.
+export const golden = [
+  ["created", PushMessage, created],
+  ["ended", PushMessage, ended],
+] as const;

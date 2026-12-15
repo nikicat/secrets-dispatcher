@@ -67,7 +67,7 @@
     <div class="card-title">
       <div class="card-identity">
         <span class="type-badge type-badge--{request.type}">
-          {typeLabel(request.type)}
+          {typeLabel(request)}
         </span>
         <span class="request-id" title={request.id}
           >{request.id.slice(0, 8)}</span

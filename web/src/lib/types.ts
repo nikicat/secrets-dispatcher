@@ -1,14 +1,70 @@
 import { z } from "zod";
 
-// The schemas of what the daemon sends, after the Go types they carry. Each
-// type the client receives is the type of its schema (ADR 0029).
+// The schemas of every JSON message the client receives. Each received type
+// is the type of its schema (ADR 0029).
 
-// A Go slice without omitempty, which encodes an empty slice as null.
+// Returns the schema of a Go slice field without omitempty, which Go encodes
+// as null when the slice is nil. The schema reads null as an empty array
+// (ADR 0029).
 const goSlice = <T extends z.ZodType>(item: T) =>
   z
     .array(item)
     .nullable()
     .transform((items) => items ?? []);
+
+// Checks whether the error says only that the value's own tag is unknown.
+function namesNoVariant(error: z.ZodError): boolean {
+  return error.issues.every(
+    (issue) =>
+      issue.code === "invalid_union" &&
+      issue.path.length === 1 &&
+      issue.path[0] === issue.discriminator,
+  );
+}
+
+// The tag of a variant that this build does not know.
+const OTHER = "other";
+
+// A value of a variant that this build does not know. Its sent field holds the
+// tag value that the daemon sent.
+type OtherVariant<Tag extends string, Base> = Omit<Base, Tag> &
+  Record<Tag, typeof OTHER> & { sent: string };
+
+// Returns a schema that parses a known variant with the given union. A value
+// whose tag this build does not know keeps only the fields of base (ADR 0016).
+function openUnion<
+  Options extends readonly z.core.SomeType[],
+  Tag extends string,
+  Base extends z.ZodObject,
+>(known: z.ZodDiscriminatedUnion<Options, Tag>, base: Base) {
+  type Other = OtherVariant<Tag, z.output<Base>>;
+  const tag = known.def.discriminator;
+  const other = base
+    .extend({ [tag]: z.string() })
+    // The computed key types the object by an index signature that drops the
+    // fields of base, so a cast puts them back.
+    .transform(
+      ({ [tag]: sent, ...shared }) =>
+        ({ ...shared, [tag]: OTHER, sent }) as Other,
+    );
+  return z.unknown().transform((value, ctx): z.output<typeof known> | Other => {
+    const parsed = known.safeParse(value);
+    if (parsed.success) {
+      return parsed.data;
+    }
+    const result = namesNoVariant(parsed.error)
+      ? other.safeParse(value)
+      : parsed;
+    if (result.success) {
+      return result.data;
+    }
+    // A raw issue must carry its input, which a parsed error leaves out.
+    ctx.issues.push(
+      ...result.error.issues.map((issue) => ({ input: undefined, ...issue })),
+    );
+    return z.NEVER;
+  });
+}
 
 // The name of a Secret Service collection (dbus.CollectionName).
 export const CollectionName = z.string();
@@ -44,11 +100,11 @@ export const ProcessName = z.string();
 export type ProcessName = z.infer<typeof ProcessName>;
 
 // A process ID (procutil.PID).
-export const PID = z.number();
+export const PID = z.int().positive();
 export type PID = z.infer<typeof PID>;
 
 // A user ID (procutil.UID).
-export const UID = z.number();
+export const UID = z.int().nonnegative();
 export type UID = z.infer<typeof UID>;
 
 // An absolute file path (procutil.Path).
@@ -164,8 +220,8 @@ export const GPGSignInfo = z.discriminatedUnion("kind", [
     kind: z.literal("commit"),
     // Absent when zero or empty.
     changed_files: z.array(z.string()).optional(),
-    insertions: z.number().optional(),
-    deletions: z.number().optional(),
+    insertions: z.int().nonnegative().optional(),
+    deletions: z.int().nonnegative().optional(),
     parent_hash: ObjectHash.optional(),
   }),
   // target is the hash of the tagged object.
@@ -293,7 +349,8 @@ export type SSHSignPayload = z.infer<typeof SSHSignPayload>;
 // bus, a process that asks the SSH agent, or a process on a remote host, which
 // is named by its client. Every variant carries what its bus reported.
 export const Requester = SenderInfo.extend({
-  type: z.enum(["process", "ssh_agent", "remote"]),
+  // A newer daemon may send a type that this build does not know (ADR 0016).
+  type: z.string(),
   name: RequesterName,
 });
 export type Requester = z.infer<typeof Requester>;
@@ -322,7 +379,7 @@ export const Rule = z.object({
   process: ProcessMatcher.optional(),
   // The operations that the rule decides; absent means every operation.
   operation: z.array(Glob).optional(),
-  params: z.record(ParamName, z.array(Glob)).optional(),
+  params: z.record(ParamName, goSlice(Glob)).optional(),
 });
 export type Rule = z.infer<typeof Rule>;
 
@@ -334,12 +391,18 @@ export type ConfigRule = z.infer<typeof ConfigRule>;
 export const MadeRule = Rule.extend({ id: RuleID, expires_at: Timestamp });
 export type MadeRule = z.infer<typeof MadeRule>;
 
-// One answer that the user can give to a request (Go approval.Choice).
-export const Choice = z.discriminatedUnion("id", [
-  z.object({ id: z.literal("approve") }),
+// An answer that a notification's action gives a request (ADR 0025).
+export const Verdict = z.enum(["approve", "deny"]);
+export type Verdict = z.infer<typeof Verdict>;
+
+const KnownChoice = z.discriminatedUnion("id", [
+  z.object({ id: z.literal(Verdict.enum.approve) }),
   z.object({ id: z.literal("add_rule"), rule: Rule }),
-  z.object({ id: z.literal("deny") }),
+  z.object({ id: z.literal(Verdict.enum.deny) }),
 ]);
+
+// One answer that the user can give to a request (Go approval.Choice).
+export const Choice = openUnion(KnownChoice, z.object({}));
 export type Choice = z.infer<typeof Choice>;
 
 // What every kind of request carries (ADR 0016).
@@ -353,9 +416,7 @@ const RequestEnvelope = z.object({
   description: Description,
 });
 
-// A request as a History entry carries it: the envelope, and the data that its
-// type says. PendingRequest adds what only a pending request has.
-export const RequestRecord = z.discriminatedUnion("type", [
+const KnownRequestRecord = z.discriminatedUnion("type", [
   RequestEnvelope.extend({
     type: z.literal("get_secret"),
     data: GetSecretPayload,
@@ -371,31 +432,37 @@ export const RequestRecord = z.discriminatedUnion("type", [
     data: HTTPRequestPayload,
   }),
 ]);
-export type RequestRecord = z.infer<typeof RequestRecord>;
 
-export type RequestType = RequestRecord["type"];
+// The request types that this build knows.
+export type RequestType = z.infer<typeof KnownRequestRecord>["type"];
+
+// A request as a History entry carries it: the envelope, and the data that its
+// type says. PendingRequest adds what only a pending request has.
+export const RequestRecord = openUnion(
+  KnownRequestRecord,
+  RequestEnvelope.extend({ data: z.unknown() }),
+);
+export type RequestRecord = z.infer<typeof RequestRecord>;
 
 export const PendingRequest = RequestRecord.and(
   z.object({ expires_at: Timestamp }),
 );
 export type PendingRequest = z.infer<typeof PendingRequest>;
 
+const ClientEnvelope = z.object({ name: ClientName });
+
 /** A client and how it reaches the dispatcher. */
 export const ClientInfo = z.discriminatedUnion("transport", [
-  z.object({ name: ClientName, transport: z.literal("session_bus") }),
-  z.object({
-    name: ClientName,
-    transport: z.literal("socket"),
-    socket_path: Path,
-  }),
+  ClientEnvelope.extend({ transport: z.literal("session_bus") }),
+  ClientEnvelope.extend({ transport: z.literal("socket"), socket_path: Path }),
 ]);
 export type ClientInfo = z.infer<typeof ClientInfo>;
 
-// The body of GET /api/v1/status.
+// The daemon's status (api.StatusResponse).
 export const StatusResponse = z.object({
   running: z.boolean(),
   clients: goSlice(ClientInfo),
-  pending_count: z.number(),
+  pending_count: z.int().nonnegative(),
   // Absent when the daemon serves no HTTPS listener (ADR 0025).
   https_url: BaseURL.optional(),
   vapid_public_key: VAPIDPublicKey,
@@ -414,20 +481,17 @@ export const PushMessage = z.discriminatedUnion("event", [
 ]);
 export type PushMessage = z.infer<typeof PushMessage>;
 
-// An answer that a notification's action gives a request (ADR 0025).
-export type Verdict = Exclude<Choice["id"], "add_rule">;
-
 // An action that a request's notification offers (ADR 0025).
 export type NotificationAction = { action: Verdict; title: string };
 
 // A tap on a notification, sent by a test that cannot tap a real one. Every
 // build accepts it, since it grants nothing that the cookie does not (ADR 0025).
 export const ClickMessage = z.object({
-  click: z.object({ id: RequestID, action: z.string().optional() }),
+  click: z.object({ id: RequestID, action: Verdict.optional() }),
 });
 export type ClickMessage = z.infer<typeof ClickMessage>;
 
-// The body of GET /api/v1/pending.
+// The pending requests (api.PendingListResponse).
 export const PendingListResponse = z.object({
   requests: goSlice(PendingRequest),
 });
@@ -449,7 +513,7 @@ export const ActionResponse = z.object({
 });
 export type ActionResponse = z.infer<typeof ActionResponse>;
 
-// The body of a failed API call.
+// The body of an error answer from the API (apiclient.ErrorResponse).
 export const ErrorResponse = z.object({ error: z.string() });
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
@@ -470,25 +534,29 @@ export type Resolution = z.infer<typeof Resolution>;
 export const ResolvedResult = Resolution.extract(["approved", "denied"]);
 export type ResolvedResult = z.infer<typeof ResolvedResult>;
 
-// Who or what decided a request (approval.Decider), and the label that shows it.
+// What every decider carries: the label that a frontend shows (ADR 0016).
+const DeciderEnvelope = z.object({ label: z.string() });
+
+const UserDecider = DeciderEnvelope.extend({ kind: z.literal("user") });
+
 // Settled and ended names are open: a newer daemon may send one this build
 // does not know (ADR 0016).
-export const Decider = z.union([
-  z.object({
-    label: z.string(),
-    kind: z.literal("user"),
-    surface: z.enum(["notification", "cli"]),
-  }),
-  z.object({
-    label: z.string(),
-    kind: z.literal("user"),
-    surface: z.literal("web"),
-    name: SessionName.optional(),
-  }),
-  z.object({ label: z.string(), kind: z.literal("rule"), rule: RuleLabel }),
-  z.object({ label: z.string(), kind: z.literal("settled"), name: z.string() }),
-  z.object({ label: z.string(), kind: z.literal("ended"), name: z.string() }),
+const KnownDecider = z.discriminatedUnion("kind", [
+  // A user on a surface this build does not know is a decider of kind other.
+  z.discriminatedUnion("surface", [
+    UserDecider.extend({ surface: z.enum(["notification", "cli"]) }),
+    UserDecider.extend({
+      surface: z.literal("web"),
+      name: SessionName.optional(),
+    }),
+  ]),
+  DeciderEnvelope.extend({ kind: z.literal("rule"), rule: RuleLabel }),
+  DeciderEnvelope.extend({ kind: z.literal("settled"), name: z.string() }),
+  DeciderEnvelope.extend({ kind: z.literal("ended"), name: z.string() }),
 ]);
+
+// Who or what decided a request (approval.Decider).
+export const Decider = openUnion(KnownDecider, DeciderEnvelope);
 export type Decider = z.infer<typeof Decider>;
 
 export const HistoryEntry = z.object({
@@ -499,8 +567,7 @@ export const HistoryEntry = z.object({
 });
 export type HistoryEntry = z.infer<typeof HistoryEntry>;
 
-// The state a WebSocket connection starts from. An absent version or delay
-// reads as empty or zero.
+// The state a WebSocket connection starts from.
 export const WSSnapshotMessage = z.object({
   type: z.literal("snapshot"),
   version: z.string().default(""),
@@ -509,7 +576,7 @@ export const WSSnapshotMessage = z.object({
   history: goSlice(HistoryEntry),
   config_rules: goSlice(ConfigRule),
   made_rules: goSlice(MadeRule),
-  notification_delay_ms: z.number().default(0),
+  notification_delay_ms: z.int().nonnegative().default(0),
 });
 export type WSSnapshotMessage = z.infer<typeof WSSnapshotMessage>;
 
@@ -524,12 +591,12 @@ export const WSMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("request_expired"),
     id: RequestID,
-    result: z.literal("expired"),
+    result: Resolution.extract(["expired"]),
   }),
   z.object({
     type: z.literal("request_cancelled"),
     id: RequestID,
-    result: z.literal("cancelled"),
+    result: Resolution.extract(["cancelled"]),
   }),
   z.object({ type: z.literal("client_connected"), client: ClientInfo }),
   z.object({ type: z.literal("client_disconnected"), client: ClientInfo }),

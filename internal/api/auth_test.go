@@ -127,6 +127,7 @@ func TestLoginCookieNamesItsSession(t *testing.T) {
 
 	assert.NotEqual(t, string(h.auth.Token()), phone.Value)
 	assert.NotEqual(t, phone.Value, laptop.Value)
+	assert.Equal(t, sessionCookieName, phone.Name)
 	assert.True(t, phone.HttpOnly)
 	assert.Equal(t, http.SameSiteStrictMode, phone.SameSite)
 

@@ -32,7 +32,7 @@ func mintSession(t *testing.T, g gate, name approval.SessionName) string {
 	t.Helper()
 	cookie, err := g.sessions.Start(t.Context(), name)
 	require.NoError(t, err, "start session")
-	return sessionCookieName + "=" + string(cookie)
+	return (&http.Cookie{Name: sessionCookieName, Value: string(cookie)}).String()
 }
 
 // Fails the test unless the response has the given status, and prints the body

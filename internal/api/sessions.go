@@ -19,6 +19,30 @@ type gate struct {
 	sessions *websession.Store
 }
 
+// The cookie that names a browser's session (ADR 0025).
+const sessionCookieName = "session"
+
+// Sets the cookie that names a browser's session, HttpOnly and SameSite=Strict
+// (ADR 0006).
+func setSessionCookie(w http.ResponseWriter, cookie websession.Cookie) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    string(cookie),
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+// Returns the session cookie that the request carries, if any.
+func sessionCookieOf(r *http.Request) (websession.Cookie, bool) {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		return "", false
+	}
+	return websession.Cookie(cookie.Value), true
+}
+
 type userKey struct{}
 
 // Returns the user of a request that the gate let through.
@@ -28,8 +52,8 @@ func userOf(r *http.Request) approval.User { return r.Context().Value(userKey{})
 // CLI when it carries the master token. Errors as checkBearer does when it
 // carries neither.
 func (g gate) user(r *http.Request) (approval.User, error) {
-	if cookie, err := r.Cookie(sessionCookieName); err == nil {
-		name, err := g.sessions.Lookup(r.Context(), websession.Cookie(cookie.Value))
+	if cookie, ok := sessionCookieOf(r); ok {
+		name, err := g.sessions.Lookup(r.Context(), cookie)
 		if err == nil {
 			return name, nil
 		}
@@ -119,13 +143,7 @@ func (h sessionHandlers) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.ws.closeSession(name)
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    string(cookie),
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
-	})
+	setSessionCookie(w, cookie)
 	writeJSON(w, ActionResponse{Status: ActionAuthenticated})
 }
 

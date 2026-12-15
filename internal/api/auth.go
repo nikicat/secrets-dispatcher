@@ -10,8 +10,6 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/expiring"
 )
 
-const sessionCookieName = "session"
-
 // A login token's nonce, which the JWT standard calls its "jti" claim.
 type jti string
 

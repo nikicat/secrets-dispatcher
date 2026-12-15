@@ -675,7 +675,7 @@ func (d dispatcher) startNotifications(ctx context.Context, notifier *notificati
 		return func() {}
 	}
 	handler := notification.NewHandler(notifier, d.approvals, notification.HandlerConfig{
-		ListenAddr:        d.settings.Listen,
+		WebUI:             d.settings.Listen.BaseURL(),
 		ShowPIDs:          d.settings.Serve.ShowPIDs,
 		NotificationDelay: time.Duration(d.settings.Serve.NotificationDelay),
 	})

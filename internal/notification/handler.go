@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
-	"github.com/nikicat/secrets-dispatcher/internal/config"
 	"github.com/nikicat/secrets-dispatcher/internal/delaygroup"
 )
 
@@ -49,7 +49,7 @@ var (
 	openAction = notificationAction{
 		Key: "default",
 		run: func(h *Handler, req approval.RequestID) error {
-			return h.openURL(h.listenAddr.BaseURL().RequestURL(req))
+			return h.openURL(h.webUI.RequestURL(req))
 		},
 	}
 	approveAction = notificationAction{
@@ -100,7 +100,7 @@ type Handler struct {
 
 	notifier          Notifier
 	approver          Approver
-	listenAddr        config.ListenAddr
+	webUI             apiclient.BaseURL
 	showPIDs          bool
 	notificationDelay time.Duration
 	openURL           func(string) error
@@ -157,7 +157,7 @@ func OpenURL(url string) error {
 
 type HandlerConfig struct {
 	// The web UI that a click on a notification opens.
-	ListenAddr config.ListenAddr
+	WebUI apiclient.BaseURL
 	// Each process of a chain shows its PID.
 	ShowPIDs bool
 	// A request's notification shows only once this has passed, so a request
@@ -169,7 +169,7 @@ func NewHandler(notifier Notifier, approver Approver, cfg HandlerConfig) *Handle
 	return &Handler{
 		notifier:          notifier,
 		approver:          approver,
-		listenAddr:        cfg.ListenAddr,
+		webUI:             cfg.WebUI,
 		showPIDs:          cfg.ShowPIDs,
 		notificationDelay: cfg.NotificationDelay,
 		openURL:           OpenURL,

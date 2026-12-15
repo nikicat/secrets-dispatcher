@@ -1,10 +1,10 @@
 package api
 
 import (
-	"fmt"
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -104,14 +104,24 @@ func newTestSessionHandlers(t *testing.T) sessionHandlers {
 	return sessionHandlers{newTestGate(t), ws}
 }
 
+// Posts the given login token to the handler's login endpoint and returns the
+// response.
+func postLogin(t *testing.T, h sessionHandlers, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := json.Marshal(AuthRequest{Token: token})
+	require.NoError(t, err)
+	rr := httptest.NewRecorder()
+	h.HandleLogin(rr, httptest.NewRequest(http.MethodPost, apiclient.PathAuth, bytes.NewReader(body)))
+	return rr
+}
+
 // Exchanges a fresh login token for the named session through the handler,
 // and returns the session's cookie.
 func login(t *testing.T, h sessionHandlers, name approval.SessionName) *http.Cookie {
 	t.Helper()
 	token, err := h.auth.GenerateJWT(name)
 	require.NoError(t, err)
-	rr := httptest.NewRecorder()
-	h.HandleLogin(rr, httptest.NewRequest(http.MethodPost, apiclient.PathAuth, strings.NewReader(`{"token":"`+token+`"}`)))
+	rr := postLogin(t, h, token)
 	requireStatus(t, rr, http.StatusOK)
 	cookies := rr.Result().Cookies()
 	require.Len(t, cookies, 1)
@@ -130,17 +140,20 @@ func TestLoginCookieNamesItsSession(t *testing.T) {
 	assert.True(t, phone.HttpOnly)
 	assert.Equal(t, http.SameSiteStrictMode, phone.SameSite)
 
-	for cookie, want := range map[string]approval.User{phone.Value: approval.SessionName("phone"), string(h.auth.Token()): nil} {
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: cookie})
-		user, err := h.user(req)
-		if want == nil {
-			assert.ErrorIs(t, err, config.ErrNoAuthorization, "the master token is no session cookie")
-			continue
-		}
-		require.NoError(t, err)
-		assert.Equal(t, want, user)
-	}
+	user, err := userByCookie(h, phone.Value)
+	require.NoError(t, err)
+	assert.Equal(t, approval.SessionName("phone"), user)
+
+	_, err = userByCookie(h, string(h.auth.Token()))
+	assert.ErrorIs(t, err, config.ErrNoAuthorization, "the master token is no session cookie")
+}
+
+// Returns the user that the handlers resolve for a request carrying the given
+// session cookie value.
+func userByCookie(h sessionHandlers, value string) (approval.User, error) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: value})
+	return h.user(req)
 }
 
 // TestLoginJWTIsSingleUse verifies that a login JWT can be redeemed for a session
@@ -172,8 +185,9 @@ func TestLoginJWTIsSingleUse(t *testing.T) {
 func TestValidateJWTRejectsMissingJti(t *testing.T) {
 	auth := newTestAuth(t)
 
-	now := time.Now()
-	token := signJWT(auth, fmt.Sprintf(`{"iat":%d,"exp":%d,"name":"test"}`, now.Unix(), now.Add(time.Minute).Unix()))
+	claims := liveClaims()
+	claims.Jti = ""
+	token := signJWT(t, auth, claims)
 
 	_, err := auth.ValidateJWT(token)
 	assert.ErrorContains(t, err, "jti", "token without jti must be rejected as malformed")
@@ -184,8 +198,9 @@ func TestValidateJWTRejectsMissingJti(t *testing.T) {
 func TestValidateJWTRejectsMissingName(t *testing.T) {
 	auth := newTestAuth(t)
 
-	now := time.Now()
-	token := signJWT(auth, fmt.Sprintf(`{"iat":%d,"exp":%d,"jti":"n"}`, now.Unix(), now.Add(time.Minute).Unix()))
+	claims := liveClaims()
+	claims.Name = ""
+	token := signJWT(t, auth, claims)
 
 	_, err := auth.ValidateJWT(token)
 	assert.ErrorContains(t, err, "name")
@@ -197,15 +212,9 @@ func TestHandleLoginRejectsReplayedToken(t *testing.T) {
 
 	token, err := h.auth.GenerateJWT("phone")
 	require.NoError(t, err)
-	body := `{"token":"` + token + `"}`
 
-	rr1 := httptest.NewRecorder()
-	h.HandleLogin(rr1, httptest.NewRequest(http.MethodPost, apiclient.PathAuth, strings.NewReader(body)))
-	requireStatus(t, rr1, http.StatusOK)
-
-	rr2 := httptest.NewRecorder()
-	h.HandleLogin(rr2, httptest.NewRequest(http.MethodPost, apiclient.PathAuth, strings.NewReader(body)))
-	assert.Equal(t, http.StatusUnauthorized, rr2.Code, "replayed token must be rejected")
+	requireStatus(t, postLogin(t, h, token), http.StatusOK)
+	assert.Equal(t, http.StatusUnauthorized, postLogin(t, h, token).Code, "replayed token must be rejected")
 }
 
 // A request resolved through the API names what authenticated it: the session

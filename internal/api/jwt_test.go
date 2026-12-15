@@ -2,7 +2,7 @@ package api
 
 import (
 	"encoding/base64"
-	"fmt"
+	"encoding/json"
 	"io/fs"
 	"net/url"
 	"strings"
@@ -48,20 +48,29 @@ func TestJWTInvalidSignature(t *testing.T) {
 func TestJWTExpired(t *testing.T) {
 	auth := newTestAuth(t)
 
-	expired := time.Now().Add(-time.Minute)
-	token := signJWT(auth, fmt.Sprintf(`{"iat":%d,"exp":%d,"jti":"expired"}`,
-		expired.Add(-LoginLinkLifetime).Unix(), expired.Unix()))
+	claims := liveClaims()
+	claims.Exp = time.Now().Add(-time.Minute).Unix()
+	token := signJWT(t, auth, claims)
 
 	_, err := auth.ValidateJWT(token)
 	require.ErrorContains(t, err, "token expired")
 }
 
-// Returns a JWT that auth signs over claims, a JSON object, so a test can
+// Returns a JWT signed by the given auth over the given claims, so a test can
 // present claims that GenerateJWT never mints.
-func signJWT(auth *Auth, claims string) string {
+func signJWT(t *testing.T, auth *Auth, claims jwtClaims) string {
+	t.Helper()
+	payload, err := json.Marshal(claims)
+	require.NoError(t, err)
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
-	signingInput := header + "." + base64.RawURLEncoding.EncodeToString([]byte(claims))
+	signingInput := header + "." + base64.RawURLEncoding.EncodeToString(payload)
 	return signingInput + "." + auth.sign(signingInput)
+}
+
+// Returns claims that ValidateJWT accepts for the next minute.
+func liveClaims() jwtClaims {
+	now := time.Now()
+	return jwtClaims{Iat: now.Unix(), Exp: now.Add(time.Minute).Unix(), Jti: "n", Name: "test"}
 }
 
 func TestJWTInvalidFormat(t *testing.T) {

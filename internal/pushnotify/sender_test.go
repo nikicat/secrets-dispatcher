@@ -101,9 +101,9 @@ func subscribe(t *testing.T, store *websession.Store, name approval.SessionName,
 	return b
 }
 
-// Returns the message in an aes128gcm body (RFC 8188) encrypted for the
+// Returns the message's JSON in an aes128gcm body (RFC 8188) encrypted for the
 // browser (RFC 8291).
-func (b browser) decrypt(t *testing.T, body []byte) Message {
+func (b browser) decrypt(t *testing.T, body []byte) []byte {
 	t.Helper()
 	salt, idLen := body[:16], int(body[20])
 	serverKey, ciphertext := body[21:21+idLen], body[21+idLen:]
@@ -130,8 +130,20 @@ func (b browser) decrypt(t *testing.T, body []byte) Message {
 	// The last record ends with the delimiter 2 and zero or more padding zeros.
 	end := strings.LastIndexByte(string(plain), 2)
 	require.GreaterOrEqual(t, end, 0)
-	var m Message
-	require.NoError(t, json.Unmarshal(plain[:end], &m))
+	return plain[:end]
+}
+
+// Returns the message in a push to the browser, which must be an M.
+func receive[M message](t *testing.T, b browser, p received) M {
+	t.Helper()
+	plain := b.decrypt(t, p.body)
+	var m M
+	var tag struct {
+		Event event `json:"event"`
+	}
+	require.NoError(t, json.Unmarshal(plain, &tag))
+	require.Equal(t, m.event(), tag.Event)
+	require.NoError(t, json.Unmarshal(plain, &m))
 	return m
 }
 
@@ -202,11 +214,11 @@ func TestNewRequestIsPushedEncryptedAndEndedClosesIt(t *testing.T) {
 	assert.Equal(t, "aes128gcm", created.header.Get("Content-Encoding"))
 	assert.Equal(t, "high", created.header.Get("Urgency"))
 	assert.Len(t, created.header.Get("Topic"), 32)
-	assert.Equal(t, Message{Event: EventCreated, ID: "req-1", Action: req.Text.Action, Requester: "gh"}, phone.decrypt(t, created.body))
+	assert.Equal(t, createdMessage{ID: "req-1", Action: req.Text.Action, Requester: "gh"}, receive[createdMessage](t, phone, created))
 
 	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
 	ended := service.next(t)
-	assert.Equal(t, Message{Event: EventEnded, ID: "req-1"}, phone.decrypt(t, ended.body))
+	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, phone, ended))
 	assert.Equal(t, created.header.Get("Topic"), ended.header.Get("Topic"))
 }
 
@@ -286,7 +298,7 @@ func TestEndedIsPushedAfterTheCreatedRound(t *testing.T) {
 	testutil.NoRecv(t, service.pushes, "ended pushed while the created push is in flight")
 
 	service.release()
-	assert.Equal(t, Message{Event: EventEnded, ID: "req-1"}, phone.decrypt(t, service.next(t).body))
+	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, phone, service.next(t)))
 }
 
 func TestCloseWaitsForTheRoundInFlight(t *testing.T) {

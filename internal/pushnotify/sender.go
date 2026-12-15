@@ -27,30 +27,9 @@ import (
 // names the project, never its user.
 const subject = "https://github.com/nikicat/secrets-dispatcher"
 
-// How long a push service may wait to deliver an ended message, so a browser
-// that was offline still closes the request's notification.
-const endedTTL = 24 * time.Hour
-
 // How long one round of pushes may take, and how long Close waits for the
 // rounds in flight.
 const sendTimeout = 30 * time.Second
-
-// What happened to a request.
-type Event string
-
-const (
-	EventCreated Event = "created"
-	EventEnded   Event = "ended"
-)
-
-// What a push carries. It can show on a locked screen, so it holds no
-// description or data (ADR 0025).
-type Message struct {
-	Event     Event                  `json:"event"`
-	ID        approval.RequestID     `json:"id"`
-	Action    approval.Action        `json:"action,omitzero"`
-	Requester approval.RequesterName `json:"requester,omitzero"`
-}
 
 // Pushes each request to every live session's subscription, and an ended
 // message when it ends. It waits for the notification delay, as a desktop
@@ -104,7 +83,7 @@ func (s *Sender) RequestEnded(e approval.HistoryEntry) {
 	}
 	s.rounds.start(func(ctx context.Context) {
 		<-created
-		s.send(ctx, ended(id))
+		s.send(ctx, endedMessage{ID: id})
 	})
 }
 
@@ -113,7 +92,7 @@ func (s *Sender) RequestEnded(e approval.HistoryEntry) {
 func (s *Sender) startCreated(p approval.Pending, done chan<- struct{}) {
 	started := s.rounds.start(func(ctx context.Context) {
 		defer close(done)
-		s.send(ctx, created(p))
+		s.send(ctx, newCreatedMessage(p))
 	})
 	if !started {
 		close(done)
@@ -123,53 +102,33 @@ func (s *Sender) startCreated(p approval.Pending, done chan<- struct{}) {
 // Waits for the rounds in flight, at most sendTimeout, and starts no more.
 func (s *Sender) Close() { s.rounds.close() }
 
-type delivery struct {
-	message Message
-	ttl     time.Duration
-	urgency webpush.Urgency
-}
-
-// Returns the delivery of a new request, which is urgent and useless once the
-// request expires.
-func created(p approval.Pending) delivery {
-	return delivery{
-		message: Message{Event: EventCreated, ID: p.ID, Action: p.Text.Action, Requester: p.SenderInfo.Requester().Name()},
-		ttl:     time.Until(p.ExpiresAt),
-		urgency: webpush.UrgencyHigh,
-	}
-}
-
-func ended(id approval.RequestID) delivery {
-	return delivery{message: Message{Event: EventEnded, ID: id}, ttl: endedTTL, urgency: webpush.UrgencyNormal}
-}
-
 // What every target of a round gets.
 type outgoing struct {
 	body []byte
 	opts *webpush.Options
 }
 
-// Returns the push of d, with base and the delivery's own options.
-func (d delivery) prepare(base webpush.Options) outgoing {
-	body, err := json.Marshal(d.message)
+// Returns the push of m, with base and the message's own options.
+func newOutgoing(m message, base webpush.Options) outgoing {
+	body, err := json.Marshal(m)
 	if err != nil {
-		panic(err) // a Message holds only text
+		panic(err) // a message holds only text
 	}
-	base.Topic = topic(d.message.ID)
-	base.TTL = max(0, int(d.ttl.Seconds()))
-	base.Urgency = d.urgency
+	base.Topic = topic(m.requestID())
+	base.TTL = max(0, int(m.ttl().Seconds()))
+	base.Urgency = m.urgency()
 	// webpush-go appends to the body, which the pushes share.
 	return outgoing{slices.Clip(body), &base}
 }
 
-// Pushes d to every push target.
-func (s *Sender) send(ctx context.Context, d delivery) {
+// Pushes m to every push target.
+func (s *Sender) send(ctx context.Context, m message) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	out := d.prepare(s.base)
+	out := newOutgoing(m, s.base)
 	targets, err := s.store.PushTargets(ctx)
 	if err != nil {
-		slog.Error("list the push subscriptions", d.message.ID.LogAttr(), "error", err)
+		slog.Error("list the push subscriptions", m.requestID().LogAttr(), "error", err)
 		return
 	}
 	var pushes sync.WaitGroup

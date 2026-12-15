@@ -178,9 +178,6 @@ const outcomes: Record<Verdict, RegExp> = {
   deny: /denied/i,
 };
 
-/** Every verdict that a notification's action can give. */
-export const VERDICTS = Object.keys(outcomes) as Verdict[];
-
 /** Registers the service worker in the logged-in page and sends it the click. */
 export async function clickInWorker(
   page: Page,

@@ -2,9 +2,9 @@ import { test } from "@playwright/test";
 import {
   clickInWorker,
   startTestBackend,
-  VERDICTS,
   type TestBackend,
 } from "./fixtures/test-utils.mts";
+import { Verdict } from "../src/lib/types.ts";
 
 // The service worker answers a request from a notification's action (ADR 0025).
 
@@ -18,7 +18,7 @@ test.afterAll(async () => {
   await backend.cleanup();
 });
 
-for (const verdict of VERDICTS) {
+for (const verdict of Verdict.options) {
   test(`the ${verdict} action answers the request`, async ({ page }) => {
     await backend.authenticate(page);
     const id = await backend.createGPGSignRequest({}, "sw-test");

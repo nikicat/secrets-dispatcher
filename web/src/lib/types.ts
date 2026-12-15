@@ -336,11 +336,15 @@ export type ConfigRule = z.infer<typeof ConfigRule>;
 export const MadeRule = Rule.extend({ id: RuleID, expires_at: Timestamp });
 export type MadeRule = z.infer<typeof MadeRule>;
 
+// An answer that a notification's action gives a request (ADR 0025).
+export const Verdict = z.enum(["approve", "deny"]);
+export type Verdict = z.infer<typeof Verdict>;
+
 // One answer that the user can give to a request (Go approval.Choice).
 export const Choice = z.discriminatedUnion("id", [
-  z.object({ id: z.literal("approve") }),
+  z.object({ id: z.literal(Verdict.enum.approve) }),
   z.object({ id: z.literal("add_rule"), rule: Rule }),
-  z.object({ id: z.literal("deny") }),
+  z.object({ id: z.literal(Verdict.enum.deny) }),
 ]);
 export type Choice = z.infer<typeof Choice>;
 
@@ -416,16 +420,13 @@ export const PushMessage = z.discriminatedUnion("event", [
 ]);
 export type PushMessage = z.infer<typeof PushMessage>;
 
-// An answer that a notification's action gives a request (ADR 0025).
-export type Verdict = Exclude<Choice["id"], "add_rule">;
-
 // An action that a request's notification offers (ADR 0025).
 export type NotificationAction = { action: Verdict; title: string };
 
 // A tap on a notification, sent by a test that cannot tap a real one. Every
 // build accepts it, since it grants nothing that the cookie does not (ADR 0025).
 export const ClickMessage = z.object({
-  click: z.object({ id: RequestID, action: z.string().optional() }),
+  click: z.object({ id: RequestID, action: Verdict.optional() }),
 });
 export type ClickMessage = z.infer<typeof ClickMessage>;
 

@@ -11,7 +11,7 @@ import {
   type NotificationAction,
   PushMessage,
   type RequestID,
-  type Verdict,
+  Verdict,
 } from "./lib/types";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -38,14 +38,6 @@ const actions: NotificationAction[] = Object.values(verdicts).map(
   ({ action, title }) => ({ action, title }),
 );
 
-// Returns the verdict that the action names. A tap on the notification itself
-// names none.
-function verdictOf(action: string | undefined): Verdict | undefined {
-  return action !== undefined && Object.hasOwn(verdicts, action)
-    ? (action as Verdict)
-    : undefined;
-}
-
 self.addEventListener("install", () => void self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
@@ -56,13 +48,13 @@ self.addEventListener("push", (e) => {
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  e.waitUntil(click(e.notification.tag, verdictOf(e.action)));
+  // A tap on the notification itself names no verdict.
+  e.waitUntil(click(e.notification.tag, Verdict.safeParse(e.action).data));
 });
 
 self.addEventListener("message", (e) => {
   const m = parseReceived("message", ClickMessage, e.data);
-  if (m !== undefined)
-    e.waitUntil(click(m.click.id, verdictOf(m.click.action)));
+  if (m !== undefined) e.waitUntil(click(m.click.id, m.click.action));
 });
 
 // What a notification calls a request.

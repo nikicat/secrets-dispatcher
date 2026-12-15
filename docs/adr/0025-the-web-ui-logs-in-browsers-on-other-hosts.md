@@ -93,6 +93,12 @@ opened.**
   needs an extra server or app and sees the text unless encrypted separately;
   and keeping the page open, which works today but phones suspend background
   tabs.
+- **The notification answers the request.** A service worker shows each
+  pushed request as a notification with Approve and Deny actions, since a
+  D-Bus client gives up after about 25 seconds and opening the page often
+  takes longer. An action posts the verdict with the session's cookie, as the
+  page does, so it is that session's answer. Tapping the notification opens
+  the request in the web UI. The "ended" push closes the notification.
 - **History names the session.** An answer given in the web UI is recorded
   with `by` of kind `user`, surface `web`, and the session's name
   ([ADR 0016](0016-approval-request-model-for-frontends.md)). The log line
@@ -104,6 +110,10 @@ opened.**
   lives, and read requests' metadata and the history. It cannot read a
   secret, since no endpoint returns one, nor the master token, nor log in
   another browser. Revoking its session ends that.
+- Whoever holds the phone can approve a request from its notification, even
+  while the phone is locked, since a web page cannot require an unlock for a
+  notification's action. The docs say to hide the browser's notifications on
+  the lock screen for a user who does not want that.
 - A stolen cookie is as good as the session until it is revoked or sits idle
   for its idle time.
 - A requesting host is never made an approver by this. Its socket still serves

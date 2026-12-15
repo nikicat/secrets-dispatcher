@@ -12,6 +12,7 @@
     RequestID,
     RuleID,
     Timestamp,
+    VAPIDPublicKey,
   } from "./lib/types";
   import { exchangeToken, getStatus, deleteRule } from "./lib/api";
   import { ApprovalWebSocket } from "./lib/websocket";
@@ -23,6 +24,7 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
+  import * as push from "./lib/push";
   import {
     ruleClient,
     ruleProcess,
@@ -51,6 +53,11 @@
   let version = $state("");
   let timeFormat = $state(settings.timeFormat.get());
   let notificationsEnabled = $state(settings.notificationsEnabled.get());
+  // The key that a push subscription names, from the daemon's status.
+  let vapidKey: VAPIDPublicKey | null = null;
+  // True once this browser takes pushes, whose notifications replace the
+  // page's own.
+  let pushActive = false;
 
   // Single-request mode: when opened from a desktop notification
   let focusRequestId = $state<RequestID | null>(null);
@@ -96,7 +103,22 @@
     notificationsEnabled = !notificationsEnabled;
     settings.notificationsEnabled.set(notificationsEnabled);
     if (notificationsEnabled) {
-      requestPermission();
+      enableNotifications();
+    } else if (pushActive) {
+      pushActive = false;
+      push.unsubscribe().catch(() => {});
+    }
+  }
+
+  // Asks for permission to notify, and subscribes to pushes once granted.
+  async function enableNotifications() {
+    if (!(await requestPermission()) || vapidKey === null) return;
+    if (!push.isSupported()) return;
+    try {
+      await push.subscribe(vapidKey);
+      pushActive = true;
+    } catch {
+      // The page's own notifications still work while it is open.
     }
   }
 
@@ -106,6 +128,7 @@
     const status = await getStatus();
     if (status !== null) {
       clients = status.clients || [];
+      vapidKey = status.vapid_public_key;
       return true;
     }
     return false;
@@ -123,11 +146,11 @@
         notificationDelayMS = snapshot.notification_delay_ms;
         loading = false;
         error = null;
-        if (notificationsEnabled) requestPermission();
+        if (notificationsEnabled) enableNotifications();
       },
       onRequestCreated: (req) => {
         requests = [...requests, req];
-        if (notificationsEnabled) {
+        if (notificationsEnabled && !pushActive) {
           if (notificationDelayMS > 0) {
             pendingNotifications.set(
               req.id,

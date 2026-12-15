@@ -294,6 +294,16 @@ export interface StatusResponse {
   vapid_public_key: VAPIDPublicKey;
 }
 
+// What a Web Push carries, one variant per event (pushnotify.message, ADR 0025).
+export type PushMessage =
+  | {
+      event: "created";
+      id: RequestID;
+      action?: Action;
+      requester?: RequesterName;
+    }
+  | { event: "ended"; id: RequestID };
+
 export interface PendingListResponse {
   requests: PendingRequest[];
 }

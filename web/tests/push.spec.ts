@@ -221,8 +221,9 @@ function notifications(page: Page, id: RequestID): Promise<Shown[]> {
   }, id);
 }
 
-// How long a test watches for a notification that must not show, and how often it looks, in milliseconds.
+// How long the test gives the worker to show a push that was already delivered, in milliseconds.
 const watchedFor = 3_000;
+// How often the test looks for a notification while it watches, in milliseconds.
 const watchInterval = 250;
 
 // Expects that the worker shows no notification for the request while the test watches.
@@ -254,7 +255,7 @@ test("the worker shows a pushed request with its actions, and a click on an acti
 }) => {
   await subscribe(page, backend, pushStub);
 
-  const id = await backend.createGPGSignRequest({}, "push-test");
+  const id = await backend.createGPGSignRequest();
   const { action, requester } = (await backend.pending()).find(
     (r) => r.id === id,
   )!;
@@ -277,7 +278,7 @@ test("an answer given in the page closes the request's pushed notification", asy
 }) => {
   await subscribe(page, backend, pushStub);
 
-  const id = await backend.createGPGSignRequest({}, "push-test");
+  const id = await backend.createGPGSignRequest();
   await expect.poll(async () => (await notifications(page, id)).length).toBe(1);
 
   await page.getByRole("button", { name: "Approve", exact: true }).click();
@@ -296,9 +297,7 @@ test("a request answered in the page before its push arrives shows no notificati
   // The backend sends the created push once its delay passes, and the stub keeps it from the browser until the answer.
   const id = await pushStub.delivering(() =>
     pushStub.holding(async () => {
-      const id = await pushStub.receiving(() =>
-        backend.createGPGSignRequest({}, "push-test"),
-      );
+      const id = await pushStub.receiving(() => backend.createGPGSignRequest());
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       await backend.expectAnswered(page, id, "approve");
       return id;
@@ -315,7 +314,7 @@ test("a request answered outside this session shows as ended, then closes", asyn
 }) => {
   await subscribe(page, backend, pushStub);
 
-  const id = await backend.createGPGSignRequest({}, "push-test");
+  const id = await backend.createGPGSignRequest();
   const { action } = (await backend.pending()).find((r) => r.id === id)!;
   await expect.poll(async () => (await notifications(page, id)).length).toBe(1);
 
@@ -343,9 +342,7 @@ test("requests that end do not spend the subscription", async ({
   await page.goto("about:blank");
 
   for (let i = 0; i < requests; i++) {
-    const id = await pushStub.delivering(() =>
-      backend.createGPGSignRequest({}, "push-test"),
-    );
+    const id = await pushStub.delivering(() => backend.createGPGSignRequest());
     await pushStub.delivering(() => backend.resolve(id, "approve"));
     // Waits out Firefox's check of the ended push.
     await page.waitForTimeout(endedShownFor);

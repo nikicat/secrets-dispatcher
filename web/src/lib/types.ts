@@ -1,9 +1,11 @@
 import { z } from "zod";
 
-// The schemas of what the daemon sends, after the Go types they carry. Each
-// type the client receives is the type of its schema (ADR 0029).
+// The schemas of every JSON message the client receives. Each received type
+// is the type of its schema (ADR 0029).
 
-// A Go slice without omitempty, which encodes an empty slice as null.
+// Returns the schema of a Go slice field without omitempty, which Go encodes
+// as null when the slice is nil. The schema reads null as an empty array
+// (ADR 0029).
 const goSlice = <T extends z.ZodType>(item: T) =>
   z
     .array(item)
@@ -391,7 +393,7 @@ export const ClientInfo = z.discriminatedUnion("transport", [
 ]);
 export type ClientInfo = z.infer<typeof ClientInfo>;
 
-// The body of GET /api/v1/status.
+// The daemon's status (api.StatusResponse).
 export const StatusResponse = z.object({
   running: z.boolean(),
   clients: goSlice(ClientInfo),
@@ -427,7 +429,7 @@ export const ClickMessage = z.object({
 });
 export type ClickMessage = z.infer<typeof ClickMessage>;
 
-// The body of GET /api/v1/pending.
+// The pending requests (api.PendingListResponse).
 export const PendingListResponse = z.object({
   requests: goSlice(PendingRequest),
 });
@@ -449,7 +451,7 @@ export const ActionResponse = z.object({
 });
 export type ActionResponse = z.infer<typeof ActionResponse>;
 
-// The body of a failed API call.
+// The body of an error answer from the API (apiclient.ErrorResponse).
 export const ErrorResponse = z.object({ error: z.string() });
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
@@ -499,8 +501,7 @@ export const HistoryEntry = z.object({
 });
 export type HistoryEntry = z.infer<typeof HistoryEntry>;
 
-// The state a WebSocket connection starts from. An absent version or delay
-// reads as empty or zero.
+// The state a WebSocket connection starts from.
 export const WSSnapshotMessage = z.object({
   type: z.literal("snapshot"),
   version: z.string().default(""),

@@ -103,21 +103,25 @@ opened.**
   can say why. While a browser takes pushes, its page shows no notifications
   of its own, so a request is not announced twice.
 - **An ended request says so before its notification closes, except in the
-  session that answered it.** That session's notification action closes the
-  notification, and its page closes it on an answer given there, so the
-  session that answered sees no ended notification. In every other session,
-  the ended push replaces the notification with one that says the request
-  ended.
+  session that answered it.** That session gets no ended push, since its own
+  close does the closing: the worker closes the notification on a notification
+  action, and the page closes it after an answer given there. In every other
+  session, the ended push replaces the notification with one that says the
+  request ended.
   Browsers police pushes that show nothing. Firefox checks 3 seconds after
   each push whether the site shows a notification. It allows a site 16 pushes
   after which none shows, and then drops the subscription. Opening the site
   resets the count. Closing the notification at once used two of the 16 per
   request, since the ended push had closed it by the time of the first
   push's check. Firefox's source and a test on 2026-12-15 confirm this. So
-  the worker closes the notification only after Firefox's check has passed.
-  Chrome checks when the worker finishes handling the push, and the worker
-  closes the notification after that too. Considered: polling the request
-  from the worker, which a browser stops within a minute of the push.
+  every close of a request's notification waits for Firefox's check of its
+  push, the page's close too, since in the session that answered no ended push
+  follows to show something at the check. Chrome checks when the worker
+  finishes handling the push, and the worker closes the notification after
+  that too. Considered: polling the request from the worker, which a browser
+  stops within a minute of the push. Without it, when the page answers before
+  the created push arrives, that notification stays until the user dismisses
+  it, since no ended push comes to close it.
 - **The service worker is one classic script.** It is built apart from the
   page, since a shared build gives it chunks to import, and only a module
   service worker can import a chunk. Module service workers are newer than the

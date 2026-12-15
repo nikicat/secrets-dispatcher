@@ -46,19 +46,11 @@ func (f JSONFormatter) FormatVerdict(v Verdict, id approval.RequestID) error {
 type TextFormatter struct{ W io.Writer }
 
 func (f TextFormatter) FormatPending(entries []PendingEntry) error {
-	if len(entries) == 0 {
-		fmt.Fprintln(f.W, "No pending requests")
-		return nil
-	}
-
 	t := requestTable(
 		[]column[PendingEntry]{{title: "WHAT", width: 25, value: func(e PendingEntry) string { return e.Record().Action.On(e.Record().Target) }}},
 		lastColumn[PendingEntry]{title: "EXPIRES", value: func(e PendingEntry) string { return timeLeftUntil(e.ExpiresAt).String() }},
 	)
-	t.writeHeader(f.W)
-	for _, entry := range entries {
-		t.writeRow(f.W, entry)
-	}
+	t.write(f.W, entries, "No pending requests")
 	return nil
 }
 
@@ -90,6 +82,18 @@ type lastColumn[R any] struct {
 type table[R any] struct {
 	columns []column[R]
 	last    lastColumn[R]
+}
+
+// Writes the header and every row, or the given line when there are no rows.
+func (t table[R]) write(w io.Writer, rows []R, none string) {
+	if len(rows) == 0 {
+		fmt.Fprintln(w, none)
+		return
+	}
+	t.writeHeader(w)
+	for _, row := range rows {
+		t.writeRow(w, row)
+	}
 }
 
 // Writes the column titles and a rule under each.
@@ -307,11 +311,6 @@ func (d *details) expiry(expiresAt time.Time) {
 }
 
 func (f TextFormatter) FormatHistory(entries []HistoryEntry) error {
-	if len(entries) == 0 {
-		fmt.Fprintln(f.W, "No history entries")
-		return nil
-	}
-
 	t := requestTable(
 		[]column[HistoryEntry]{
 			{title: "RESULT", width: 10, value: func(e HistoryEntry) string { return string(e.Resolution) }},
@@ -320,18 +319,11 @@ func (f TextFormatter) FormatHistory(entries []HistoryEntry) error {
 		},
 		lastColumn[HistoryEntry]{title: "RESOLVED", value: func(e HistoryEntry) string { return formatAgo(e.ResolvedAt) }},
 	)
-	t.writeHeader(f.W)
-	for _, entry := range entries {
-		t.writeRow(f.W, entry)
-	}
+	t.write(f.W, entries, "No history entries")
 	return nil
 }
 
 func (f TextFormatter) FormatSessions(sessions []websession.Session) error {
-	if len(sessions) == 0 {
-		fmt.Fprintln(f.W, "No browser sessions")
-		return nil
-	}
 	t := table[websession.Session]{
 		columns: []column[websession.Session]{
 			{title: "NAME", width: 20, value: func(s websession.Session) string { return string(s.Name) }},
@@ -339,10 +331,7 @@ func (f TextFormatter) FormatSessions(sessions []websession.Session) error {
 		},
 		last: lastColumn[websession.Session]{title: "LAST USED", value: func(s websession.Session) string { return formatAgo(s.LastSeen) }},
 	}
-	t.writeHeader(f.W)
-	for _, s := range sessions {
-		t.writeRow(f.W, s)
-	}
+	t.write(f.W, sessions, "No browser sessions")
 	return nil
 }
 

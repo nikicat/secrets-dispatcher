@@ -26,6 +26,7 @@ const (
 	DefaultApprovalWindow          = 5 * time.Second
 	DefaultNotificationDelay       = 500 * time.Millisecond
 	DefaultSessionIdle             = 24 * time.Hour
+	DefaultSessionName             = approval.SessionName("local")
 	DefaultUpstreamSlowThreshold   = 1500 * time.Millisecond
 	DefaultUpstreamSlowAlways      = false
 	DefaultNotifications           = true

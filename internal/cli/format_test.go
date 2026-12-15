@@ -12,6 +12,7 @@ import (
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 	"github.com/nikicat/secrets-dispatcher/internal/sender"
+	"github.com/nikicat/secrets-dispatcher/internal/websession"
 )
 
 func render(t *testing.T, format func(TextFormatter) error) string {
@@ -67,6 +68,23 @@ func TestFormatTables_Layout(t *testing.T) {
 		"--------  --------------------  -------  -----  ------------  -------------------------  -------\n"+
 		"abc       клиент-с-длинным-им…     4242   1000  get_secret    пароль от почты на работ…  expired\n",
 		cut)
+}
+
+// Pins the sessions table and the line each table prints when it has no rows.
+func TestFormatTables_SessionsAndEmpty(t *testing.T) {
+	now := time.Now().Add(time.Hour)
+	sessions := render(t, func(f TextFormatter) error {
+		return f.FormatSessions([]websession.Session{{Name: "phone", Created: now, LastSeen: now}})
+	})
+	assert.Equal(t, ""+
+		"NAME                  CREATED               LAST USED\n"+
+		"--------------------  --------------------  ---------\n"+
+		"phone                 just now              just now\n",
+		sessions)
+
+	assert.Equal(t, "No pending requests\n", render(t, func(f TextFormatter) error { return f.FormatPending(nil) }))
+	assert.Equal(t, "No history entries\n", render(t, func(f TextFormatter) error { return f.FormatHistory(nil) }))
+	assert.Equal(t, "No browser sessions\n", render(t, func(f TextFormatter) error { return f.FormatSessions(nil) }))
 }
 
 // Pins the text layout of a pending request. Every value sits in one column,

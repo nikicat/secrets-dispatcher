@@ -128,6 +128,7 @@ func helpVars() kong.Vars {
 		"default_timeout":       config.DefaultTimeout.String(),
 		"default_history_limit": strconv.Itoa(config.DefaultHistoryLimit),
 		"default_notifications": strconv.FormatBool(config.DefaultNotifications),
+		"default_session_name":  string(config.DefaultSessionName),
 		"modes":                 service.Modes.String(),
 		"default_mode":          service.DefaultMode.String(),
 		"backends":              service.BackendKeywords(),
@@ -155,7 +156,7 @@ type commandLine struct {
 type loginCmd struct {
 	settingsFlags
 	listenFlag
-	Name approval.SessionName `arg:"" optional:"" default:"local" help:"The session's name, which sessions list shows and history records. A live session of that name ends."`
+	Name approval.SessionName `arg:"" optional:"" default:"${default_session_name}" help:"The session's name, which sessions list shows and history records. A live session of that name ends."`
 }
 
 func (c loginCmd) Run() error {
@@ -179,14 +180,19 @@ func (c loginCmd) Run() error {
 }
 
 // The flags of a command that talks to serve's API.
-type clientFlags struct {
+type apiFlags struct {
 	settingsFlags
 	Server config.ListenAddr `placeholder:"ADDRESS" help:"API server address (default: ${default_listen})."`
-	JSON   bool              `help:"Output as JSON."`
+}
+
+// The flags of a command that talks to serve's API and prints its reply.
+type clientFlags struct {
+	apiFlags
+	JSON bool `help:"Output as JSON."`
 }
 
 // Returns a client of serve's API. Errors as loadAPIEndpoint does.
-func (f clientFlags) client() (*cli.Client, error) {
+func (f apiFlags) client() (*cli.Client, error) {
 	endpoint, err := f.endpoint(f.Server)
 	if err != nil {
 		return nil, err
@@ -292,7 +298,7 @@ func (c sessionsListCmd) Run(ctx context.Context) error {
 }
 
 type sessionsRevokeCmd struct {
-	clientFlags
+	apiFlags
 	Name approval.SessionName `arg:"" help:"The session's name."`
 }
 
@@ -555,15 +561,11 @@ func (c serveCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create auth: %w", err)
 	}
-	sessions, err := websession.Open(ctx, stateDir.Sessions(), time.Duration(settings.Serve.SessionIdle))
+	sessions, closeSessions, err := openSessions(ctx, stateDir, time.Duration(settings.Serve.SessionIdle))
 	if err != nil {
-		return fmt.Errorf("open the browser sessions: %w", err)
+		return err
 	}
-	defer func() {
-		if err := sessions.Close(); err != nil {
-			slog.Warn("Close the browser sessions", "error", err)
-		}
-	}()
+	defer closeSessions()
 	chains, err := sender.NewChainReader(settings.Serve.ChainEnd())
 	if err != nil {
 		return err
@@ -685,6 +687,20 @@ func (d dispatcher) sshRunner(chains sender.ChainReader) runner {
 	}
 	slog.Info("SSH agent proxy configured", "listen", ssh.Listen, "upstream", ssh.Upstream)
 	return sshagent.NewServer(*ssh, d.approvals, chains, slog.Default()).Run
+}
+
+// Opens the browser sessions in the state directory (ADR 0025), each ending
+// after the given idle time. Returns a func that closes them and logs a failure.
+func openSessions(ctx context.Context, stateDir config.StateDir, idle time.Duration) (*websession.Store, func(), error) {
+	sessions, err := websession.Open(ctx, stateDir.Sessions(), idle)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open the browser sessions: %w", err)
+	}
+	return sessions, func() {
+		if err := sessions.Close(); err != nil {
+			slog.Warn("Close the browser sessions", "error", err)
+		}
+	}, nil
 }
 
 // Starts relay and returns a func that stops it and waits until it returns.

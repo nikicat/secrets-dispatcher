@@ -382,6 +382,9 @@ var githubAPI = httpproxy.APIConfig{
 	},
 }
 
+// A topology that Resolve accepts, for the cases about other settings.
+var validTopology = topology(SessionBus{}, Sockets{Dir: "/run/socks"})
+
 func TestResolveValidates(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -403,14 +406,14 @@ func TestResolveValidates(t *testing.T) {
 		{
 			name: "valid remotes",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				Remotes:        []RemoteConfig{{Name: "alice-laptop"}, {Name: "ci-2"}},
 			}},
 		},
 		{
 			name: "duplicate remote",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				Remotes:        []RemoteConfig{{Name: "alice-laptop"}, {Name: "alice-laptop"}},
 			}},
 			wantErr: `remotes[1]: duplicate name "alice-laptop"`,
@@ -418,7 +421,7 @@ func TestResolveValidates(t *testing.T) {
 		{
 			name: "duplicate profile",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				Profiles:       []ProfileConfig{{Name: "work"}, {Name: "personal"}, {Name: "work"}},
 			}},
 			wantErr: `profiles[2]: duplicate name "work"`,
@@ -426,7 +429,7 @@ func TestResolveValidates(t *testing.T) {
 		{
 			name: "HTTP API without routes",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				HTTPAPIs:       HTTPAPIEntries{{fullAPI{Name: "github", Hosts: githubAPI.Hosts}}},
 			}},
 			wantErr: "http_apis[0]: github: no routes",
@@ -434,7 +437,7 @@ func TestResolveValidates(t *testing.T) {
 		{
 			name: "two HTTP APIs with one name",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				HTTPAPIs:       HTTPAPIEntries{{fullAPI(githubAPI)}, {fullAPI(githubAPI)}},
 			}},
 			wantErr: `http_apis[1]: duplicate name "github"`,
@@ -491,7 +494,7 @@ func TestResolveValidates(t *testing.T) {
 		{
 			name: "valid deny rule",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				Rules: []approval.ConfigRule{{
 					Name:    "deny-epiphany",
 					Action:  "deny",
@@ -502,7 +505,7 @@ func TestResolveValidates(t *testing.T) {
 		{
 			name: "ignore rule without an operation",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				Rules:          []approval.ConfigRule{{Name: "drop", Action: approval.RuleIgnore}},
 			}},
 			wantErr: `rules[0]: action "ignore" requires operation "secret.write"`,
@@ -510,7 +513,7 @@ func TestResolveValidates(t *testing.T) {
 		{
 			name: "https listener without its key",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				HTTPS:          &HTTPSConfig{Listen: "100.64.0.1:8443", Cert: "/c.crt"},
 			}},
 			wantErr: "serve.https: needs listen, cert and key",
@@ -518,7 +521,7 @@ func TestResolveValidates(t *testing.T) {
 		{
 			name: "https listener",
 			cfg: Config{Serve: ServeConfig{
-				TopologyConfig: topology(SessionBus{}, Sockets{Dir: "/run/socks"}),
+				TopologyConfig: validTopology,
 				HTTPS:          &HTTPSConfig{Listen: "100.64.0.1:8443", Cert: "/c.crt", Key: "/c.key"},
 			}},
 		},

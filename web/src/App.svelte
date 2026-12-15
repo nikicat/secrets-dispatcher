@@ -24,7 +24,7 @@
     requestPermission,
     showRequestNotification,
   } from "./lib/notifications";
-  import * as push from "./lib/push";
+  import { PushSubscriber } from "./lib/push";
   import {
     ruleClient,
     ruleProcess,
@@ -53,11 +53,8 @@
   let version = $state("");
   let timeFormat = $state(settings.timeFormat.get());
   let notificationsEnabled = $state(settings.notificationsEnabled.get());
-  // The key that a push subscription names, from the daemon's status.
   let vapidKey: VAPIDPublicKey | null = null;
-  // True once this browser takes pushes, whose notifications replace the
-  // page's own.
-  let pushActive = false;
+  const pusher = new PushSubscriber();
 
   // Single-request mode: when opened from a desktop notification
   let focusRequestId = $state<RequestID | null>(null);
@@ -102,24 +99,20 @@
   function toggleNotifications() {
     notificationsEnabled = !notificationsEnabled;
     settings.notificationsEnabled.set(notificationsEnabled);
-    if (notificationsEnabled) {
-      enableNotifications();
-    } else if (pushActive) {
-      pushActive = false;
-      push.unsubscribe().catch(() => {});
-    }
+    syncPushes();
   }
 
-  // Asks for permission to notify, and subscribes to pushes once granted.
-  async function enableNotifications() {
-    if (!(await requestPermission()) || vapidKey === null) return;
-    if (!push.isSupported()) return;
-    try {
-      await push.subscribe(vapidKey);
-      pushActive = true;
-    } catch {
-      // The page's own notifications still work while it is open.
-    }
+  // Subscribes this browser to pushes once permission to notify is granted, or
+  // ends its pushes while notifications are off.
+  async function syncPushes() {
+    if (notificationsEnabled && !(await requestPermission())) return;
+    pusher.sync(notificationsEnabled ? vapidKey : null);
+  }
+
+  // Checks whether the page shows its own notifications. It does not while
+  // this browser takes pushes (ADR 0025).
+  function pageNotifies(): boolean {
+    return notificationsEnabled && !pusher.active;
   }
 
   let ws: ApprovalWebSocket | null = null;
@@ -147,17 +140,17 @@
         notificationDelayMS = snapshot.notification_delay_ms;
         loading = false;
         error = null;
-        if (notificationsEnabled) enableNotifications();
+        syncPushes();
       },
       onRequestCreated: (req) => {
         requests = [...requests, req];
-        if (notificationsEnabled && !pushActive) {
+        if (pageNotifies()) {
           if (notificationDelayMS > 0) {
             pendingNotifications.set(
               req.id,
               setTimeout(() => {
                 pendingNotifications.delete(req.id);
-                showRequestNotification(req);
+                if (pageNotifies()) showRequestNotification(req);
               }, notificationDelayMS),
             );
           } else {

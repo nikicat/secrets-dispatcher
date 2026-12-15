@@ -20,6 +20,7 @@ import (
 	"github.com/lmittmann/tint"
 	"github.com/mdp/qrterminal/v3"
 	"github.com/nikicat/secrets-dispatcher/internal/api"
+	"github.com/nikicat/secrets-dispatcher/internal/apiclient"
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
 	"github.com/nikicat/secrets-dispatcher/internal/cli"
 	"github.com/nikicat/secrets-dispatcher/internal/config"
@@ -161,37 +162,69 @@ type loginCmd struct {
 	Remote bool                 `help:"Print a QR code of a login link on the HTTPS listener (serve.https), for a browser on another host to scan. Never log in a browser on a host that sends requests (ADR 0011)."`
 }
 
-func (c loginCmd) Run() error {
+func (c loginCmd) Run(ctx context.Context) error {
 	endpoint, err := c.endpoint(c.Listen)
 	if err != nil {
 		return err
 	}
-	base := endpoint.Addr.BaseURL()
-	if c.Remote {
-		if base, err = cli.NewClient(endpoint.Addr, endpoint.Auth.Token()).HTTPSURL(context.Background()); err != nil {
-			return err
-		}
+	target := c.target()
+	base, err := target.base(ctx, endpoint)
+	if err != nil {
+		return err
 	}
 	url, err := endpoint.Auth.GenerateLoginURL(base, c.Name)
 	if err != nil {
 		return fmt.Errorf("generate login URL: %w", err)
 	}
+	target.present(url)
+	return nil
+}
 
+func (c loginCmd) target() loginTarget {
 	if c.Remote {
-		fmt.Println("Scan this code on the other host to open the Web UI:")
-		qrterminal.GenerateHalfBlock(url, qrterminal.L, os.Stdout)
-	} else {
-		fmt.Println("Open this URL to access the Web UI:")
+		return remoteBrowser{}
 	}
+	return localBrowser{}
+}
+
+// The browser that opens a login link: on this host, or on another.
+type loginTarget interface {
+	// Returns the root URL of the web UI that the link opens.
+	base(ctx context.Context, endpoint apiEndpoint) (apiclient.BaseURL, error)
+	// Shows the link to the user.
+	present(url string)
+}
+
+type localBrowser struct{}
+
+func (localBrowser) base(_ context.Context, endpoint apiEndpoint) (apiclient.BaseURL, error) {
+	return endpoint.Addr.BaseURL(), nil
+}
+
+func (localBrowser) present(url string) {
+	fmt.Println("Open this URL to access the Web UI:")
+	printLoginLink(url)
+	// The URL is printed above, so a failed open needs no report.
+	_ = notification.OpenURL(url)
+}
+
+// A browser on another host, which reaches serve on its HTTPS listener.
+type remoteBrowser struct{}
+
+func (remoteBrowser) base(ctx context.Context, endpoint apiEndpoint) (apiclient.BaseURL, error) {
+	return endpoint.client().HTTPSURL(ctx)
+}
+
+func (remoteBrowser) present(url string) {
+	fmt.Println("Scan this code on the other host to open the Web UI:")
+	qrterminal.GenerateHalfBlock(url, qrterminal.L, os.Stdout)
+	printLoginLink(url)
+}
+
+func printLoginLink(url string) {
 	fmt.Println(url)
 	fmt.Println()
 	fmt.Printf("(Single-use link; expires in %d minutes)\n", int(api.LoginLinkLifetime.Minutes()))
-
-	if !c.Remote {
-		// The URL is printed above, so a failed open needs no report.
-		_ = notification.OpenURL(url)
-	}
-	return nil
 }
 
 // Returns the HTTPS listener that the given config names, with its
@@ -225,7 +258,7 @@ func (f apiFlags) client() (*cli.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return cli.NewClient(endpoint.Addr, endpoint.Auth.Token()), nil
+	return endpoint.client(), nil
 }
 
 // Returns the formatter of the API's replies on stdout.
@@ -875,6 +908,10 @@ func setDefaultLogger(level config.LogLevel, format config.LogFormat) {
 type apiEndpoint struct {
 	Addr config.ListenAddr
 	Auth *api.Auth
+}
+
+func (e apiEndpoint) client() *cli.Client {
+	return cli.NewClient(e.Addr, e.Auth.Token())
 }
 
 // Returns the address of serve's API and the master token that clients send

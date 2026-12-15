@@ -17,7 +17,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the web/tests golden files")
 
-// A Go value whose JSON the golden file types as TSType and parses with the same-named schema.
+// A Go value whose JSON the golden file types as TSType, and pairs with the schema of the same name.
 type Value struct {
 	Name, TSType string
 	Value        any
@@ -45,7 +45,8 @@ func Check(t *testing.T, file string, values []Value) {
 	assert.Equal(t, string(want), got, "the JSON changed; run with -update and fix web/src/lib/types.ts if svelte-check fails")
 }
 
-// Returns values as TypeScript constants and a table of each with its schema, under a header that names the test at path test.
+// Returns values as TypeScript constants and as a table that pairs each with its schema.
+// The header names the test and the file it is in.
 func render(t *testing.T, test string, values []Value) string {
 	t.Helper()
 	var b strings.Builder

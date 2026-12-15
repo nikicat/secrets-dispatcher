@@ -17,7 +17,8 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the web/tests golden files")
 
-// A Go value whose JSON the golden file types as TSType, and pairs with the schema of the same name.
+// A Go value that the golden file writes as a constant of type TSType.
+// The file pairs it with the schema that is also named TSType.
 type Value struct {
 	Name, TSType string
 	Value        any

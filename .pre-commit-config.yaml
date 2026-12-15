@@ -1,9 +1,9 @@
 # Runs the checks of `make check` and `make check-embed` before each commit.
 # Sources are checked file by file, vet and staticcheck on the changed packages.
 # A change to a check's own configuration runs that check on every file.
-# svelte-check and check-embed always cover all of web/.
+# svelte-check and check-embed always cover all of web/, and check-sqlc every sqlc package.
 #
-# The hooks run the host's go, pnpm and uv. go.mod pins staticcheck and gopls,
+# The hooks run the host's go, pnpm and uv. go.mod pins staticcheck, gopls and sqlc,
 # pnpm-lock.yaml pins the web tools, and pyproject.toml pins ruff and mypy.
 repos:
   - repo: local
@@ -27,7 +27,7 @@ repos:
         entry: make check-sqlc
         language: system
         pass_filenames: false
-        files: (\.sql|sqlc\.yaml|/query/.*\.go)$
+        files: ^(go\.mod|Makefile|.*\.sql|(.*/)?sqlc\.yaml|.*/query/[^/]+\.go)$
 
       - id: check-frontend
         name: make check-frontend (changed files)

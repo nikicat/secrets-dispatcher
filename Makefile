@@ -2,7 +2,7 @@ MAKEFLAGS += -j
 
 .PHONY: all build install deps-frontend frontend embed-frontend backend backend-dev backend-go notifstub notifprobe clean test test-go test-e2e test-e2e-all test-e2e-browser \
 	test-e2e-gnome test-e2e-gnome-container test-e2e-gnome-vm demo playwright-install dev version release pre-commit screenshots \
-	check check-embed check-go check-go-fmt check-go-vet check-go-staticcheck check-go-gopls check-frontend check-frontend-fmt check-frontend-lint \
+	check check-embed check-go check-go-fmt check-go-vet check-go-staticcheck check-go-gopls check-sqlc check-frontend check-frontend-fmt check-frontend-lint \
 	check-python check-python-lint check-python-fmt check-python-types check-python-test fmt fmt-go fmt-frontend fmt-python
 
 all: build
@@ -199,11 +199,6 @@ pre-commit: check test
 # Run all checks
 check: check-go check-sqlc check-frontend check-python
 
-# The queries that sqlc generates match their SQL (go generate rewrites them).
-SQLC_DIRS = internal/websession
-check-sqlc:
-	@for d in $(SQLC_DIRS); do (cd $$d && go tool sqlc diff) || { echo "$$d: run go generate ./$$d"; exit 1; }; done
-
 # The files that the checks cover, as paths from the repo root
 tracked_files = $(wildcard $(shell git ls-files -co --exclude-standard '$(1)'))
 GO_FILES ?= $(call tracked_files,*.go)
@@ -211,6 +206,11 @@ WEB_FILES ?= web/.
 PY_FILES ?= $(call tracked_files,*.py)
 
 GO_PKGS = $(sort $(patsubst %/,./%,$(dir $(GO_FILES))))
+
+# Fails when a package's sqlc-generated queries differ from its SQL.
+SQLC_DIRS = $(patsubst %/,%,$(dir $(call tracked_files,*sqlc.yaml)))
+check-sqlc:
+	@for d in $(SQLC_DIRS); do (cd $$d && go tool sqlc diff) || { echo "$$d: run go generate ./$$d"; exit 1; }; done
 
 # All Go checks
 check-go: $(if $(GO_FILES),check-go-fmt check-go-vet check-go-staticcheck check-go-gopls)
@@ -233,9 +233,9 @@ check-go-vet:
 check-go-staticcheck:
 	go tool staticcheck -tags $(GO_TAGS) $(GO_PKGS)
 
-# gopls's own analyzers (writestring and others), which vet and staticcheck lack,
-# on the files that no generator writes,
-# hints included. Fails when gopls prints a finding or exits nonzero.
+# Runs gopls's own analyzers (writestring and others), which vet and staticcheck
+# lack, hints included. Skips generated files. Fails when gopls prints a finding
+# or exits nonzero.
 check-go-gopls:
 	@out=$$(GOFLAGS=-tags=$(GO_TAGS) go tool gopls check -severity=hint $$(grep -L '^// Code generated .* DO NOT EDIT\.$$' $(GO_FILES))) && [ -z "$$out" ] || { echo "$$out"; exit 1; }
 

@@ -1,17 +1,18 @@
 import { z } from "zod";
 
-/** Returns the JSON value of text, or undefined when it is not JSON. */
-export function parseJSON(text: string): unknown {
+/** JSON text, parsed to its value. */
+export const JSONText = z.string().transform((text, ctx): unknown => {
   try {
     return JSON.parse(text);
   } catch {
-    return undefined;
+    ctx.issues.push({ code: "custom", message: "Not JSON", input: text });
+    return z.NEVER;
   }
-}
+});
 
 /**
- * Returns a received message as its schema parses it, or undefined after
- * logging why it does not parse (ADR 0029).
+ * Returns a received message parsed by its schema. Logs one that does not
+ * parse, and returns undefined for it (ADR 0029).
  */
 export function parseReceived<S extends z.ZodType>(
   what: string,

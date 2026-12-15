@@ -10,9 +10,14 @@ import {
   type WSSnapshotMessage,
 } from "./types";
 import { Backoff } from "./backoff";
-import { parseJSON, parseReceived } from "./json";
+import { JSONText, parseReceived } from "./json";
 
 export type Snapshot = Omit<WSSnapshotMessage, "type">;
+
+/** Returns the message in a frame from the daemon, parsed as parseReceived does. */
+export function parseFrame(text: string): WSMessage | undefined {
+  return parseReceived("WebSocket message", JSONText.pipe(WSMessage), text);
+}
 
 export interface ApprovalWebSocketCallbacks {
   onSnapshot?: (snapshot: Snapshot) => void;
@@ -125,7 +130,7 @@ export class ApprovalWebSocket {
   }
 
   private handleMessage(data: string): void {
-    const msg = parseReceived("WebSocket message", WSMessage, parseJSON(data));
+    const msg = parseFrame(data);
     if (msg === undefined) return;
 
     switch (msg.type) {

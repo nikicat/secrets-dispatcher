@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { JSONText } from "./json";
 import {
   ActionResponse,
   ErrorResponse,
@@ -27,6 +28,15 @@ class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+
+  /** Returns the error for a failed response, with its body's message or "HTTP <status>". */
+  static async from(response: Response): Promise<ApiError> {
+    const body = JSONText.pipe(ErrorResponse).safeParse(await response.text());
+    return new ApiError(
+      response.status,
+      body.data?.error ?? `HTTP ${response.status}`,
+    );
+  }
 }
 
 /** Returns the API's message for the given failure, or the fallback for any other. */
@@ -51,15 +61,7 @@ async function request<S extends z.ZodType>(
     },
   });
 
-  if (!response.ok) {
-    const error = ErrorResponse.safeParse(
-      await response.json().catch(() => null),
-    );
-    throw new ApiError(
-      response.status,
-      error.success ? error.data.error : `HTTP ${response.status}`,
-    );
-  }
+  if (!response.ok) throw await ApiError.from(response);
 
   return schema.parse(await response.json());
 }

@@ -4,7 +4,7 @@
 // Shows each pushed request as a notification whose actions answer it
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
-import { parseJSON, parseReceived } from "./lib/json";
+import { JSONText, parseReceived } from "./lib/json";
 import { endedShownFor } from "./lib/service-worker";
 import {
   ClickMessage,
@@ -42,7 +42,7 @@ self.addEventListener("install", () => void self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (e) => {
-  const m = parseReceived("push", PushMessage, parseJSON(e.data?.text() ?? ""));
+  const m = parseReceived("push", JSONText.pipe(PushMessage), e.data?.text());
   if (m !== undefined) e.waitUntil(dispatch(m));
 });
 

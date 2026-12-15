@@ -5,12 +5,7 @@
 // (ADR 0025).
 import { approve, deny } from "./lib/api";
 import { JSONText, parseReceived } from "./lib/json";
-import {
-  closeNotifications,
-  endedShownFor,
-  notificationsOf,
-  showNotification,
-} from "./lib/service-worker";
+import { endedShownFor, RequestNotifications } from "./lib/service-worker";
 import {
   ClickMessage,
   type NotificationAction,
@@ -20,6 +15,8 @@ import {
 } from "./lib/types";
 
 declare const self: ServiceWorkerGlobalScope;
+
+const notifications = new RequestNotifications(self.registration);
 
 type PushKind = PushMessage["event"];
 type PushOf<E extends PushKind> = Extract<PushMessage, { event: E }>;
@@ -68,27 +65,22 @@ const approvalRequest = "Approval request";
 // browsers drop a subscription whose pushes show nothing (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
   created: (m) =>
-    showNotification(self.registration, m.action ?? approvalRequest, {
+    notifications.show(m.id, m.action ?? approvalRequest, {
       body: m.requester,
-      tag: m.id,
       requireInteraction: true,
       actions,
     }),
   ended: async (m) => {
     await showEnded(m.id);
     // The close is not awaited, since Chrome checks once the push is handled (ADR 0025).
-    setTimeout(
-      () => void closeNotifications(self.registration, m.id),
-      endedShownFor,
-    );
+    setTimeout(() => void notifications.close(m.id), endedShownFor);
   },
 };
 
 async function showEnded(id: RequestID): Promise<void> {
-  const [shown] = await notificationsOf(self.registration, id);
-  await showNotification(self.registration, shown?.title ?? approvalRequest, {
+  const [shown] = await notifications.shown(id);
+  await notifications.show(id, shown?.title ?? approvalRequest, {
     body: `${approvalRequest} ended`,
-    tag: id,
     silent: true,
   });
 }
@@ -99,10 +91,7 @@ function dispatch<E extends PushKind>(m: PushOf<E> & { event: E }) {
 
 // Closes the request's notifications, and answers it without waiting for the close.
 async function click(id: RequestID, verdict?: Verdict): Promise<void> {
-  await Promise.all([
-    closeNotifications(self.registration, id),
-    answer(id, verdict),
-  ]);
+  await Promise.all([notifications.close(id), answer(id, verdict)]);
 }
 
 // Answers the request with the given verdict. Opens the request in the web UI

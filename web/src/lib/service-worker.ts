@@ -11,39 +11,62 @@ const firefoxCheckDelay = 3_000;
 // How long an ended request's notification stays, in milliseconds, past Firefox's check.
 export const endedShownFor = firefoxCheckDelay + 2_000;
 
-// A notification's data: when it was shown, since Firefox's Notification has no timestamp.
-const Shown = z.object({ at: z.number() });
+// Records when a notification was shown, since Firefox's Notification has no timestamp.
+const ShownAt = z.object({ at: z.number() });
+type ShownAt = z.infer<typeof ShownAt>;
 
-// Shows a notification that records when it was shown.
-export function showNotification(
-  registration: ServiceWorkerRegistration,
-  title: string,
-  options: NotificationOptions,
-): Promise<void> {
-  const data: z.infer<typeof Shown> = { at: Date.now() };
-  return registration.showNotification(title, { ...options, data });
-}
+// The notifications that a registration shows for requests, each tagged with its request's ID.
+export class RequestNotifications {
+  readonly #registration: ServiceWorkerRegistration;
 
-// Closes the request's notifications, each once Firefox's check of its push has passed (ADR 0025).
-export async function closeNotifications(
-  registration: ServiceWorkerRegistration,
-  id: RequestID,
-): Promise<void> {
-  const shown = await notificationsOf(registration, id);
-  await Promise.all(shown.map(closeAfterCheck));
+  constructor(registration: ServiceWorkerRegistration) {
+    this.#registration = registration;
+  }
+
+  // Shows the request's notification in place of any it shows already.
+  show(
+    id: RequestID,
+    title: string,
+    options: Omit<NotificationOptions, "tag" | "data">,
+  ): Promise<void> {
+    const data: ShownAt = { at: Date.now() };
+    return this.#registration.showNotification(title, {
+      ...options,
+      tag: id,
+      data,
+    });
+  }
+
+  // Returns the notifications shown for the request.
+  shown(id: RequestID): Promise<Notification[]> {
+    return this.#registration.getNotifications({ tag: id });
+  }
+
+  // Closes the request's notifications, each once Firefox's check of its push has passed (ADR 0025).
+  async close(id: RequestID): Promise<void> {
+    const shown = await this.shown(id);
+    await Promise.all(shown.map(closeAfterCheck));
+  }
 }
 
 async function closeAfterCheck(n: Notification): Promise<void> {
-  const at = Shown.safeParse(n.data).data?.at ?? Date.now();
+  const at = ShownAt.safeParse(n.data).data?.at ?? Date.now();
   const left = at + firefoxCheckDelay - Date.now();
   if (left > 0) await new Promise((done) => setTimeout(done, left));
   n.close();
 }
 
-// The notifications that the registration shows for the request.
-export function notificationsOf(
-  registration: ServiceWorkerRegistration,
-  id: RequestID,
-): Promise<Notification[]> {
-  return registration.getNotifications({ tag: id });
+// Returns this page's service worker registration, if it has one.
+export async function pageRegistration(): Promise<
+  ServiceWorkerRegistration | undefined
+> {
+  return navigator.serviceWorker?.getRegistration();
+}
+
+// Returns the request notifications of this page's service worker, if it has one.
+export async function pageNotifications(): Promise<
+  RequestNotifications | undefined
+> {
+  const registration = await pageRegistration();
+  return registration && new RequestNotifications(registration);
 }

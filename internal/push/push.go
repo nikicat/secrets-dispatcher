@@ -11,41 +11,50 @@ import (
 	"net/url"
 )
 
-// The daemon's VAPID private key (RFC 8292), a P-256 scalar in unpadded
-// base64url, as push libraries take it.
-type VAPIDKey string
+// The daemon's VAPID private key (RFC 8292), a P-256 scalar. VAPID signs a
+// JWT with it on each push request.
+type VAPIDKey struct{ key *ecdh.PrivateKey }
 
-// The VAPID public key that a browser's subscription names as its
-// applicationServerKey, an uncompressed P-256 point in unpadded base64url.
-type PublicKey string
+// The public half of a VAPIDKey, an uncompressed P-256 point. A browser's
+// subscription names it as its applicationServerKey.
+type VAPIDPublicKey string
 
+// Every key and secret here is unpadded base64url, as RFC 8291 and RFC 8292
+// spell them.
 var b64 = base64.RawURLEncoding
 
 func NewVAPIDKey() (VAPIDKey, error) {
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		return "", err
-	}
-	return VAPIDKey(b64.EncodeToString(key.Bytes())), nil
+	return VAPIDKey{key}, err
 }
 
-// Errors when the key is not a P-256 private key.
-func (k VAPIDKey) PublicKey() (PublicKey, error) {
-	raw, err := b64.DecodeString(string(k))
-	if err != nil {
-		return "", fmt.Errorf("VAPID key: %w", err)
+func (k VAPIDKey) PublicKey() VAPIDPublicKey {
+	return VAPIDPublicKey(b64.EncodeToString(k.key.PublicKey().Bytes()))
+}
+
+func (k VAPIDKey) MarshalText() ([]byte, error) {
+	return b64.AppendEncode(nil, k.key.Bytes()), nil
+}
+
+// Errors when text is not a P-256 private key.
+func (k *VAPIDKey) UnmarshalText(text []byte) error {
+	raw, err := b64.DecodeString(string(text))
+	var key *ecdh.PrivateKey
+	if err == nil {
+		key, err = ecdh.P256().NewPrivateKey(raw)
 	}
-	key, err := ecdh.P256().NewPrivateKey(raw)
 	if err != nil {
-		return "", fmt.Errorf("VAPID key: %w", err)
+		return fmt.Errorf("VAPID key: %w", err)
 	}
-	return PublicKey(b64.EncodeToString(key.PublicKey().Bytes())), nil
+	k.key = key
+	return nil
 }
 
 // The URL of the push service that delivers to one browser.
 type Endpoint string
 
-// Errors when text is not an absolute http or https URL.
+// Errors when text is not an absolute https or http URL. Plain http lets the
+// e2e test's fake push service run without TLS (.tasks/r1t4w-push-e2e.md).
 func (e *Endpoint) UnmarshalText(text []byte) error {
 	u, err := url.Parse(string(text))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
@@ -55,8 +64,7 @@ func (e *Endpoint) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// A browser's P-256 key that encrypts what is pushed to it (RFC 8291), in
-// unpadded base64url.
+// A browser's P-256 key that encrypts what is pushed to it (RFC 8291).
 type BrowserKey string
 
 // Errors when text is not an uncompressed P-256 point.
@@ -72,22 +80,24 @@ func (k *BrowserKey) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// The secret that a browser shares with the daemon for its pushes (RFC 8291),
-// 16 bytes in unpadded base64url.
+// The secret that a browser shares with the daemon for its pushes (RFC 8291).
 type AuthSecret string
 
-// Errors when text is not 16 bytes in base64url.
+// The length of an auth secret in bytes.
+const authSecretLen = 16
+
+// Errors when text does not decode to authSecretLen bytes.
 func (a *AuthSecret) UnmarshalText(text []byte) error {
 	raw, err := b64.DecodeString(string(text))
-	if err != nil || len(raw) != 16 {
-		return fmt.Errorf("push key auth is not 16 bytes in base64url")
+	if err != nil || len(raw) != authSecretLen {
+		return fmt.Errorf("push key auth is not %d bytes in base64url", authSecretLen)
 	}
 	*a = AuthSecret(text)
 	return nil
 }
 
 // A browser's push subscription, in the JSON that PushSubscription.toJSON
-// gives. Every field is required.
+// gives.
 type Subscription struct {
 	Endpoint Endpoint `json:"endpoint"`
 	Keys     Keys     `json:"keys"`

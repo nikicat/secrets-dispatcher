@@ -25,7 +25,7 @@ type Handlers struct {
 	clientProvider ClientProvider
 	chains         sender.ChainReader
 	httpsURL       apiclient.BaseURL
-	pushKey        push.PublicKey
+	vapidPublicKey push.VAPIDPublicKey
 }
 
 func NewHandlers(cfg ServerConfig, provider ClientProvider, httpsURL apiclient.BaseURL) *Handlers {
@@ -35,17 +35,17 @@ func NewHandlers(cfg ServerConfig, provider ClientProvider, httpsURL apiclient.B
 		clientProvider: provider,
 		chains:         cfg.Chains,
 		httpsURL:       httpsURL,
-		pushKey:        cfg.PushKey,
+		vapidPublicKey: cfg.VAPIDPublicKey,
 	}
 }
 
 func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, StatusResponse{
-		Running:      true,
-		Clients:      h.clientProvider.Clients(),
-		PendingCount: h.manager.PendingCount(),
-		HTTPSURL:     h.httpsURL,
-		PushKey:      h.pushKey,
+		Running:        true,
+		Clients:        h.clientProvider.Clients(),
+		PendingCount:   h.manager.PendingCount(),
+		HTTPSURL:       h.httpsURL,
+		VAPIDPublicKey: h.vapidPublicKey,
 	})
 }
 

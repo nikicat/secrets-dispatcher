@@ -47,8 +47,7 @@ type ServerConfig struct {
 	// notifies at once.
 	NotificationDelay time.Duration
 	HTTPS             *config.HTTPSConfig
-	// The public half of the key that signs Web Push messages (ADR 0025).
-	PushKey push.PublicKey
+	VAPIDPublicKey    push.VAPIDPublicKey
 }
 
 // Timeouts of the HTTPS server, which faces other hosts. Neither cuts a

@@ -131,6 +131,23 @@ func TestSecretFileReadOrCreateUnwritable(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestVAPIDKeyFileKeepsTheKey(t *testing.T) {
+	file := StateDir(t.TempDir()).VAPIDKey()
+	created, err := file.ReadOrCreate()
+	require.NoError(t, err)
+	read, err := file.ReadOrCreate()
+	require.NoError(t, err)
+	assert.Equal(t, created.PublicKey(), read.PublicKey())
+	testutil.AssertPerm(t, string(file), 0o600)
+}
+
+func TestVAPIDKeyFileErrorsOnAMalformedKey(t *testing.T) {
+	file := StateDir(t.TempDir()).VAPIDKey()
+	require.NoError(t, os.WriteFile(string(file), []byte("not base64!"), 0o600))
+	_, err := file.ReadOrCreate()
+	assert.ErrorContains(t, err, string(file))
+}
+
 // The paths REMOTE-PROXY.md and ADR 0022 give users.
 func TestProfilePaths(t *testing.T) {
 	id := httpproxy.ClientSecretID{Client: approval.ProfileName("work").Client(), API: "github"}

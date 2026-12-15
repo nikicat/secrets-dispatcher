@@ -68,10 +68,10 @@ func (d StateDir) Cookie() SecretFile[AuthToken] {
 	return SecretFile[AuthToken](d.path(cookieName))
 }
 
-// Returns the file that holds the VAPID key that signs Web Push messages, so
-// that browsers' subscriptions outlive a restart (ADR 0025).
-func (d StateDir) VAPIDKey() SecretFile[push.VAPIDKey] {
-	return SecretFile[push.VAPIDKey](d.path(vapidKeyName))
+// Returns the file that keeps the daemon's VAPID key, made once and never
+// replaced (ADR 0025).
+func (d StateDir) VAPIDKey() VAPIDKeyFile {
+	return VAPIDKeyFile(d.path(vapidKeyName))
 }
 
 // Returns the file of the browser sessions (ADR 0025).
@@ -88,6 +88,30 @@ func (d StateDir) ClientSecret(id httpproxy.ClientSecretID) SecretFile[httpproxy
 // Returns the path of elem inside the directory.
 func (d StateDir) path(elem ...string) string {
 	return filepath.Join(append([]string{string(d)}, elem...)...)
+}
+
+// A file that keeps the daemon's VAPID key, which only its owner may read.
+type VAPIDKeyFile string
+
+// Returns the key that the file keeps. When it keeps none, makes one and keeps
+// that. Errors when the file cannot be read or written, or holds no VAPID key.
+func (f VAPIDKeyFile) ReadOrCreate() (push.VAPIDKey, error) {
+	var key push.VAPIDKey
+	text, err := SecretFile[string](f).ReadOrCreate(func() (string, error) {
+		created, err := push.NewVAPIDKey()
+		if err != nil {
+			return "", err
+		}
+		text, err := created.MarshalText()
+		return string(text), err
+	})
+	if err != nil {
+		return key, err
+	}
+	if err := key.UnmarshalText([]byte(text)); err != nil {
+		return key, fmt.Errorf("%s: %w", f, err)
+	}
+	return key, nil
 }
 
 // A file that keeps a secret, which only its owner may read.

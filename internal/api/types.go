@@ -18,10 +18,8 @@ type StatusResponse struct {
 	Clients      []proxy.ClientInfo `json:"clients"`
 	PendingCount int                `json:"pending_count"`
 	// Absent when the daemon serves no HTTPS listener.
-	HTTPSURL apiclient.BaseURL `json:"https_url,omitempty"`
-	// The key that a browser's push subscription names as its
-	// applicationServerKey (ADR 0025).
-	PushKey push.PublicKey `json:"vapid_public_key"`
+	HTTPSURL       apiclient.BaseURL   `json:"https_url,omitempty"`
+	VAPIDPublicKey push.VAPIDPublicKey `json:"vapid_public_key"`
 }
 
 // The body of GET /api/v1/pending.

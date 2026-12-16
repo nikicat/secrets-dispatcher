@@ -8,6 +8,7 @@
     ruleDuration,
   } from "./RuleDurationSelect.svelte";
   import { displayPID, requesterText } from "./requester";
+  import { recordAnswer } from "./service-worker";
 
   interface Props {
     request: PendingRequest;
@@ -23,9 +24,7 @@
   let timeLeft = $state("");
 
   function updateTimeLeft() {
-    const now = Date.now();
-    const expires = new Date(request.expires_at).getTime();
-    const diff = expires - now;
+    const diff = request.expires_at.getTime() - Date.now();
 
     if (diff <= 0) {
       timeLeft = "Expired";
@@ -43,8 +42,8 @@
     return () => clearInterval(interval);
   });
 
-  // Sends the choice through call, and shows the API's message, or fallback,
-  // when it fails.
+  // Sends the choice through the given call, and records the answer once the
+  // call succeeds. Shows the API's message, or fallback, when it fails.
   async function choose(
     choice: Choice["id"],
     call: (id: RequestID) => Promise<unknown>,
@@ -54,6 +53,7 @@
     error = null;
     try {
       await call(request.id);
+      void recordAnswer(request);
     } catch (e) {
       error = failureMessage(e, fallback);
     } finally {

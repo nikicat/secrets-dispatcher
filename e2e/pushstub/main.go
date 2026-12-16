@@ -1,7 +1,6 @@
-// pushstub is a push service for the e2e tests (ADR 0025). Firefox connects
-// to it as dom.push.serverURL, and it hands each Web Push that the daemon posts
-// to the browser that registered the endpoint. It prints its ready record on
-// stdout.
+// A push service for the e2e tests (ADR 0025). Firefox connects to it as
+// dom.push.serverURL, and it delivers each Web Push that the daemon posts to the
+// browser that registered the endpoint. It prints its ready record on stdout.
 package main
 
 import (
@@ -9,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"maps"
@@ -32,7 +32,15 @@ const (
 	browserPath    = "/"
 	endpointPrefix = "/push/"
 	countsPath     = "/counts"
+	holdPath       = "/hold"
+	releasePath    = "/release"
 )
+
+// The route wildcard that holds a posted push's channel.
+const channelWildcard = "channel"
+
+// The ID under which a browser registers a push subscription.
+type channelID string
 
 // The type of a message of Firefox's push protocol. A ping has none.
 type messageType string
@@ -48,14 +56,14 @@ const (
 // A message a browser sends the stub.
 type request struct {
 	MessageType messageType `json:"messageType,omitempty"`
-	ChannelID   string      `json:"channelID,omitempty"`
+	ChannelID   channelID   `json:"channelID,omitempty"`
 }
 
 // A message the stub sends a browser: a reply to a request, or a notification.
 type reply struct {
 	MessageType  messageType  `json:"messageType,omitempty"`
 	UAID         string       `json:"uaid,omitempty"`
-	ChannelID    string       `json:"channelID,omitempty"`
+	ChannelID    channelID    `json:"channelID,omitempty"`
 	Status       int          `json:"status,omitempty"`
 	PushEndpoint string       `json:"pushEndpoint,omitempty"`
 	UseWebPush   bool         `json:"use_webpush,omitempty"`
@@ -68,12 +76,6 @@ type pushHeaders struct {
 	Encoding string `json:"encoding"`
 }
 
-// Returns the notification that hands a posted push body to a browser.
-func newNotification(channel string, body []byte, encoding string) reply {
-	return reply{MessageType: notification, ChannelID: channel, Version: rand.Text(),
-		Data: base64.RawURLEncoding.EncodeToString(body), Headers: &pushHeaders{Encoding: encoding}}
-}
-
 // The handler of each request type that gets a reply.
 var handlers = map[messageType]func(*stub, *websocket.Conn, request) reply{
 	ping:       (*stub).ping,
@@ -83,36 +85,104 @@ var handlers = map[messageType]func(*stub, *websocket.Conn, request) reply{
 }
 
 type stub struct {
-	base   url.URL
-	hellos atomic.Int64
-	pushes atomic.Int64
+	base      url.URL
+	hellos    atomic.Int64
+	received  atomic.Int64
+	delivered atomic.Int64
+	hold      holdWindow
 
 	mu       sync.Mutex
-	channels map[string]*websocket.Conn
+	channels map[channelID]*websocket.Conn
 }
 
+// A Web Push that the daemon posted, for the browser that registered its channel.
+type push struct {
+	channel  channelID
+	body     []byte
+	encoding string
+}
+
+// Returns the notification that delivers p to its browser.
+func (p push) notification() reply {
+	return reply{MessageType: notification, ChannelID: p.channel, Version: rand.Text(),
+		Data: base64.RawURLEncoding.EncodeToString(p.body), Headers: &pushHeaders{Encoding: p.encoding}}
+}
+
+// While the hold window is open, each posted push waits for the release instead
+// of being delivered, in the order the pushes came.
+type holdWindow struct {
+	mu      sync.Mutex
+	holding bool
+	held    []push
+}
+
+func (q *holdWindow) open() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.holding = true
+}
+
+// Keeps p for the release while the window is open. Returns whether it kept p.
+func (q *holdWindow) keep(p push) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.holding {
+		q.held = append(q.held, p)
+	}
+	return q.holding
+}
+
+// Closes the window and returns the pushes it kept.
+func (q *holdWindow) release() []push {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	held := q.held
+	q.holding, q.held = false, nil
+	return held
+}
+
+// The error of a push whose channel no connected browser registered.
+var errUnknownChannel = errors.New("unknown channel")
+
 func newStub(addr net.Addr) *stub {
-	return &stub{base: url.URL{Scheme: "http", Host: addr.String()}, channels: map[string]*websocket.Conn{}}
+	return &stub{base: url.URL{Scheme: "http", Host: addr.String()}, channels: map[channelID]*websocket.Conn{}}
 }
 
 func (s *stub) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+browserPath+"{$}", s.serveBrowser)
-	mux.HandleFunc("POST "+endpointPrefix+"{channel}", s.servePush)
+	mux.HandleFunc("POST "+endpointPrefix+"{"+channelWildcard+"}", s.servePush)
 	mux.HandleFunc("GET "+countsPath, s.serveCounts)
+	mux.HandleFunc("POST "+holdPath, s.serveHold)
+	mux.HandleFunc("POST "+releasePath, s.serveRelease)
 	return mux
 }
 
 // Where a test finds the stub, printed as one JSON line once it listens.
 type ready struct {
+	// Where Firefox's push client connects.
 	ServerURL string `json:"serverURL"`
+	// Answers a GET with the counts.
 	CountsURL string `json:"countsURL"`
+	// Opens the hold window on a POST.
+	HoldURL string `json:"holdURL"`
+	// Closes the hold window on a POST.
+	ReleaseURL string `json:"releaseURL"`
 }
 
 func (s *stub) ready() ready {
 	server := s.base
 	server.Scheme = "ws"
-	return ready{ServerURL: server.JoinPath(browserPath).String(), CountsURL: s.base.JoinPath(countsPath).String()}
+	return ready{
+		ServerURL:  server.JoinPath(browserPath).String(),
+		CountsURL:  s.url(countsPath),
+		HoldURL:    s.url(holdPath),
+		ReleaseURL: s.url(releasePath),
+	}
+}
+
+func (s *stub) url(elem ...string) string {
+	return s.base.JoinPath(elem...).String()
 }
 
 func main() {
@@ -173,7 +243,7 @@ func (s *stub) register(conn *websocket.Conn, m request) reply {
 	s.mu.Lock()
 	s.channels[m.ChannelID] = conn
 	s.mu.Unlock()
-	return reply{ChannelID: m.ChannelID, Status: http.StatusOK, PushEndpoint: s.base.JoinPath(endpointPrefix, m.ChannelID).String()}
+	return reply{ChannelID: m.ChannelID, Status: http.StatusOK, PushEndpoint: s.url(endpointPrefix, string(m.ChannelID))}
 }
 
 func (s *stub) unregister(_ *websocket.Conn, m request) reply {
@@ -186,43 +256,81 @@ func (s *stub) unregister(_ *websocket.Conn, m request) reply {
 func (s *stub) forget(conn *websocket.Conn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	maps.DeleteFunc(s.channels, func(_ string, c *websocket.Conn) bool { return c == conn })
+	maps.DeleteFunc(s.channels, func(_ channelID, c *websocket.Conn) bool { return c == conn })
 }
 
-// Hands a posted push to the browser that registered its channel. Answers 410
-// for a channel that no connected browser registered, as a push service does.
+// Delivers a posted push, or keeps it while the hold window is open. Answers 410
+// for errUnknownChannel, as a push service does.
 func (s *stub) servePush(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("channel")
-	s.mu.Lock()
-	conn := s.channels[id]
-	s.mu.Unlock()
-	if conn == nil {
-		http.Error(w, "unknown channel", http.StatusGone)
-		return
-	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// A cancelled write closes the browser's connection; the poster's hang-up must not.
-	ctx := context.WithoutCancel(r.Context())
-	if err := wsjson.Write(ctx, conn, newNotification(id, body, r.Header.Get("Content-Encoding"))); err != nil {
+	s.received.Add(1)
+	p := push{channel: channelID(r.PathValue(channelWildcard)), body: body, encoding: r.Header.Get("Content-Encoding")}
+	if s.hold.keep(p) {
+		w.WriteHeader(http.StatusCreated)
+		return
+	}
+	switch err := s.deliver(r.Context(), p); {
+	case errors.Is(err, errUnknownChannel):
+		http.Error(w, err.Error(), http.StatusGone)
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	default:
+		w.WriteHeader(http.StatusCreated)
+	}
+}
+
+// Delivers p to the browser that registered its channel, or errors with
+// errUnknownChannel.
+func (s *stub) deliver(ctx context.Context, p push) error {
+	s.mu.Lock()
+	conn := s.channels[p.channel]
+	s.mu.Unlock()
+	if conn == nil {
+		return errUnknownChannel
+	}
+	// The caller's hang-up must not cancel the write, which would close the browser's connection.
+	if err := wsjson.Write(context.WithoutCancel(ctx), conn, p.notification()); err != nil {
+		return err
+	}
+	s.delivered.Add(1)
+	return nil
+}
+
+func (s *stub) serveHold(w http.ResponseWriter, _ *http.Request) {
+	s.hold.open()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Closes the hold window and delivers the pushes it kept. Answers 502 when one
+// fails to reach its browser.
+func (s *stub) serveRelease(w http.ResponseWriter, r *http.Request) {
+	var errs []error
+	for _, p := range s.hold.release() {
+		errs = append(errs, s.deliver(r.Context(), p))
+	}
+	if err := errors.Join(errs...); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	s.pushes.Add(1)
-	w.WriteHeader(http.StatusCreated)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // What the stub has counted since it started.
 type counts struct {
+	// The hellos that browsers have sent.
 	Hellos int64 `json:"hellos"`
-	Pushes int64 `json:"pushes"`
+	// The pushes that the daemon has posted.
+	Received int64 `json:"received"`
+	// The pushes that the stub has delivered to browsers.
+	Delivered int64 `json:"delivered"`
 }
 
 func (s *stub) serveCounts(w http.ResponseWriter, _ *http.Request) {
-	_ = json.NewEncoder(w).Encode(counts{Hellos: s.hellos.Load(), Pushes: s.pushes.Load()})
+	_ = json.NewEncoder(w).Encode(counts{Hellos: s.hellos.Load(), Received: s.received.Load(), Delivered: s.delivered.Load()})
 }
 
 // Returns a user agent id in the form Firefox expects: 32 hex digits.

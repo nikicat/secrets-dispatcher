@@ -11,7 +11,18 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
     ...(allBrowsers
-      ? [{ name: "firefox", use: { browserName: "firefox" as const } }]
+      ? [
+          {
+            name: "firefox",
+            use: {
+              browserName: "firefox" as const,
+              // Keeps the tests' notifications off the desktop.
+              launchOptions: {
+                firefoxUserPrefs: { "alerts.useSystemBackend": false },
+              },
+            },
+          },
+        ]
       : []),
   ],
   fullyParallel: true,

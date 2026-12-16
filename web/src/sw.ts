@@ -1,11 +1,17 @@
 // smell: repeats tsconfig.sw.json's lib, kept since editors open sw.ts with no tsconfig.
 // Fix when tsconfig.json references tsconfig.sw.json.
 /// <reference lib="webworker" />
-// Shows each pushed request as a notification whose actions answer it
-// (ADR 0025).
+// For each pushed request that is unanswered, shows a notification whose
+// actions answer it (ADR 0025).
 import { approve, deny } from "./lib/api";
 import { JSONText, parseReceived } from "./lib/json";
-import { endedShownFor } from "./lib/service-worker";
+import {
+  answeredRequests,
+  approvalRequest,
+  endedBody,
+  endedShownFor,
+  RequestNotifications,
+} from "./lib/service-worker";
 import {
   ClickMessage,
   type NotificationAction,
@@ -15,6 +21,8 @@ import {
 } from "./lib/types";
 
 declare const self: ServiceWorkerGlobalScope;
+
+const notifications = new RequestNotifications(self.registration);
 
 type PushKind = PushMessage["event"];
 type PushOf<E extends PushKind> = Extract<PushMessage, { event: E }>;
@@ -47,9 +55,13 @@ self.addEventListener("push", (e) => {
 });
 
 self.addEventListener("notificationclick", (e) => {
-  e.notification.close();
   // A tap on the notification itself names no verdict.
-  e.waitUntil(click(e.notification.tag, Verdict.safeParse(e.action).data));
+  e.waitUntil(
+    click(
+      RequestNotifications.requestOf(e.notification),
+      Verdict.safeParse(e.action).data,
+    ),
+  );
 });
 
 self.addEventListener("message", (e) => {
@@ -57,50 +69,46 @@ self.addEventListener("message", (e) => {
   if (m !== undefined) e.waitUntil(click(m.click.id, m.click.action));
 });
 
-// What a notification calls a request.
-const approvalRequest = "Approval request";
-
-// A request's notification stays until just after the request ends, since
-// browsers drop a subscription whose pushes show nothing (ADR 0025).
+// An unanswered request's notification stays until just after the request
+// ends, since browsers police pushes that show nothing (ADR 0025).
 const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
-  created: (m) =>
-    self.registration.showNotification(m.action ?? approvalRequest, {
+  // Shows nothing for a request that a page of this browser answered, since a
+  // created push may arrive after the answer (ADR 0025).
+  created: async (m) => {
+    if (await answeredRequests.has(m.id)) return;
+    await notifications.show(m.id, m.action ?? approvalRequest, {
       body: m.requester,
-      tag: m.id,
       requireInteraction: true,
       actions,
-    }),
+    });
+  },
   ended: async (m) => {
     await showEnded(m.id);
     // The close is not awaited, since Chrome checks once the push is handled (ADR 0025).
-    setTimeout(() => void closeNotifications(m.id), endedShownFor);
+    setTimeout(() => void notifications.close(m.id), endedShownFor);
   },
 };
 
 async function showEnded(id: RequestID): Promise<void> {
-  const [shown] = await notificationsOf(id);
-  await self.registration.showNotification(shown?.title ?? approvalRequest, {
-    body: `${approvalRequest} ended`,
-    tag: id,
+  const [shown] = await notifications.shown(id);
+  await notifications.show(id, shown?.title ?? approvalRequest, {
+    body: endedBody,
     silent: true,
   });
-}
-
-async function closeNotifications(id: RequestID): Promise<void> {
-  for (const n of await notificationsOf(id)) n.close();
-}
-
-function notificationsOf(id: RequestID): Promise<Notification[]> {
-  return self.registration.getNotifications({ tag: id });
 }
 
 function dispatch<E extends PushKind>(m: PushOf<E> & { event: E }) {
   return onPush[m.event](m);
 }
 
+// Closes the request's notifications, and answers it without waiting for the close.
+async function click(id: RequestID, verdict?: Verdict): Promise<void> {
+  await Promise.all([notifications.close(id), answer(id, verdict)]);
+}
+
 // Answers the request with the given verdict. Opens the request in the web UI
 // instead when there is no verdict or the answer fails (ADR 0025).
-async function click(id: RequestID, verdict?: Verdict): Promise<void> {
+async function answer(id: RequestID, verdict?: Verdict): Promise<void> {
   if (verdict !== undefined) {
     try {
       await verdicts[verdict].answer(id);

@@ -1,12 +1,26 @@
 import { expect, test } from "@playwright/test";
 import type { z } from "zod";
-import { Choice, Decider, RequestRecord, WSMessage } from "../src/lib/types";
+import {
+  Choice,
+  Decider,
+  RequestRecord,
+  Timestamp,
+  WSMessage,
+} from "../src/lib/types";
 import * as push from "./push-golden.ts";
 import * as wire from "./wire-golden.ts";
 
+// Returns the value with each string that Timestamp parses as its Date.
+function withDates(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value),
+    (_, field: unknown) => Timestamp.safeParse(field).data ?? field,
+  );
+}
+
 for (const [name, schema, value] of [...wire.golden, ...push.golden]) {
-  test(`the schema parses Go's ${name} unchanged`, () => {
-    expect(schema.parse(value)).toEqual(value);
+  test(`the schema parses Go's ${name} unchanged but for its dates`, () => {
+    expect(schema.parse(value)).toEqual(withDates(value));
   });
 }
 
@@ -45,10 +59,11 @@ test("a request of a newer daemon parses and keeps its names", () => {
     type: "request_created",
     request: {
       ...newerRequest,
+      created_at: new Date(newerRequest.created_at),
       type: "other",
       sent: "new_type",
       choices: [{ id: "approve" }, { id: "other", sent: "new_choice" }],
-      expires_at: "2026-11-21T12:05:00Z",
+      expires_at: new Date("2026-11-21T12:05:00Z"),
     },
   });
 });

@@ -141,7 +141,7 @@ func (b browser) decrypt(t *testing.T, body []byte) []byte {
 	t.Helper()
 	salt, idLen := body[:16], int(body[20])
 	serverKey, ciphertext := body[21:21+idLen], body[21+idLen:]
-	require.Equal(t, uint32(4096), binary.BigEndian.Uint32(body[16:20]))
+	require.Equal(t, uint32(recordSize), binary.BigEndian.Uint32(body[16:20]))
 	server, err := ecdh.P256().NewPublicKey(serverKey)
 	require.NoError(t, err)
 	shared, err := b.key.ECDH(server)
@@ -237,14 +237,31 @@ func TestNewRequestIsPushedEncryptedAndEndedClosesIt(t *testing.T) {
 	created := f.service.next(t)
 	assertVAPID(t, created.header, f.key, f.service.URL)
 	assert.Equal(t, "aes128gcm", created.header.Get("Content-Encoding"))
+	assert.Len(t, created.body, recordSize, "the whole push fits one record")
 	assert.Equal(t, "high", created.header.Get("Urgency"))
 	assert.Len(t, created.header.Get("Topic"), 32)
 	assert.Equal(t, createdMessage{ID: "req-1", Action: req.Text.Action, Requester: "gh"}, receive[createdMessage](t, phone, created))
 
-	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SessionName("phone"))})
+	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceNotification)})
 	ended := f.service.next(t)
 	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, phone, ended))
 	assert.Equal(t, created.header.Get("Topic"), ended.header.Get("Topic"))
+}
+
+func TestEndedSkipsTheSessionThatAnswered(t *testing.T) {
+	f := newFixture(t, http.StatusCreated)
+	answered := approval.SessionName("phone")
+	f.subscribe(t, answered)
+	laptop := f.subscribe(t, "laptop")
+	s := f.sender(t, 0)
+	req := newRequest("req-1")
+
+	s.RequestCreated(pending(req))
+	f.service.next(t)
+	f.service.next(t)
+	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(answered)})
+	assert.Equal(t, endedMessage{ID: "req-1"}, receive[endedMessage](t, laptop, f.service.next(t)))
+	f.service.assertNoPush(t)
 }
 
 func TestEverySubscriptionIsPushed(t *testing.T) {

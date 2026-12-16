@@ -27,12 +27,16 @@ import (
 // names the project, never its user.
 const subject = "https://github.com/nikicat/secrets-dispatcher"
 
+// The size that every push is padded to, in bytes. Mozilla's push service
+// refuses webpush-go's default of 4096 for Firefox for Android (HTTP 413).
+const recordSize = 2048
+
 // How long a message may take to reach every push service, and how long Close
 // waits before it cancels the rounds in flight.
 const sendTimeout = 30 * time.Second
 
-// Pushes each request to every live session's subscription, and an ended
-// message when it ends. It waits for the notification delay, as a desktop
+// Pushes a request's created and ended messages to the live sessions'
+// subscriptions. It waits for the notification delay, as a desktop
 // notification does (ADR 0025).
 type Sender struct {
 	// Rules show only in the web UI.
@@ -59,6 +63,7 @@ func NewSender(store *websession.Store, key push.VAPIDKey, delay time.Duration) 
 			Subscriber:      subject,
 			VAPIDPublicKey:  string(key.PublicKey()),
 			VAPIDPrivateKey: key.PrivateKeyText(),
+			RecordSize:      recordSize,
 		},
 		delay:   delay,
 		pending: delaygroup.New[approval.RequestID](),
@@ -84,7 +89,7 @@ func (s *Sender) RequestEnded(e approval.HistoryEntry) {
 	s.rounds.start(func(ctx context.Context) {
 		select {
 		case <-created:
-			s.send(ctx, endedMessage{ID: id})
+			s.send(ctx, endedMessage{ID: id, decision: e.Decision})
 		case <-ctx.Done():
 		}
 	})
@@ -125,7 +130,7 @@ func newOutgoing(m message, base webpush.Options) outgoing {
 	return outgoing{slices.Clip(body), &base}
 }
 
-// Pushes m to every push target.
+// Pushes m to every push target that it does not skip.
 func (s *Sender) send(ctx context.Context, m message) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
@@ -135,6 +140,7 @@ func (s *Sender) send(ctx context.Context, m message) {
 		slog.Error("list the push subscriptions", m.requestID().LogAttr(), "error", err)
 		return
 	}
+	targets = slices.DeleteFunc(targets, func(t websession.PushTarget) bool { return m.skips(t.Session) })
 	var pushes sync.WaitGroup
 	for _, t := range targets {
 		pushes.Go(func() { s.push(ctx, t, out) })

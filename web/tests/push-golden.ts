@@ -3,18 +3,19 @@
 // svelte-check types each value, so a key that Go and types.ts spell
 // differently fails the frontend check.
 
+import type { z } from "zod";
 import {
   PushMessage,
 } from "../src/lib/types.ts";
 
-export const created: PushMessage = {
+export const created: z.input<typeof PushMessage> = {
   "event": "created",
   "id": "req-0",
   "action": "Post to Slack",
   "requester": "gh"
 };
 
-export const ended: PushMessage = {
+export const ended: z.input<typeof PushMessage> = {
   "event": "ended",
   "id": "req-0"
 };

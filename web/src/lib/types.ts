@@ -97,6 +97,10 @@ export type ClientName = z.infer<typeof ClientName>;
 export const RequesterName = z.string();
 export type RequesterName = z.infer<typeof RequesterName>;
 
+// Who asks for a request, as approval.RequesterVariant.Subject writes it (ADR 0021).
+export const Subject = z.string();
+export type Subject = z.infer<typeof Subject>;
+
 // A process's name as /proc/<pid>/comm gives it, which the process can set for
 // itself (procutil.ProcessName).
 export const ProcessName = z.string();
@@ -480,7 +484,8 @@ export const PushMessage = z.discriminatedUnion("event", [
     event: z.literal("created"),
     id: RequestID,
     action: Action.optional(),
-    requester: RequesterName.optional(),
+    target: TargetName.optional(),
+    subject: Subject.optional(),
   }),
   z.object({ event: z.literal("ended"), id: RequestID }),
 ]);

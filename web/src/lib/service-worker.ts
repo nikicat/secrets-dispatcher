@@ -1,6 +1,11 @@
 import { createStore, delMany, entries, get, set } from "idb-keyval";
 import { z } from "zod";
-import type { PendingRequest, RequestID } from "./types.ts";
+import type {
+  PendingRequest,
+  RequestID,
+  Subject,
+  TargetName,
+} from "./types.ts";
 
 // The service worker's URL, with no hash. It sits at the root, so its scope
 // covers every page of the web UI.
@@ -17,6 +22,14 @@ export const approvalRequest = "Approval request";
 
 // The body that a request's notification shows once the request has ended.
 export const endedBody = `${approvalRequest} ended`;
+
+// Joins the target and the subject in a notification's body, as in a desktop notification's head (ADR 0024).
+const headSeparator = " @ ";
+
+// Returns the body of a pending request's notification, leaving out a part that is absent or empty.
+export function requestHead(target?: TargetName, subject?: Subject): string {
+  return [target, subject].filter((part) => part).join(headSeparator);
+}
 
 // Records when a notification was shown, since Firefox's Notification has no timestamp.
 const ShownAt = z.object({ at: z.number() });

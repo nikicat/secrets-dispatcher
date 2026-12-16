@@ -403,10 +403,14 @@ func (wsc *wsConnection) readPump() {
 	}
 }
 
+// Detaches the connection and ends it with a normal close frame. The close
+// handshake runs on its own, and the pumps stop once it is done.
 func (wsc *wsConnection) close() {
-	wsc.cancel()
 	wsc.handler.detach(wsc)
-	wsc.conn.Close(websocket.StatusNormalClosure, "")
+	go func() {
+		wsc.conn.Close(websocket.StatusNormalClosure, "")
+		wsc.cancel()
+	}()
 }
 
 func pendingRequests(m *approval.Manager) []PendingRequest {

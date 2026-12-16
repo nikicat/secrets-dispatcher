@@ -47,23 +47,26 @@ function openUnion<
       ({ [tag]: sent, ...shared }) =>
         ({ ...shared, [tag]: OTHER, sent }) as Other,
     );
-  return z.unknown().transform((value, ctx): z.output<typeof known> | Other => {
-    const parsed = known.safeParse(value);
-    if (parsed.success) {
-      return parsed.data;
-    }
-    const result = namesNoVariant(parsed.error)
-      ? other.safeParse(value)
-      : parsed;
-    if (result.success) {
-      return result.data;
-    }
-    // A raw issue must carry its input, which a parsed error leaves out.
-    ctx.issues.push(
-      ...result.error.issues.map((issue) => ({ input: undefined, ...issue })),
-    );
-    return z.NEVER;
-  });
+  // Its input type names the known variants, which a daemon of this build sends.
+  return z
+    .custom<z.input<typeof known>>()
+    .transform((value, ctx): z.output<typeof known> | Other => {
+      const parsed = known.safeParse(value);
+      if (parsed.success) {
+        return parsed.data;
+      }
+      const result = namesNoVariant(parsed.error)
+        ? other.safeParse(value)
+        : parsed;
+      if (result.success) {
+        return result.data;
+      }
+      // A raw issue must carry its input, which a parsed error leaves out.
+      ctx.issues.push(
+        ...result.error.issues.map((issue) => ({ input: undefined, ...issue })),
+      );
+      return z.NEVER;
+    });
 }
 
 // The name of a Secret Service collection (dbus.CollectionName).
@@ -137,8 +140,10 @@ export type BaseURL = z.infer<typeof BaseURL>;
 export const VAPIDPublicKey = z.string();
 export type VAPIDPublicKey = z.infer<typeof VAPIDPublicKey>;
 
-// A time in RFC 3339 form.
-export const Timestamp = z.string();
+// A time, sent in RFC 3339 form.
+export const Timestamp = z.iso
+  .datetime({ offset: true })
+  .transform((text) => new Date(text));
 export type Timestamp = z.infer<typeof Timestamp>;
 
 // The durations the web UI offers for a temporary rule, as Go duration strings.

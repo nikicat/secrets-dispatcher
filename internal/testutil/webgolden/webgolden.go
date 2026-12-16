@@ -17,8 +17,8 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the web/tests golden files")
 
-// A Go value that the golden file writes as a constant of type TSType.
-// The file pairs it with the schema that is also named TSType.
+// A Go value that the golden file writes as a constant of the input type of
+// the schema TSType, and pairs with that schema.
 type Value struct {
 	Name, TSType string
 	Value        any
@@ -55,6 +55,7 @@ func render(t *testing.T, test string, values []Value) string {
 	fmt.Fprintf(&b, "// Rewrite with: go test -tags dev ./%s -run %s -update\n", filepath.Dir(test), t.Name())
 	b.WriteString("// svelte-check types each value, so a key that Go and types.ts spell\n")
 	b.WriteString("// differently fails the frontend check.\n\n")
+	b.WriteString("import type { z } from \"zod\";\n")
 	b.WriteString("import {\n")
 	seen := map[string]bool{}
 	for _, v := range values {
@@ -67,7 +68,7 @@ func render(t *testing.T, test string, values []Value) string {
 	for _, v := range values {
 		data, err := json.MarshalIndent(v.Value, "", "  ")
 		require.NoError(t, err, v.Name)
-		fmt.Fprintf(&b, "\nexport const %s: %s = %s;\n", v.Name, v.TSType, data)
+		fmt.Fprintf(&b, "\nexport const %s: z.input<typeof %s> = %s;\n", v.Name, v.TSType, data)
 	}
 	b.WriteString("\n// Each value with the schema of its type.\nexport const golden = [\n")
 	for _, v := range values {

@@ -3,6 +3,7 @@
 // svelte-check types each value, so a key that Go and types.ts spell
 // differently fails the frontend check.
 
+import type { z } from "zod";
 import {
   StatusResponse,
   PendingListResponse,
@@ -11,7 +12,7 @@ import {
   WSMessage,
 } from "../src/lib/types.ts";
 
-export const status: StatusResponse = {
+export const status: z.input<typeof StatusResponse> = {
   "running": true,
   "clients": [
     {
@@ -29,7 +30,7 @@ export const status: StatusResponse = {
   "vapid_public_key": "BPushKey"
 };
 
-export const pendingList: PendingListResponse = {
+export const pendingList: z.input<typeof PendingListResponse> = {
   "requests": [
     {
       "id": "req-0",
@@ -752,15 +753,15 @@ export const pendingList: PendingListResponse = {
   ]
 };
 
-export const actionResponse: ActionResponse = {
+export const actionResponse: z.input<typeof ActionResponse> = {
   "status": "approved"
 };
 
-export const errorResponse: ErrorResponse = {
+export const errorResponse: z.input<typeof ErrorResponse> = {
   "error": "request not found or expired"
 };
 
-export const snapshot: WSMessage = {
+export const snapshot: z.input<typeof WSMessage> = {
   "type": "snapshot",
   "version": "v1",
   "requests": [
@@ -2408,7 +2409,7 @@ export const snapshot: WSMessage = {
   "notification_delay_ms": 500
 };
 
-export const requestCreated: WSMessage = {
+export const requestCreated: z.input<typeof WSMessage> = {
   "type": "request_created",
   "request": {
     "id": "req-0",
@@ -2489,7 +2490,7 @@ export const requestCreated: WSMessage = {
   }
 };
 
-export const historyEntry: WSMessage = {
+export const historyEntry: z.input<typeof WSMessage> = {
   "type": "history_entry",
   "history_entry": {
     "request": {
@@ -2579,7 +2580,7 @@ export const historyEntry: WSMessage = {
   }
 };
 
-export const ruleAdded: WSMessage = {
+export const ruleAdded: z.input<typeof WSMessage> = {
   "type": "rule_added",
   "rule": {
     "id": "rule-0",
@@ -2605,12 +2606,12 @@ export const ruleAdded: WSMessage = {
   }
 };
 
-export const ruleRemoved: WSMessage = {
+export const ruleRemoved: z.input<typeof WSMessage> = {
   "type": "rule_removed",
   "id": "rule-0"
 };
 
-export const clientConnected: WSMessage = {
+export const clientConnected: z.input<typeof WSMessage> = {
   "type": "client_connected",
   "client": {
     "name": "laptop",
@@ -2619,7 +2620,7 @@ export const clientConnected: WSMessage = {
   }
 };
 
-export const clientDisconnected: WSMessage = {
+export const clientDisconnected: z.input<typeof WSMessage> = {
   "type": "client_disconnected",
   "client": {
     "name": "laptop",
@@ -2628,7 +2629,7 @@ export const clientDisconnected: WSMessage = {
   }
 };
 
-export const historyEntryRefused: WSMessage = {
+export const historyEntryRefused: z.input<typeof WSMessage> = {
   "type": "history_entry",
   "history_entry": {
     "request": {
@@ -2674,19 +2675,19 @@ export const historyEntryRefused: WSMessage = {
   }
 };
 
-export const requestApproved: WSMessage = {
+export const requestApproved: z.input<typeof WSMessage> = {
   "type": "request_resolved",
   "id": "req-0",
   "result": "approved"
 };
 
-export const requestExpired: WSMessage = {
+export const requestExpired: z.input<typeof WSMessage> = {
   "type": "request_expired",
   "id": "req-0",
   "result": "expired"
 };
 
-export const requestCancelled: WSMessage = {
+export const requestCancelled: z.input<typeof WSMessage> = {
   "type": "request_cancelled",
   "id": "req-0",
   "result": "cancelled"

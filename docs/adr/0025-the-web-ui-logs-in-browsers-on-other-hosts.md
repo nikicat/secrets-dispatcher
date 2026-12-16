@@ -4,7 +4,8 @@ Date: 2026-12-11 · Status: accepted (amended 2026-12-15: it was "approve from a
 remote device", with a device session restricted to answering requests and a
 UI mode of its own; it is now one web UI and one kind of session for every
 browser; amended 2026-12-16: the session that answers gets no ended push,
-and its worker shows nothing for a request that its page answered)
+its worker shows nothing for a request that its page answered, and a created
+push carries the target and the requester's processes)
 
 ## Context
 
@@ -83,17 +84,17 @@ opened.**
   orphan every subscription. When a request is created, the dispatcher sends
   an encrypted Web Push message (VAPID, RFC 8291), so the push service sees
   only ciphertext and timing. The message carries the request id, its action
-  ([ADR 0021](0021-a-request-is-subject-action-target-description.md)) and
-  the requester's name, and no description or data, since it can show on a
-  locked screen. It waits for the notification delay, as a desktop
-  notification does. When the request ends, the dispatcher sends the ended
-  push to every session but the one that answered. A push service that
-  answers 404 or 410 has dropped the subscription, so the dispatcher drops it
-  too. It drops only the subscription whose endpoint failed, so a subscription
-  that the session set while the push was in flight stays. Considered: an
-  ntfy-style topic, which needs an extra server or app and sees the text
-  unless encrypted separately; and keeping the page open, which works today
-  but phones suspend background tabs.
+  ([ADR 0021](0021-a-request-is-subject-action-target-description.md)), its
+  target and the requester's processes by name, and no description, since the
+  description can hold more than a locked screen should show. It waits for
+  the notification delay, as a desktop notification does. When the request
+  ends, the dispatcher sends the ended push to every session but the one that
+  answered. A push service that answers 404 or 410 has dropped the
+  subscription, so the dispatcher drops it too. It drops only the subscription
+  whose endpoint failed, so a subscription that the session set while the push
+  was in flight stays. Considered: an ntfy-style topic, which needs an extra
+  server or app and sees the text unless encrypted separately; and keeping the
+  page open, which works today but phones suspend background tabs.
 - **The notification answers the request.** A service worker shows each
   pushed request as a notification with Approve and Deny actions, since a
   D-Bus client gives up after about 25 seconds and opening the page often

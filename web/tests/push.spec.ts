@@ -18,11 +18,14 @@ import {
 import {
   type NotificationAction,
   type RequestID,
+  type Requester,
+  type Subject,
   Verdict,
 } from "../src/lib/types.ts";
 import {
   endedBody,
   endedShownFor,
+  requestHead,
   serviceWorkerURL,
 } from "../src/lib/service-worker.ts";
 
@@ -208,6 +211,17 @@ function notifications(page: Page, id: RequestID): Promise<Shown[]> {
   }, id);
 }
 
+// Joins a process chain's names, as procutil.JoinChain does.
+const chainSeparator = " ← ";
+
+// Returns the requester's subject with each process by its name, as approval.Requester.Subject writes it.
+function subjectOf(r: Requester): Subject {
+  const chain = r.process_chain ?? [];
+  return chain.length > 0
+    ? chain.map((p) => p.name).join(chainSeparator)
+    : r.name;
+}
+
 // How long the test gives the worker to show a push that was already delivered, in milliseconds.
 const watchedFor = 3_000;
 // How often the test looks for a notification while it watches, in milliseconds.
@@ -243,13 +257,17 @@ test("the worker shows a pushed request with its actions, and a click on an acti
   await subscribe(page, backend, pushStub);
 
   const id = await backend.createGPGSignRequest();
-  const { action, requester } = (await backend.pending()).find(
+  const { action, target, requester } = (await backend.pending()).find(
     (r) => r.id === id,
   )!;
   await expect
     .poll(() => notifications(page, id))
     .toEqual([
-      { title: action, body: requester.name, actions: Verdict.options },
+      {
+        title: action,
+        body: requestHead(target, subjectOf(requester)),
+        actions: Verdict.options,
+      },
     ]);
 
   await clickInWorker(page, { click: { id, action: "approve" } });

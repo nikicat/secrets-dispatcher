@@ -127,6 +127,9 @@ type Process struct {
 
 func (p Process) String() string { return fmt.Sprintf("%s[%d]", p.Name, p.PID) }
 
+// Writes the process by its name alone, where String adds its PID.
+func ByName(p Process) string { return string(p.Name) }
+
 // Returns the word of each process of chain joined by " ← ", in chain order.
 func JoinChain(chain []Process, word func(Process) string) string {
 	words := make([]string, len(chain))

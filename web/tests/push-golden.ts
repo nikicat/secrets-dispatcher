@@ -12,7 +12,8 @@ export const created: z.input<typeof PushMessage> = {
   "event": "created",
   "id": "req-0",
   "action": "Post to Slack",
-  "requester": "gh"
+  "target": "#general",
+  "subject": "gh ← bash"
 };
 
 export const ended: z.input<typeof PushMessage> = {

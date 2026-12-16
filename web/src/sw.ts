@@ -11,6 +11,7 @@ import {
   endedBody,
   endedShownFor,
   RequestNotifications,
+  requestHead,
 } from "./lib/service-worker";
 import {
   ClickMessage,
@@ -77,7 +78,7 @@ const onPush: { [E in PushKind]: (m: PushOf<E>) => Promise<void> } = {
   created: async (m) => {
     if (await answeredRequests.has(m.id)) return;
     await notifications.show(m.id, m.action ?? approvalRequest, {
-      body: m.requester,
+      body: requestHead(m.target, m.subject),
       requireInteraction: true,
       actions,
     });

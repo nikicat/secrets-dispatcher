@@ -240,7 +240,7 @@ func TestNewRequestIsPushedEncryptedAndEndedClosesIt(t *testing.T) {
 	assert.Len(t, created.body, recordSize, "the whole push fits one record")
 	assert.Equal(t, "high", created.header.Get("Urgency"))
 	assert.Len(t, created.header.Get("Topic"), 32)
-	assert.Equal(t, createdMessage{ID: "req-1", Action: req.Text.Action, Requester: "gh"}, receive[createdMessage](t, phone, created))
+	assert.Equal(t, createdMessage{ID: "req-1", Action: req.Text.Action, Target: req.Text.Target, Subject: "gh"}, receive[createdMessage](t, phone, created))
 
 	s.RequestEnded(approval.HistoryEntry{Request: req, Decision: approval.Approval(approval.SurfaceNotification)})
 	ended := f.service.next(t)

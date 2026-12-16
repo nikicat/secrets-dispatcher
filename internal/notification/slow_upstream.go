@@ -56,5 +56,5 @@ func slowUpstreamTitle(payload approval.Payload) string {
 // Returns the markup body of a slow call's notification. It names the request's
 // target and its sender's process chain, each escaped (ADR 0007).
 func formatSlowUpstreamBody(req *approval.Request) string {
-	return strs.JoinNonEmpty("\n", escapeMarkup(req.Text.Target.String()), escapeMarkup(procutil.JoinChain(req.SenderInfo.ProcessChain, processName)))
+	return strs.JoinNonEmpty("\n", escapeMarkup(req.Text.Target.String()), escapeMarkup(procutil.JoinChain(req.SenderInfo.ProcessChain, procutil.ByName)))
 }

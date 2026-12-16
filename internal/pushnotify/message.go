@@ -7,10 +7,11 @@ import (
 	"github.com/SherClockHolmes/webpush-go"
 
 	"github.com/nikicat/secrets-dispatcher/internal/approval"
+	"github.com/nikicat/secrets-dispatcher/internal/procutil"
 )
 
 // What a push carries, one variant per event. It can show on a locked screen,
-// so it holds no description or data (ADR 0025).
+// so it holds no description (ADR 0025).
 type message interface {
 	json.Marshaler
 	event() event
@@ -33,14 +34,22 @@ const (
 
 // Tells of a new request. It is urgent, and expires with the request.
 type createdMessage struct {
-	ID        approval.RequestID     `json:"id"`
-	Action    approval.Action        `json:"action,omitzero"`
-	Requester approval.RequesterName `json:"requester,omitzero"`
-	expires   time.Time
+	ID     approval.RequestID  `json:"id"`
+	Action approval.Action     `json:"action,omitzero"`
+	Target approval.TargetName `json:"target,omitzero"`
+	// Who asks, with each process by its name (ADR 0021).
+	Subject string `json:"subject,omitzero"`
+	expires time.Time
 }
 
 func newCreatedMessage(p approval.Pending) createdMessage {
-	return createdMessage{ID: p.ID, Action: p.Text.Action, Requester: p.SenderInfo.Requester().Name(), expires: p.ExpiresAt}
+	return createdMessage{
+		ID:      p.ID,
+		Action:  p.Text.Action,
+		Target:  p.Text.Target,
+		Subject: p.SenderInfo.Requester().Subject(procutil.ByName),
+		expires: p.ExpiresAt,
+	}
 }
 
 func (createdMessage) event() event                    { return eventCreated }

@@ -16,12 +16,10 @@ func escapeMarkup(s string) string {
 	return markupEscaper.Replace(s)
 }
 
-func processName(p procutil.Process) string { return string(p.Name) }
-
 // Returns the request's notification body in markup, laid out as ADR 0024 says.
 // Every value in it is escaped (ADR 0007).
 func (h *Handler) formatBody(req *approval.Request) string {
-	word := processName
+	word := procutil.ByName
 	if h.showPIDs {
 		word = procutil.Process.String
 	}
